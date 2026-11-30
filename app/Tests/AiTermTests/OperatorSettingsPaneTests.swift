@@ -17,12 +17,12 @@ import Foundation
 
     /// A model over `defaults`, as Settings makes it: the saved profile loaded from them, Claude's and
     /// Codex's catalogues, and Save writing back to them.
-    private func settings(_ defaults: UserDefaults) -> OperatorSettingsModel {
+    private func settings(_ defaults: UserDefaults, installed: Set<AgentKind> = Set(AgentKind.allCases)) -> OperatorSettingsModel {
         // UserDefaults is thread-safe, though not marked Sendable.
         nonisolated(unsafe) let defaults = defaults
-        return OperatorSettingsModel(load: {
+        return OperatorSettingsModel(installed: { installed }, load: {
             OperatorSettingsModel.Loaded(
-                profile: OperatorProfileStore.load(defaults, claudeDefault: (model: "claude-opus-5-5", reasoning: "high")),
+                profile: OperatorProfileStore.load(defaults, claudeDefault: (model: "claude-opus-5-5", reasoning: "high"), installed: installed),
                 models: [.claude: [Self.opus, Self.sonnet], .codex: [Self.mini, Self.astra], .pi: [Self.sol]],
                 agentDefaults: [.claude: ModelPreference(model: "claude-opus-5-5", reasoning: "high"),
                                 .codex: ModelPreference(model: "gpt-6-mini", reasoning: "low"),
@@ -47,6 +47,20 @@ import Foundation
         OperatorProfileStore.load(defaults, claudeDefault: (model: "unsaved", reasoning: nil))
     }
 
+    @Test(arguments: [false, true])
+    func savingTheVisibleUnchangedOffChoiceCreatesAReadableProfile(unreadable: Bool) async {
+        let defaults = ScratchDefaults.make()
+        if unreadable { defaults.set(Data("unreadable".utf8), forKey: "operator.profile") }
+        let settings = settings(defaults, installed: [.claude])
+        await settings.load()
+        #expect(!settings.oracle.isOn && OperatorProfileStore.saved(defaults) == nil)
+        settings.save()
+        #expect(OperatorProfileStore.saved(defaults) == nil, "An unrelated Settings tab does not confirm the preloaded off choice.")
+        settings.save(confirmOracleOff: true)
+        #expect(OperatorProfileStore.saved(defaults) == settings.profile)
+        #expect(OperatorProfileStore.oracleRevision(defaults) == 1)
+    }
+
     /// Save writes what was changed, through `OperatorProfileStore.save`; with nothing changed it
     /// writes nothing, so Claude's default from Settings › Agents keeps flowing into an unsaved profile.
     @Test func savesTheProfile() async {
@@ -56,7 +70,7 @@ import Foundation
         #expect(defaults.data(forKey: "operator.profile") == nil, "nothing loaded yet, nothing written")
         await settings.load()
         #expect(settings.isLoaded)
-        settings.save()
+        settings.save(confirmOracleOff: true)
         #expect(defaults.data(forKey: "operator.profile") == nil, "nothing changed, nothing written")
 
         settings.select(model: Self.sonnet)

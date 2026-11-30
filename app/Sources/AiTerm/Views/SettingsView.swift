@@ -246,7 +246,7 @@ struct SettingsView: View {
     private func save() -> Bool {
         if let failure = integrations.save() { tab = .integrations; result = failure; return false }
         saveInterface()
-        operatorSettings?.save()
+        operatorSettings?.save(confirmOracleOff: tab == .operator)
         harnessModel.save()
         return true
     }

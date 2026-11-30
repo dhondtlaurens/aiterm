@@ -25,6 +25,10 @@ the Oracle when Codex is absent, or an unreadable saved profile that falls back 
 does not: those shell calls defer until a reviewer is configured or the person saves the off
 choice. Determine this locally from `OperatorProfileStore.saved`, without changing the saved
 profile or workspace format, and leave the other Oracle uses' default behavior intact.
+Save from the visible Operator tab also persists an unchanged Off profile, so this recovery works
+on first use and after unreadable preferences. Settings preloads that model for other tabs too;
+an unrelated tab's Save does not confirm an unchanged default-off choice. Keep the existing
+unchanged-On behavior that follows the agent defaults until the person edits the Operator profile.
 
 Keep the current allow/deny gate reply shape and the existing user-question flow. Deferring means
 returning a real denial for this invocation, explaining that the check could not finish and that a
@@ -102,6 +106,9 @@ Report refusal through the existing session-issue path, distinguishing an unsupp
 (update Claude Code to 2.1.295 or later) from an unreadable version (the version could not be read;
 retry opening the Operator). Prove an initial failed lookup followed by a successful retry can
 open the chat without restarting AiTerm or replacing the CLI binary.
+Live ports and an isolated fixture use the same version-reader wiring. The controller recovery
+test exercises a real cached failure, verifies ordinary reads still reuse it, and then recovers
+through the launch port without changing executable stamps.
 
 Fresh and resumed Operator launches must get the protected hook configuration. Keep existing
 chat adoption, retirement and renewal behavior unchanged. **Activation limit:** a pre-change
@@ -116,6 +123,10 @@ the Operator documentation. Do not claim writing a new settings file proves
 the old process loaded it, rely on hot reload, promise conversation preservation during renewal,
 or add policy-driven chat-lifecycle machinery in this change.
 
+Ship this in a major release under `docs/workflow/release.md`: the minimum Claude version and
+the required relaunch are upgrade actions. The shipping step chooses the concrete version; this
+change does not bump a release version or alter the saved workspace format.
+
 No saved workspace format, tool catalogue, role prompt, Signal golden, visual component or live
 application change is needed. Tests use synthetic commands and existing isolated fixtures.
 
@@ -125,6 +136,7 @@ application change is needed. Tests use synthetic commands and existing isolated
 | --- | --- | --- |
 | Modify | `app/Sources/AiTerm/Operators/SignalShellGate.swift` | Defer failed/unclear review results while preserving the ordered read, denial and person-decision paths. |
 | Modify | `app/Sources/AiTerm/Operators/SignalOperatorController.swift` | Distinguish saved explicit off from default/unreadable off in shell consult wiring; preserve real gate replies for missing, stopped or stale authority without changing shared Oracle outcomes. |
+| Modify | `app/Sources/AiTerm/Operators/OperatorSettingsModel.swift`, `app/Sources/AiTerm/Views/SettingsView.swift` | Persist an unchanged Off choice when Save comes from the visible Operator tab, while preserving unchanged profile behavior for other tabs and unchanged On settings. |
 | Modify | `daemon/aitermd/operator_mcp.py` | Replace unavailable/invalid-input and invalid-reply permission fallbacks with explicit hook denials; retain token and reply isolation. |
 | Modify | `app/Sources/AiTermCore/Operators/Signals/OperatorLaunch.swift` | Add failure blocking to the existing HTTP hook and update both the allowed-Bash policy comment and the shell-denial backstop comment. |
 | Modify | `app/Sources/AiTermCore/Operators/ShellGate+Denials.swift` | Update the matching backstop comment: protection during failure is now provided by the installed hook; explicit-off still does not override hard denials. |
@@ -133,6 +145,7 @@ application change is needed. Tests use synthetic commands and existing isolated
 | Modify | `app/Sources/AiTermCore/Operators/OperatorTiming.swift`, `daemon/aitermd/delivery.py` | Describe the unchanged gate timeout as a deadline that denies an unanswered invocation. |
 | Modify | `app/Tests/AiTermTests/Operators/SignalShellGateTests.swift` | Prove app-side outage, pending-question, recovery and authority behavior. |
 | Modify | `app/Tests/AiTermTests/Operators/SignalControllerTests.swift` | Cover saved explicit off versus default/unreadable off and prove the controller sends a real denial for unavailable/stopped/stale shell review. |
+| Modify | `app/Tests/AiTermTests/OperatorSettingsPaneTests.swift` | Exercise actual Settings-model Save on first-use and unreadable default-off profiles; an unrelated-tab Save must not grant the choice. |
 | Modify | `app/Tests/AiTermCoreTests/Operators/SignalOperatorLaunchTests.swift` | Check the emitted protected hook for fresh and resumed preparation, with capability/launch integration covered in the controller suite. Change only the deliberate generated-settings expectation, not Signal contract goldens. |
 | Modify | `app/Tests/AiTermCoreTests/Operators/AgentVersionsTests.swift`, `app/Tests/AiTermTests/Operators/OperatorFakes.swift` | Prove retry after a failed read without changing executable stamps, preserve ordinary cache-count assertions, and supply isolated launch-version results. |
 | Modify | `daemon/tests/test_operator_surface.py`, `daemon/tests/test_operator_mcp.py` | Replace the existing fail-open expectations and prove hook denial, late-reply isolation, revocation and recovery. |
@@ -150,7 +163,7 @@ where a distinct changed requirement lacks coverage. Do not regenerate contract 
 | Affected component | Expected protection | Regression check |
 | --- | --- | --- |
 | `SignalShellGate` / `OracleConsult` | A configured reviewer that fails, times out or gives no valid verdict cannot approve a command. | Parameterize failed and unclear outcomes using `SignalHarness` and `ScriptedOracle`. Assert deny, no approval/consumed consent, then restore a valid review and require a fresh invocation to allow. Exercise actual shell reply parsing and a scripted unanswered runner rather than relying only on a fabricated gate outcome. |
-| Explicit off / lifecycle | Only a running Operator with the saved off setting can use the existing unchecked-off path. | Compare saved explicit off (including a model/instructions-only Settings save while the visible toggle is Off), never-saved default with Codex absent, unreadable profile fallback, stopped-before-consult, missing shell consult owner, settings changed during review and stop/cancellation while review is held at a latch. The default/unreadable cases deny unknown commands until explicit save or reviewer configuration; reads still work. Check denial and no stale permission when authority changes during the await. |
+| Explicit off / lifecycle | Only a running Operator with the saved off setting can use the existing unchecked-off path. | Compare saved explicit off (including a model/instructions-only Settings save while the visible toggle is Off), never-saved default with Codex absent, unreadable profile fallback, stopped-before-consult, missing shell consult owner, settings changed during review and stop/cancellation while review is held at a latch. Exercise Settings-model Save with an unchanged Off profile for both first use and unreadable preferences; an unrelated-tab Save must not persist that choice. The default/unreadable cases deny unknown commands until explicit save or reviewer configuration; reads still work. Check denial and no stale permission when authority changes during the await. |
 | Ordinary reads and hard denials | Reviewer availability does not broaden or disable the verified read policy or unlock forbidden commands. | Retain classifier/denial suites. At the gate prove ordinary reads and a masked-environment rewrite bypass consult, while hard denials hold with Oracle off, during an outage and despite saved user consent. Revoked authority still denies even an ordinary read. |
 | User questions | A question still awaiting an answer never turns into consent when review disappears. | Create a question through the existing person outcome, lose reviewer availability, retry the same command and assert it still denies with the same unresolved question. Repeat with explicit off and restored reviewer agreement. Prove a different command or directory cannot consume the answer, an exact affirmative answer permits one invocation, and withdrawal is not consent. |
 | `OperatorRoute.gate` | Unavailable or unreadable app responses yield a parseable denial, without rewrites. | Replace existing fail-open HTTP tests for disconnected app, timeout, malformed body, invalid answer and app error. Include invalid raw JSON, empty command/directory, wrong field types, missing/unknown decisions, invalid reason/rewrite values and normalized array replies. Inject an unexpected broadcast/encoding exception and assert a 200 hook denial and pending cleanup. Retain valid allow, deny and rewritten-read cases. |
@@ -175,19 +188,19 @@ not checks already run in the planning phase.
 
 ## To-dos
 
-- [ ] Add failing isolated app regressions, implement denial on unavailable/unclear review and
+- [x] Add failing isolated app regressions, implement denial on unavailable/unclear review and
   distinguish saved explicit off from default/unreadable off in shell wiring. Add pending-question
   and stopped/post-await authority checks in this slice; keep adjacent Oracle uses green.
-- [ ] Replace the daemon's fail-open regression expectations and return valid hook denials for
+- [x] Replace the daemon's fail-open regression expectations and return valid hook denials for
   unavailable, malformed, invalid-response and unexpected-exception paths. Include expiry,
   late-reply isolation, token replacement and recovery checks in this slice; preserve successful
   decisions and rewrites.
-- [ ] Add failure blocking to the installed HTTP hook, require its supported Claude version and
+- [x] Add failure blocking to the installed HTTP hook, require its supported Claude version and
   document that pre-change open chats require restart or normal renewal for complete protection.
   Prove fresh/resumed preparation, rejected capability and recovery from an unreadable version
   with isolated launch fixtures and cached-reader tests, leaving
   chat adoption, retirement and renewal behavior unchanged.
-- [ ] Update user documentation, activation release note and timeout comments, run focused suites and the affected gate,
+- [x] Update user documentation, activation release note and timeout comments, run focused suites and the affected gate,
   and record only sanitized protection/check results in public artifacts.
 
 ## Plan agreement and challenge
@@ -205,6 +218,45 @@ protecting the outer hook boundary. The third challenge found only Minor clarifi
 unavailable cached version read with actionable errors, and publish concrete activation steps in
 the user documentation and shipping release note. Both are incorporated with owning files and
 regression checks. Claude (claude-opus-5-5, high) reviewed three rounds; all findings were triaged
-and addressed, and no Critical or Important finding remains. The activation limit for pre-change
-open chats is highlighted for the final handoff. No implementation is included in this planning
-change.
+and addressed, and no Critical or Important finding remains. The person then chose implementation;
+its completed proof is recorded below. The activation limit for pre-change open chats remains
+documented in the Operator guide and shipping release note.
+
+## Implementation evidence
+
+- The isolated baseline checks reproduced permissive app decisions on failed/empty review and
+  unsaved default-off settings. Daemon checks reproduced permissive replies on a disconnected
+  app, timeout and invalid answer, and a forwarding stall exceeding the gate's intended deadline.
+- After the changes, all 34 focused Swift tests passed across `SignalShellGateTests`,
+  `SignalControllerTests`, `AgentVersionsTests` and `SignalOperatorLaunchTests`.
+- The daemon gate passed: 1,764 tests, one opt-in test skipped, mypy and ruff green. Focused HTTP
+  and route tests also cover exception-to-denial handling, late-reply isolation, token replacement,
+  cancellation and recovery.
+- The final `scripts/test.sh` affected-suite gate passed: daemon tests/type checking/lint, all
+  selected Swift suites, and Signal snapshots. Its Swift hosts reported 135, 1,438, 1,592 and two
+  passing tests, with four expected known issues across the app/core suites. The saved-format,
+  role/tool, wire and timing contracts passed without regenerating Signal goldens.
+- These results use isolated fixtures; no installed app, iTerm2, live reviewer or real integration
+  was launched. Sensitive audit evidence remains private. All test commands and their temporary
+  services exited; no persistent development service was started.
+
+## Implementation review
+
+- Claude (claude-opus-5-5, high) found that confirming an unchanged default-off setting did not
+  persist it. The Settings model now accepts that explicit confirmation from the visible Operator
+  tab. Other-tab saves do not confirm a preloaded unchanged Off choice, and unchanged On settings
+  retain their existing behavior. The new first-use/unreadable-profile regression failed before
+  the fix; all ten focused Settings/controller tests passed afterward.
+- The plan and release note state that the upgrade actions require a major release under the
+  repository's release workflow; the shipping step chooses the actual version.
+- The gate passed again after the fix: 1,764 daemon tests, one opt-in skip, mypy/ruff, and Swift
+  hosts with 135, 1,439, 1,592 and two passing tests, including Signal snapshots. Four expected
+  known issues remain in existing app/core test fixtures.
+- Claude's second round cleared both earlier findings and identified one Minor coverage gap in
+  version-retry composition. The live ports and isolated fixture now share version-reader wiring;
+  the controller test uses a real `AgentVersions` failure cache and verifies normal cached reads
+  remain empty before the launch retries successfully with unchanged executable stamps. All 13
+  focused controller/Settings/version-reader tests passed. The final affected gate passed again:
+  1,764 daemon tests, one opt-in skip, mypy/ruff, all selected Swift hosts (135, 1,439, 1,592 and two
+  tests), four expected known issues and Signal snapshots. Both implementation-review rounds are
+  triaged; every finding is addressed, with no open Critical, Important or listed Minor finding.

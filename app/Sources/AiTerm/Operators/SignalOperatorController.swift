@@ -235,7 +235,10 @@ import AiTermCore
             guard let self, !self.isStopped else { throw ActionUnavailable("The Operator stopped.") }
             try self.tools.requireSession(request, mutating: true)
         }, consult: { [weak self] question in
-            guard let self else { return .unavailable(.off) }
+            guard let self else { return .retry }
+            guard self.currentOracle.isOn || OperatorProfileStore.saved(self.ports.preferences)?.oracle.isOn == false else {
+                return .unavailable(.failed("Configure a reviewer or save Settings › Operator with the Oracle off to choose unchecked execution."))
+            }
             return await self.oracle.consult(question, binding: .none)
         })
     init(workspace: WorkspaceStore, live: LiveSessions, work: WorkInFlight, ports: OperatorPorts,
