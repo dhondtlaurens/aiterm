@@ -72,11 +72,15 @@ extension AppController {
                      findPython: @escaping @Sendable () -> URL? = { nil },
                      jiraSettings: @escaping @Sendable () -> JiraConfig? = { nil },
                      gitLabSettings: @escaping @Sendable () -> GitLabConfig? = { nil },
-                     gitHubSettings: @escaping @Sendable () -> GitHubConfig? = { nil }) {
+                     gitHubSettings: @escaping @Sendable () -> GitHubConfig? = { nil },
+                     integrationSettings: (@Sendable () -> IntegrationSettingsState)? = nil) {
         let scratch = ScratchFolder.path("aiterm-test-state-", suffix: ".json")
         let ports = AppPorts(store: store ?? StateStore(url: scratch), harnessHome: harnessHome, claudeConfig: claudeConfig,
                              bundledResourcesURL: bundledResourcesURL, locateAgents: locateAgents, findPython: findPython,
                              jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
+                             integrationSettings: integrationSettings ?? {
+                                 IntegrationSettingsState(jira: .init(config: jiraSettings()), gitLab: .init(config: gitLabSettings()))
+                             },
                              prompter: prompter, setBadge: setBadge, activateIterm: activateIterm, launchIterm: launchIterm,
                              itermRunning: itermRunning, backpackPorts: backpackPorts,
                              backpackSecrets: backpackSecrets, openLocationSettings: openLocationSettings, machineSensor: machineSensor,

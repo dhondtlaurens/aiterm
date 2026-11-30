@@ -1,8 +1,8 @@
 # H01: bind integration credentials to their approved origin
 
 Status: approach agreed on 2026-11-30; three adversarial review rounds completed and findings
-triaged. Planning only; no product changes or security proof have run yet. The task brief supplies
-the requirements; sensitive audit evidence stays in the private audit report.
+triaged. Implementation and isolated regression proof are complete; the affected gate passed.
+The task brief supplies the requirements; sensitive audit evidence stays in the private audit report.
 
 ## Goal
 
@@ -146,6 +146,8 @@ storage, not `state.json`, so it adds no workspace update script or compatibilit
 - **Modify** `app/Sources/AiTerm/SheetKind.swift`,
   `app/Sources/AiTerm/Views/SidebarView.swift` and `app/Sources/AiTerm/Views/SettingsView.swift`:
   carry prepared Settings state to the model; no live-prefill fallback in the view constructor.
+  The Integrations content accessor is internal so a full-height snapshot can render initialized,
+  injected fixture state without starting the Settings sheet's tasks.
 - **Modify** `app/Sources/AiTerm/Snapshots/SettingsSnapshots.swift`: supply explicit isolated
   prefill fixtures, including an origin mismatch using only synthetic hosts.
 - **Create** `app/Tests/AiTermCoreTests/IntegrationCredentialTests.swift`: normalization and record
@@ -186,7 +188,8 @@ cannot establish that A still works. No credential values or raw captures are lo
 2. Parameterize separate scheme and nondefault-port changes as origin changes. Cover HTTPS/443,
    HTTP/80, case and trailing-dot equivalence as same-origin alternatives; same-origin path edits
    retain authorization. Invalid/relative URLs, unsupported schemes, missing approval, bad record
-   versions and blank tokens never yield a usable config.
+   versions and blank tokens never yield a usable config. Ordinary and scoped IPv6 origins must
+   round-trip through the protected record, including matching, display and changed-port rejection.
 3. Through IntegrationSettingsModel for each service, open A, edit to B, release the debounce and
    join all attempted work. Cover `testConfigured()`, direct `runTest()` and Save before any new
    credential: no old secret reaches B, Save fails and A's persisted binding is unchanged. Enter
@@ -214,7 +217,7 @@ cannot establish that A still works. No credential values or raw captures are lo
 
 During implementation, establish that the new behavioral regressions fail on the original code,
 then pass with the fix. Run the focused suites through
-`scripts/test.sh swift -- --filter 'IntegrationCredentialTests|JiraSettingsTests|GitLabSettingsTests|KeychainTests|IntegrationSettingsModelTests|SheetPreparationTests|JiraClientTests|GitLabClientTests|HTTPJSONTests'`,
+`scripts/test.sh swift -- --filter 'IntegrationCredentialTests|JiraSettingsTests|GitLabSettingsTests|KeychainTests|IntegrationSettingsModelTests|SheetPreparationControllerTests|JiraClientTests|GitLabClientTests|HTTPJSONTests'`,
 then the affected gate `scripts/test.sh` before committing. Before merging, use the documented
 retained full-suite proof check or run plain `scripts/test.sh all`. Agents do not launch the app.
 Record only scrubbed outcomes in public docs; attach sensitive evidence to the private audit
@@ -224,29 +227,29 @@ report when its private destination is available. Until those checks run, H01 re
 
 - [x] Agree the legacy re-entry behavior and plan; challenge it with the selected reviewer(s),
       triage every finding and revise before implementation.
-- [ ] Add the shared origin/record and prepared-state values, then introduce the prepared-state
+- [x] Add the shared origin/record and prepared-state values, then introduce the prepared-state
       port, off-main sheet/model/view wiring and all fixture/call-site updates together. Initially
       carry the existing loaders' results with nonsecret setup metadata; change each service's
       accepted format only in its following load/save slice. Prove off-main preparation and
       snapshot isolation before a service starts rejecting legacy credentials.
-- [ ] Update Jira load/save and Settings-only state together with its failing-then-
+- [x] Update Jira load/save and Settings-only state together with its failing-then-
       passing preference and A/B request regressions; update Jira raw-token assertions in
       IntegrationSettingsModelTests in this same step. Include legacy/mismatched prefill, removal,
       status and untouched-card handling. Jira remains usable at its approved origin.
-- [ ] Apply the same record and editing-state rules to GitLab with preference, read-only and A/B
+- [x] Apply the same record and editing-state rules to GitLab with preference, read-only and A/B
       request regressions, including legacy/mismatched prefill and removal;
       update any GitLab raw-token assertions in this same step. Both services refuse unbound
       legacy records.
-- [ ] Enforce origin-bound input in Settings, direct/automatic tests and Save; add both service
+- [x] Enforce origin-bound input in Settings, direct/automatic tests and Save; add both service
       journeys and controlled debounce/dispatch races while preserving GitHub behavior. This slice
       builds on the prepared-state and removal paths already proven for each service.
-- [ ] Prove full-record rollback/disconnect and refused-write behavior, including previously
+- [x] Prove full-record rollback/disconnect and refused-write behavior, including previously
       untrusted state and unavailable snapshot reads, then document ownership, Settings behavior
       and the user upgrade action.
-- [ ] Run the focused suites and affected gate, record scrubbed results and retain sensitive
-      evidence only in the private report. Obtain the required full-suite proof before merging.
+- [x] Run the focused suites and affected gate, record scrubbed results and retain sensitive
+      evidence only in the private report. Full-suite proof remains a prerequisite of a future merge.
 
-## Review
+## Plan review
 
 The user agreed the approach, including credential re-entry for legacy records, on 2026-11-30.
 Claude (claude-opus-5-5, high), the skill's main reviewer, completed round 1. Its important finding
@@ -269,3 +272,46 @@ split prepared-state wiring from input guards/race coverage. These are fixed abo
 precedes the per-service format switches so unusable legacy setups retain their display/removal
 path throughout. No findings remain open after triage. No reviewer failed. Review artifacts remain
 outside the public repository; the reviewer ran read-only and did not run behavior tests.
+
+## Implementation proof
+
+- The preference-retargeting regressions failed for both real clients on the original code,
+  including separate scheme, host and effective-port changes. The Settings origin-edit regression
+  also failed before the fix. Every request used intercepted transport and synthetic credentials.
+- The expanded focused run passed 141 tests across the integration, transport, Keychain and sheet
+  preparation suites (one existing known issue). The final affected gate includes the subsequent
+  cached-preference, credential re-entry and successful-disconnect status checks.
+- All 127 existing renderer images compare identically in RGB before and after. The added mismatch
+  fixture was also captured through a hosted native window and inspected: saved URL/email remain
+  visible, tokens are empty, the approved origins appear in the status, and Disconnect is present.
+- The final affected gate passed after all review corrections, including IPv6: 1,445 app tests,
+  1,599 core tests, 135 UI tests and two Signal snapshot tests (3,181 total; four existing known
+  issues). Reader/routing guards passed as well. This covers cached-preference changes, credential
+  re-entry, disconnect status, HTTP/80 equivalence, ordinary/scoped IPv6 records, and refused
+  removal/rollback/retry. No behavioral changes followed this final run.
+- No live integration or maintainer app was used. No private audit evidence was copied into this
+  repository; raw local validation logs contain only synthetic test evidence.
+- A retained full-suite proof or plain full run is still required before a future merge; no merge
+  or release is part of this implementation handoff.
+
+## Change review
+
+Claude (claude-opus-5-5, high) completed the first change review with no Critical or Important
+findings. Its three Minor findings are addressed: restore the card's ownership/Cancel/debounce
+comments, directly test HTTP/80 equivalence and refused legacy/mismatched removal, and document
+the full-height snapshot accessor's use of initialized fixture state. Failed removal is also
+tested for retry after the store accepts writes again.
+
+Local validation confirmed the review's unchecked IPv6 concern: protected records for ordinary
+and scoped IPv6 literals failed to decode after saving. A regression reproduced that failure.
+The origin now validates and retains a canonical base URL, restoring the brackets Foundation
+needs for IPv6 authority construction; no reconstruction is force-unwrapped. Malformed schemes
+and ports are rejected before populating URLComponents. The focused corrected run passed all
+22 tests in the credential/settings/Keychain suites, including IPv6 and HTTP/80 equivalence.
+
+Claude's second change review settled every earlier finding and the IPv6 correction. Its only new
+Minor finding was stale proof wording while the affected gate was still running. That gate has
+since finished green on the corrected code (3,181 tests, four existing known issues), and the
+Status and Implementation proof now report that final run. Every finding is resolved after
+triage; no Critical or Important finding is open, no Minor finding is deferred, and no reviewer
+failed. All new cases use synthetic inputs, and raw review artifacts remain outside the repository.
