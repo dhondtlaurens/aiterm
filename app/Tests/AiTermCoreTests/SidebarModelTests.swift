@@ -106,6 +106,50 @@ import Synchronization
         #expect(SidebarModel.aggregate(tabs: [second, first]) == .background)
     }
 
+    /// A review a task of your own runs in a tab of its own (the psg script's `psg-review-…` key) is a helper, as on a
+    /// driven task: whatever state the reviewer's tab reports, the row follows its main tab, so a turn that ended on the
+    /// review's shell is in the background, and the card lists that shell and one "Background task" with the reviewer's
+    /// mark. The helper is not one of the row's avatars.
+    @Test func anOwnTasksReviewTabIsBackgroundWorkNotTheTaskWorking() {
+        let task = TaskItem.make(project: UUID())
+        var main = SessionInfo.make("main", tabIndex: 0, task: task.id, state: .idle)
+        main.work = [WorkItem(kind: .shell, text: "node adversarial-review.mjs change", holdsTurn: true)]
+        let review = SessionInfo.make("review", tabIndex: 1, task: task.id, agent: .agy, state: .working, tabKey: "psg-review-1")
+        let row = ownRow(task, [main, review])
+        #expect(!task.isUnderOperator)
+        #expect(row.status == .background && row.mark == .status(.background) && !row.needsYou)
+        #expect(row.background == [BackgroundJob(kind: .shell, text: "node adversarial-review.mjs change", agent: .claude),
+                                   BackgroundJob(kind: .agent, text: "Background task", agent: .agy)])
+        #expect(row.avatars.marks == [.claude] && row.avatars.overflow == 0)
+
+        var finished = review
+        finished.state = .done
+        #expect(ownRow(task, [main, finished]).status == .background, "the shell still holds the turn once the review ends")
+
+        main.work = []
+        #expect(ownRow(task, [main, review]).status == .idle, "no work listed: the row is what its main tab shows")
+        main.state = .done
+        let done = ownRow(task, [main, review])
+        #expect(done.status == .done && done.background.map(\.label) == ["Background task"])
+    }
+
+    /// An Operator extra tab's `worker:` key never makes a helper: on a task of your own (one taken over), it is one of
+    /// the row's tabs, so it working is the row working, and its work is listed as itself.
+    @Test func anOwnTasksWorkerKeyedTabStillCountsAsTheTaskWorking() {
+        let task = TaskItem.make(project: UUID())
+        let main = SessionInfo.make("main", tabIndex: 0, task: task.id, state: .done)
+        var extra = SessionInfo.make("extra", tabIndex: 1, task: task.id, agent: .codex, state: .working,
+                                     tabKey: WorkerTab.daemonKey("check"))
+        extra.work = [WorkItem(kind: .subagent, text: "Inspect fixture", holdsTurn: true)]
+        let row = ownRow(task, [main, extra])
+        #expect(row.status == .working)
+        #expect(row.background == [BackgroundJob(kind: .subagent, text: "Inspect fixture", agent: .codex)])
+    }
+
+    private func ownRow(_ task: TaskItem, _ sessions: [SessionInfo]) -> TaskRow {
+        SidebarModel.taskRow(task, tabs: SidebarModel.Tabs(sessions), branchByCwd: [:], diffByTask: [:])
+    }
+
     /// The agent takes its turn up again by itself: nothing for Focus View or the Dock badge, and a collapsed
     /// header counts it with working.
     @Test func aRowInTheBackgroundIsNotWaitingOnYou() {
@@ -607,15 +651,16 @@ import Synchronization
         #expect(task == UsageTaskRow(agent: .shell, context: nil))
     }
 
-    /// An Operator task's helper, even the active tab, is not its row: the footer follows its worker. A task of
-    /// your own has no helpers, so its keyed tab is followed as any other.
-    @Test func testAnOperatorTasksHelperIsNotTheTaskRow() {
+    /// A helper, even the active tab, is never its task's row, on a driven task or one of your own: the footer follows
+    /// the task's own tab. An Operator extra tab (`worker:`) is one of the task's tabs, followed as any other.
+    @Test func testAHelperIsNotTheTaskRow() {
         let id = UUID()
         var helper = tab(id, .codex, 1, active: true); helper.tabKey = "review"
-        let sessions = [tab(id, .claude, 0), helper]
-        #expect(SidebarModel.usageTaskRow(taskId: id, agent: .claude, sessions: sessions, contexts: [.claude: 42],
-                                          underOperator: true).agent == .claude)
-        #expect(SidebarModel.usageTaskRow(taskId: id, agent: .claude, sessions: sessions, contexts: [.claude: 42]).agent == .codex)
+        #expect(SidebarModel.usageTaskRow(taskId: id, agent: .claude, sessions: [tab(id, .claude, 0), helper],
+                                          contexts: [.claude: 42]).agent == .claude)
+        helper.tabKey = WorkerTab.daemonKey("review")
+        #expect(SidebarModel.usageTaskRow(taskId: id, agent: .claude, sessions: [tab(id, .claude, 0), helper],
+                                          contexts: [.claude: 42]).agent == .codex)
     }
 
     /// A task whose window is closed has no tab to follow; it shows its own agent's last fill.

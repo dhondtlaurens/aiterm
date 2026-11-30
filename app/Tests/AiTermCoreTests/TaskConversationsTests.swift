@@ -31,6 +31,17 @@ import Testing
                                                  TaskConversation(agent: .codex, id: "thread-3")])
     }
 
+    /// A review a task runs in a keyed tab of its own (a helper, `TaskItem.isHelper`) is none of its conversations, on a
+    /// task of your own too: reopening never resumes the reviewer, and a reviewer that names no conversation (Codex with
+    /// its hooks off) does not hold back what the task's own tabs name.
+    @Test func aReviewTabIsNoneOfAnOwnTasksConversations() {
+        let own = task(window: "w1")
+        let tabs = [SessionInfo.make("a", task: own.id, conversation: "conv-1"),
+                    SessionInfo.make("r", tabIndex: 1, task: own.id, agent: .agy, conversation: "review-1", tabKey: "psg-review-1"),
+                    SessionInfo.make("c", tabIndex: 2, task: own.id, agent: .codex, tabKey: "psg-review-2")]
+        #expect(state(own).rememberingConversations(from: tabs).tasks[0].conversations == [TaskConversation(agent: .claude, id: "conv-1")])
+    }
+
     /// A reopened window's agents start one by one: while one has yet to name its conversation, what was
     /// remembered stays, so a quit or a late hook cannot cost the others their place.
     @Test func aWindowWithAnAgentYetToNameItsConversationLeavesWhatWasRemembered() {

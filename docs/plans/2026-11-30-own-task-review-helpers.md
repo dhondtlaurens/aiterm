@@ -16,8 +16,8 @@ task.
 worker key (`WorkerTab.key(fromDaemonKey:) == nil`) is a helper on any task. A `worker:` tab stays a
 worker tab, and an unkeyed tab stays an own tab. Every existing reader then treats an own task's
 review tab the way it treats a driven task's. That means `taskRow` (status, avatars, branch),
-`displayJobs` ("Background task" with the helper's avatar), `usageTaskRow`, `SessionContexts.row`,
-`rememberingConversations` and `tabToBring`. No reader needs its own change apart from the signature.
+`displayJobs` ("Background task" with the helper's avatar), `usageTaskRow`, `SessionContexts.row` and
+`rememberingConversations`. No reader needs its own change apart from the signature.
 
 Decided while planning:
 
@@ -40,7 +40,7 @@ that intent on its own, so no call site depended on the rule:
 | `usageTaskRow` (`SidebarModel.swift:616-619`) | Tested both ways (`testAnOperatorTasksHelperIsNotTheTaskRow`), but only mirroring the predicate | Footer follows the main tab, not a review tab you happen to focus |
 | `SessionContexts.row` (`SessionContexts.swift:56-60`) | No | A reviewer's context no longer overwrites the task's footer fill |
 | `rememberingConversations` (`AppState+Conversations.swift:15-22`) | No; today it's a latent bug on own tasks | A reopened task no longer resumes a reviewer's conversation, and a reviewer tab that names none (Codex with hooks off) no longer blocks remembering |
-| `tabToBring` (`WorkerTabs.swift:135`) | No | A focused review tab is not what a row click brings back |
+| `tabToBring` (`WorkerTabs.swift:135`) | Yes in effect: only `AppController.choose(task:)` reads it, for driven tasks | Unchanged: an own task's row click raises its window as it stands, a review tab you selected included |
 | `OperatorDigest`, `SignalWorkerIO.hasLiveWork` / `recoverLaunches` | Yes, but they only ever see Operator tasks (`driven`, `SignalClaim`, `signalTask` guards) | Unchanged in effect |
 
 Out of scope:
@@ -69,12 +69,13 @@ resolver also places by pin and by directory, so the manual check observes it ra
   `underOperator`. The `displayJobs` and `usageTaskRow` doc comments are reworded.
 - **Modify** `app/Sources/AiTerm/SidebarProjection.swift`: the `usageTaskRow` call stops passing
   `underOperator:`. `operatorTasks` is removed if nothing else reads it.
-- **Modify** `app/Sources/AiTermCore/Sidebar/SessionContexts.swift` and
-  `app/Sources/AiTermCore/Daemon/AppState+Conversations.swift`: comments only, if they say
+- `app/Sources/AiTermCore/Sidebar/SessionContexts.swift` and
+  `app/Sources/AiTermCore/Daemon/AppState+Conversations.swift`: unchanged. Their comments never said
   "Operator".
-- **Modify** `docs/architecture.md` (line ~86) and `docs/operators.md` (line ~386): a keyed tab
-  without `worker:` is a helper on any task. operators.md keeps its Operator wording but no longer
-  implies Operator-only.
+- **Modify** `docs/architecture.md` (line ~86), `docs/operators.md` (line ~386) and the `tab.create` row
+  of `docs/daemon-protocol.md`: a keyed tab without `worker:` is a helper on any task. operators.md
+  keeps its Operator wording but no longer implies Operator-only.
+- **Modify** `app/Tests/AiTermCoreTests/TaskConversationsTests.swift`: Proof case 6.
 - **Modify** `app/Tests/AiTermCoreTests/SidebarModelTests.swift`: new own-task row tests (below).
   `testAnOperatorTasksHelperIsNotTheTaskRow` becomes "a helper is never the task row", for both
   kinds of task.
@@ -133,11 +134,11 @@ Manual check, on a dev build in a task of your own, from its Claude Code tab:
 
 ## To-dos
 
-- [ ] Write the failing tests: the own-task row cases 1–4 and 6, the predicate cases in
+- [x] Write the failing tests: the own-task row cases 1–4 and 6, the predicate cases in
       `WorkerTabsTests`, the reworked footer test and the Take Over assertion.
-- [ ] Drop the Operator condition and the `underOperator` parameter from `isHelper` and
+- [x] Drop the Operator condition and the `underOperator` parameter from `isHelper` and
       `usageTaskRow`, update the caller, and get the tests green.
-- [ ] Reword the comments and `docs/architecture.md` / `docs/operators.md`.
-- [ ] Add the own-task review work-card snapshot and look at it.
+- [x] Reword the comments and `docs/architecture.md` / `docs/operators.md`.
+- [x] Add the own-task review work-card snapshot and look at it.
 - [ ] Gate green. Run the manual check on a dev build and write down the `sessions.list` readings
       per reviewer.
