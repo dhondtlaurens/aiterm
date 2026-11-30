@@ -86,14 +86,15 @@ extension OperatorPorts {
     /// Ports that reach nothing real: a fresh temporary home for the agents' conversations,
     /// recorded notifications and hermetic git.
     @MainActor static func scratch(notifications: RecordingNotifications = RecordingNotifications(),
-                                   git: any GitRunning = GitRunner.hermetic()) -> OperatorPorts {
+                                   git: any GitRunning = GitRunner.hermetic(), versionReader: AgentVersions? = nil) -> OperatorPorts {
         let home = ScratchFolder.path("aiterm-operators-")
         var ports = OperatorPorts(home: home, git: git, notifications: notifications)
         // The installed workers in the scratch workspace.
         ports.installedAgents = { [.claude, .codex] }
-        // The versions the recording daemon's delivery check vouches for, never this Mac's `--version`.
+        // The delivery check and Operator launch read these versions, never this Mac's `--version`.
         ports.installedVersions = { agents in [AgentKind: String](uniqueKeysWithValues: agents.compactMap { agent in
             ([.claude: "2.1.301", .codex: "0.160.0"] as [AgentKind: String])[agent].map { (agent, $0) } }) }
+        if let versionReader { ports.useVersionReader(versionReader) }
         // Settings › Operator's profile, never this Mac's, and preferences of the test's own.
         ports.profile = { OperatorServiceFixtures.profile() }
         let defaults = ScratchDefaults.make()

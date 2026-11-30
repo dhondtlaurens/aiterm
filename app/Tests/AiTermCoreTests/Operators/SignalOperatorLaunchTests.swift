@@ -16,7 +16,7 @@ import Testing
             #expect(first.token == same.token)
             #expect(first.folder.lastPathComponent == "operator")
             let gateBytes = try Data(contentsOf: first.folder.appendingPathComponent("gate.json"))
-            let expectedGate = #"{"env":{"BASH_MAX_OUTPUT_LENGTH":"16000"},"hooks":{"PreToolUse":[{"hooks":[{"headers":{"Authorization":"Bearer \#(first.token)","X-AiTerm-Hook":"1"},"timeout":240,"type":"http","url":"http://127.0.0.1:\#(AiTermPaths.hookPort)/operator/gate"}],"matcher":"Bash"}]},"idleCompaction":false}"#
+            let expectedGate = #"{"env":{"BASH_MAX_OUTPUT_LENGTH":"16000"},"hooks":{"PreToolUse":[{"hooks":[{"headers":{"Authorization":"Bearer \#(first.token)","X-AiTerm-Hook":"1"},"onFailure":"block","timeout":240,"type":"http","url":"http://127.0.0.1:\#(AiTermPaths.hookPort)/operator/gate"}],"matcher":"Bash"}]},"idleCompaction":false}"#
             #expect(gateBytes == Data(expectedGate.utf8))
             let gate = try JSONDecoder().decode(JSONValue.self, from: gateBytes)
             #expect(gate["idleCompaction"] == false)
@@ -50,6 +50,10 @@ import Testing
             try FileManager.default.removeItem(at: file)
             _ = try OperatorLaunch.prepare(session: session, profile: profile, home: home, resuming: "c0nv")
             #expect(!FileManager.default.fileExists(atPath: file.path))
+            let gate = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: fresh.folder.appendingPathComponent(OperatorLaunch.gateFile)))
+            let matchers = try #require(gate["hooks"]?["PreToolUse"]?.arrayValue)
+            let hooks = try #require(matchers.first?["hooks"]?.arrayValue)
+            #expect(hooks.first?["onFailure"] == "block")
         }
     }
 

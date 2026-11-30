@@ -4,7 +4,7 @@ import Foundation
 @testable import AiTermCore
 
 /// The version each agent CLI installed here reports, read from its `--version` in the login shell once,
-/// and again only when its executable changes.
+/// and again when its executable changes or a launch explicitly retries an unavailable result.
 @Suite struct AgentVersionsTests {
     @Test func eachVersionLineReadsAsItsNumber() {
         let output = "banner from .zshrc\nclaude\t2.1.301 (Claude Code)\ncodex\tcodex-cli 0.160.0\npi\t\n"
@@ -29,6 +29,22 @@ import Foundation
         let failing = Counter()
         let broken = AgentVersions(executables: { ["codex": codex.path] }, shell: { _ in failing.add(); return nil })
         #expect(broken.current([.codex]).isEmpty && broken.current([.codex]).isEmpty && failing.count == 1, "a failed shell isn't asked again")
+    }
+
+    @Test func aLaunchCanRetryAnUnavailableVersionWithoutChangingNormalCaching() throws {
+        let folder = try ScratchFolder.make("aiterm-versions-")
+        let claude = folder.appendingPathComponent("claude")
+        try Data("unchanged".utf8).write(to: claude)
+        let asked = Counter()
+        let versions = AgentVersions(executables: { ["claude": claude.path] }, shell: { _ in
+            asked.add()
+            return asked.count == 1 ? nil : "claude\t2.1.295 (Claude Code)\n"
+        })
+        #expect(versions.current([.claude]).isEmpty)
+        #expect(versions.current([.claude]).isEmpty && asked.count == 1)
+        #expect(versions.current([.claude], retryUnavailable: true) == [.claude: "2.1.295"])
+        #expect(versions.current([.claude], retryUnavailable: true) == [.claude: "2.1.295"] && asked.count == 2)
+        #expect(versions.current([.claude]) == [.claude: "2.1.295"] && asked.count == 2)
     }
 
     private final class Counter: @unchecked Sendable {

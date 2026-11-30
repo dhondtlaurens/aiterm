@@ -30,7 +30,7 @@ final class OperatorSettingsModel {
     /// What `/` lists in Instructions.
     let completions = PromptCompletions()
     @ObservationIgnored private var agentDefaults: [AgentKind: ModelPreference] = [:]
-    /// The profile as loaded, so Save writes only a change.
+    /// The profile as loaded, so ordinary Save writes only a change.
     @ObservationIgnored private var original: OperatorProfile?
     @ObservationIgnored private let read: @Sendable () -> Loaded
     @ObservationIgnored private let write: @MainActor (OperatorProfile) -> Void
@@ -86,10 +86,10 @@ final class OperatorSettingsModel {
         isLoaded = true
     }
 
-    /// The sheet's Save: writes the profile when it changed, and nothing otherwise, so a profile never
-    /// saved keeps following Claude's default in Settings › Agents. An empty model is never written:
-    /// the one loaded stands in for it.
-    func save() {
+    /// Save writes a change, or confirms the visible Operator tab's unchanged Oracle-off choice.
+    /// Other unchanged profiles keep following Claude's default in Settings › Agents. An empty
+    /// model is never written: the one loaded stands in for it.
+    func save(confirmOracleOff: Bool = false) {
         guard let original else { return }
         var saving = profile
         if saving.model.isEmpty { saving.model = original.model; saving.reasoning = original.reasoning }
@@ -97,7 +97,7 @@ final class OperatorSettingsModel {
             saving.oracle = OracleSetting(isOn: saving.oracle.isOn, agent: original.oracle.agent,
                                           model: original.oracle.model, reasoning: original.oracle.reasoning)
         }
-        guard saving != original else { return }
+        guard saving != original || (confirmOracleOff && !saving.oracle.isOn) else { return }
         write(saving)
         self.original = saving
     }
