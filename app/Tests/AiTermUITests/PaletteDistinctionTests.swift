@@ -51,6 +51,8 @@ struct PaletteDistinctionTests {
         ("faint", Palette.faint),
         ("markPaper", Palette.markPaper),
         ("markInk", Palette.markInk),
+        ("itermPrompt", Palette.itermPrompt),
+        ("itermCursor", Palette.itermCursor),
         ("selected", Palette.selected),
         ("selectedEdge", Palette.selectedEdge),
         ("selectedSolid", Palette.selectedSolid),

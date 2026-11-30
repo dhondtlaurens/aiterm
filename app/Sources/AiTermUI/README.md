@@ -24,7 +24,7 @@ Before adding a control, use the first suitable option:
 Every colour comes from `Palette`. Views never write literal colours or derive a token using
 `.opacity(...)`: name the derived colour in `Palette`, even for one caller. `Brand.wash` is the one
 shared vendor derivation. Use `onAccent`/the surface's ink for accent content, `markPaper`/`markInk`
-for vendor artwork, and `Icon` for marks. GitHub is white on dark ground and tinted `markInk` on
+for vendor artwork (`itermPrompt`/`itermCursor` for the shell mark's iTerm2 prompt), and `Icon` for marks. GitHub is white on dark ground and tinted `markInk` on
 its `markPaper` integration disc. Vendor colours identify vendors, not general status or controls. The sidebar's badge line inks its
 marks with its words (`Badge(markInk: .label)`), so a row's colour is its status, unless Settings ›
 Interface › Sidebar badges turns Brand colours on (`BadgeDetails.markInk`); avatars, the provider

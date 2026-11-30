@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreText
 import AiTermCore
 import AiTermUI
 
@@ -6,13 +7,6 @@ import AiTermUI
 struct VendorMark: View {
     let agent: SessionAgent
     let size: CGFloat
-    /// The gap between the shell glyph's chevron and its underscore — unlike every other
-    /// measurement in this glyph, not a fraction of `size`: at any size this small a proportional
-    /// gap either touches or floats free, so it stays a fixed 1 pt.
-    private static let promptGap: CGFloat = 1
-    /// The underscore's own stroke weight — fixed for the same reason as `promptGap`: a fraction of
-    /// `size` would vanish to sub-pixel at the smallest mark this glyph is drawn at.
-    private static let underscoreWeight: CGFloat = 1.5
     var body: some View {
         ZStack {
             switch agent {
@@ -31,11 +25,8 @@ struct VendorMark: View {
                 Icon(.antigravity, size: size * LogoFit.agy.scale)
             case .shell:
                 Circle().fill(Palette.markInk)
-                // The `>_` prompt glyph from the canvas: a bold chevron and a short underscore.
-                HStack(alignment: .bottom, spacing: Self.promptGap) {
-                    Image(systemName: "chevron.right").font(.system(size: size * 0.36, weight: .bold)).foregroundStyle(Palette.markPaper)
-                    Rectangle().fill(Palette.markPaper).frame(width: size * 0.2, height: Self.underscoreWeight).padding(.bottom, size * 0.08)
-                }
+                ShellPrompt().frame(width: size * LogoFit.iterm.scale, height: size * LogoFit.iterm.scale)
+                    .offset(x: size * LogoFit.iterm.dx, y: size * LogoFit.iterm.dy)
             }
         }.frame(width: size, height: size)
     }
@@ -64,4 +55,57 @@ struct LogoFit {
     static let agy = LogoFit(scale: 0.84)
     /// The chevrons climb to the top right.
     static let jira = LogoFit(scale: 0.55, dx: -0.04, dy: 0.04)
+    /// iTerm2's `$▌`: the box is the glyphs' height. About 18 % ink, at the family's target; the
+    /// solid cursor pulls the mass 0.015 right, so the pair sits that much left (measured on
+    /// `marks.png`, 30 Nov 2026).
+    static let iterm = LogoFit(scale: 0.57, dx: -0.015)
+}
+
+/// iTerm2's prompt as its icon draws it: Menlo Bold's `$` in `Palette.itermPrompt` and a block
+/// cursor in `Palette.itermCursor`, both as tall as the box, the pair centred in it. Measured on
+/// iTerm2's 512 px icon: the `$` 180 px tall, the cursor 33 px wide and 36 px to its right.
+struct ShellPrompt: View {
+    /// The cursor's width and its gap from the `$`, as fractions of the glyphs' height.
+    private static let cursorWidth: CGFloat = 0.18
+    private static let cursorGap: CGFloat = 0.2
+
+    /// Menlo Bold's `$` outline, in the font's own units, y up from the baseline. Menlo ships with
+    /// macOS; should it ever not, the bold user fixed-pitch face stands in. The outline is scaled to
+    /// its box, so the size it is read at only sets its precision.
+    private static let dollarOutline: CGPath? = {
+        let outlineSize: CGFloat = 1000
+        var font = CTFontCreateWithName("Menlo-Bold" as CFString, outlineSize, nil)
+        if CTFontCopyPostScriptName(font) as String != "Menlo-Bold",
+           let fixed = CTFontCreateUIFontForLanguage(.userFixedPitch, outlineSize, nil) {
+            font = CTFontCreateCopyWithSymbolicTraits(fixed, outlineSize, nil, .traitBold, .traitBold) ?? fixed
+        }
+        var character: UniChar = 0x24
+        var glyph: CGGlyph = 0
+        guard CTFontGetGlyphsForCharacters(font, &character, &glyph, 1) else { return nil }
+        return CTFontCreatePathForGlyph(font, glyph, nil)
+    }()
+
+    /// The `$`, its ink as tall as `rect`, and the cursor beside it; the pair centred in `rect`.
+    static func layout(in rect: CGRect) -> (dollar: Path, cursor: CGRect)? {
+        guard let outline = dollarOutline else { return nil }
+        let ink = outline.boundingBoxOfPath
+        guard ink.height > 0 else { return nil }
+        let height = rect.height, scale = height / ink.height
+        let dollarWidth = ink.width * scale
+        let left = rect.midX - (dollarWidth + (cursorGap + cursorWidth) * height) / 2
+        // Font units are y up: flip, and put the ink's top-left at the pair's top-left.
+        let place = CGAffineTransform(a: scale, b: 0, c: 0, d: -scale,
+                                      tx: left - ink.minX * scale, ty: rect.minY + ink.maxY * scale)
+        let cursor = CGRect(x: left + dollarWidth + cursorGap * height, y: rect.minY, width: cursorWidth * height, height: height)
+        return (Path(outline).applying(place), cursor)
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            guard let layout = Self.layout(in: CGRect(origin: .zero, size: size)) else { return }
+            context.fill(layout.dollar, with: .color(Palette.itermPrompt))
+            context.fill(Path(layout.cursor), with: .color(Palette.itermCursor))
+        }
+        .accessibilityHidden(true)
+    }
 }
