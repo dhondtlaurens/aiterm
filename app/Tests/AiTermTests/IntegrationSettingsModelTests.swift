@@ -9,6 +9,20 @@ import AiTermCore
 /// connection is tested. Keychain writes go to a `MemorySecretStore`; the testers are stand-ins.
 @MainActor
 @Suite(.serialized) struct IntegrationSettingsModelTests {
+    @Test func changingAnOriginRequiresCredentialEntryBeforeSave() {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        JiraSettings.save(Self.jira, store: store, defaults: defaults)
+        GitLabSettings.save(Self.gitLab, store: store, defaults: defaults)
+        let m = model(jira: Self.jira, gitLab: Self.gitLab, store: store, defaults: defaults, retestDelay: .seconds(60))
+        m.jira.fields.site = "https://jira-b.invalid"
+        m.gitLab.fields.host = "https://gitlab-b.invalid"
+        #expect(m.jira.fields.token.isEmpty)
+        #expect(m.gitLab.fields.token.isEmpty)
+        #expect(m.save() != nil)
+        #expect(JiraSettings.load(store: store, defaults: defaults) == Self.jira)
+        #expect(GitLabSettings.load(store: store, defaults: defaults) == Self.gitLab)
+    }
+
     @Test func savingUnchangedCredentialsWritesNoSecrets() {
         let store = CountingSecretStore(wrapping: MemorySecretStore(), allowing: 0)
         let settings = model(jira: Self.jira, gitLab: Self.gitLab, gitHub: Self.gitHub, store: store)
@@ -53,6 +67,338 @@ import AiTermCore
         await eventually(describing: "the test's answer") { m.gitHub.test?.failed == true }
 
         #expect(record.gitHubFailed, "the failed test of the saved token is remembered")
+    }
+
+
+    private static let approvedJira = JiraConfig(siteURL: URL(string: "https://jira-a.invalid")!,
+                                                 email: "person@example.invalid", token: "synthetic-jira-a")
+    private static let approvedGitLab = GitLabConfig(hostURL: URL(string: "https://gitlab-a.invalid")!, token: "synthetic-gitlab-a")
+
+    private func httpModel(store: SecretStore, defaults: UserDefaults,
+                           waitToRetest: @escaping @Sendable (Duration) async throws -> Void = { _ in },
+                           beforeTest: @escaping @Sendable () async -> Void = {},
+                           afterResponse: @escaping @Sendable (String) async -> Void = { _ in }) -> (IntegrationSettingsModel, StubSession) {
+        let stub = StubSession { request in
+            request.url?.path == "/api/v4/user"
+                ? (200, Data(#"{"username":"synthetic-person"}"#.utf8))
+                : (200, Data(#"{"displayName":"Synthetic Person"}"#.utf8))
+        }
+        let session = stub.session
+        let prepared = IntegrationSettingsState.load(store: store, defaults: defaults)
+        let m = IntegrationSettingsModel(jira: prepared.jira.config, gitLab: prepared.gitLab.config,
+            store: store, defaults: defaults, prepared: prepared, retestDelay: .zero,
+            waitToRetest: waitToRetest, beforeTest: beforeTest,
+            testJira: {
+                let name = try await JiraClient(config: $0, session: session).testConnection()
+                await afterResponse("jira")
+                return name
+            },
+            testGitLab: {
+                let name = try await GitLabClient.testConnection(config: $0, session: session)
+                await afterResponse("gitlab")
+                return name
+            },
+            testGitHub: { _ in "synthetic-github" })
+        return (m, stub)
+    }
+
+    private func saveApprovedConnections(store: SecretStore, defaults: UserDefaults) {
+        #expect(JiraSettings.save(Self.approvedJira, store: store, defaults: defaults))
+        #expect(GitLabSettings.save(Self.approvedGitLab, store: store, defaults: defaults))
+    }
+
+    @Test(arguments: ["host", "scheme", "port", "invalid"])
+    func originEditsSendNoSavedCredentialAndCancelKeepsAWorking(change: String) async {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: store, defaults: defaults)
+        let jiraRecord = store.get("jira.token"), gitLabRecord = store.get("gitlab.token")
+        let (m, stub) = httpModel(store: store, defaults: defaults)
+        m.testConfigured()
+        await m.jira.settled(); await m.gitLab.settled()
+        #expect(stub.requests.count == 2)
+        let jiraDestination: String, gitLabDestination: String
+        switch change {
+        case "scheme": jiraDestination = "http://jira-a.invalid"; gitLabDestination = "http://gitlab-a.invalid"
+        case "port": jiraDestination = "https://jira-a.invalid:8443"; gitLabDestination = "https://gitlab-a.invalid:8443"
+        case "invalid": jiraDestination = "/relative"; gitLabDestination = "/relative"
+        default: jiraDestination = "https://jira-b.invalid"; gitLabDestination = "https://gitlab-b.invalid"
+        }
+        m.jira.fields.site = jiraDestination
+        m.gitLab.fields.host = gitLabDestination
+        #expect(m.jira.fields.token.isEmpty && m.gitLab.fields.token.isEmpty)
+        m.testConfigured()
+        m.jira.runTest(); m.gitLab.runTest()
+        await m.jira.settled(); await m.gitLab.settled()
+        #expect(stub.requests.count == 2, "all attempted test work settled without another request")
+        #expect(m.save() != nil)
+        #expect(store.get("jira.token") == jiraRecord && store.get("gitlab.token") == gitLabRecord)
+        // Closing without Save leaves both original connections usable.
+        let (reopened, original) = httpModel(store: store, defaults: defaults)
+        reopened.testConfigured()
+        await reopened.jira.settled(); await reopened.gitLab.settled()
+        #expect(original.requests.count == 2)
+        let jiraRequest = original.requests.first { $0.url?.host == "jira-a.invalid" }
+        let gitLabRequest = original.requests.first { $0.url?.host == "gitlab-a.invalid" }
+        let authorization = "Basic " + Data("person@example.invalid:synthetic-jira-a".utf8).base64EncodedString()
+        #expect(jiraRequest?.value(forHTTPHeaderField: "Authorization") == authorization)
+        #expect(gitLabRequest?.value(forHTTPHeaderField: "PRIVATE-TOKEN") == "synthetic-gitlab-a")
+    }
+
+    @Test func credentialsEnteredForBPermitAutomaticTestingAndSavingOnlyThoseCredentials() async {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: store, defaults: defaults)
+        let (m, stub) = httpModel(store: store, defaults: defaults)
+        m.jira.fields.site = "https://jira-b.invalid"
+        m.gitLab.fields.host = "https://gitlab-b.invalid"
+        m.jira.fields.token = "synthetic-jira-b"
+        m.gitLab.fields.token = "synthetic-gitlab-b"
+        await m.jira.settled(); await m.gitLab.settled()
+        #expect(stub.requests.count == 2)
+        let jiraRequest = stub.requests.first { $0.url?.host == "jira-b.invalid" }
+        let gitLabRequest = stub.requests.first { $0.url?.host == "gitlab-b.invalid" }
+        let authorization = "Basic " + Data("person@example.invalid:synthetic-jira-b".utf8).base64EncodedString()
+        #expect(jiraRequest?.value(forHTTPHeaderField: "Authorization") == authorization)
+        #expect(gitLabRequest?.value(forHTTPHeaderField: "PRIVATE-TOKEN") == "synthetic-gitlab-b")
+        #expect(m.save() == nil)
+        #expect(JiraSettings.load(store: store, defaults: defaults)?.token == "synthetic-jira-b")
+        #expect(GitLabSettings.load(store: store, defaults: defaults)?.token == "synthetic-gitlab-b")
+        let (reopened, saved) = httpModel(store: store, defaults: defaults)
+        reopened.testConfigured()
+        await reopened.jira.settled(); await reopened.gitLab.settled()
+        #expect(saved.requests.first { $0.url?.host == "jira-b.invalid" }?.value(forHTTPHeaderField: "Authorization") == authorization)
+        #expect(saved.requests.first { $0.url?.host == "gitlab-b.invalid" }?.value(forHTTPHeaderField: "PRIVATE-TOKEN") == "synthetic-gitlab-b")
+    }
+
+    @Test func preferencesChangedAfterOpeningCannotRetargetTheCachedConfiguration() async {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: store, defaults: defaults)
+        let (opened, stub) = httpModel(store: store, defaults: defaults)
+        defaults.set("https://jira-b.invalid", forKey: "jira.site")
+        defaults.set("https://gitlab-b.invalid", forKey: "gitlab.host")
+        opened.testConfigured()
+        await opened.jira.settled(); await opened.gitLab.settled()
+        #expect(stub.requests.count == 2)
+        #expect(stub.requests.allSatisfy { ["jira-a.invalid", "gitlab-a.invalid"].contains($0.url?.host ?? "") })
+        #expect(opened.save() == nil)
+        #expect(JiraSettings.load(store: store, defaults: defaults) == nil)
+        #expect(GitLabSettings.load(store: store, defaults: defaults) == nil)
+        defaults.set(Self.approvedJira.siteURL.absoluteString, forKey: "jira.site")
+        defaults.set(Self.approvedGitLab.hostURL.absoluteString, forKey: "gitlab.host")
+        #expect(JiraSettings.load(store: store, defaults: defaults) == Self.approvedJira)
+        #expect(GitLabSettings.load(store: store, defaults: defaults) == Self.approvedGitLab)
+    }
+
+    @Test(arguments: ["legacy", "mismatched"])
+    func reenteringCredentialsReplacesAnUnusableRecordWithApprovedCredentials(state: String) async {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: store, defaults: defaults)
+        if state == "legacy" {
+            store.set("jira.token", "synthetic-legacy-jira")
+            store.set("gitlab.token", "synthetic-legacy-gitlab")
+        } else {
+            defaults.set("https://jira-b.invalid", forKey: "jira.site")
+            defaults.set("https://gitlab-b.invalid", forKey: "gitlab.host")
+        }
+        let (m, stub) = httpModel(store: store, defaults: defaults)
+        m.jira.fields.token = "synthetic-reentered-jira"
+        m.gitLab.fields.token = "synthetic-reentered-gitlab"
+        await m.jira.settled(); await m.gitLab.settled()
+        let authorization = "Basic " + Data("person@example.invalid:synthetic-reentered-jira".utf8).base64EncodedString()
+        #expect(stub.requests.count == 2)
+        #expect(stub.requests.first { $0.url?.path != "/api/v4/user" }?.value(forHTTPHeaderField: "Authorization") == authorization)
+        #expect(stub.requests.first { $0.url?.path == "/api/v4/user" }?.value(forHTTPHeaderField: "PRIVATE-TOKEN") == "synthetic-reentered-gitlab")
+        #expect(m.save() == nil)
+        #expect(JiraSettings.load(store: store, defaults: defaults)?.token == "synthetic-reentered-jira")
+        #expect(GitLabSettings.load(store: store, defaults: defaults)?.token == "synthetic-reentered-gitlab")
+    }
+
+    @Test func sameOriginEditsKeepCredentialsButUnsavedTokensCannotFollowAnotherOrigin() {
+        var jira = JiraFields(Self.approvedJira), gitLab = GitLabFields(Self.approvedGitLab)
+        jira.site = "https://JIRA-A.invalid.:443/path"
+        gitLab.host = "https://GITLAB-A.invalid.:443/path"
+        #expect(jira.token == Self.approvedJira.token && gitLab.token == Self.approvedGitLab.token)
+        jira.site = "https://jira-b.invalid"
+        gitLab.host = "https://gitlab-b.invalid"
+        #expect(jira.token.isEmpty && gitLab.token.isEmpty)
+        jira.site = Self.approvedJira.siteURL.absoluteString
+        gitLab.host = Self.approvedGitLab.hostURL.absoluteString
+        #expect(jira.token.isEmpty && gitLab.token.isEmpty, "returning to A does not repopulate credentials")
+        jira = JiraFields(nil); gitLab = GitLabFields(nil)
+        jira.token = "typed-before-origin"; gitLab.token = "typed-before-origin"
+        jira.site = "https://jira-a.invalid"; gitLab.host = "https://gitlab-a.invalid"
+        #expect(jira.token.isEmpty && gitLab.token.isEmpty)
+    }
+
+    @Test func aQueuedTestRechecksAuthorityBeforeStartingItsClient() async {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: store, defaults: defaults)
+        let started = TestLatch(), dispatch = TestLatch()
+        let (m, stub) = httpModel(store: store, defaults: defaults, beforeTest: {
+            started.signal(); await dispatch.wait()
+        })
+        let jira = m.jira.runTest(), gitLab = m.gitLab.runTest()
+        await started.wait()
+        m.jira.fields.site = "https://jira-b.invalid"
+        m.gitLab.fields.host = "https://gitlab-b.invalid"
+        dispatch.signal()
+        await jira?.value; await gitLab?.value
+        await m.jira.settled(); await m.gitLab.settled()
+        #expect(stub.requests.isEmpty)
+        #expect(m.jira.test == nil && m.gitLab.test == nil)
+    }
+
+    @Test func anOriginEditCancelsAPendingDebounceBeforeAnyRequest() async {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: store, defaults: defaults)
+        let waiting = TestLatch(), release = TestLatch()
+        let (m, stub) = httpModel(store: store, defaults: defaults, waitToRetest: { _ in
+            waiting.signal(); await release.wait()
+        })
+        m.jira.fields.token = "another-synthetic-jira-a"
+        m.gitLab.fields.token = "another-synthetic-gitlab-a"
+        await waiting.wait()
+        m.jira.fields.site = "https://jira-b.invalid"
+        m.gitLab.fields.host = "https://gitlab-b.invalid"
+        release.signal()
+        await m.jira.settled(); await m.gitLab.settled()
+        #expect(stub.requests.isEmpty)
+    }
+
+    @Test func responsesAlreadySentToACannotAuthorizeEditedFields() async {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: store, defaults: defaults)
+        let jiraReady = TestLatch(), gitLabReady = TestLatch(), release = TestLatch()
+        let (m, stub) = httpModel(store: store, defaults: defaults, afterResponse: { service in
+            if service == "jira" { jiraReady.signal() } else { gitLabReady.signal() }
+            await release.wait()
+        })
+        let jira = m.jira.runTest(), gitLab = m.gitLab.runTest()
+        await jiraReady.wait(); await gitLabReady.wait()
+        m.jira.fields.site = "https://jira-b.invalid"
+        m.gitLab.fields.host = "https://gitlab-b.invalid"
+        release.signal()
+        await jira?.value; await gitLab?.value
+        await m.jira.settled(); await m.gitLab.settled()
+        #expect(stub.requests.count == 2)
+        #expect(m.jira.test == nil && m.gitLab.test == nil)
+        #expect(m.save() != nil)
+    }
+
+    @Test(arguments: ["legacy", "malformed", "mismatched"])
+    func unusableSavedSetupsKeepMetadataAndRemovalWithoutSending(state: String) async {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: store, defaults: defaults)
+        if state == "mismatched" {
+            defaults.set("https://jira-b.invalid", forKey: "jira.site")
+            defaults.set("https://gitlab-b.invalid", forKey: "gitlab.host")
+        } else {
+            store.set("jira.token", state == "legacy" ? "synthetic-legacy-jira" : "{}")
+            store.set("gitlab.token", state == "legacy" ? "synthetic-legacy-gitlab" : "{}")
+        }
+        let jiraRecord = store.get("jira.token"), gitLabRecord = store.get("gitlab.token")
+        let (m, stub) = httpModel(store: store, defaults: defaults)
+        #expect(m.jira.fields.site == defaults.string(forKey: "jira.site"))
+        #expect(m.jira.fields.email == "person@example.invalid")
+        #expect(m.gitLab.fields.host == defaults.string(forKey: "gitlab.host"))
+        #expect(m.jira.fields.token.isEmpty && m.gitLab.fields.token.isEmpty)
+        #expect(m.jira.canDisconnect && m.gitLab.canDisconnect)
+        if state == "mismatched" {
+            #expect(m.jira.status.text.contains("https://jira-a.invalid"))
+            #expect(m.gitLab.status.text.contains("https://gitlab-a.invalid"))
+        }
+        m.testConfigured(); m.jira.runTest(); m.gitLab.runTest()
+        await m.jira.settled(); await m.gitLab.settled()
+        #expect(stub.requests.isEmpty)
+        m.gitHub.fields.token = "synthetic-github"
+        #expect(m.save() == nil, "untouched unusable cards do not block another card")
+        #expect(store.get("jira.token") == jiraRecord && store.get("gitlab.token") == gitLabRecord)
+        m.jira.disconnect(); m.gitLab.disconnect()
+        #expect(store.get("jira.token") == jiraRecord && store.get("gitlab.token") == gitLabRecord, "Cancel would keep the setup")
+        #expect(m.save() == nil)
+        #expect(store.get("jira.token") == nil && store.get("gitlab.token") == nil)
+        #expect(defaults.string(forKey: "jira.site") == nil && defaults.string(forKey: "gitlab.host") == nil)
+        #expect(m.jira.status == SettingsStatus(.idle, "Not set up"))
+        #expect(m.gitLab.status == SettingsStatus(.idle, "Not set up"))
+        await m.jira.settled(); await m.gitLab.settled()
+    }
+
+    @Test(arguments: ["legacy", "mismatched"])
+    func rollbackRestoresTheExactUntrustedRecordAndPreferences(state: String) async {
+        let memory = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: memory, defaults: defaults)
+        if state == "legacy" {
+            memory.set("jira.token", "  synthetic-legacy-jira\n")
+            memory.set("gitlab.token", "  synthetic-legacy-gitlab\n")
+        } else {
+            defaults.set("https://jira-b.invalid", forKey: "jira.site")
+            defaults.set("https://gitlab-b.invalid", forKey: "gitlab.host")
+        }
+        let jiraRecord = memory.get("jira.token"), gitLabRecord = memory.get("gitlab.token")
+        let jiraAddress = defaults.string(forKey: "jira.site"), gitLabAddress = defaults.string(forKey: "gitlab.host")
+        let store = RefusingKeySecretStore(wrapping: memory, refusing: "github.token")
+        let (m, _) = httpModel(store: store, defaults: defaults)
+        m.jira.fields.token = "synthetic-replacement-jira"
+        m.gitLab.fields.token = "synthetic-replacement-gitlab"
+        m.gitHub.fields.token = "synthetic-replacement-github"
+        #expect(m.save() != nil)
+        #expect(memory.get("jira.token") == jiraRecord && memory.get("gitlab.token") == gitLabRecord)
+        #expect(defaults.string(forKey: "jira.site") == jiraAddress && defaults.string(forKey: "gitlab.host") == gitLabAddress)
+        #expect(JiraSettings.load(store: memory, defaults: defaults) == nil)
+        #expect(GitLabSettings.load(store: memory, defaults: defaults) == nil)
+        await m.jira.settled(); await m.gitLab.settled()
+        if state == "mismatched" {
+            defaults.set(Self.approvedJira.siteURL.absoluteString, forKey: "jira.site")
+            defaults.set(Self.approvedGitLab.hostURL.absoluteString, forKey: "gitlab.host")
+            let (restored, stub) = httpModel(store: memory, defaults: defaults)
+            restored.testConfigured()
+            await restored.jira.settled(); await restored.gitLab.settled()
+            #expect(stub.requests.count == 2)
+            #expect(stub.requests.first { $0.url?.host == "gitlab-a.invalid" }?.value(forHTTPHeaderField: "PRIVATE-TOKEN") == Self.approvedGitLab.token)
+            let authorization = "Basic " + Data("person@example.invalid:synthetic-jira-a".utf8).base64EncodedString()
+            #expect(stub.requests.first { $0.url?.host == "jira-a.invalid" }?.value(forHTTPHeaderField: "Authorization") == authorization)
+        }
+    }
+
+    @Test(arguments: ["legacy", "mismatched"])
+    func refusedRemovalPreservesUnusableRecordsAndCanBeRetried(state: String) async {
+        let memory = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: memory, defaults: defaults)
+        if state == "legacy" {
+            memory.set("jira.token", "synthetic-legacy-jira")
+            memory.set("gitlab.token", "synthetic-legacy-gitlab")
+        } else {
+            defaults.set("https://jira-b.invalid", forKey: "jira.site")
+            defaults.set("https://gitlab-b.invalid", forKey: "gitlab.host")
+        }
+        let jiraRecord = memory.get("jira.token"), gitLabRecord = memory.get("gitlab.token")
+        let jiraAddress = defaults.string(forKey: "jira.site"), gitLabAddress = defaults.string(forKey: "gitlab.host")
+        let store = RefusingKeySecretStore(wrapping: memory, refusing: "gitlab.token")
+        let (m, stub) = httpModel(store: store, defaults: defaults)
+        m.jira.disconnect(); m.gitLab.disconnect()
+        #expect(m.save() == "Couldn’t remove the GitLab token from the Keychain")
+        #expect(memory.get("jira.token") == jiraRecord && memory.get("gitlab.token") == gitLabRecord)
+        #expect(defaults.string(forKey: "jira.site") == jiraAddress && defaults.string(forKey: "gitlab.host") == gitLabAddress)
+        await m.jira.settled(); await m.gitLab.settled()
+        #expect(stub.requests.isEmpty)
+        store.refused = nil
+        #expect(m.save() == nil)
+        #expect(memory.get("jira.token") == nil && memory.get("gitlab.token") == nil)
+        #expect(defaults.string(forKey: "jira.site") == nil && defaults.string(forKey: "gitlab.host") == nil)
+    }
+
+    @Test(arguments: ["jira.token", "gitlab.token"])
+    func anUnavailableSnapshotStopsEveryWriteEvenIfTheNextReadSucceeds(key: String) {
+        let memory = MemorySecretStore(), defaults = ScratchDefaults.make()
+        saveApprovedConnections(store: memory, defaults: defaults)
+        let store = OnceUnreadableSecretStore(wrapping: memory, key: key)
+        let m = model(jira: Self.approvedJira, gitLab: Self.approvedGitLab, store: store, defaults: defaults, retestDelay: .seconds(60))
+        m.jira.fields.token = "synthetic-replacement-jira"
+        m.gitLab.fields.token = "synthetic-replacement-gitlab"
+        #expect(m.save() != nil)
+        #expect(store.writes == 0)
+        #expect(JiraSettings.load(store: memory, defaults: defaults) == Self.approvedJira)
+        #expect(GitLabSettings.load(store: memory, defaults: defaults) == Self.approvedGitLab)
+        #expect(m.save() == nil)
     }
 
     static let site = URL(string: "https://example.atlassian.net")!
@@ -343,7 +689,7 @@ import AiTermCore
         m.gitLab.fields = GitLabFields(Self.gitLab)
         #expect(m.save() == "Couldn’t save the GitLab token to the Keychain")
         #expect(JiraSettings.load(store: memory, defaults: defaults) == Self.jira)
-        #expect(memory.get("jira.token") == Self.jira.token)
+        #expect(JiraSettings.load(store: memory, defaults: defaults)?.token == Self.jira.token)
         #expect(defaults.string(forKey: "jira.site") == Self.site.absoluteString)
     }
 
@@ -435,6 +781,22 @@ private actor Gate {
 private final class RefusingSecretStore: SecretStore {
     func get(_ key: String) -> String? { nil }
     func set(_ key: String, _ value: String?) -> Bool { false }
+}
+
+private final class OnceUnreadableSecretStore: SecretStore {
+    private let wrapped: SecretStore
+    private var unavailable: String?
+    private(set) var writes = 0
+    init(wrapping wrapped: SecretStore, key: String) { self.wrapped = wrapped; unavailable = key }
+    func get(_ key: String) -> String? { wrapped.get(key) }
+    func read(_ key: String) -> SecretRead {
+        if key == unavailable { unavailable = nil; return .unavailable }
+        return wrapped.read(key)
+    }
+    func set(_ key: String, _ value: String?) -> Bool {
+        writes += 1
+        return wrapped.set(key, value)
+    }
 }
 
 /// A store that refuses writes to one key and passes the rest to a real one.

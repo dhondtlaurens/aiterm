@@ -5,7 +5,7 @@ import AiTermCore
 /// A service's Settings fields as typed, and what they add up to.
 protocol ServiceFields: Equatable {
     associatedtype Config: Equatable & Sendable
-    /// The connection these fields describe, or `nil` while the URL has no host.
+    /// The connection these fields describe, or `nil` while the URL has no valid HTTP origin.
     var config: Config? { get }
     /// Enough to test: a URL with a host and every credential filled in.
     var isConfigured: Bool { get }
@@ -19,12 +19,19 @@ protocol ServiceFields: Equatable {
 /// What the URL field starts on, so the person types only the host.
 private let urlPrefix = "https://"
 
+private func fieldOrigin(_ address: String) -> CredentialOrigin? {
+    URL(string: address).flatMap(CredentialOrigin.init)
+}
+
 private func typed(_ values: [String]) -> Bool {
     values.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 struct JiraFields: ServiceFields {
-    var site: String, email: String, token: String
+    var site: String {
+        didSet { if fieldOrigin(site) != fieldOrigin(oldValue) { token = "" } }
+    }
+    var email: String, token: String
 
     init(_ config: JiraConfig?) {
         site = config?.siteURL.absoluteString ?? urlPrefix
@@ -32,21 +39,24 @@ struct JiraFields: ServiceFields {
         token = config?.token ?? ""
     }
 
-    var config: JiraConfig? { URL(string: site).flatMap { $0.host == nil ? nil : JiraConfig(siteURL: $0, email: email, token: token) } }
-    var isConfigured: Bool { config != nil && !email.isEmpty && !token.isEmpty }
+    var config: JiraConfig? { URL(string: site).flatMap { CredentialOrigin($0) == nil ? nil : JiraConfig(siteURL: $0, email: email, token: token) } }
+    var isConfigured: Bool { config != nil && typed([email]) && typed([token]) }
     var hasInput: Bool { typed([site == urlPrefix ? "" : site, email, token]) }
 }
 
 struct GitLabFields: ServiceFields {
-    var host: String, token: String
+    var host: String {
+        didSet { if fieldOrigin(host) != fieldOrigin(oldValue) { token = "" } }
+    }
+    var token: String
 
     init(_ config: GitLabConfig?) {
         host = config?.hostURL.absoluteString ?? urlPrefix
         token = config?.token ?? ""
     }
 
-    var config: GitLabConfig? { URL(string: host).flatMap { $0.host == nil ? nil : GitLabConfig(hostURL: $0, token: token) } }
-    var isConfigured: Bool { config != nil && !token.isEmpty }
+    var config: GitLabConfig? { URL(string: host).flatMap { CredentialOrigin($0) == nil ? nil : GitLabConfig(hostURL: $0, token: token) } }
+    var isConfigured: Bool { config != nil && typed([token]) }
     var hasInput: Bool { typed([host == urlPrefix ? "" : host, token]) }
 }
 
@@ -82,63 +92,106 @@ extension ConnectionTest {
 @MainActor
 @Observable
 final class ServiceConnection<Fields: ServiceFields> {
-    /// An edit clears the card's answer and, once typing pauses for `retestDelay`, tests again.
+    /// A real edit clears the answer and cancels older work before scheduling a retest.
     var fields: Fields {
         didSet { if fields != oldValue { edited() } }
     }
     private(set) var test: ConnectionTest?
-    /// Disconnect was pressed: Save removes the saved credentials unless new ones are typed in.
+    /// Disconnect removes the setup only when Save succeeds; Cancel keeps the persisted state.
     private(set) var disconnecting = false
-    /// Settings opened on credentials saved earlier — what Disconnect removes.
-    let isSaved: Bool
-    /// What the card says when the URL has no host.
+    /// A persisted setup can be removed even while its credential is unusable.
+    private(set) var isSaved: Bool
+    /// What the card says while the URL cannot identify a valid HTTP origin.
     let invalidURL: String
-    /// Hears every answer a test lands, with the fields it was for.
+    /// What the card and Save say while the origin lacks its required credentials.
+    let requiredCredentials: String
+    /// Hears current test answers, with the immutable configuration they tested.
     @ObservationIgnored var answered: ((Fields.Config, ConnectionTest) -> Void)?
     private let connect: @Sendable (Fields.Config) async throws -> String
     private let retestDelay: Duration
+    /// An injected debounce wait lets tests join attempted work without timing-based absence checks.
+    private let waitToRetest: @Sendable (Duration) async throws -> Void
+    /// Authority is rechecked after this dispatch boundary returns.
+    private let beforeTest: @Sendable () async -> Void
+    /// Explains unusable opening credentials; edits hide it and a successful Save clears it.
+    private var openingNotice: String?
+    /// The opening or last-saved fields, including metadata that cannot yield a configured client.
+    private var initialFields: Fields
+    @ObservationIgnored private var revision = 0
     @ObservationIgnored private var retest: Task<Void, Never>?
+    @ObservationIgnored private var testing: Task<Void, Never>?
 
-    init(fields: Fields, isSaved: Bool, invalidURL: String, retestDelay: Duration,
+    init(fields: Fields, isSaved: Bool, invalidURL: String, requiredCredentials: String,
+         openingNotice: String? = nil, retestDelay: Duration,
+         waitToRetest: @escaping @Sendable (Duration) async throws -> Void,
+         beforeTest: @escaping @Sendable () async -> Void,
          connect: @escaping @Sendable (Fields.Config) async throws -> String) {
-        self.fields = fields; self.isSaved = isSaved; self.invalidURL = invalidURL
-        self.retestDelay = retestDelay; self.connect = connect
+        self.fields = fields; initialFields = fields; self.isSaved = isSaved
+        self.invalidURL = invalidURL; self.requiredCredentials = requiredCredentials
+        self.openingNotice = openingNotice; self.retestDelay = retestDelay
+        self.waitToRetest = waitToRetest; self.beforeTest = beforeTest; self.connect = connect
     }
 
-    var status: SettingsStatus { IntegrationCardPresentation.status(configured: fields.isConfigured, test: test) }
-
-    /// Offered while the card holds credentials saved earlier and Disconnect has not been pressed.
+    /// Untouched unusable cards can stay inert while another card is saved.
+    var hasEdits: Bool { fields != initialFields }
+    var status: SettingsStatus {
+        if let openingNotice, !hasEdits, test == nil, !disconnecting {
+            return SettingsStatus(.attention, openingNotice)
+        }
+        return IntegrationCardPresentation.status(configured: fields.isConfigured, test: test)
+    }
+    /// Removal stays available for an unusable saved setup until Disconnect is pressed.
     var canDisconnect: Bool { isSaved && !disconnecting }
 
-    /// Empties the card and marks the service for removal. Nothing is removed until Save, so
-    /// Cancel keeps everything.
+    /// Clears the card without touching storage. Save removes it; Cancel preserves it.
     func disconnect() {
         fields = Fields(nil)
         disconnecting = true
     }
 
-    func runTest() {
-        guard let config = fields.config else { test = .failed(invalidURL); return }
+    /// Establishes a new baseline only after every service write has succeeded.
+    func saved(hasSetup: Bool) {
+        initialFields = fields; isSaved = hasSetup; disconnecting = false; openingNotice = nil
+    }
+
+    /// Recheck authority after queued work wakes; the client receives one immutable configuration.
+    @discardableResult
+    func runTest() -> Task<Void, Never>? {
+        guard let config = fields.config else { test = .failed(invalidURL); return nil }
+        guard fields.isConfigured else { test = .failed(requiredCredentials); return nil }
+        testing?.cancel()
+        let current = revision
         test = .running
-        Task {
+        let work = Task { [weak self, beforeTest, connect] in
+            await beforeTest()
+            guard !Task.isCancelled, let self, self.revision == current,
+                  self.fields.isConfigured, self.fields.config == config else { return }
             let outcome: ConnectionTest
             do { outcome = .connected(try await connect(config)) }
             catch { outcome = .failed(error.localizedDescription) }
-            // An edit during the test cleared the card; the answer is for fields no longer shown.
-            if test == .running, fields.config == config {
-                test = outcome
-                answered?(config, outcome)
-            }
+            guard !Task.isCancelled, self.revision == current, self.fields.config == config else { return }
+            self.test = outcome
+            self.answered?(config, outcome)
         }
+        testing = work
+        return work
     }
 
-    /// The opening test has already set an answer by the time a retest could wake, so a card is
-    /// never tested twice for the same fields. Held weakly: Settings closed meanwhile tests nothing.
+    /// Tests join attempted debounce and client work before asserting that nothing was sent.
+    func settled() async {
+        await retest?.value
+        await testing?.value
+    }
+
+    /// A retest acts only on current complete fields. Weak ownership prevents a closed card
+    /// from starting a new request when its debounce wakes.
     private func edited() {
+        revision += 1
         test = nil
+        testing?.cancel()
         retest?.cancel()
-        retest = Task { [weak self, retestDelay] in
-            try? await Task.sleep(for: retestDelay)
+        retest = Task { [weak self, retestDelay, waitToRetest] in
+            do { try await waitToRetest(retestDelay) } catch { return }
             guard !Task.isCancelled, let self, self.test == nil, self.fields.isConfigured else { return }
             self.runTest()
         }
@@ -165,16 +218,30 @@ final class IntegrationSettingsModel {
     /// `store` and `defaults` are where Save writes; the testers are the real clients unless a test
     /// stands in for them.
     init(jira: JiraConfig?, gitLab: GitLabConfig?, gitHub: GitHubConfig? = nil, store: SecretStore = Keychain.shared, defaults: UserDefaults = .standard,
+         prepared: IntegrationSettingsState = .empty,
          record: ServiceTestRecord = ServiceTestRecord(), retestDelay: Duration = .seconds(1),
+         waitToRetest: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+         beforeTest: @escaping @Sendable () async -> Void = {},
          testJira: @escaping @Sendable (JiraConfig) async throws -> String = { try await JiraClient(config: $0).testConnection() },
          testGitLab: @escaping @Sendable (GitLabConfig) async throws -> String = { try await GitLabClient.testConnection(config: $0) },
          testGitHub: @escaping @Sendable (GitHubConfig) async throws -> String = { try await GitHubClient.testConnection(config: $0) }) {
-        self.jira = ServiceConnection(fields: JiraFields(jira), isSaved: jira != nil, invalidURL: "Enter a valid Jira site URL",
-                                      retestDelay: retestDelay, connect: testJira)
-        self.gitLab = ServiceConnection(fields: GitLabFields(gitLab), isSaved: gitLab != nil, invalidURL: "Enter a valid GitLab host URL",
-                                        retestDelay: retestDelay, connect: testGitLab)
+        var jiraFields = JiraFields(jira), gitLabFields = GitLabFields(gitLab)
+        if jira == nil {
+            jiraFields.site = prepared.jira.address ?? urlPrefix
+            jiraFields.email = prepared.jira.email ?? ""
+        }
+        if gitLab == nil { gitLabFields.host = prepared.gitLab.address ?? urlPrefix }
+        self.jira = ServiceConnection(fields: jiraFields, isSaved: jira != nil || prepared.jira.hasSavedSetup,
+                                      invalidURL: "Enter a valid Jira site URL", requiredCredentials: "Enter Jira email and an API token for this origin",
+                                      openingNotice: Self.notice(prepared.jira.state), retestDelay: retestDelay,
+                                      waitToRetest: waitToRetest, beforeTest: beforeTest, connect: testJira)
+        self.gitLab = ServiceConnection(fields: gitLabFields, isSaved: gitLab != nil || prepared.gitLab.hasSavedSetup,
+                                        invalidURL: "Enter a valid GitLab host URL", requiredCredentials: "Enter a GitLab access token for this origin",
+                                        openingNotice: Self.notice(prepared.gitLab.state), retestDelay: retestDelay,
+                                        waitToRetest: waitToRetest, beforeTest: beforeTest, connect: testGitLab)
         self.gitHub = ServiceConnection(fields: GitHubFields(gitHub), isSaved: gitHub != nil, invalidURL: "Enter a GitHub access token",
-                                        retestDelay: retestDelay, connect: testGitHub)
+                                        requiredCredentials: "Enter a GitHub access token", retestDelay: retestDelay,
+                                        waitToRetest: waitToRetest, beforeTest: beforeTest, connect: testGitHub)
         self.store = store; self.defaults = defaults; self.record = record
         savedJira = jira; savedGitLab = gitLab; savedGitHub = gitHub
         self.jira.answered = { [weak self] config, outcome in
@@ -188,6 +255,15 @@ final class IntegrationSettingsModel {
         self.gitHub.answered = { [weak self] config, outcome in
             guard let self, config == self.savedGitHub else { return }
             self.record.gitHubFailed = outcome.failed
+        }
+    }
+
+    private static func notice(_ state: IntegrationCredentialState) -> String? {
+        switch state {
+        case .mismatched(let origin): "Saved credential is approved for \(origin). Enter a credential for this origin."
+        case .legacy, .invalid: "Re-enter your credential for this origin."
+        case .unavailable: "Couldn’t read saved credentials from the Keychain."
+        case .ready, .missing: nil
         }
     }
 
@@ -205,8 +281,8 @@ final class IntegrationSettingsModel {
         let service: String
         /// Writes the change to the store; `false` when the store refused it.
         let write: () -> Bool
-        /// Puts the store back as the card opened it, for a later card's write failing; `false`
-        /// when the store refused that too.
+        /// Restores persisted state captured before this Save if a later card's write fails;
+        /// `false` when the store refuses the undo too.
         let undo: () -> Bool
         /// Notes the new saved config and the last test that goes with it.
         let commit: () -> Void
@@ -222,21 +298,36 @@ final class IntegrationSettingsModel {
     private func pending<Fields: ServiceFields>(
         _ card: ServiceConnection<Fields>, service: String, saved: ReferenceWritableKeyPath<IntegrationSettingsModel, Fields.Config?>,
         failed: ReferenceWritableKeyPath<ServiceTestRecord, Bool>,
-        write: @escaping (Fields.Config?) -> Bool, saveFailure: String, removeFailure: String
+        write: @escaping (Fields.Config?) -> Bool, snapshot: (() -> (() -> Bool)?)? = nil,
+        saveFailure: String, removeFailure: String
     ) throws(InvalidCard) -> PendingWrite? {
         let before = self[keyPath: saved]
+        // Unusable saved setups stay inert while another card or tab is saved.
+        if before == nil, card.isSaved, !card.hasEdits, !card.disconnecting { return nil }
+        let config: Fields.Config?
+        let failure: String
         if card.fields.hasInput {
-            guard let config = card.fields.config else { throw InvalidCard(message: card.invalidURL) }
-            guard config != before else { return nil }
-            let testFailed = card.test?.failed == true
-            return PendingWrite(service: service, write: { write(config) }, undo: { write(before) },
-                                commit: { [self] in self[keyPath: saved] = config; record[keyPath: failed] = testFailed },
-                                failure: saveFailure)
+            guard let candidate = card.fields.config else { throw InvalidCard(message: card.invalidURL) }
+            guard card.fields.isConfigured else { throw InvalidCard(message: card.requiredCredentials) }
+            guard candidate != before else { return nil }
+            config = candidate; failure = saveFailure
+        } else {
+            guard card.disconnecting else { return nil }
+            config = nil; failure = removeFailure
         }
-        guard card.disconnecting else { return nil }
-        return PendingWrite(service: service, write: { write(nil) }, undo: { write(before) },
-                            commit: { [self] in self[keyPath: saved] = nil; record[keyPath: failed] = false },
-                            failure: removeFailure)
+        let undo: () -> Bool
+        if let snapshot {
+            guard let restore = snapshot() else {
+                throw InvalidCard(message: "Couldn’t read the saved \(service) credentials from the Keychain")
+            }
+            undo = restore
+        } else { undo = { write(before) } }
+        let testFailed = config != nil && card.test?.failed == true
+        return PendingWrite(service: service, write: { write(config) }, undo: undo,
+                            commit: { [self] in
+                                self[keyPath: saved] = config; record[keyPath: failed] = testFailed
+                                card.saved(hasSetup: config != nil)
+                            }, failure: failure)
     }
 
     /// Stores every service with anything typed, Jira first, and removes every service
@@ -251,10 +342,18 @@ final class IntegrationSettingsModel {
             writes = [
                 try pending(jira, service: "Jira", saved: \.savedJira, failed: \.jiraFailed,
                             write: { JiraSettings.save($0, store: self.store, defaults: self.defaults) },
+                            snapshot: {
+                                guard let before = JiraSettings.snapshot(store: self.store, defaults: self.defaults) else { return nil }
+                                return { JiraSettings.restore(before, store: self.store, defaults: self.defaults) }
+                            },
                             saveFailure: "Couldn’t save the API token to the Keychain",
                             removeFailure: "Couldn’t remove the API token from the Keychain"),
                 try pending(gitLab, service: "GitLab", saved: \.savedGitLab, failed: \.gitLabFailed,
                             write: { GitLabSettings.save($0, store: self.store, defaults: self.defaults) },
+                            snapshot: {
+                                guard let before = GitLabSettings.snapshot(store: self.store, defaults: self.defaults) else { return nil }
+                                return { GitLabSettings.restore(before, store: self.store, defaults: self.defaults) }
+                            },
                             saveFailure: "Couldn’t save the GitLab token to the Keychain",
                             removeFailure: "Couldn’t remove the GitLab token from the Keychain"),
                 try pending(gitHub, service: "GitHub", saved: \.savedGitHub, failed: \.gitHubFailed,

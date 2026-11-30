@@ -38,6 +38,16 @@ enum SettingsSnapshots {
                 return settings(jira: nil, iterm: .waitingForIterm, environment: apiOff, tab: .integrations)
                     .seeded(itermEnvironment: apiOff)
             },
+            Snapshot("settings-credential-mismatch.png") {
+                let prepared = IntegrationSettingsState(
+                    jira: .init(address: "https://jira-b.invalid", email: "person@example.invalid", hasSavedSetup: true,
+                                state: .mismatched(CredentialOrigin(URL(string: "https://jira-a.invalid")!)!)),
+                    gitLab: .init(address: "https://gitlab-b.invalid", hasSavedSetup: true,
+                                  state: .mismatched(CredentialOrigin(URL(string: "https://gitlab-a.invalid")!)!)))
+                return settings(jira: nil, iterm: .connected(version: "3.7.2"), environment: ready,
+                                tab: .integrations, prepared: prepared).integrationSettings
+                    .padding(Space.margin).frame(width: Sheet.width).background(Palette.surface)
+            },
         ]
     }
 
@@ -81,8 +91,8 @@ enum SettingsSnapshots {
 
     /// Settings on `tab`, its Agents tab on the fixture harnesses.
     private static func settings(jira: JiraConfig?, iterm: ItermConnection, environment: ItermEnvironment,
-                                 tab: SettingsTab) -> SettingsView {
-        SettingsView(jiraConfig: jira, gitLabConfig: nil, harnessModel: .preview(),
+                                 tab: SettingsTab, prepared: IntegrationSettingsState = .empty) -> SettingsView {
+        SettingsView(jiraConfig: jira, gitLabConfig: nil, preparedIntegrations: prepared, harnessModel: .preview(),
                      agents: .inert(claudeConfigPath: "/Users/you/.config/claude"),
                      messaging: .preview(file: messaging, versions: [.claude: "2.1.305", .codex: "0.161.0", .pi: "1.4.0"]),
                      verified: verified,

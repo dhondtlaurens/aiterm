@@ -87,7 +87,8 @@ struct SettingsView: View {
     /// The agent card it opened at, scrolled to on Agents (`SheetCoordinator.presentSettings(tab:agent:)`).
     let initialAgent: AgentKind?
 
-    init(jiraConfig: JiraConfig?, gitLabConfig: GitLabConfig?, gitHubConfig: GitHubConfig? = nil, harnessModel: HarnessSettingsModel,
+    init(jiraConfig: JiraConfig?, gitLabConfig: GitLabConfig?, gitHubConfig: GitHubConfig? = nil,
+         preparedIntegrations: IntegrationSettingsState = .empty, harnessModel: HarnessSettingsModel,
          // The default is for previews and tests only: the app must pass its own integrations.
          agents: AgentIntegrations = .inert(),
          messaging: MessagingChecks = .inert(),
@@ -112,6 +113,7 @@ struct SettingsView: View {
         self.initialAgent = initialAgent
         _operatorSettings = State(initialValue: operatorSettings)
         _integrations = State(initialValue: IntegrationSettingsModel(jira: jiraConfig, gitLab: gitLabConfig, gitHub: gitHubConfig,
+                                                                     prepared: preparedIntegrations,
                                                                      record: testRecord))
         self.itermConnection = itermConnection
         self.checkIterm = checkIterm
@@ -196,7 +198,8 @@ struct SettingsView: View {
 
     /// Core first — what AiTerm needs from this machine: iTerm2, then the Mac Backpack Mode keeps
     /// awake — then the optional services.
-    private var integrationSettings: some View {
+    /// Full-height snapshots render its initialized fixture state without starting the sheet's tasks.
+    var integrationSettings: some View {
         VStack(alignment: .leading, spacing: Space.section) {
             SettingsSection("Core") {
                 ItermSettingsCard(card: ItermCardPresentation.card(for: itermConnection(), environment: itermEnvironment,
