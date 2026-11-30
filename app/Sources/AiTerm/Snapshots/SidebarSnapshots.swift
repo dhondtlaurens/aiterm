@@ -146,7 +146,40 @@ enum SidebarSnapshots {
          workCards("sidebar-work-cards-idle.png", open: true, scale: .standard, idle: true),
          workCards("sidebar-work-cards-idle-only.png", open: true, scale: .standard, idleOnly: true),
          workCards("sidebar-work-cards-agents.png", open: true, scale: .standard, agents: true),
-         ownTaskReview("sidebar-work-cards-own-review.png")]
+         ownTaskReview("sidebar-work-cards-own-review.png"),
+         ownTaskReviewers("sidebar-work-cards-own-reviewers.png")]
+    }
+
+    /// The card closed on three of your own tasks whose Claude Code waits on a background shell: the first runs a
+    /// review with Codex and Antigravity in `psg-review-…` tabs, the second with Antigravity alone, the third has no
+    /// reviewer. Each reviewer's mark stands `Space.tight` before the dashed ring, one alone against it, and every ring
+    /// sits at the same x. Built through the live sidebar model, so the image follows the helper rule.
+    private static func ownTaskReviewers(_ file: String) -> Snapshot {
+        Snapshot(file) {
+            let fixture = Fixture(), controller = fixture.controller()
+            let tasks = [fixture.working, fixture.other, fixture.piTask]
+            let reviewers: [[String]] = [["codex", "agy"], ["agy"], []]
+            controller.live.sessions.removeAll { session in tasks.contains { $0.id == session.taskUUID } }
+            for (n, (task, agents)) in zip(tasks, reviewers).enumerated() {
+                var main = Fixture.session("m\(n)", "w\(n)", task.id, "claude", "idle", 0, cwd: task.worktreePath, active: true)
+                main?.work = [WorkItem(kind: .shell, text: "node adversarial-review.mjs change", holdsTurn: true)]
+                let reviews = agents.enumerated().map { i, agent in
+                    Fixture.session("r\(n)\(i)", "w\(n)", task.id, agent, agent == "agy" ? "working" : "idle", i + 1,
+                                    cwd: task.worktreePath, tabKey: "psg-review-\(n)\(i)")
+                }
+                controller.live.sessions += ([main] + reviews).compactMap { $0 }
+            }
+            controller.focus.browse(.task(fixture.working.id))
+            controller.refreshRows()
+            let rows = tasks.compactMap { task in controller.rows.sections.flatMap(\.tasks).first { $0.id == task.id } }
+            return SnapshotColumn(width: Size.sidebarWidth + 2 * Space.inset, spacing: Space.base,
+                                  horizontalInset: Space.inset, verticalInset: Space.base) {
+                VStack(spacing: Space.base) {
+                    ForEach(rows) { row in TaskRowView(row: row, controller: controller) }
+                }
+            }
+            .surface(.sidebar)
+        }
     }
 
     /// A task of your own whose Claude Code ended its turn on the psg review script, the script's Antigravity reviewer

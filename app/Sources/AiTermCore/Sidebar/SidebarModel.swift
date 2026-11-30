@@ -85,6 +85,9 @@ public struct TaskRow: Equatable, Identifiable, Sendable {
     /// The existing mark's work card, also available while working or asking. Display facts do
     /// not change the row's status or its Operator line (`SidebarModel.displayJobs`).
     public var background: [BackgroundJob] = []
+    /// The agents of the task's helper tabs (`TaskItem.isHelper`), such as a psg review's reviewers, in tab order: drawn
+    /// beside the trailing mark, never among `avatars` and never in `status`. One per open tab, whatever it reports.
+    public var helperAvatars = AvatarGroup(marks: [], overflow: 0)
     /// The trailing mark: its status's, or for a driven task the check once the Operator's work ended or the pause
     /// sign during your pause. The view draws the spinner over it while the row is being removed or archived.
     public var mark: TaskRowMark = .status(.idle)
@@ -514,7 +517,7 @@ public enum SidebarModel {
         return ProjectSection(project: project, tasks: tasks, terminals: terminals)
     }
 
-    /// One task's row: its tabs' agents, branch, status and the mark and "needs you" a task of your own has. A driven
+    /// One task's row: its tabs' agents, its helpers' agents, branch, status and the mark and "needs you" a task of your own has. A driven
     /// task's line, status, mark and "needs you" are `TaskRow.presentingOperator`'s to set over these.
     static func taskRow(_ task: TaskItem, tabs: Tabs, branchByCwd: [String: String],
                         diffByTask: [UUID: DiffStat], signalNames: [UUID: String] = [:]) -> TaskRow {
@@ -525,6 +528,7 @@ public enum SidebarModel {
                        avatars: avatars(for: own), status: aggregate(tabs: own),
                        diff: baseDiff(task: task, stat: diffByTask[task.id]),
                        background: displayJobs(of: all, task: task))
+        row.helperAvatars = avatars(for: all.filter { task.isHelper($0) })
         row.ticketIsGitLabIssue = task.jira?.isGitLabIssue ?? false
         row.mark = TaskRowMark(status: row.status, line: nil)
         row.needsYou = row.status.needsAttention

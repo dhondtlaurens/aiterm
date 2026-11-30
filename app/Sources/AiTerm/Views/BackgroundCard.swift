@@ -274,8 +274,9 @@ extension View {
         modifier(BackgroundCardOverlay(jobs: jobs, source: source, activate: activate, commands: commands))
     }
 
-    /// A row's trailing mark as the hover target that opens its card: the whole `Size.slot` square.
-    func opensBackgroundCard(slot: CGFloat) -> some View { modifier(OpensBackgroundCard(slot: slot)) }
+    /// A row's trailing mark as the hover target that opens its card: the whole `Size.slot` square, or with no `slot`
+    /// the view as it is laid out, as a task row's helpers, the gap and its slot are one target.
+    func opensBackgroundCard(slot: CGFloat?) -> some View { modifier(OpensBackgroundCard(slot: slot)) }
 
     /// A task row's signal card: the hover its avatar's disc opens, on the same delays as the background card's, and
     /// its native anchor, applied inside SelectableRow's padding. `card` is nil for a row with no disc; the sidebar
@@ -352,7 +353,7 @@ private struct BackgroundCardOverlay: ViewModifier {
 }
 
 private struct OpensBackgroundCard: ViewModifier {
-    let slot: CGFloat
+    let slot: CGFloat?
     @Environment(\.backgroundCardHover) private var hover
 
     func body(content: Content) -> some View {

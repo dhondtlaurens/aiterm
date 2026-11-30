@@ -146,6 +146,53 @@ import Synchronization
         #expect(row.background == [BackgroundJob(kind: .subagent, text: "Inspect fixture", agent: .codex)])
     }
 
+    /// The reviewers a task's helper tabs run show beside its status mark, in tab order, as their own group: the row's
+    /// avatars stay its own agents, and its status the main tab's. One per tab, whatever the tab reports: a Codex
+    /// reviewer runs with its hooks off and stays idle.
+    @Test func aTasksHelperTabsAreItsTrailingGroupNotItsAvatars() {
+        let task = TaskItem.make(project: UUID())
+        var main = SessionInfo.make("main", tabIndex: 0, task: task.id, state: .idle)
+        main.work = [WorkItem(kind: .shell, text: "node adversarial-review.mjs change", holdsTurn: true)]
+        let codex = SessionInfo.make("codex", tabIndex: 1, task: task.id, agent: .codex, state: .idle, tabKey: "psg-review-1")
+        let agy = SessionInfo.make("agy", tabIndex: 2, task: task.id, agent: .agy, state: .working, tabKey: "psg-review-2")
+        let row = ownRow(task, [agy, main, codex])
+        #expect(row.helperAvatars == AvatarGroup(marks: [.codex, .agy], overflow: 0))
+        #expect(row.avatars == AvatarGroup(marks: [.claude], overflow: 0))
+        #expect(row.status == .background)
+
+        main.work = []
+        main.state = .done
+        let ended = ownRow(task, [main, agy])
+        #expect(ended.status == .done && ended.helperAvatars.marks == [.agy], "the reviewer stays while its tab does")
+
+        let claude = SessionInfo.make("claude", tabIndex: 3, task: task.id, agent: .claude, state: .working, tabKey: "psg-review-3")
+        #expect(ownRow(task, [main, codex, agy, claude]).helperAvatars == AvatarGroup(marks: [.codex], overflow: 2),
+                "two slots, the last becoming +n")
+    }
+
+    /// A `worker:` tab is one of the row's own tabs, and a task without keyed tabs has no trailing group.
+    @Test func onlyHelperTabsJoinTheTrailingGroup() {
+        let task = TaskItem.make(project: UUID())
+        let main = SessionInfo.make("main", tabIndex: 0, task: task.id, state: .done)
+        let extra = SessionInfo.make("extra", tabIndex: 1, task: task.id, agent: .codex, state: .working,
+                                     tabKey: WorkerTab.daemonKey("check"))
+        let row = ownRow(task, [main, extra])
+        #expect(row.helperAvatars.marks.isEmpty && row.helperAvatars.overflow == 0)
+        #expect(row.avatars.marks == [.claude, .codex])
+        #expect(ownRow(task, [main]).helperAvatars.marks.isEmpty)
+    }
+
+    /// The helper rule holds on every task, so a driven task's helper joins its trailing group too.
+    @Test func aDrivenTasksHelperTabJoinsItsTrailingGroup() {
+        var task = TaskItem.make(project: UUID())
+        task.signalTask = .make(item: .ticket(site: "https://jira.example", key: "SHOP-1"))
+        let main = SessionInfo.make("main", tabIndex: 0, task: task.id, state: .working)
+        let review = SessionInfo.make("review", tabIndex: 1, task: task.id, agent: .agy, state: .working, tabKey: "psg-review-1")
+        let row = ownRow(task, [main, review])
+        #expect(task.isUnderOperator)
+        #expect(row.helperAvatars.marks == [.agy] && row.avatars.marks == [.claude])
+    }
+
     private func ownRow(_ task: TaskItem, _ sessions: [SessionInfo]) -> TaskRow {
         SidebarModel.taskRow(task, tabs: SidebarModel.Tabs(sessions), branchByCwd: [:], diffByTask: [:])
     }
