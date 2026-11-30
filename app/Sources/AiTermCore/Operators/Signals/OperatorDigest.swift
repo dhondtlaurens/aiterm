@@ -109,10 +109,12 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
         sourceFailures = state.operatorSession?.sourceFailures ?? [:]
         generation = state.operatorSession?.generation; paused = state.operatorSession?.paused == true
         standingInstructions = instructions
-        let ids = Set(state.allSignalTasks.filter { task == nil || $0.id == task }.map(\.id))
+        let driven = Dictionary(state.allSignalTasks.filter { task == nil || $0.id == task }.map { ($0.id, $0) }) { first, _ in first }
         workers = sessions.compactMap { session in
-            guard !session.isHelper, let id = session.taskUUID, ids.contains(id) else { return nil }
-            return WorkerLine(task: id, session: session.sessionId, tab: session.tabKey ?? "main", agent: session.agent, state: session.state,
+            guard let id = session.taskUUID, let owner = driven[id], !owner.isHelper(session) else { return nil }
+            // An extra tab by the name the Operator gave it, never the daemon's key (`WorkerTab.daemonKey`).
+            let tab = session.tabKey.flatMap(WorkerTab.key(fromDaemonKey:)) ?? WorkerTab.firstKey
+            return WorkerLine(task: id, session: session.sessionId, tab: tab, agent: session.agent, state: session.state,
                               conversation: session.conversationId, contextTokens: session.contextTokens, contextPercent: session.contextPercent,
                               backgroundJobs: session.work.filter(\.holdsTurn).count)
         }

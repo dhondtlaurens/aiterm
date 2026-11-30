@@ -233,3 +233,9 @@ instructs the Operator to choose an exact permitted row.
 ## Workflow-neutral worker questions
 
 On 27 November 2026 the brief was edited for the workflow-agnostic workers plan. The signal prompt determines whether the worker runs skills, seeks review or publishes. Each worker ends a question with a final `Question:` paragraph, and the Operator uses its chat to ask the person. The capped evaluation passed all nine runs on `claude-sonnet-5-5` at high effort. After the final publishing wording change all nine passed on `claude-opus-5-5` at high effort.
+
+## The Operator's own question tool
+
+On 30 November 2026 the hard limits again forbid `AskUserQuestion`, beside the chat route the 27 November edit
+added. The Operator's launch denies only shell tools, so this sentence is its only guard against blocking on the
+tool. Edited by hand for the post-2.3 cleanup plan; no other brief text changed.

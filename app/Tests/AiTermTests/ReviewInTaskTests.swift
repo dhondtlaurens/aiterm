@@ -19,7 +19,7 @@ import Testing
         let tab = try #require(server.requests.first { $0.method == "tab.create" })
         #expect(tab.params["windowId"] as? String == "alive")
         #expect(tab.params["cwd"] as? String == fixture.task.worktreePath, "in the task's worktree, whatever the active tab is doing")
-        #expect((tab.params["agentCommand"] as? String)?.hasPrefix("claude --model sonnet ") == true)
+        #expect((tab.params["agentCommand"] as? String)?.hasSuffix("'/code-review'") == true)
         #expect(server.requests.contains { $0.method == "window.activate" && $0.params["windowId"] as? String == "alive" })
         #expect(!server.requests.contains { $0.method == "window.createTask" })
 
@@ -47,10 +47,7 @@ import Testing
         try await fixture.controller.launcher.createReview(draft: draft, project: fixture.project)
 
         let tab = try #require(server.requests.first { $0.method == "tab.create" })
-        let command = try #require(tab.params["agentCommand"] as? String)
-        #expect(command.hasPrefix("claude --model sonnet "))
-        let carried = (try? String(contentsOfFile: fixture.task.worktreePath + "/.aiterm/first-prompt.md", encoding: .utf8)) ?? command
-        #expect(carried.contains("Use frozen constraints"))
+        #expect((tab.params["agentCommand"] as? String)?.contains("Use frozen constraints") == true)
         let saved = try #require(try fixture.controller.savedWorkspace().tasks.first)
         #expect(saved.jira == JiraRef(key: "#53", summary: "Constraints file", url: "https://gitlab/x/-/issues/53",
                                       source: .gitLab(project: "x")))
@@ -68,7 +65,7 @@ import Testing
         let window = try #require(server.requests.first { $0.method == "window.createTask" })
         #expect(window.params["taskId"] as? String == fixture.task.id.uuidString)
         #expect(window.params["cwd"] as? String == fixture.task.worktreePath)
-        #expect((window.params["agentCommand"] as? String)?.hasPrefix("claude --model sonnet ") == true)
+        #expect((window.params["agentCommand"] as? String)?.hasSuffix("'/code-review'") == true)
         #expect(!server.requests.contains { $0.method == "tab.create" })
         #expect(fixture.controller.state.tasks.map(\.windowId) == ["reopened"])
     }
@@ -98,7 +95,8 @@ import Testing
         let failure = await #expect(throws: ActionUnavailable.self) {
             try await fixture.controller.launcher.createReview(draft: fixture.draft, project: fixture.project)
         }
-        #expect(failure?.message.contains("Session closed") == true)
+        #expect(failure?.message == (open ? "Opened a tab" : "Opened the window")
+                 + ", but its agent didn’t start: Session closed before command delivery.")
         let command = try #require(server.requests.first { $0.method == method }?.params["agentCommand"] as? String)
         #expect(command.hasPrefix("claude --model sonnet "))
     }
@@ -106,11 +104,10 @@ import Testing
     /// The task was created on `feat/work`, then its worktree moved to another branch. A review of
     /// `feat/work` must not open in that worktree — the reviewer would be looking at the other
     /// branch — and the worktree is not switched back under the task: the review gets its own.
-    @Test(arguments: [true, false]) func aReviewOfTheBranchADriftedTaskLeftGetsAWorktreeOfItsOwn(deliveryFails: Bool) async throws {
+    @Test func aReviewOfTheBranchADriftedTaskLeftGetsAWorktreeOfItsOwn() async throws {
         let fixture = try await TaskFixture(windowOpen: true, provider: .gitlab)
         let server = RecordingDaemon()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        if deliveryFails { server.commandErrors["window.createTask"] = "Delivery failed" }
         fixture.controller.helper.setDaemonClient(server)
         try fixture.git.run(["switch", "-q", "-c", "feat/other"], in: fixture.task.worktreePath)
 
@@ -120,11 +117,6 @@ import Testing
         let window = try #require(server.requests.first { $0.method == "window.createTask" })
         let review = try #require(fixture.controller.state.tasks.first { $0.kind == .review })
         #expect(review.branch == "feat/work" && review.worktreePath != fixture.task.worktreePath)
-        if deliveryFails {
-            #expect(fixture.controller.issue?.reason == "Delivery failed")
-            let command = try #require(window.params["agentCommand"] as? String)
-            #expect(command.hasPrefix("claude --model sonnet "))
-        }
         #expect(window.params["cwd"] as? String == review.worktreePath)
         #expect(try fixture.git.run(["branch", "--show-current"], in: fixture.task.worktreePath) == "feat/other",
                 "the task's worktree stays on the branch it moved to")
@@ -182,7 +174,6 @@ import Testing
             ? "Review created, but the agent couldn’t start. Start it manually in its window."
             : "Review created. Choose it to open its window once AiTerm reconnects, then start the agent there."))
     }
-
 }
 
 private extension TaskFixture {

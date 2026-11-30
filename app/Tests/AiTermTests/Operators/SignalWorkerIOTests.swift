@@ -8,7 +8,6 @@ import Synchronization
 @Suite @MainActor struct SignalWorkerIOTests {
     private func expectQuestionInstruction(_ request: RecordingDaemon.Request?, in folder: URL) throws {
         let request = try #require(request)
-        #expect(request.params["worker"] as? Bool == true)
         let launch = try #require(try guardedWorkerCommand(request.params["agentCommand"] as? String))
         let prompt: String
         if let file = launch.range(of: #"\.aiterm/signal-[0-9A-Fa-f-]+\.md"#, options: .regularExpression) {
@@ -87,29 +86,78 @@ import Synchronization
         await io.refreshTurns()
         #expect(wakes == [id])
     }
+    /// A tab a workflow keyed itself in an Operator task is a helper: neither its first worker nor an extra tab, in no
+    /// digest, holding no turn, waking nothing and not remembered for reopen, and on the card once as "Background task".
+    /// The registered extra tab, keyed `worker:check` by the daemon, still counts.
     @Test(arguments: AgentKind.allCases)
     func aHelperTabIsCardWorkAndCannotWakeTheOperator(agent: AgentKind) async throws {
         var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let now = world.now
+        world.state.updateSignalTask(id) { $0.extraTabs = [ExtraTab(key: "check", agent: .claude, model: SignalWorld.agent.model,
+            reasoning: SignalWorld.agent.reasoning, modelReason: "Check", brief: "Inspect.",
+            launch: LaunchAttempt(number: 1, requestedAt: now, openedAt: now))] }
         let h = try SignalHarness(world); defer { h.cleanUp() }
         let live = LiveSessions(workspace: h.workspace), ports = OperatorPorts.scratch()
         defer { try? FileManager.default.removeItem(at: ports.home) }
         let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
             daemon: { nil }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
         var wakes: [UUID] = []; io.onTurn = { wakes.append($0) }
-        var worker = OperatorServiceFixtures.session("primary", tag: id, state: .done, conversation: "primary")
-        worker.tabRole = .worker
-        var helper = OperatorServiceFixtures.session("helper", tag: id, state: .working, conversation: "helper")
-        helper.tabRole = .helper; helper.tabKey = "review"; helper.agent = agent.session
-        live.sessions = [worker, helper]
+        let helper = SessionInfo.make("helper", window: "worker-window", tabIndex: 0, task: id, agent: agent.session, state: .working,
+                                      conversation: "helper", tabKey: "review", active: true)
+        let worker = SessionInfo.make("primary", window: "worker-window", tabIndex: 1, task: id, state: .done, conversation: "primary")
+        var extra = SessionInfo.make("extra", window: "worker-window", tabIndex: 2, task: id, state: .done, conversation: "extra",
+                                     tabKey: WorkerTab.daemonKey("check"))
+        live.sessions = [helper, worker, extra]
+        await io.refreshTurns()
+        let state = h.workspace.state, task = try #require(state.task(id: id))
+        #expect(task.isHelper(helper) && !task.isHelper(worker) && !task.isHelper(extra))
+        #expect(task.firstWorker(in: live.sessions) == worker && task.tabToBring(sessions: live.sessions) == worker)
+        #expect(task.workerTabs(in: live.sessions).map(\.session) == [worker, extra])
+        let digest = OperatorDigest(state: state, at: world.now, oracleOn: false, sessions: live.sessions)
+        #expect(digest.workers.map(\.session) == [worker.sessionId, extra.sessionId])
+        #expect(state.rememberingConversations(from: live.sessions).task(id: id)?.conversations.map(\.id) == ["primary", "extra"])
+        #expect(SessionContexts.row(for: helper, in: state) == nil && SessionContexts.row(for: worker, in: state) == id)
+        #expect(SidebarModel.displayJobs(of: live.sessions, task: task).map(\.label) == ["Background task"])
+        #expect(!io.busy(id))
+        live.sessions = [worker, extra]
+        await io.refreshTurns()
+        #expect(wakes.isEmpty && SidebarModel.displayJobs(of: live.sessions, task: task).isEmpty)
+        extra.state = .working
+        live.sessions = [helper, worker, extra]
+        #expect(io.busy(id))
+        await io.refreshTurns()
+        extra.state = .done
+        live.sessions = [helper, worker, extra]
+        await io.refreshTurns()
+        #expect(wakes == [id])
+    }
+    /// The Operator names an extra tab as it asked for it: the digest lists `review`, never the daemon's `worker:review`,
+    /// and answer_worker's question and the message message_task and answer_worker type reach that tab by the name.
+    @Test func anExtraTabIsNamedAndReachedWithoutItsDaemonKey() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let now = world.now
+        world.state.updateSignalTask(id) { $0.extraTabs = [ExtraTab(key: "review", agent: .claude, model: SignalWorld.agent.model,
+            reasoning: SignalWorld.agent.reasoning, modelReason: "Review", brief: "Review it.",
+            launch: LaunchAttempt(number: 1, requestedAt: now, openedAt: now))] }
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let folder = ports.claudeConfig.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let text = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Question: Should retries be capped?"}]}}"# + "\n"
+        try text.write(to: folder.appendingPathComponent("review-question.jsonl"), atomically: true, encoding: .utf8)
+        live.sessions = [SessionInfo.make("primary", window: "worker-window", task: id, state: .working, conversation: "primary"),
+                         SessionInfo.make("extra", window: "worker-window", tabIndex: 1, task: id, state: .done,
+                                          conversation: "review-question", tabKey: WorkerTab.daemonKey("review"))]
         await io.refreshTurns()
         let digest = OperatorDigest(state: h.workspace.state, at: world.now, oracleOn: false, sessions: live.sessions)
-        #expect(digest.workers.map(\.session) == [worker.sessionId])
-        #expect(h.workspace.state.task(id: id)?.firstWorker(in: live.sessions) == worker)
-        #expect(SidebarModel.displayJobs(of: live.sessions).map(\.label) == ["review"])
-        #expect(!io.busy(id))
-        live.sessions = [worker]
-        await io.refreshTurns()
-        #expect(wakes.isEmpty && SidebarModel.displayJobs(of: live.sessions).isEmpty)
+        #expect(digest.workers.map(\.tab) == ["main", "review"])
+        #expect(io.question(id, tab: "review")?.session == "extra")
+        let task = try #require(h.workspace.state.task(id: id))
+        try await io.message(task, text: "Use the cap in the plan.", tab: "review", allowed: { true })
+        #expect(daemon.requests("session.deliver").map { $0.params["sessionId"] as? String } == ["extra"])
     }
 
     enum ActiveWorker: CaseIterable { case primary, companion, companionPrompt }
@@ -172,7 +220,7 @@ import Synchronization
         defer { try? FileManager.default.removeItem(at: ports.home) }
         if activeWorker {
             var worker = OperatorServiceFixtures.session("worker", tag: id, state: .working, conversation: "still-working")
-            worker.tabKey = tab == "main" ? nil : tab; live.sessions = [worker]
+            worker.tabKey = tab == "main" ? nil : WorkerTab.daemonKey(tab); live.sessions = [worker]
         }
         let instant = world.now
         var timed = ports; timed.clock.now = { instant }
@@ -447,6 +495,7 @@ import Synchronization
         #expect(opened == replay)
         #expect(daemon.requests("tab.create").count == 1)
         try expectQuestionInstruction(daemon.requests("tab.create").first, in: h.folder)
+        #expect(daemon.requests("tab.create").first?.params["tabKey"] as? String == "worker:check")
         #expect(current.signalTask?.extraTabs.first?.key == "check")
         #expect(current.signalTask?.pendingReplies?["check"] != nil)
         try? FileManager.default.removeItem(at: io.ports.home)

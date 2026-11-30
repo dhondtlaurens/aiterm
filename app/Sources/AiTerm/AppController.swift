@@ -132,7 +132,7 @@ final class AppController {
                                                     agents: agents, preferences: preferences.defaults)
         let launcher = TaskLauncher(workspace: workspace, work: work, notices: notices, checkouts: checkouts, focus: focus,
                                     tiling: tiling, workflow: workflow, git: git, home: operatorPorts.home,
-                                    workerGuardExecutable: operatorPorts.workerGuardExecutable, daemon: daemon)
+                                    workerGuardExecutable: operatorPorts.workerGuardExecutable, live: live, daemon: daemon)
         self.workspace = workspace
         self.work = work
         self.notices = notices

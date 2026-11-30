@@ -499,6 +499,7 @@ async def test_a_takeover_between_paste_and_enter_holds_the_enter_back(rig):
     rig.pauses.during.append(lambda: rig.deliverer.set_ownership(rig.sid, 2))
     result = await rig.deliverer.deliver(rig.sid, "hello", 1)
     assert result == DeliveryResult("partial", "you took the task over before Enter; the text waits unsent in the input")
+    assert result.code == "ownership"
     assert rig.iterm.sent == [(rig.sid, pasted("hello"))]
 
 

@@ -436,6 +436,21 @@ def test_context_signal_replaces_the_tasks_value_when_a_tab_rereports_the_same_n
     assert engine.apply_metadata("b", context=18) == []
 
 
+def test_a_keyed_tabs_context_reading_stays_its_own():
+    reg = SessionRegistry()
+    reg.apply_snapshot([
+        RawSession("worker", "w1", 0, "claude", 1, "", "/x", {"aiterm_task": "t1"}),
+        RawSession("helper", "w1", 1, "claude", 2, "", "/x", {"aiterm_tab": "review"}),
+    ])
+    reg.set_context("worker", 30)
+    engine = StatusEngine(reg, Clock())
+
+    assert engine.apply_metadata("helper", context=87) == ["helper"]
+    assert reg.get("worker").context_percent == 30
+    assert engine.apply_metadata("worker", context=40) == ["worker"]
+    assert reg.get("helper").context_percent == 87
+
+
 @pytest.mark.parametrize("before", ["idle", "done", "working"])
 def test_a_closed_prompt_restores_the_state_it_interrupted(eng, before):
     engine, reg = eng

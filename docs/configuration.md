@@ -55,15 +55,13 @@ commands, file writes, MCP servers and fetches; it can still search the web. The
 the destination before launch.
 
 **New Review…** starts an interactive agent with the selected vendor, model, effort and prompt,
-using the same launch permissions as **New Task…**, including the flags above. Type `/` to choose
-an installed skill or command, or `@`
-to reference a file. You can include the ticket and merge/pull request descriptions. The agent
-starts on your prompt and stays available for follow-up messages in the same conversation.
+using the same launch permissions as **New Task…**. Type `/` to choose an installed skill or
+command, or `@` to reference a file. You can include the ticket and merge/pull request
+descriptions. The agent starts on your prompt and stays available for follow-up messages in the
+same conversation.
 
 When a task already has the branch checked out, the reviewer opens in that task’s window,
 reopening it if necessary. Otherwise AiTerm prepares a review checkout and opens the agent there.
-A workflow can separately request background helper tabs and supply its own read-only, one-shot
-command; that workflow controls the helper’s output and exit.
 
 Signal workers use the task-branch publishing guard. See the
 [Operator guide](operators.md#publishing-done-and-merging) for publishing and merge boundaries.

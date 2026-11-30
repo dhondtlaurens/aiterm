@@ -68,6 +68,8 @@ struct ViewLayout: Equatable {
     private(set) var sections: [ProjectSection] = []
     /// Each task's saved agent, which the footer names while its window is closed (`usageRow(for:)`).
     private(set) var taskAgents: [UUID: AgentKind] = [:]
+    /// The tasks the Operator runs, whose helpers the footer leaves out (`usageRow(for:)`).
+    private(set) var operatorTasks: Set<UUID> = []
     /// The signal card of each task a signal started or the Operator holds, by task: what its avatar's disc opens. Apart
     /// from the rows, so a card's chain or current line changing redraws no row; only the open card reads it.
     private(set) var signalCards: [UUID: SignalCard] = [:]
@@ -354,6 +356,8 @@ struct ViewLayout: Equatable {
         if signalCards != cards { signalCards = cards }
         let agents = Dictionary(drawn.map { ($0.id, $0.agent) }, uniquingKeysWith: { first, _ in first })
         if taskAgents != agents { taskAgents = agents }
+        let driven = Set(state.tasks.filter(\.isUnderOperator).map(\.id))
+        if operatorTasks != driven { operatorTasks = driven }
         let terminals = Dictionary(next.terminals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         if self.terminals != terminals { self.terminals = terminals }
         // A divider is an entry only before a project of the Operator's, so an entry means a task it runs.
@@ -436,7 +440,8 @@ struct ViewLayout: Equatable {
         switch row {
         case .task(let id):
             guard let agent = taskAgents[id] else { return nil }
-            return SidebarModel.usageTaskRow(taskId: id, agent: agent, sessions: live.rowSessions, contexts: contexts)
+            return SidebarModel.usageTaskRow(taskId: id, agent: agent, sessions: live.rowSessions, contexts: contexts,
+                                             underOperator: operatorTasks.contains(id))
         case .terminal(let id):
             guard let terminal = terminals[id] else { return nil }
             return SidebarModel.usageTerminalRow(windowId: terminal.windowId, sessions: live.rowSessions, contexts: contexts)

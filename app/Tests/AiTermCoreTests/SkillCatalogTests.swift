@@ -33,89 +33,24 @@ import Foundation
         #expect(reader.discover(agent: .agy, projectPath: nil, home: home).isEmpty)
     }
 
-    @Test func piNativeReplyAndTrustControlFirstPromptSuggestions() throws {
+    /// Pi's project skills are the checkout's own files, as Claude's and Codex's are; its reply adds
+    /// the user and package skills, and one from a scope it does not know is left out alone.
+    @Test func piSkipsASkillOfAnUnknownScopeAndKeepsTheOthers() {
         let home = tempDir(), project = tempDir()
         defer { try? FileManager.default.removeItem(at: home); try? FileManager.default.removeItem(at: project) }
-        let destination = CanonicalPath.of(project.path) + "/.worktrees/new"
         write("Loose", to: project.appendingPathComponent(".agents/skills/loose/SKILL.md"))
-        write("Template", to: project.appendingPathComponent(".pi/prompts/template.md"))
-        let reader = NativeSkills { _, _, _ in
-            #"{"type":"response","command":"get_commands","id":"aiterm-skills","success":true,"data":{"commands":[{"name":"skill:demo","source":"skill","sourceInfo":{"scope":"user"}},{"name":"skill:repo","source":"skill","sourceInfo":{"scope":"project"}}]}}"#
+        let reader = NativeSkills { agent, cwd, env in
+            #expect(agent == .pi && cwd?.path == project.path && env["HOME"] == home.path)
+            return #"{"type":"response","command":"get_commands","id":"aiterm-skills","success":true,"data":{"commands":["#
+                + #"{"name":"skill:demo","source":"skill","sourceInfo":{"scope":"user"}},"#
+                + #"{"name":"skill:repo","source":"skill","sourceInfo":{"scope":"project"}},"#
+                + #"{"name":"skill:loose","source":"skill","sourceInfo":{"scope":"project"}},"#
+                + #"{"name":"skill:odd","source":"skill","sourceInfo":{"scope":"temporary"}},"#
+                + #"{"name":"skill:bare","source":"skill"}]}}"#
         }
-        func names() -> [String] {
-            reader.discover(agent: .pi, projectPath: project.path, prospectivePath: destination, home: home).map(\.name)
-        }
-        #expect(names() == ["skill:demo", "skill:loose", "template"])
-        let trust = home.appendingPathComponent(".pi/agent/trust.json")
-        write(#"{"\#(CanonicalPath.of(project.path))":true}"#, to: trust)
-        #expect(names() == ["skill:demo", "skill:repo", "template"])
-        write(#"{"\#(CanonicalPath.of(project.path))":true,"\#(destination)":false}"#, to: trust)
-        #expect(names() == ["skill:demo", "template"])
-        let settings = home.appendingPathComponent(".pi/agent/settings.json")
-        // Trusting a sibling does not answer for this prospective checkout.
-        write(#"{"\#(destination)-sibling":true}"#, to: trust)
-        #expect(names() == ["skill:demo", "skill:loose", "template"])
-        write(#"{"defaultProjectTrust":"never"}"#, to: settings)
-        #expect(names() == ["skill:demo", "template"])
-        write(#"{"defaultProjectTrust":"always"}"#, to: settings)
-        #expect(names() == ["skill:demo", "skill:repo", "template"])
-        write(#"{"skills":{"enableSkillCommands":false}}"#, to: settings)
-        #expect(names() == ["template"])
-    }
-
-    @Test func piUsesTheFutureWorktreesCanonicalPathAndInheritsPastNullEntries() throws {
-        let home = tempDir(), project = tempDir()
-        let alias = home.appendingPathComponent("linked-repo")
-        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: project)
-        write("Loose", to: project.appendingPathComponent(".agents/skills/loose/SKILL.md"))
-        let future = alias.appendingPathComponent(".worktrees/next")
-        let canonical = CanonicalPath.of(project.path) + "/.worktrees"
-        let store = home.appendingPathComponent(".pi/agent/trust.json")
-        let reader = NativeSkills { _, _, _ in nil }
-        func names() -> [String] {
-            reader.discover(agent: .pi, projectPath: alias.path, prospectivePath: future.path, home: home).map(\.name)
-        }
-        #expect(names() == ["skill:loose"])
-        write(#"{"enableSkillCommands":false}"#, to: project.appendingPathComponent(".pi/settings.json"))
-        write(#"{"\#(canonical)":true}"#, to: store)
-        #expect(names().isEmpty, "a grant on the worktree parent enables the project preference")
-        write(#"{"enableSkillCommands":true}"#, to: project.appendingPathComponent(".pi/settings.json"))
-        write(#"{"\#(canonical)":false}"#, to: store)
-        #expect(names().isEmpty)
-        write(#"{"\#(canonical)":false,"\#(canonical)/next":null}"#, to: store)
-        #expect(names().isEmpty)
-    }
-
-    @Test func piFallsBackToConfiguredDirectoryAndRetriesIncludingEmptyReplies() {
-        let home = tempDir(), project = tempDir()
-        defer { try? FileManager.default.removeItem(at: home); try? FileManager.default.removeItem(at: project) }
-        let profile = home.appendingPathComponent("alternate")
-        write("Local", to: profile.appendingPathComponent("skills/local/SKILL.md"))
-        write("Wrong", to: home.appendingPathComponent(".pi/agent/skills/wrong/SKILL.md"))
-        let reply = Mutex<String?>(nil)
-        let reader = NativeSkills(piDirectory: { profile.path }) { _, cwd, env in
-            #expect(cwd?.path == project.path && env["PI_CODING_AGENT_DIR"] == profile.path)
-            return reply.withLock { $0 }
-        }
-        func names() -> [String] { reader.discover(agent: .pi, projectPath: project.path, home: home).map(\.name) }
-        #expect(names() == ["skill:local"])
-        write(#"{"enableSkillCommands":false}"#, to: profile.appendingPathComponent("settings.json"))
-        #expect(names().isEmpty)
-        write("{}", to: profile.appendingPathComponent("settings.json"))
-        reply.withLock { $0 = #"{"type":"response","command":"get_commands","id":"other","success":true,"data":{"commands":[]}}"# }
-        #expect(names() == ["skill:local"])
-        reply.withLock { $0 = #"{"type":"response","command":"get_commands","id":"aiterm-skills","success":true,"data":{"commands":[]}}"# }
-        #expect(names().isEmpty)
-    }
-
-    @Test func piAgentDirectoryCanBeTheHomeDirectory() {
-        let home = tempDir(), project = tempDir()
-        write("Local", to: home.appendingPathComponent("skills/local/SKILL.md"))
-        let reader = NativeSkills(piDirectory: { "~" }) { _, _, env in
-            #expect(env["PI_CODING_AGENT_DIR"] == home.path)
-            return nil
-        }
-        #expect(reader.discover(agent: .pi, projectPath: project.path, home: home).map(\.name) == ["skill:local"])
+        // `repo` is a project-installed package, which only the RPC knows; `loose` is on disk too and listed once.
+        let names = reader.discover(agent: .pi, projectPath: project.path, home: home).map(\.name)
+        #expect(names.sorted() == ["skill:demo", "skill:loose", "skill:repo"])
     }
 
     @Test func aSymlinkedSkillManifestIsStampedThroughItsTarget() throws {

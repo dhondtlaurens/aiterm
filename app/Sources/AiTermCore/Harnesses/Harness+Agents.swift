@@ -193,19 +193,19 @@ extension Harness {
         resumeArguments: { ["--session", $0] },    // a session id or file
         models: .launch(sources: { PiModelCatalog.sources(home: $0) },
                         list: { try PiModelCatalog.discover(executable: $0, runner: $1) }),
-        skillRoots: { home, project in piSkillRoots(home: home, project: project, agentDirectory: home.appendingPathComponent(".pi/agent")) },
+        skillRoots: { home, project in
+            // PI runs a skill as `/skill:<name>`.
+            let user = home.appendingPathComponent(".pi/agent")
+            var roots = [SkillRoot(.skills(namespace: "skill"), user.appendingPathComponent("skills"), .user),
+                         SkillRoot(.skills(namespace: "skill"), home.appendingPathComponent(".agents/skills"), .user),
+                         SkillRoot(.commands(), user.appendingPathComponent("prompts"), .user)]
+            if let project {
+                roots += [SkillRoot(.skills(namespace: "skill"), project.appendingPathComponent(".pi/skills"), .project),
+                          SkillRoot(.skills(namespace: "skill"), project.appendingPathComponent(".agents/skills"), .project),
+                          SkillRoot(.commands(), project.appendingPathComponent(".pi/prompts"), .project)]
+            }
+            return roots
+        },
         makeDriver: { home, port, source in source.map { PiDriver(home: home, daemonPort: port, source: $0) } })
-
-    static func piSkillRoots(home: URL, project: URL?, agentDirectory user: URL) -> [SkillRoot] {
-        var roots = [SkillRoot(.skills(namespace: "skill"), user.appendingPathComponent("skills"), .user),
-                     SkillRoot(.skills(namespace: "skill"), home.appendingPathComponent(".agents/skills"), .user),
-                     SkillRoot(.commands(), user.appendingPathComponent("prompts"), .user)]
-        if let project {
-            roots += [SkillRoot(.skills(namespace: "skill"), project.appendingPathComponent(".pi/skills"), .project),
-                      SkillRoot(.skills(namespace: "skill"), project.appendingPathComponent(".agents/skills"), .project),
-                      SkillRoot(.commands(), project.appendingPathComponent(".pi/prompts"), .project)]
-        }
-        return roots
-    }
 
 }

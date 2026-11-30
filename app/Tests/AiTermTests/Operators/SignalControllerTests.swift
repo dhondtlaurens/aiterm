@@ -271,7 +271,9 @@ import Testing
     }
     /// Take Over hands the task to the person: its record goes, the task is marked, its question is withdrawn, its
     /// project opens, and its recorded guard scopes carry the raised ownership, so a launch past its claim check cannot
-    /// write one that still grants the Operator anything.
+    /// write one that still grants the Operator anything. Each of its live tabs gets that ownership in the daemon, which
+    /// holds back the Enter of a delivery paused after its paste (`ownership`), and its extra tab and helper become
+    /// ordinary tabs.
     @Test func takeOverRevokesTheStageAndWithdrawsItsQuestions() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
@@ -295,11 +297,21 @@ import Testing
             scope.ownership = 2
             _ = try WorkerGuardLaunch.prepare(scope: scope, home: ports.home, slot: slot, executable: ports.workerGuardExecutable)
         }
+        let daemon = RecordingDaemon()
+        controller.helper.setDaemonClient(daemon)
+        let extra = SessionInfo.make("extra", window: "worker-window", tabIndex: 1, task: id, state: .working,
+                                     tabKey: WorkerTab.daemonKey("review"))
+        let helper = SessionInfo.make("helper", window: "worker-window", tabIndex: 2, task: id, state: .working, tabKey: "lint")
+        controller.live.sessions = [.make("main", window: "worker-window", task: id, state: .working), extra, helper]
+        #expect(task.workerTabs(in: controller.live.sessions).last?.session == extra && task.isHelper(helper))
 
         await controller.takeOver(id)
 
         let current = try #require(controller.state.task(id: id))
         #expect(current.signalTask == nil && current.takenOver)
+        #expect(daemon.requests("session.setOwnership").map { "\($0.params["sessionId"] ?? "") \($0.params["ownership"] ?? "")" }
+                == ["main 3", "extra 3", "helper 3"])
+        #expect(!current.isHelper(extra) && !current.isHelper(helper) && current.workerTabs(in: controller.live.sessions).count == 1)
         #expect(controller.state.project(id: project)?.collapsed == false)
         #expect(controller.state.operatorSession?.questions.isEmpty == true)
         for slot in ["main", "review"] {

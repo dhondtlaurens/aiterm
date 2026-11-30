@@ -382,8 +382,10 @@ A missing or revoked Operator token always refuses the gated call.
 
 ## Publishing, done and merging
 
-The signal prompt can ask a worker to run a skill, obtain a review or publish its work. They
-may commit, push their own task branch, open a draft request and perform host actions authorised
+The signal prompt can ask a worker to run a skill, obtain a review or publish its work. A tab such
+a skill opens in the background with a key of its own is a helper: the task's card shows it as
+**Background task**, and it holds no worker's turn, wakes no Operator and is not reopened with the
+task. Workers may commit, push their own task branch, open a draft request and perform host actions authorised
 through Operator/Oracle judgment. AiTerm's worker guard, for Claude, Codex and Antigravity, refuses a push that
 forces or replaces remote history, skips the push hook (`--no-verify`, a `core.hooksPath` override),
 pushes all branches, tags or a deletion, or pushes anything but its own task branch at its current

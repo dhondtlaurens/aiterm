@@ -1,5 +1,7 @@
 # Antigravity and Pi skill autocomplete
 
+> Revised by `2026-11-30-post-2-3-cleanup.md`: native Antigravity and Pi discovery stays; the Pi trust, preference and agent-directory rules and the menu capture were removed.
+
 ## Goal
 
 AiTerm's first-prompt editor should offer installed Antigravity plugin skills and Pi package skills. In the reported setup both terminal menus offer eleven skills from one pack. AiTerm offers zero on these two harnesses and all eleven on Claude Code and Codex. Typing a leaf prefix such as `/deb` and pressing Return should insert Antigravity's `/<plugin>:debug` or Pi's `/skill:debug`.

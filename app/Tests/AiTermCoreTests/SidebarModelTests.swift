@@ -607,6 +607,17 @@ import Synchronization
         #expect(task == UsageTaskRow(agent: .shell, context: nil))
     }
 
+    /// An Operator task's helper, even the active tab, is not its row: the footer follows its worker. A task of
+    /// your own has no helpers, so its keyed tab is followed as any other.
+    @Test func testAnOperatorTasksHelperIsNotTheTaskRow() {
+        let id = UUID()
+        var helper = tab(id, .codex, 1, active: true); helper.tabKey = "review"
+        let sessions = [tab(id, .claude, 0), helper]
+        #expect(SidebarModel.usageTaskRow(taskId: id, agent: .claude, sessions: sessions, contexts: [.claude: 42],
+                                          underOperator: true).agent == .claude)
+        #expect(SidebarModel.usageTaskRow(taskId: id, agent: .claude, sessions: sessions, contexts: [.claude: 42]).agent == .codex)
+    }
+
     /// A task whose window is closed has no tab to follow; it shows its own agent's last fill.
     @Test func testATaskWithoutTabsShowsItsOwnAgent() {
         let task = SidebarModel.usageTaskRow(taskId: UUID(), agent: .pi, sessions: [tab(UUID(), .codex, 0, active: true)],

@@ -37,7 +37,9 @@ extension AppController {
         model.checkReadiness = { [weak self] in await self?.checkSignalReadiness() }
         model.loadCompletions = { [weak model] in
             let found = await BackgroundWork.run {
-                OperatorSkills.listed(at: paths.isEmpty ? [nil] : paths.map(Optional.some), home: home, config: config, skills: skills)
+                OperatorSkills.listed(at: paths.isEmpty ? [nil] : paths.map(Optional.some)) {
+                    skills.discover(agent: $0, projectPath: $1, home: home, claudeConfig: config)
+                }
             }
             guard !Task.isCancelled else { return }; model?.completions.all = found
         }

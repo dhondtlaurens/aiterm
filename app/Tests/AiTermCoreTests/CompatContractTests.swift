@@ -93,7 +93,7 @@ import Testing
         try Self.check("drivers/agy-hooks.json", hooks + Data("\n".utf8))
     }
 
-    @Test func antigravityWorkersLaunchWithTheCapturedQuestionDenial() throws {
+    @Test func antigravityWorkersLaunchWithTheQuestionDenial() throws {
         let home = try ScratchFolder.make("aiterm-agy-question-")
         defer { try? FileManager.default.removeItem(at: home) }
         let prepared = try WorkerGuardLaunch.prepare(scope: .init(task: UUID(), worktree: home.path, branch: "task",
@@ -105,8 +105,6 @@ import Testing
         let hook = try Data(contentsOf: directory.appendingPathComponent(".agents/hooks.json"))
         let template = try Data(contentsOf: Self.compat.appendingPathComponent("drivers/agy-worker-hooks.json"))
         #expect(try Self.json(Self.object(hook)) == Self.json(Self.object(template)))
-        let capture = Self.object(try Self.captured(.agy, "worker-question.json"))
-        #expect(capture["tools"] as? [String] == ["ask_question"])
     }
 
     // -- the captures, read as the app reads the CLI --
@@ -131,7 +129,6 @@ import Testing
 
     @Test func nativeSkillQueriesMatchTheCapturedTerminalCatalogues() throws {
         struct Probe: Decodable { let arguments: [String], request: String? }
-        struct MenuCase: Decodable { let name: String, global_settings: String, project: String, trust: Bool?, visible: Bool }
         for agent in [AgentKind.agy, .pi] {
             let probe = try JSONDecoder().decode(Probe.self, from: Self.captured(agent, "skills/probe.json"))
             #expect(agent.harness.skillListArguments == probe.arguments)
@@ -143,19 +140,8 @@ import Testing
                 continue
             }
             #expect(probe.request == NativeSkills.request)
-            let cases = try JSONDecoder().decode([MenuCase].self, from: Self.captured(.pi, "skills/menus.json"))
             let project = try ScratchFolder.make()
-            let global = home.appendingPathComponent(".pi/agent")
-            let local = project.appendingPathComponent(".pi")
-            for folder in [global, local] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-            for entry in cases {
-                try Data(entry.global_settings.utf8).write(to: global.appendingPathComponent("settings.json"))
-                try Data(entry.project.utf8).write(to: local.appendingPathComponent("settings.json"))
-                let decisions = entry.trust.map { [CanonicalPath.of(project.path): $0] } ?? [:]
-                try JSONEncoder().encode(decisions).write(to: global.appendingPathComponent("trust.json"))
-                let skills = reader.discover(agent: .pi, projectPath: project.path, home: home)
-                #expect(skills.contains { $0.name == "skill:fixture-check" } == entry.visible, "Pi menu: \(entry.name)")
-            }
+            #expect(reader.discover(agent: .pi, projectPath: project.path, home: home).map(\.name) == ["skill:fixture-check"])
         }
     }
 
