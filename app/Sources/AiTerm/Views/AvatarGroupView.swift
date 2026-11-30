@@ -7,6 +7,9 @@ import AiTermCore
 /// there are more sessions than fit (design canvas, 17 Sep 2026). A task the Operator drives draws its
 /// own agents too: the Operator speaks on the row's line (`OperatorBadge`), not here.
 ///
+/// A task row draws a second group, at `Size.vendorMark` and trailing, `Space.tight` before its status mark: the agents
+/// of its helper tabs, such as a psg review's reviewers (`TaskRow.helperAvatars`, 30 Nov 2026).
+///
 /// A task a signal started wears the signals disc on its first mark's corner (design decision 6, 25 Nov 2026), as a
 /// badge wears its corner check: a `SymbolMark` of the signals glyph at `Size.cornerBadge`, overhanging the mark by
 /// `Space.hairline`, ringed in the ground it sits on and drawn over the stack. The column keeps its width, and resting
@@ -30,6 +33,9 @@ struct AvatarGroupView: View {
     var markSize: CGFloat = Size.avatar
     /// Whether the first mark wears the signals disc.
     var signalDisc = false
+    /// Where fewer marks than the two slots sit in the group's fixed width: leading in the avatar column and the card's
+    /// heading; trailing for a task row's helpers before its status mark, so one mark sits against the gap.
+    var alignment: Alignment = .leading
     /// Replaces the `ring: Color` this view used to take. The ring is painted *over* the avatar
     /// behind it, so it needs `Surface.occludingBackground` — an opaque colour — rather than a
     /// wash, which would let the stacked mark show through.
@@ -45,8 +51,9 @@ struct AvatarGroupView: View {
                     .frame(width: size, height: size).overlay(Circle().stroke(surface.occludingBackground, lineWidth: Self.ringWidth))
             }
         }
-        // Two marks at this group's own size: `columnWidth` on a row, narrower in the background-work card's heading.
-        .frame(width: size * 2 + scale(Self.overlap), alignment: .leading)
+        // Two marks at this group's own size: `columnWidth` on a row, narrower in the background-work card's heading and
+        // in a row's helpers before its status mark.
+        .frame(width: size * 2 + scale(Self.overlap), alignment: alignment)
         .overlay(alignment: .topLeading) {
             if signalDisc { disc }
         }

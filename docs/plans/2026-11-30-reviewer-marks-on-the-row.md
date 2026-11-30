@@ -84,11 +84,11 @@ each tab closes.
 
 ## To-dos
 
-- [ ] Tests 1–6 first, then `TaskRow`'s helpers' group in `taskRow`.
-- [ ] `TaskRowView` draws the group before the mark; the hover target spans group, gap and slot.
-- [ ] Snapshot appended; before/after compared.
-- [ ] `AvatarGroupView` comment and `AiTermUI/README.md`; design-system page synced, proposal removed.
-- [ ] Gate green.
+- [x] Tests 1–6 first, then `TaskRow`'s helpers' group in `taskRow`.
+- [x] `TaskRowView` draws the group before the mark; the hover target spans group, gap and slot.
+- [x] Snapshot appended; before/after compared.
+- [x] `AvatarGroupView` comment and `AiTermUI/README.md`; design-system page synced, proposal removed.
+- [x] Gate green.
 
 ## Plan review
 
