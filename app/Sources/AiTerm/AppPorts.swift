@@ -26,6 +26,7 @@ struct AppPorts {
     var jiraSettings: @Sendable () -> JiraConfig?
     var gitLabSettings: @Sendable () -> GitLabConfig?
     var gitHubSettings: @Sendable () -> GitHubConfig?
+    var integrationSettings: @Sendable () -> IntegrationSettingsState
     var prompter: Prompter
     var setBadge: @MainActor (String?) -> Void
     var activateIterm: @MainActor () -> Void

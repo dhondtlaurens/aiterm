@@ -408,8 +408,9 @@ struct SidebarSheet: View {
                         case .terminal(let terminal): controller.projects.rename(terminal: terminal, to: name)
                         }
                     })
-                case .settings(let jira, let gitLab, let gitHub, let tab, let agent):
-                    SettingsView(jiraConfig: jira, gitLabConfig: gitLab, gitHubConfig: gitHub,
+                case .settings(let integrations, let gitHub, let tab, let agent):
+                    SettingsView(jiraConfig: integrations.jira.config, gitLabConfig: integrations.gitLab.config, gitHubConfig: gitHub,
+                                 preparedIntegrations: integrations,
                                  harnessModel: controller.agents.harnessSettingsModel(),
                                  agents: controller.agents,
                                  messaging: controller.messaging,
