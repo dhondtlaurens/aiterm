@@ -152,26 +152,39 @@ struct ListRowState: Equatable {
 /// A list sheet's row, `Size.row` tall: the leading mark, the title over one `Size.chip` line, both cut at the end before
 /// the columns; then, with `stateColumn`, a `Size.slot` column whose glyph raises its words; then the trailing column a
 /// task row gives its status mark, with the row's menu behind `gearshape` (`RowMenuButton`), drawn as the headings' +.
-/// `dimmed` fades the mark and the lines, as a switched-off signal is. Inked from the `Surface` its pill declares.
+/// A `caption` ends the title line in `Typography.help` and the secondary ink, on one trailing edge for every row
+/// (`CaptionedLine`): the Archive's project. `dimmed` fades the mark and the lines, as a switched-off signal is. Inked
+/// from the `Surface` its pill declares.
 struct ListSheetRow<Mark: View, Detail: View>: View {
     let title: String
     var dimmed = false
     /// Whether the row keeps a state column, so every row of the list lines up whether or not it has a state.
     var stateColumn = false
     var state: ListRowState? = nil
+    /// What ends the title line, such as the project an archived task lived in; nil leaves the title the line.
+    var caption: String? = nil
     let commands: [[RowCommand]]
     @ViewBuilder let mark: () -> Mark
     @ViewBuilder let detail: () -> Detail
     @State private var stateHovered = false
     @Environment(\.interfaceScale) private var scale
     @Environment(\.rowMenuOpening) private var menuOpening
+    @Environment(\.surface) private var surface
 
     var body: some View {
         HStack(spacing: Space.inset) {
             HStack(spacing: Space.inset) {
                 mark()
                 VStack(alignment: .leading, spacing: Space.tight) {
-                    RowTitle(title).truncationMode(.tail)
+                    if let caption {
+                        CaptionedLine(spacing: Space.gap) {
+                            RowTitle(title).truncationMode(.tail)
+                            Text(caption).font(Typography.help).foregroundStyle(surface.secondaryInk)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                    } else {
+                        RowTitle(title).truncationMode(.tail)
+                    }
                     detail().frame(height: Size.chip)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -202,5 +215,40 @@ struct ListSheetRow<Mark: View, Detail: View>: View {
         .accessibilityElement(children: .combine)
         .accessibilityValue(dimmed ? "switched off" : (state.map { $0.detail ?? $0.words } ?? ""))
         .modifier(RowCommandActions(groups: commands))
+    }
+}
+
+/// A list sheet row's title line with a caption: the title from the leading edge, the caption ending on the trailing
+/// one, `spacing` apart. The title is what cuts; the caption stays whole while it takes at most a third of the line, and
+/// past that is offered the third, so the title always keeps the rest. Its first subview is the title, its second the
+/// caption, both one line.
+struct CaptionedLine: Layout {
+    let spacing: CGFloat
+
+    /// The share of the line a caption may take before it is cut: a ratio of the line, not a `Metrics` value.
+    static let captionShare: CGFloat = 1.0 / 3.0
+
+    /// The widths the title and the caption are offered on a `line` wide line, from their single-line widths.
+    static func widths(title: CGFloat, caption: CGFloat, line: CGFloat, spacing: CGFloat) -> (title: CGFloat, caption: CGFloat) {
+        let caption = min(caption, line * captionShare)
+        return (min(title, max(0, line - caption - spacing)), caption)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let title = subviews[0].sizeThatFits(.unspecified), caption = subviews[1].sizeThatFits(.unspecified)
+        let height = max(title.height, caption.height)
+        guard let line = proposal.width else { return CGSize(width: title.width + spacing + caption.width, height: height) }
+        return CGSize(width: line, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let split = Self.widths(title: subviews[0].sizeThatFits(.unspecified).width,
+                                caption: subviews[1].sizeThatFits(.unspecified).width, line: bounds.width, spacing: spacing)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(width: split.title, height: bounds.height))
+        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing,
+                          proposal: ProposedViewSize(width: split.caption, height: bounds.height))
     }
 }

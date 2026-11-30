@@ -50,17 +50,18 @@ publishing from a new session needs a full read first; the local HTML is the rec
   title long enough to meet the caption, so the snapshots show the title cutting before a whole
   project, and one with a project name longer than a third of the line, so they show the caption
   cut in its middle.
-- **Modify** `docs/design/design-system.html`: now, the two picked proposals; after implementation,
-  their sections and `ar-` styles removed, “No open proposals.” restored, and Components synced to
-  the Swift with the design-system skill.
+- **Modify** `docs/design/design-system.html`: the Components rows for `ListSheet…` and `ArchiveRow`
+  synced to the Swift. The two proposals were drawn and picked on the Proposals tab in the plan's
+  commit and are removed again here, so the tab is back to “No open proposals.”
 - **Modify** `app/Tests/AiTermTests/ArchiveRowTests.swift`, **create** hosted layout tests for the
   caption and the badge descriptions: see Proof.
 
 ## Proof
 
-- `ArchiveRowTests`: the row's caption is the entry's project name, and the project is no longer part
-  of the detail line.
-- A hosted test lays out a `ListSheetRow` at the Archive's row width with a title far longer than the
+- `ArchiveRowTests`: the row's caption is the entry's project name. That the project left the detail
+  line is shown by the snapshots, not by this test.
+- `CaptionedLineTests`: the width split as a pure function, then a hosted test that lays out
+  `CaptionedLine`, the layout `ListSheetRow` draws its captioned title line with, at a row's width with a title far longer than the
   line and a caption: the caption keeps its whole single-line width and ends on the same trailing edge
   as a row with a short title, and the title is the text that is cut. With a project name longer than
   a third of the line, the caption is cut to that third and the title keeps the rest.
@@ -71,7 +72,11 @@ publishing from a new session needs a full read first; the local HTML is the rec
   already lost the scroller's width and is used as it is; on an overlay machine it is reduced by
   `NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)` (narrowing the host does not
   narrow the column, since `SheetStack` keeps `Sheet.width`). The copy stays whole and is not merely
-  truncated.
+  truncated. Built as `BadgeHelpLayoutTests`, reading each column through a DEBUG-only environment
+  recorder (as `rowBodyCounter` is). Found while building: with the real switch the column is 348 pt
+  and the old Brand colours copy measured 331 pt, so this test guards the new copy but does not fail
+  on the old one; the wrap shows in the snapshots, whose placeholder switch is wider. The one-line
+  limit is what guarantees one line.
 - Snapshots: `build/snapshots-before` is rendered from the base; `scripts/snapshots.sh
   build/snapshots-after` on the branch, then `archive.png`, `archive-search.png`,
   `archive-no-match.png`, the signals sheets and `settings-interface-full.png` read side by side: the
@@ -81,10 +86,10 @@ publishing from a new session needs a full read first; the local HTML is the rec
 
 ## To-dos
 
-- [ ] `ListSheetRow.caption` and `ArchiveRow` using it, with the row and caption layout tests and the
+- [x] `ListSheetRow.caption` and `ArchiveRow` using it, with the row and caption layout tests and the
       long-title fixture row; archive and signals snapshots compared.
-- [ ] Badge descriptions: the copy, the one-line limit and tooltip, with the hosted test; the Interface
+- [x] Badge descriptions: the copy, the one-line limit and tooltip, with the hosted test; the Interface
       snapshot compared.
-- [ ] README inventory and `ui-patterns.md`, the shipped proposals removed from the design page and
+- [x] README inventory and `ui-patterns.md`, the shipped proposals removed from the design page and
       Components synced.
-- [ ] Gate green.
+- [x] Gate green.

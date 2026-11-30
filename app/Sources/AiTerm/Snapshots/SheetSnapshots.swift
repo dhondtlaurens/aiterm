@@ -110,7 +110,7 @@ enum SheetSnapshots {
         ]
     }
 
-    /// The Archive with five rows, one matching request, no archived tasks, and no matching tasks.
+    /// The Archive with seven rows, one matching request, no archived tasks, and no matching tasks.
     private static var archiveSheets: [Snapshot] {
         [
             Snapshot("archive.png") { ArchiveSheet(model: ArchiveSnapshots.model(query: "")) },
@@ -404,7 +404,8 @@ enum SheetSnapshots {
     }
 }
 
-/// The Archive sheet's rows for the snapshots: the proposal's five, at fixed dates against a fixed now.
+/// The Archive sheet's rows for the snapshots: the proposal's five, then a long title and a long project, at fixed dates
+/// against a fixed now.
 @MainActor enum ArchiveSnapshots {
     static let now = Date(timeIntervalSince1970: 1_791_800_000)
 
@@ -431,6 +432,12 @@ enum SheetSnapshots {
                 row("Checkout payment retry", .codex, jira: "SHOP-118", branch: "fix/SHOP-118-payment-retry", project: "acme-storefront",
                     ago: 259_200),
                 row("Daemon backoff", .claude, branch: "feat/daemon-backoff", project: "aiterm", ago: 777_600),
+                // A title that meets the project, which stays whole while the title cuts.
+                row("Show the delivery estimate on the order page and in the customer’s account history", .claude,
+                    jira: "SHOP-97", branch: "feat/SHOP-97-delivery-estimate", project: "acme-storefront", ago: 864_000),
+                // A project named after a long folder: cut in its middle to a third of the title line.
+                row("Nightly price import", .codex, branch: "fix/price-import",
+                    project: "acme-storefront-pricing-import-service-legacy", ago: 950_400),
                 row("Jira project picker", .codex, jira: "AIT-41", mr: 37, branch: "feat/jira-projects", project: "aiterm", ago: 1_296_000)]
     }
 }

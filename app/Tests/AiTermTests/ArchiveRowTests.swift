@@ -12,4 +12,12 @@ import AiTermCore
         #expect(row.badges.mrHost == .gitHub)
         #expect(row.badges.mr == "#12")
     }
+
+    /// The project is the row's caption at the end of its title line, not a word on its detail line.
+    @Test func theProjectIsTheCaption() {
+        let task = TaskItem.make(project: UUID(), title: "Login flow", branch: "feat/login", worktreePath: "/w", createdAt: Date())
+        let row = ArchiveRow(entry: .init(archived: .init(task: task, archivedAt: Date()), projectName: "acme-storefront",
+                                          provider: .gitlab), commands: [])
+        #expect(row.caption == "acme-storefront")
+    }
 }

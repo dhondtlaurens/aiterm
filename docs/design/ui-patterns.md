@@ -179,10 +179,12 @@ headings (`SidebarHeading`), the empty and no-match lines, and the footer; ↑ �
 highlighted row's gear menu below the gear with its first enabled item highlighted, ⌘⌫ asks the row's
 Remove question, ⎋ clears a search then closes, a double-click runs the row's first command, ⌘↩ the footer's primary.
 `ListSheetRow` is the task row's grid: the leading mark, the title over one `Size.chip` line, both cut at the end; an
-optional state column, a glyph centred on the row whose words rise in a trailing `HoverChip`; and the trailing column
+optional caption ending the title line in `Typography.help` and the secondary ink, on one trailing edge for every row
+(`CaptionedLine`: the title cuts first, the caption stays whole up to a third of the line and is cut in its middle
+past it); an optional state column, a glyph centred on the row whose words rise in a trailing `HoverChip`; and the trailing column
 with the row's menu behind `gearshape`, drawn as the headings' + (`AddMenu`). `ArchiveSheet`/`ArchiveRow` restore or
 remove tasks, grouped by date (`ArchiveDate.group`), each row the sidebar's task row without a diff, which an archived
-task does not keep; there are no broadcast records. `SignalsSheet`/`SignalsSheetRow` list one section's signals: the
+task does not keep, with its project as the caption; there are no broadcast records. `SignalsSheet`/`SignalsSheetRow` list one section's signals: the
 source's mark, the name, the Start's description (or its query in the mono face), the state column (an issue in amber,
 a schedule's clock, a switched-off signal's pause, the row faded); its menu (Edit Signal…, Switch Off/On, Move Up/Down,
 Remove Signal…) behind the gear and as a context menu; no switch per row; New Signal… and Done in the footer. A source failing three reads in a row also raises `IssueBanner` with Open Signals and Settings…. `Notice` offers useful actions and one amber attention mark. `CheckChip`
