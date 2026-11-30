@@ -23,7 +23,7 @@ struct BadgeDetailSwitch: Identifiable, Sendable {
         BadgeDetailSwitch(detail: \.mergeRequest, title: "Merge request number",
                           help: "On each review of a merge or pull request", brand: Palette.gitlab, label: "!87"),
         BadgeDetailSwitch(detail: \.diff, title: "Lines changed",
-                          help: "On the VS Code badge, once a task’s branch has moved from its base",
+                          help: "On the VS Code badge, once a branch has changes",
                           brand: Palette.vscode, label: nil, diff: Badge.Diff(added: 12, removed: 3)),
     ]
 }
@@ -33,6 +33,9 @@ struct BadgeDetailSwitch: Identifiable, Sendable {
 struct InterfaceSettingsPane: View {
     let matchItermBackground: Binding<Bool>
     let badgeDetails: Binding<BadgeDetails>
+    #if DEBUG
+    @Environment(\.badgeHelpWidths) private var helpWidths
+    #endif
     let interfaceSize: Binding<InterfaceSize>
     /// The terminal-profile preview swatch's own size, beside the toggle description. One call
     /// site; no existing `Size` step is close enough to stand in without visibly shrinking it.
@@ -79,6 +82,14 @@ struct InterfaceSettingsPane: View {
         }
     }
 
+    /// Brand colours' row: the switch over every mark.
+    static let brandColours = (title: "Brand colours", help: "Each mark in its own colours, not its row’s ink")
+
+    /// Every Sidebar badges row's title and description, in the group's order.
+    static var badgeDescriptions: [(title: String, help: String)] {
+        [brandColours] + BadgeDetailSwitch.all.map { ($0.title, $0.help) }
+    }
+
     /// A `Grid` rather than stacked rows so every title starts after the widest preview without a
     /// measured column width. Brand colours comes first, with every sidebar badge mark previewed;
     /// the detail previews below follow the same setting.
@@ -86,8 +97,7 @@ struct InterfaceSettingsPane: View {
         SettingsGroup(title: "Sidebar badges",
                       help: "Turn a detail off to show only its mark. Clicking it and its tooltip still work.") {
             Grid(alignment: .leading, horizontalSpacing: Space.gap, verticalSpacing: Space.gap) {
-                badgeRow(title: "Brand colours", help: "Draws each mark in its own colours instead of the ink of its row",
-                         isOn: badgeDetails.brandColours) {
+                badgeRow(title: Self.brandColours.title, help: Self.brandColours.help, isOn: badgeDetails.brandColours) {
                     HStack(spacing: Space.gap) {
                         ForEach([Palette.jira, Palette.gitlab, Palette.github, Palette.vscode], id: \.name) { brand in
                             Badge(icon: .brand(brand), style: .quiet, markInk: markInk)
@@ -108,19 +118,37 @@ struct InterfaceSettingsPane: View {
 
     private var markInk: Badge.MarkInk { badgeDetails.wrappedValue.markInk }
 
-    /// The preview is the sidebar's own `Badge`, following its switch before Save.
+    /// The preview is the sidebar's own `Badge`, following its switch before Save. The description
+    /// takes one line, so every row stands as tall as the next: copy that outgrows it is cut at its
+    /// end and read whole in its tooltip.
     private func badgeRow(title: String, help: String, isOn: Binding<Bool>, @ViewBuilder preview: () -> some View) -> some View {
         GridRow(alignment: .top) {
             preview()
             VStack(alignment: .leading, spacing: Space.tight) {
                 Text(title).font(Typography.bodyEmphasis).foregroundStyle(Palette.text)
-                HelpText(help)
+                HelpText(help).lineLimit(1).truncationMode(.tail).help(help)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            #if DEBUG
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { helpWidths?.record(title, $0) }
+            #endif
             SettingsSwitch(title: title, isOn: isOn)
         }
     }
 }
+
+#if DEBUG
+/// The width each Sidebar badges description is given, by its row's title, for the layout test.
+@MainActor
+final class BadgeHelpWidths {
+    private(set) var columns: [String: CGFloat] = [:]
+    func record(_ title: String, _ width: CGFloat) { columns[title] = width }
+}
+
+extension EnvironmentValues {
+    @Entry var badgeHelpWidths: BadgeHelpWidths? = nil
+}
+#endif
 
 extension BadgeDetails {
     /// How the sidebar's badges ink their marks: with their words unless the brand colours are on.

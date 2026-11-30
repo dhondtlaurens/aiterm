@@ -59,13 +59,16 @@ struct ArchiveSheet: View {
 }
 
 /// One archived task or review, as its row reads in the sidebar: the task row's grid with its agent's mark in the
-/// avatar column, the title, then the ticket and merge request badges, the branch and the project; the gear where the
-/// status mark sits. An archived task keeps no diff and no worktree, so its request badge carries none. Inked from its
-/// `Surface`, which the pill around it declares.
+/// avatar column, the title with the project as its caption at the line's end, then the ticket and merge request
+/// badges and the branch; the gear where the status mark sits. An archived task keeps no diff and no worktree, so its
+/// request badge carries none. Inked from its `Surface`, which the pill around it declares.
 struct ArchiveRow: View {
     let entry: ArchiveSearch.Entry
     let commands: [[RowCommand]]
     @Environment(\.surface) private var surface
+
+    /// Where the task lived: the project the sidebar showed it under.
+    var caption: String { entry.projectName }
 
     var badges: TaskBadges {
         let task = entry.archived.task
@@ -84,16 +87,14 @@ struct ArchiveRow: View {
         let _ = bodyCounter?.count(entry.archived.id)
         #endif
         let task = entry.archived.task
-        ListSheetRow(title: task.title, commands: commands) {
+        ListSheetRow(title: task.title, caption: caption, commands: commands) {
             AvatarGroupView(group: AvatarGroup(marks: [task.agent.session], overflow: 0))
         } detail: {
-            // The sidebar's order: ticket, merge request, then the branch, which is what truncates; the project last,
-            // kept whole.
+            // The sidebar's order: ticket, merge request, then the branch, which is what truncates.
             HStack(spacing: Space.gap) {
                 badges
                 Text(task.branch).font(Typography.mono).foregroundStyle(surface.secondaryInk)
                     .lineLimit(1).truncationMode(.middle)
-                HelpText(entry.projectName, fixedVerticalSize: false).lineLimit(1).fixedSize()
             }
         }
     }
