@@ -10,6 +10,7 @@ import plistlib
 import signal
 import subprocess
 import sys
+import types
 from collections.abc import Awaitable, Set as AbstractSet
 from typing import TypeVar
 
@@ -318,6 +319,10 @@ class _CountingApp:
     def get_session_by_id(self, session_id):
         return self.sessions.get(session_id)
 
+    def get_window_and_tab_for_session(self, session):
+        """A session that names its `window` is in it; the rest are in none this fake knows."""
+        return getattr(session, "window", None), None
+
 
 class _TitledTab:
     def __init__(self):
@@ -408,7 +413,7 @@ async def test_commands_on_a_known_window_or_session_do_not_fetch_the_hierarchy_
     await bridge.set_frame("w2", Frame(1, 2, 3, 4))
     await bridge.send_text("s1", "ls\n")
     await bridge.set_session_tags("s1", {"aiterm_task": "t"})
-    await bridge.set_aiterm_background(["s1"], False)
+    await bridge.set_aiterm_look(["s1"], False)
     await bridge.close_window("w2")
 
     assert tree.fetches == 1
@@ -498,7 +503,7 @@ async def test_a_background_for_several_missing_sessions_refreshes_once(monkeypa
     tree = _Tree(sessions=["s1"])
     bridge = await _tree_bridge(monkeypatch, tree)
 
-    await bridge.set_aiterm_background(["gone1", "s1", "gone2", "gone3"], False)
+    await bridge.set_aiterm_look(["gone1", "s1", "gone2", "gone3"], False)
 
     assert tree.fetches == 2
 
@@ -547,7 +552,7 @@ async def test_aiterm_background_is_session_scoped_and_restorable(monkeypatch):
     session = FakeSession()
     app = _CountingApp({"s1": session, "s2": FakeSession()})
     monkeypatch.setattr(iterm2, "async_get_app", app.get)
-    await bridge.set_aiterm_background(["s1", "s2", "gone"], True)
+    await bridge.set_aiterm_look(["s1", "s2", "gone"], True)
     assert app.fetches == 1
     color = json.loads(session.changes[0]["Background Color"])
     # The sidebar's ground, #17181B: the terminal and the sidebar are one surface.
@@ -555,8 +560,218 @@ async def test_aiterm_background_is_session_scoped_and_restorable(monkeypatch):
     assert "Background Color (Light)" in session.changes[0]
     assert "Background Color (Dark)" in session.changes[0]
 
-    await bridge.set_aiterm_background(["s1"], False)
+    await bridge.set_aiterm_look(["s1"], False)
     assert session.restored is session.original_profile
+
+
+class _Profile:
+    """A session's profile as `async_get_profile` reads it."""
+    def __init__(self, normal_font, non_ascii_font=None, guid="session-guid", original_guid="stored-guid"):
+        self.normal_font, self.non_ascii_font = normal_font, non_ascii_font
+        self.guid, self.original_guid = guid, original_guid
+
+
+class _GrowingWindow:
+    """iTerm2 keeps the grid when the font changes and resizes the window around it, before the call returns."""
+    def __init__(self, window_id, frame):
+        self.window_id, self.frame, self.frames_set = window_id, frame, []
+
+    async def async_get_frame(self):
+        return self.frame
+
+    async def async_set_frame(self, frame):
+        self.frames_set.append(frame)
+        self.frame = frame
+
+
+class _StyledSession:
+    def __init__(self, window, profile):
+        self.window, self.profile, self.changes, self.restored = window, profile, [], None
+
+    async def async_get_profile(self):
+        return self.profile
+
+    async def async_set_profile_properties(self, change):
+        self.changes.append(change.values)
+        if "Normal Font" in change.values:
+            self.window.frame = iterm2.Frame(iterm2.Point(400, 54), iterm2.Size(1120, 746))
+
+    async def async_set_profile(self, profile):
+        self.restored = profile
+        self.window.frame = iterm2.Frame(iterm2.Point(400, 333), iterm2.Size(722, 467))
+
+
+TILE = iterm2.Frame(iterm2.Point(400, 200), iterm2.Size(900, 600))
+
+
+async def _look_bridge(monkeypatch, sessions, stored):
+    """A bridge over `sessions`, whose stored profiles hold `stored`: guid -> (normal, non-ASCII) font."""
+    bridge = ItermBridge()
+    bridge._conn = object()
+    queries = []
+
+    async def query(_conn, guids=None, properties=None):
+        queries.append(list(guids))
+        return [types.SimpleNamespace(guid=g, normal_font=stored[g][0], non_ascii_font=stored[g][1])
+                for g in guids if g in stored]
+
+    monkeypatch.setattr(iterm2, "async_get_app", _CountingApp(sessions).get)
+    monkeypatch.setattr(iterm2.PartialProfile, "async_query", staticmethod(query))
+    return bridge, queries
+
+
+@pytest.mark.parametrize(("font", "scale", "expected"), [
+    ("MesloLGS-NF-Regular 13", 1.15, "MesloLGS-NF-Regular 14.9"),
+    ("MesloLGS-NF-Regular 13", 1.3, "MesloLGS-NF-Regular 16.9"),
+    ("Monaco 12", 1.15, "Monaco 13.8"),
+    ("Fira Code Retina 12.5", 1, "Fira Code Retina 12.5"),
+    ("Monaco", 1.3, None),
+    ("12", 1.3, None),
+    ("Monaco 0", 1.3, None),
+])
+def test_a_font_setting_is_scaled_to_one_decimal(font, scale, expected):
+    assert iterm_bridge.scaled_font(font, scale) == expected
+
+
+async def test_the_look_scales_the_stored_profile_font_and_keeps_the_window_where_it_was(monkeypatch):
+    """The session shows 21 pt after iTerm2's own ⌘+; the look scales the profile's 13 pt, not that."""
+    window = _GrowingWindow("w1", TILE)
+    session = _StyledSession(window, _Profile("MesloLGS-NF-Regular 21", "Monaco 19"))
+    bridge, queries = await _look_bridge(monkeypatch, {"s1": session},
+                                         {"stored-guid": ("MesloLGS-NF-Regular 13", "Monaco 12")})
+
+    await bridge.set_aiterm_look(["s1"], True, 1.3)
+
+    assert queries == [["stored-guid"]]
+    assert session.changes[-1]["Normal Font"] == json.dumps("MesloLGS-NF-Regular 16.9")
+    assert session.changes[-1]["Non Ascii Font"] == json.dumps("Monaco 15.6")
+    assert "Background Color" in session.changes[-1]
+    assert window.frame is TILE and window.frames_set == [TILE]
+
+    await bridge.set_aiterm_look(["s1"], True, 1)
+    assert session.changes[-1]["Normal Font"] == json.dumps("MesloLGS-NF-Regular 13")
+    assert window.frame is TILE
+
+    await bridge.set_aiterm_look(["s1"], False, 1)
+    assert session.restored is session.profile
+    # The profile's own font after the snapshot: a daemon that started while the look was on took
+    # the scaled session as its snapshot.
+    assert session.changes[-1] == {"Normal Font": json.dumps("MesloLGS-NF-Regular 13"),
+                                   "Non Ascii Font": json.dumps("Monaco 12")}
+    assert window.frame is TILE
+
+
+async def test_a_session_closing_mid_batch_leaves_the_rest_styled_and_their_windows_in_place(monkeypatch):
+    window = _GrowingWindow("w1", TILE)
+    first, last = (_StyledSession(window, _Profile("Monaco 12")) for _ in range(2))
+    closing = _StyledSession(_GrowingWindow("w2", TILE), _Profile("Monaco 12"))
+
+    async def closed(_change):
+        raise iterm2.rpc.RPCException("SESSION_NOT_FOUND")  # as the pinned SDK answers a closed session
+
+    closing.async_set_profile_properties = closed
+    bridge, _ = await _look_bridge(monkeypatch, {"s1": first, "s2": closing, "s3": last},
+                                   {"stored-guid": ("Monaco 12", None)})
+
+    await bridge.set_aiterm_look(["s1", "s2", "s3"], True, 1.3)
+
+    assert first.changes and last.changes and window.frame is TILE
+    assert "s2" not in bridge._background_restore_profiles
+
+
+async def test_a_session_closing_before_its_snapshot_is_read_leaves_the_rest_styled(monkeypatch):
+    window = _GrowingWindow("w1", TILE)
+    first, last = (_StyledSession(window, _Profile("Monaco 12")) for _ in range(2))
+    closing = _StyledSession(_GrowingWindow("w2", TILE), _Profile("Monaco 12"))
+
+    async def closed():
+        raise iterm2.rpc.RPCException("SESSION_NOT_FOUND")
+
+    closing.async_get_profile = closed
+    bridge, _ = await _look_bridge(monkeypatch, {"s1": first, "s2": closing, "s3": last},
+                                   {"stored-guid": ("Monaco 12", None)})
+
+    await bridge.set_aiterm_look(["s1", "s2", "s3"], True, 1.3)
+
+    assert first.changes and last.changes and not closing.changes and window.frame is TILE
+    assert "s2" not in bridge._background_restore_profiles
+
+
+async def test_a_look_iterm2_stops_answering_gives_up_at_the_deadline_without_framing_windows(monkeypatch):
+    """Past `_call`'s deadline nothing bounds a frame request, and the caller holds the placement lock."""
+    window = _GrowingWindow("w1", TILE)
+    session = _StyledSession(window, _Profile("Monaco 12"))
+    hung = asyncio.Event()
+
+    async def silent(_change):
+        await hung.wait()
+
+    reads = []
+
+    async def answered_once():
+        reads.append(1)
+        if len(reads) > 1:  # the frame read after the deadline: iTerm2 has gone quiet
+            await hung.wait()
+        return TILE
+
+    session.async_set_profile_properties = silent
+    window.async_get_frame = answered_once
+    bridge, _ = await _look_bridge(monkeypatch, {"s1": session}, {"stored-guid": ("Monaco 12", None)})
+    monkeypatch.setattr(iterm_bridge, "ITERM_CALL_SECONDS", 0.05)
+
+    with pytest.raises(ItermUnavailable):
+        await asyncio.wait_for(bridge.set_aiterm_look(["s1"], True, 1.3), 2)
+
+    assert window.frames_set == []
+
+
+async def test_any_other_refusal_still_puts_the_resized_windows_back(monkeypatch):
+    window = _GrowingWindow("w1", TILE)
+    first = _StyledSession(window, _Profile("Monaco 12"))
+    refusing = _StyledSession(_GrowingWindow("w2", TILE), _Profile("Monaco 12"))
+
+    async def refused(_change):
+        raise iterm2.rpc.RPCException("REQUEST_MALFORMED")
+
+    refusing.async_set_profile_properties = refused
+    bridge, _ = await _look_bridge(monkeypatch, {"s1": first, "s2": refusing}, {"stored-guid": ("Monaco 12", None)})
+
+    with pytest.raises(iterm2.rpc.RPCException):
+        await bridge.set_aiterm_look(["s1", "s2"], True, 1.3)
+
+    assert first.changes and window.frame is TILE
+
+
+async def test_a_window_the_look_does_not_resize_is_not_framed_again(monkeypatch):
+    window = _GrowingWindow("w1", TILE)
+    session = _StyledSession(window, _Profile(None, guid=None, original_guid=None))
+    bridge, queries = await _look_bridge(monkeypatch, {"s1": session}, {})
+
+    await bridge.set_aiterm_look(["s1"], True, 1.3)
+
+    assert queries == [] and "Normal Font" not in session.changes[-1]
+    assert window.frames_set == []
+
+
+async def test_a_profile_that_is_gone_scales_the_sessions_own_font_from_before_the_look(monkeypatch):
+    window = _GrowingWindow("w1", TILE)
+    session = _StyledSession(window, _Profile("Monaco 12"))
+    bridge, _ = await _look_bridge(monkeypatch, {"s1": session}, {})
+
+    await bridge.set_aiterm_look(["s1"], True, 1.15)
+
+    assert session.changes[-1]["Normal Font"] == json.dumps("Monaco 13.8")
+
+
+async def test_two_sessions_in_one_window_put_it_back_once(monkeypatch):
+    window = _GrowingWindow("w1", TILE)
+    sessions = {sid: _StyledSession(window, _Profile("Monaco 12")) for sid in ("s1", "s2")}
+    bridge, queries = await _look_bridge(monkeypatch, sessions, {"stored-guid": ("Monaco 12", None)})
+
+    await bridge.set_aiterm_look(["s1", "s2"], True, 1.3)
+
+    assert queries == [["stored-guid"]]
+    assert window.frames_set == [TILE]
 
 
 async def test_a_closed_sessions_restore_profile_is_dropped():

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import AiTermCore
 @testable import AiTermTestSupport
@@ -30,5 +31,20 @@ import Testing
         #expect(after.isStillAtWork == before.isStillAtWork)
         described.holdsTurn = false
         #expect(!tab(.done, [described]).isStillAtWork)
+    }
+
+    /// A tab a workflow keyed itself is a helper on any task, driven or your own: a `worker:` key is an Operator extra
+    /// tab, an unkeyed tab is one of the task's own, and another task's tab is none of its helpers.
+    @Test(arguments: [false, true])
+    func aWorkflowsKeyedTabIsAHelperOnEveryTask(driven: Bool) {
+        var task = TaskItem.make(project: UUID())
+        if driven { task.signalTask = .make(item: .ticket(site: "https://jira.example", key: "SHOP-1")) }
+        let review = SessionInfo.make("review", tabIndex: 1, task: task.id, agent: .agy, state: .working, tabKey: "psg-review-1")
+        let extra = SessionInfo.make("extra", tabIndex: 2, task: task.id, state: .working, tabKey: WorkerTab.daemonKey("check"))
+        let main = SessionInfo.make("main", task: task.id, state: .idle)
+        let elsewhere = SessionInfo.make("elsewhere", task: UUID(), agent: .agy, tabKey: "psg-review-2")
+        #expect(task.isUnderOperator == driven)
+        #expect(task.isHelper(review) && !task.isHelper(extra) && !task.isHelper(main) && !task.isHelper(elsewhere))
+        #expect(TaskItem.isHelper(review) && !TaskItem.isHelper(extra) && !TaskItem.isHelper(main))
     }
 }

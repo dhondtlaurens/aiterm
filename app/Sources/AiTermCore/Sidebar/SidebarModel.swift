@@ -612,11 +612,10 @@ public enum SidebarModel {
 
     /// The selected task — or review — as the footer's first row: whatever runs in its active tab,
     /// that provider's last-known fill from `contexts`. A shell tab has no context. A task whose
-    /// window is closed shows its own `agent`, with its last fill. A task `underOperator` leaves its helpers out
-    /// (`TaskItem.isHelper`).
+    /// window is closed shows its own `agent`, with its last fill. A task's helpers are left out (`TaskItem.isHelper`).
     public static func usageTaskRow(taskId: UUID, agent: AgentKind, sessions: [SessionInfo],
-                                    contexts: [AgentKind: Int], underOperator: Bool = false) -> UsageTaskRow {
-        usageRow(sessions.filter { $0.taskUUID == taskId && !TaskItem.isHelper($0, underOperator: underOperator) },
+                                    contexts: [AgentKind: Int]) -> UsageTaskRow {
+        usageRow(sessions.filter { $0.taskUUID == taskId && !TaskItem.isHelper($0) },
                  fallback: agent.session, contexts: contexts)
     }
 

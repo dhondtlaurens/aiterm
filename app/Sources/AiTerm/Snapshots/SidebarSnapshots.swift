@@ -145,7 +145,43 @@ enum SidebarSnapshots {
          workCards("sidebar-work-cards-scroll.png", open: true, scale: .standard, many: true),
          workCards("sidebar-work-cards-idle.png", open: true, scale: .standard, idle: true),
          workCards("sidebar-work-cards-idle-only.png", open: true, scale: .standard, idleOnly: true),
-         workCards("sidebar-work-cards-agents.png", open: true, scale: .standard, agents: true)]
+         workCards("sidebar-work-cards-agents.png", open: true, scale: .standard, agents: true),
+         ownTaskReview("sidebar-work-cards-own-review.png")]
+    }
+
+    /// A task of your own whose Claude Code ended its turn on the psg review script, the script's Antigravity reviewer
+    /// working in a tab keyed `psg-review-…`: the row is in the background, not working, and the open card lists the
+    /// script's shell and one "Background task" with the reviewer's mark. The row comes from the live sidebar model, not
+    /// a hand-set status, so the image follows the helper rule.
+    private static func ownTaskReview(_ file: String) -> Snapshot {
+        Snapshot(file) {
+            let fixture = Fixture(), controller = fixture.controller(), id = fixture.working.id
+            var main = Fixture.session("s1", "w1", id, "claude", "idle", 0, cwd: fixture.working.worktreePath, active: true, context: 37)
+            main?.work = [WorkItem(kind: .shell, text: "node adversarial-review.mjs change --self claude --reviewer agy",
+                                   holdsTurn: true, displayLabel: "Adversarial review of the change")]
+            let review = Fixture.session("s9", "w1", id, "agy", "working", 1, cwd: fixture.working.worktreePath,
+                                         tabKey: "psg-review-6f1c")
+            controller.live.sessions.removeAll { $0.taskUUID == id }
+            controller.live.sessions += [main, review].compactMap { $0 }
+            controller.focus.browse(.task(id))
+            controller.refreshRows()
+            let row = controller.rows.sections.flatMap(\.tasks).first { $0.id == id }!
+            let neighbours = controller.rows.sections.flatMap(\.tasks).filter { $0.id == fixture.other.id || $0.id == fixture.piTask.id }
+            return SnapshotColumn(width: Size.sidebarWidth + 2 * Space.inset, spacing: Space.base,
+                                  horizontalInset: Space.inset, verticalInset: Space.base) {
+                VStack(spacing: Space.base) {
+                    TaskRowView(row: row, controller: controller)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .zIndex(1)
+                    ForEach(neighbours) { row in
+                        TaskRowView(row: row, controller: controller)
+                            .environment(\.seededHover, nil)
+                    }
+                }
+            }
+            .environment(\.seededHover, SeededHover(backgroundCard: BackgroundCardHover(isOpen: true)))
+            .surface(.sidebar)
+        }
     }
 
     /// The same existing card on working, background and needs-input marks, plus a terminal. `idle` adds two

@@ -77,7 +77,39 @@ struct HelperLinkTests {
 
         await link.setMatchItermBackground(!preferences.matchItermBackground)?.value
 
-        #expect(notices.issue == OperationIssue(title: "Couldn’t update the iTerm2 background.", reason: "AiTerm’s helper ran into a problem."))
+        #expect(notices.issue == OperationIssue(title: "Couldn’t update the iTerm2 terminals’ look.", reason: "AiTerm’s helper ran into a problem."))
+    }
+
+    /// A new sidebar size reaches the terminals' text only while they match AiTerm's look, at the size's factor.
+    @Test func aNewSizeIsSentOnlyWithTheLookOn() async throws {
+        let daemon = RecordingDaemon()
+        let preferences = InterfacePreferences.scratch()
+        let link = link(preferences: preferences)
+        link.setDaemonClient(daemon)
+
+        preferences.interfaceSize = .extraLarge
+        await link.interfaceSizeChanged()?.value
+        preferences.matchItermBackground = false
+        preferences.interfaceSize = .large
+        #expect(link.interfaceSizeChanged() == nil)
+
+        let sent = daemon.requests("interface.setMatchItermBackground")
+        #expect(sent.map { $0.params["matchItermBackground"] as? Bool } == [true])
+        #expect(sent.map { $0.params["interfaceScale"] as? Double } == [1.3])
+    }
+
+    /// Each connection to iTerm2 sends the switch with the size the sidebar is drawn at.
+    @Test func aConnectionSendsTheLookAtTheCurrentSize() async throws {
+        let daemon = RecordingDaemon()
+        let preferences = InterfacePreferences.scratch()
+        preferences.interfaceSize = .large
+        let link = link(preferences: preferences)
+        link.setDaemonClient(daemon)
+
+        link.handle(.itermConnected("3.7.9"))
+        try await daemon.received("interface.setMatchItermBackground")
+
+        #expect(daemon.requests("interface.setMatchItermBackground").map { $0.params["interfaceScale"] as? Double } == [1.15])
     }
 }
 

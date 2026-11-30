@@ -21,8 +21,9 @@ public protocol DaemonCommands: Sendable {
     func close(windowId: String) async throws
     @discardableResult func setSessionTitles(_ titles: [SessionTitle]) async throws -> Int
     func markSeen(taskId: String) async throws -> Int
-    /// Applies the Interface preference to every terminal window AiTerm manages.
-    func setMatchItermBackground(_ enabled: Bool) async throws
+    /// Applies the look preference to every terminal window AiTerm manages: the sidebar's background,
+    /// and each terminal's text at `scale`, the factor the sidebar is drawn at.
+    func setMatchItermBackground(_ enabled: Bool, scale: Double) async throws
     /// Types `text` into the session by the daemon's delivery rules; `ownership` must be the session's
     /// current generation, `wake` holds it while the person types there. `guardInput` holds any other text to the
     /// same checks of the person (typing, unsent input, no keystroke monitor), the delivery check's pass still needed:

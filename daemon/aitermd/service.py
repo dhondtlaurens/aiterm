@@ -71,7 +71,13 @@ class Service:
         self.publisher = Publisher(rpc.broadcast, self.registry, self.usage)
         self.hook_router = HookRouter(self.resolver, self.codex_threads, self.status, self.usage, clock, self.publisher, tick=self.tick)
         self.hooks.on_post = self.hook_router.handle_hook
-        self.windows = WindowManager(iterm, self.registry, self.tick, typed_in=lambda sid: self.typing.typed_in(sid))
+        # window.setFrame, window.activate and session.activate each leave a state the next one replaces, and the app
+        # sends them from separate tasks; requests are answered concurrently, so they take this in
+        # turn, in the order they came, and the last one sent is the one that stays. The look takes it
+        # too: it puts the windows it resized back on their frames.
+        self._placement_lock = asyncio.Lock()
+        self.windows = WindowManager(iterm, self.registry, self.tick, typed_in=lambda sid: self.typing.typed_in(sid),
+                                     placement_lock=self._placement_lock)
         self.supervisor.on_connected = self.windows.forget_titles
         self.supervisor.on_launched_connected = self.windows.capture_startup_window
         # The delivery adapter, and when you last typed in each session, which
@@ -89,10 +95,6 @@ class Service:
         self.operators = OperatorRoute(rpc.broadcast, lambda: rpc.client_count, OperatorSessionTokens(operator_folder))
         self.hooks.operator_route = self.operators
         self._poll_task: asyncio.Task[None] | None = None
-        # window.setFrame, window.activate and session.activate each leave a state the next one replaces, and the app
-        # sends them from separate tasks; requests are answered concurrently, so they take this in
-        # turn, in the order they came, and the last one sent is the one that stays.
-        self._placement_lock = asyncio.Lock()
         self._tick_lock = asyncio.Lock()
         # Ticks started so far, and the number of the last to finish without raising: a tick whose
         # caller asked before another started and finished has nothing left to read.
@@ -343,6 +345,12 @@ class Service:
             if old is not None and (old.window_id, old.tab_index) != (s.window_id, s.tab_index):
                 with _logged(f"forgetting the title of moved session {s.session_id}"):
                     self.windows.forget_title(s.session_id)
+        # A tab dragged into or out of AiTerm's windows, and every tab of a window that inherited a dragged
+        # tab's tags, changes hands without opening: it takes the look, or gives it back, after this pass.
+        if moved := [s.session_id for s in sessions
+                     if (old := before.get(s.session_id)) is not None and self.windows.owns(old) != self.windows.owns(s)]:
+            with _logged("noting sessions that joined or left AiTerm's windows"):
+                self.windows.ownership_changed(moved)
         # Before opened sessions are announced, so that each one's first payload names its conversation.
         with _logged("restoring the Codex threads after the snapshot"):
             changed += self.codex_threads.restore(raw)

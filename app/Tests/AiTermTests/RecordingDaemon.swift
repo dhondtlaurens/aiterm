@@ -118,8 +118,8 @@ final class RecordingDaemon: DaemonCommands {
         return 0
     }
 
-    func setMatchItermBackground(_ enabled: Bool) async throws {
-        try await answer("interface.setMatchItermBackground", ["matchItermBackground": enabled])
+    func setMatchItermBackground(_ enabled: Bool, scale: Double) async throws {
+        try await answer("interface.setMatchItermBackground", ["matchItermBackground": enabled, "interfaceScale": scale])
     }
 
     func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, worktree: String?) async throws -> Delivery {

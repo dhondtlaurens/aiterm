@@ -82,9 +82,10 @@ recovery. A launch interrupted after its saved intent adopts a tagged tab runnin
 without repeating its prompt, and otherwise blocks for inspection. Durable reply fingerprints
 distinguish a newly sent turn from the previous transcript. An accepted launch with no worker
 eventually blocks for inspection. Checkout work uses repository lanes while separate windows can
-open concurrently. An extra tab's daemon key is `worker:<key>` (`WorkerTab.daemonKey`); a tab of an
-Operator task keyed without that prefix is a helper (`TaskItem.isHelper`), which every worker reader
-leaves out and the card shows as "Background task".
+open concurrently. An extra tab's daemon key is `worker:<key>` (`WorkerTab.daemonKey`); a tab of a
+task keyed without that prefix is a helper (`TaskItem.isHelper`), on a driven task and on one of your
+own alike: every worker reader leaves it out, it leaves its row's status and avatars alone, and the
+card shows it as "Background task".
 
 `RowWindows` clears a row's window when iTerm2 says it is gone, adopts tagged windows through the
 pure `AppState.windowPlan(sessions:)`, and opens a chosen row's window through the opener for its

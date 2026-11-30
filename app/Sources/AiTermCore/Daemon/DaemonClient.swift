@@ -488,7 +488,7 @@ public final class DaemonClient: Sendable {
     struct CreateTabParams: Encodable { var windowId, cwd: String; var agentCommand, tabKey: String?; var background: Bool }
     struct SessionTitlesParams: Encodable { var titles: [SessionTitle] }
     struct TaskParams: Encodable { var taskId: String }
-    struct InterfaceParams: Encodable { var matchItermBackground: Bool }
+    struct InterfaceParams: Encodable { var matchItermBackground: Bool; var interfaceScale: Double }
     struct CookieParams: Encodable {
         var requestId: Int; var cookie, key, error: String?; var notRunning: Bool?
         init(requestId: Int, answer: ItermCookieAnswer) {
@@ -557,8 +557,9 @@ public final class DaemonClient: Sendable {
     }
     /// Applies the Interface preference to every terminal window AiTerm manages. The daemon keeps
     /// this session-scoped, so no iTerm2 profile is edited.
-    public func setMatchItermBackground(_ enabled: Bool) async throws {
-        _ = try await request(.interfaceSetMatchItermBackground, params: InterfaceParams(matchItermBackground: enabled), as: Empty.self)
+    public func setMatchItermBackground(_ enabled: Bool, scale: Double) async throws {
+        _ = try await request(.interfaceSetMatchItermBackground,
+                              params: InterfaceParams(matchItermBackground: enabled, interfaceScale: scale), as: Empty.self)
     }
     public func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, worktree: String?) async throws -> Delivery {
         try await request(.sessionDeliver, params: DeliverParams(sessionId: sessionId, text: text, ownership: ownership, wake: wake,

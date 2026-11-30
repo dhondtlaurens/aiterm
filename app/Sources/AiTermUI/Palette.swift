@@ -46,7 +46,7 @@ public enum Palette {
     public static let field = hex(0x141518)
     /// The window: the sidebar and anything drawn flush on it, its titlebar band included. "Use dark
     /// terminal background" paints AiTerm's iTerm2 windows this too (`#17181B`, the daemon's
-    /// `set_aiterm_background`), so the terminal and the sidebar read as one surface.
+    /// `set_aiterm_look`), so the terminal and the sidebar read as one surface.
     public static let sidebar = hex(0x17181B)
     /// The sidebar footer's own ground under its System and Usage telemetry: a step darker than the
     /// window, between the well and a field, so the readings sit apart from the list above them.
