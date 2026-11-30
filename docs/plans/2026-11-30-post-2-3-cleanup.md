@@ -54,7 +54,7 @@ Agreed while grilling: strip back to the intent (option 1). The background-shell
 - Pi's project skills come from disk, as Claude's and Codex's do. Pi's own RPC applies its trust rules.
 - Fix two fragilities:
   - A Pi skill with an unknown `scope` is skipped instead of voiding the whole reply.
-  - Switching harness no longer blanks Claude and Codex suggestions before the reload lands.
+  - A reload for the same harness (the prompt step reappearing, a review checkout changing) keeps the suggestions already shown until the new list lands. A harness switch still clears them, so one harness's skill names never show in another's editor.
 
 **New Review leftovers (42730139/567fb696), tests and docs only.**
 - Restore the two weakened `ReviewInTaskTests` assertions and the `/code-review` snapshot prompt.
@@ -106,9 +106,9 @@ Agreed while grilling: strip back to the intent (option 1). The background-shell
 - **Skills:**
   - `SkillCatalogTests` keeps the Antigravity qualified-name, collision and stale-result cases.
   - A new case: an unknown Pi scope keeps the other skills.
-  - A new case: switching harness keeps the previous list until the new one lands.
+  - A new case: a reload for the same harness keeps the previous list until its own lands.
   - `CompatContractTests` against the trimmed fixtures. Native skill goldens are not regenerated beyond deleting `menus.json`.
-- **New Review:** the form-to-daemon guard, the restored assertions and the `review-step3` snapshot showing `/code-review` again (`scripts/snapshots.sh`, inspected).
+- **New Review:** the form-to-daemon guard and the restored assertions. The `/code-review` snapshot prompt is restored in source; no capture draws prompt text, so all PNGs stay byte-identical (`scripts/snapshots.sh`, offscreen and hosted, compared with 63c44053).
 - **Gate:** `scripts/test.sh` before each commit; the full suite (`scripts/test.sh all`) before merge.
 - **Real app (maintainer):** run an Operator signal whose worker runs `/psg:adversarial-review` with Codex and Antigravity. Expect:
   - the review tabs show on the card as "Background task";
@@ -117,13 +117,13 @@ Agreed while grilling: strip back to the intent (option 1). The background-shell
 
 ## To-dos
 
-- [ ] Restore "Never use AskUserQuestion." in the Operator brief, with golden and provenance.
-- [ ] Prefix Operator extra-tab daemon keys with `worker:`; add the app-side helper predicate (Operator tasks only) with its tests; switch every `isHelper` reader to it; label the card "Background task".
-- [ ] Remove the roles from the daemon, the wire and the app client, plus `reconcileWorkerRoles`. Take Over revokes through `session.setOwnership`; keyed tabs keep their own context. Recapture the wire goldens deliberately, update the role-asserting daemon tests, and restore the resolver fallbacks, with the placement test.
-- [ ] Remove the staged commands, the helper `ITERM_SESSION_ID`/`AITERM_WORKER_ENTRY`, the Claude PID-ownership shortcut and the fixture-only capture test. Restore the `daemon-protocol.md` row.
-- [ ] Remove the Pi trust/settings/agent-dir logic, the shared-plugins overload, the env-gated test and the extra capture tooling. Fix the unknown-scope and suggestion-blanking cases.
-- [ ] Clean up the New Review test and doc leftovers, and align the error wording.
-- [ ] Mark or trim the superseded plans; run the full gate.
+- [x] Restore "Never use AskUserQuestion." in the Operator brief, with golden and provenance.
+- [x] Prefix Operator extra-tab daemon keys with `worker:`; add the app-side helper predicate (Operator tasks only) with its tests; switch every `isHelper` reader to it; label the card "Background task".
+- [x] Remove the roles from the daemon, the wire and the app client, plus `reconcileWorkerRoles`. Take Over revokes through `session.setOwnership`; keyed tabs keep their own context. Recapture the wire goldens deliberately, update the role-asserting daemon tests, and restore the resolver fallbacks, with the placement test.
+- [x] Remove the staged commands, the helper `ITERM_SESSION_ID`/`AITERM_WORKER_ENTRY`, the Claude PID-ownership shortcut and the fixture-only capture test. Restore the `daemon-protocol.md` row.
+- [x] Remove the Pi trust/settings/agent-dir logic, the shared-plugins overload, the env-gated test and the extra capture tooling. Fix the unknown-scope and suggestion-blanking cases.
+- [x] Clean up the New Review test and doc leftovers, and align the error wording.
+- [x] Mark or trim the superseded plans; run the full gate.
 
 ## Plan review
 

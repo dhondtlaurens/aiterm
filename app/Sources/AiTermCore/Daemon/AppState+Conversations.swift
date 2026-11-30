@@ -12,13 +12,14 @@ public extension AppState {
     /// A window that shows none leaves what was remembered too: a closed window's tabs are gone, a tab
     /// back at its shell names none, and a reopen must still find them. A windowless task keeps its own.
     /// An id no resume could use — empty, or read as a flag (`TaskConversation.isResumable`) — names none.
+    /// A helper of the task (`TaskItem.isHelper`) is none of its tabs here.
     func rememberingConversations(from sessions: [SessionInfo], only: Set<UUID>? = nil) -> AppState {
         var next = self
         for index in next.tasks.indices {
             let task = next.tasks[index]
             guard let window = task.windowId, only?.contains(task.id) ?? true else { continue }
             let agentTabs = sessions
-                .filter { $0.windowId == window && $0.agent.agentKind != nil && !$0.isHelper }
+                .filter { $0.windowId == window && $0.agent.agentKind != nil && !task.isHelper($0) }
                 .sorted { ($0.tabIndex, $0.sessionId) < ($1.tabIndex, $1.sessionId) }
             let shown = agentTabs.compactMap { tab -> TaskConversation? in
                 guard let agent = tab.agent.agentKind, let id = tab.conversationId, TaskConversation.isResumable(id) else { return nil }

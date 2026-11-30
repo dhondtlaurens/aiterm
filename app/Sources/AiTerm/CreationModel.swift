@@ -295,18 +295,16 @@ final class CreationModel<Kind: CreationKind> {
         }
     }
 
-    /// The prompt step knows the destination after the branch and agent steps. A review can
-    /// already have a checkout; a new worktree uses its repository's files for a preview.
+    /// The prompt step's skills: a review's existing checkout, else the repository's own files.
+    /// The list already offered stays until this one lands; `selectAgent` empties it, because
+    /// another agent's names are not this one's.
     func loadSkills(existingWorktree: String? = nil) async {
         skillGeneration += 1
         let generation = skillGeneration
         let agent = draft.agent, skills = context.nativeSkills, home = context.home, config = context.claudeConfig
         let projectPath = existingWorktree ?? project.path
-        let prospective = existingWorktree == nil ? project.path + "/" + Worktree.directoryName + "/" + worktreeSlug : nil
-        completions.all = []
-        completions.close()
         let found = await BackgroundWork.run {
-            skills.discover(agent: agent, projectPath: projectPath, prospectivePath: prospective, home: home, claudeConfig: config)
+            skills.discover(agent: agent, projectPath: projectPath, home: home, claudeConfig: config)
         }
         guard !Task.isCancelled, generation == skillGeneration, agent == draft.agent else { return }
         completions.all = found

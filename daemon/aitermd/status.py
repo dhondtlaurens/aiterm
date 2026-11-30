@@ -298,10 +298,11 @@ class StatusEngine:
         if context is not None:
             # Context is presented per provider within a task. Updating sibling tabs for the same
             # agent keeps its last value stable across tab changes without letting a Claude and a
-            # Codex conversation overwrite each other.
+            # Codex conversation overwrite each other. A keyed tab (an extra worker, a workflow's background
+            # tab) runs its own conversation: its reading is its own, neither spread to nor taken from siblings.
             own = [s]
-            if s.task_id and s.tab_role != "helper":
-                own = [other for other in self.reg.for_task(s.task_id) if other.agent == s.agent and other.tab_role != "helper"]
+            if s.task_id and not s.tab_key:
+                own = [other for other in self.reg.for_task(s.task_id) if other.agent == s.agent and not other.tab_key]
             changed += [other.session_id for other in own if self.reg.set_context(other.session_id, context)]
         return changed
 

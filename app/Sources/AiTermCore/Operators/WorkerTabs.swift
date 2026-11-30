@@ -76,15 +76,38 @@ public enum TabReference: Hashable, Sendable {
 public extension WorkerTab {
     /// Which tab it is (`TabReference`).
     var reference: TabReference { TabReference(key) }
+
+    /// The daemon's tab key of the extra tab `key`: the key behind `worker:`, a namespace no workflow's own key takes, so
+    /// the daemon's per-window key deduplication keeps a helper and an extra tab of one name apart. Never the Operator's.
+    static func daemonKey(_ key: String) -> String { daemonPrefix + key }
+
+    /// The extra tab's key a daemon tab key names, its `worker:` stripped; nil for a key a workflow chose (a helper's).
+    static func key(fromDaemonKey tabKey: String) -> String? {
+        tabKey.hasPrefix(daemonPrefix) ? String(tabKey.dropFirst(daemonPrefix.count)) : nil
+    }
+
+    private static let daemonPrefix = "worker:"
 }
 
 public extension TaskItem {
     /// Its first worker as `sessions` list it: the first tab tagged with the task that runs an agent and is none of the
     /// Operator's extra tabs.
     func firstWorker(in sessions: [SessionInfo]) -> SessionInfo? {
-        let candidates = sessions.filter { $0.taskUUID == id && $0.agent.agentKind != nil && $0.tabKey == nil && !$0.isHelper }
-        return candidates.filter { $0.tabRole == .worker }.min { $0.tabIndex < $1.tabIndex }
-            ?? candidates.min { $0.tabIndex < $1.tabIndex }
+        sessions.filter { $0.taskUUID == id && $0.agent.agentKind != nil && $0.tabKey == nil }.min { $0.tabIndex < $1.tabIndex }
+    }
+
+    /// Whether `session` is a helper: while the task is under the Operator, a tab tagged with it whose key a workflow chose
+    /// (no `worker:`, `WorkerTab.key(fromDaemonKey:)`), such as a review its worker runs in the background. A helper is
+    /// none of its worker tabs: it holds no turn, wakes nothing, is not in the digest and is not remembered for reopen.
+    /// Without a `signalTask` (a task of your own, or one taken over) nothing is a helper.
+    func isHelper(_ session: SessionInfo) -> Bool {
+        session.taskUUID == id && Self.isHelper(session, underOperator: isUnderOperator)
+    }
+
+    /// `isHelper(_:)` for one of a task's tabs, the task known only by whether it is under the Operator: what a view
+    /// reads without observing the whole task.
+    static func isHelper(_ session: SessionInfo, underOperator: Bool) -> Bool {
+        underOperator && session.tabKey.map { WorkerTab.key(fromDaemonKey: $0) == nil } == true
     }
 
     /// The conversation its first worker last named, as its window last showed it (`conversations`): the first of its own
@@ -109,19 +132,20 @@ public extension TaskItem {
     func tabToBring(sessions: [SessionInfo]) -> SessionInfo? {
         let tabs = workerTabs(in: sessions)
         return tabs.compactMap(\.session).first { $0.state == .needsInput }
-            ?? sessions.first { $0.taskUUID == id && !$0.isHelper && $0.active } ?? tabs.first?.session
+            ?? sessions.first { $0.taskUUID == id && !isHelper($0) && $0.active } ?? tabs.first?.session
     }
 
     /// Its worker tabs: its first worker, then each extra tab in the order asked for, all but one the daemon refused.
-    /// An extra tab is the tab tagged with the task and its key, whatever runs in it. Given `now`, a first worker that has
-    /// named no conversation yet, while its launch is under way (`isLaunching`), is opening: Codex reads idle until its
-    /// first hook, half a minute in, and that is no ended turn. Without `now` it is taken as its tab says.
+    /// An extra tab is the tab tagged with the task and its daemon key (`WorkerTab.daemonKey`), whatever runs in it.
+    /// Given `now`, a first worker that has named no conversation yet, while its launch is under way (`isLaunching`), is
+    /// opening: Codex reads idle until its first hook, half a minute in, and that is no ended turn. Without `now` it is
+    /// taken as its tab says.
     func workerTabs(in sessions: [SessionInfo], now: Date? = nil) -> [WorkerTab] {
         let worker = firstWorker(in: sessions), conversation = worker?.conversationId ?? firstWorkerConversation?.id
         let first = WorkerTab(key: nil, agent: worker?.agent.agentKind ?? agent, model: model, session: worker,
                               isOpening: conversation == nil && isLaunching(worker, now: now), conversation: conversation)
         return [first] + (signalTask?.extraTabs ?? []).filter { $0.failure == nil }.map { tab in
-            let session = sessions.first { $0.taskUUID == id && !$0.isHelper && $0.tabKey == tab.key }
+            let session = sessions.first { $0.taskUUID == id && $0.tabKey == WorkerTab.daemonKey(tab.key) }
             let opening = session.map { $0.agent.agentKind == nil } ?? (tab.sessionId == nil && tab.launch.openedAt == nil)
             return WorkerTab(key: tab.key, agent: tab.agent, model: tab.model, session: session, isOpening: opening,
                              conversation: session?.conversationId ?? tab.conversation)

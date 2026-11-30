@@ -26,12 +26,10 @@ public struct SessionInfo: Codable, Equatable, Identifiable, Sendable {
     /// The terminal row this tab's window was opened for, which adopts a window iTerm2 renumbered or
     /// restored. Nil for a task's tab.
     public var terminalId: String? = nil
-    /// The key of the Operator's extra worker tab this is (`open_tab`): it tells that tab apart from its task's
-    /// first worker and from the task's other extra tabs, all tagged with the task. Nil for any other tab.
+    /// The key the tab was opened with: an Operator's extra worker tab's (`open_tab`) behind `worker:`
+    /// (`WorkerTab.daemonKey`), or the key a workflow chose for a tab of its own (`TaskItem.isHelper`). It tells
+    /// the tab apart from its task's first worker and from the task's other keyed tabs. Nil for any other tab.
     public var tabKey: String? = nil
-    public enum TabRole: String, Codable, Sendable { case worker, helper }
-    public var tabRole: TabRole?
-    public var isHelper: Bool { tabRole == .helper }
     /// The work running beside its agent's turn, in the order the daemon gives it: what the last Stop listed first,
     /// then the subagents and shells read live that it did not list. Only an item that `holdsTurn` wakes the agent
     /// again; a turn ended with one is paused, not finished.

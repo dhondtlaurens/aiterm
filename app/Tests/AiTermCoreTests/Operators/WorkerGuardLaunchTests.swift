@@ -76,7 +76,6 @@ import Testing
         assert sys.argv[-len(options)-2:-2] == options
         assert sys.argv[-2] == Path(__file__).with_name("argument").read_text()
         assert sys.argv[-1] == ""
-        assert os.environ["ITERM_SESSION_ID"] == "aiterm-headless-helper"
         assert sys.stdin.buffer.read() == b"stream\\x00input"
         print("output")
         print("diagnostic", file=sys.stderr)

@@ -96,7 +96,7 @@ import Testing
         task.conversations = [TaskConversation(agent: .claude, id: "extra"), TaskConversation(agent: .claude, id: "main")]
         task.signalTask?.extraTabs = [ExtraTab(key: "second", agent: .claude, model: "m", reasoning: nil, modelReason: "Second opinion",
                                              brief: "Look at the edge", launch: LaunchAttempt(number: 1, requestedAt: world.now), conversation: "extra")]
-        let sessions = [SessionInfo.make("main", task: id), SessionInfo.make("extra", task: id, state: .working, tabKey: "second")]
+        let sessions = [SessionInfo.make("main", task: id), SessionInfo.make("extra", task: id, state: .working, tabKey: WorkerTab.daemonKey("second"))]
         #expect(task.firstWorkerConversation?.id == "main")
         #expect(task.workerTabs(in: sessions).count == 2)
         #expect(task.workerTabs(in: sessions).last?.status == .working)

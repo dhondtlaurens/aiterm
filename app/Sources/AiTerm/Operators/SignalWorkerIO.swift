@@ -37,12 +37,7 @@ import AiTermCore
         let tabs = task.workerTabs(in: live.sessions, now: ports.now()).map {
             launchNotSent && $0.key == nil ? $0.asListed : $0
         }
-        // A person's additional tab need not have an Operator tab key. It still owns live work
-        // in this task, and must finish before a signal starts, merges or cleans up a stage.
-        let anyLiveWork = live.sessions.contains { session in
-            session.taskUUID == id && isLiveWork(session)
-        }
-        return anyLiveWork || workspace.state.operatorSession?.questions.contains { $0.task == id && $0.resolvedAt == nil } == true
+        return hasLiveWork(task) || workspace.state.operatorSession?.questions.contains { $0.task == id && $0.resolvedAt == nil } == true
             || workspace.state.operatorSession?.pausedWorkers?.contains { $0.task == id } == true
             || (task.signalTask?.phase.isActive == true && !(task.signalTask?.pendingReplies?.isEmpty ?? true))
             || tabs.contains { (task.signalTask?.phase.isActive == true || $0.session?.agent.agentKind != nil) && ($0.isStillAtWork || $0.status == .needsInput) }
@@ -53,10 +48,15 @@ import AiTermCore
                 } == true
             })
     }
-    private func isLiveWork(_ session: SessionInfo) -> Bool {
-        guard !session.isHelper else { return false }
-        return session.state == .working || session.state == .needsInput
-            || session.work.contains(where: \.holdsTurn) || session.testActivity?.isActive == true
+    /// Whether a tab of `task` is at work, asking, or left work running. A person's additional tab need not have an
+    /// Operator tab key: it still owns live work in this task, and must finish before a signal starts, merges or cleans
+    /// up a stage. A helper (`TaskItem.isHelper`) does not.
+    private func hasLiveWork(_ task: TaskItem) -> Bool {
+        live.sessions.contains { session in
+            session.taskUUID == task.id && !task.isHelper(session)
+                && (session.state == .working || session.state == .needsInput
+                    || session.work.contains(where: \.holdsTurn) || session.testActivity?.isActive == true)
+        }
     }
     /// Whether the task's main worker is listed: a live agent in its first tab, not only the placeholder
     /// `workerTab` always gives.
@@ -75,7 +75,7 @@ import AiTermCore
             guard !effects.holds(task.id), SignalClaim(task) != nil,
                   let record = task.signalTask, let launch = record.launch, launch.workerPending == true,
                   launch.openedAt == nil, record.phase == .launching || record.phase == .blocked,
-                  live.sessions.contains(where: { $0.taskUUID == task.id && !$0.isHelper }) else { continue }
+                  live.sessions.contains(where: { $0.taskUUID == task.id && !task.isHelper($0) }) else { continue }
             if let worker = task.firstWorker(in: live.sessions), worker.agent.agentKind == task.agent {
                 guard let adopted = try? SignalTransitions.apply(.adopted, to: record, at: ports.now()) else { continue }
                 workspace.mutate { $0.updateSignalItem(task.id) { value in
@@ -99,7 +99,7 @@ import AiTermCore
     func refreshTurns() async {
         let tasks = workspace.state.tasks.filter { $0.signalTask?.needsWorkerReads == true }
         let ids = Set(tasks.map(\.id))
-        let liveWork = Set(live.sessions.filter(isLiveWork).compactMap(\.taskUUID)).intersection(ids)
+        let liveWork = Set(tasks.filter(hasLiveWork).map(\.id))
         let ended = awaitingLiveWork.intersection(ids).subtracting(liveWork)
         awaitingLiveWork = liveWork
         for id in ended { onTurn(id) }
@@ -206,7 +206,7 @@ import AiTermCore
         if let window {
             try savePending(task, tab: "main", baseline: baseline, saving: saving)
             _ = try require(task)
-            let opening = try await daemon.createTab(windowId: window, cwd: task.worktreePath, agentCommand: command, tabKey: nil, background: true, worker: true)
+            let opening = try await daemon.createTab(windowId: window, cwd: task.worktreePath, agentCommand: command, tabKey: nil, background: true)
             guard opening.commandError == nil else { throw ActionUnavailable(opening.commandError!) }
             return window
         }
@@ -228,7 +228,7 @@ import AiTermCore
                     saving(&record)
                 })
                 let opening = try await daemon.createTaskWindow(taskId: task.id.uuidString, cwd: task.worktreePath, title: task.title,
-                                                                agentCommand: command, frame: frame(), background: true, worker: true)
+                                                                agentCommand: command, frame: frame(), background: true)
                 guard opening.commandError == nil else { throw ActionUnavailable(opening.commandError!) }
                 return opening.id
             }
@@ -367,7 +367,7 @@ import AiTermCore
         guard allowed() else { throw ActionUnavailable("The task changed before its work tab opened.") }
         try await markPending(launched, tab: key, conversation: nil, workRequested: true)
         guard allowed() else { throw ActionUnavailable("The task changed before its work tab opened.") }
-        let opening = try await daemon.createTab(windowId: window, cwd: task.worktreePath, agentCommand: command, tabKey: key, background: true, worker: true)
+        let opening = try await daemon.createTab(windowId: window, cwd: task.worktreePath, agentCommand: command, tabKey: WorkerTab.daemonKey(key), background: true)
         guard opening.commandError == nil else { throw ActionUnavailable(opening.commandError!) }
         let session = opening.id
         _ = try require(task)

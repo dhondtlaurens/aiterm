@@ -43,28 +43,9 @@ the normal AgentProcess/HeadlessRun paths used by the Oracle and query writer, a
 general output-truncation reporting. Worker guards, read-only worker launch options and generic
 background-tab command staging are independent and remain supported.
 
-## Marketplace audit
+## Marketplace
 
-The user also requested inspection of the separate marketplace source checkout. Its adversarial
-review script builds its own read-only headless CLI invocation, calls sessions.list and tab.create
-with background=true and a unique tabKey, appends an explicit shell exit, and reads its own
-result/status files. It has no dependency on ManualReviewEntry or --manual-review. Existing tests
-cover reviewer flags, pinned settings, prompt quoting and session lookup. Run its focused tests and
-compare that caller with AiTerm's launch boundary. No marketplace source change is currently needed;
-record any concrete mismatch discovered during proof before expanding the implementation scope.
-Leave unrelated marketplace working-tree files untouched. Keep private source details outside this
-public repository.
-
-Audit result on 28 November: all 21 focused adversarial-review Node tests passed in the marketplace
-source checkout. Its caller script is byte-identical to the installed copy used for this plan's
-challenge. No related marketplace source fix was found; background API compatibility proof stays
-in the AiTerm implementation. No marketplace files were changed.
-
-The implementation review exposed a separate marketplace runner limitation: a diff above
-Antigravity's argument budget is omitted from its brief, and the fallback git reads can fail when
-the worktree's shared git directory lies outside its sandbox. This review used a full patch and
-reference files exported into an ignored build directory. That runner limitation is a separate
-follow-up; the marketplace's one-shot/background command ownership needs no change for this fix.
+The external review workflow builds its own one-shot command and opens it through `tab.create`; it needs no change for this fix.
 
 ## Files
 
@@ -169,73 +150,8 @@ test both failure branches, name the helper/process/test files by their actual t
 keep obsolete workflow symbols until their tests are removed in the same compiling cleanup slice.
 No findings remain open. The review's verdict was ready with these fixes.
 
-The reviewer could not inspect git history or the separate marketplace checkout from its sandbox.
-The primary agent verified the reference/merge/current-main history and the marketplace caller
-directly, and ran the 21 marketplace tests recorded above. Native app acceptance remains unrun.
+The reviewer could not inspect git history from its sandbox; the primary agent verified it.
 
-## Implementation proof on 28 November
+## Outcome
 
-The existing-task/recovery regressions first failed with nine issues on the released implementation.
-The new command-boundary regression then failed in all eight vendor/destination combinations:
-the submitted command was the manual-review helper rather than the selected interactive CLI.
-
-ReviewLaunchTests now passes 19 cases: two real SheetCoordinator/form submissions with Command-Return
-and disabled descriptions, eight hosted skill/file selection submissions (including native
-Antigravity plugins and Pi packages), one agent-switch reload in the open review prompt, and eight
-submitted commands executed on isolated PTYs.
-Each PTY receiver records the selected model/effort, exact argv and composed prompt, then answers a
-follow-up from the same process on the same terminal. Both inline and staged long prompts are
-exercised. These are synthetic CLI receivers, not real vendor model conversations.
-
-The focused existing-task, closed-window, delivery-error and recovery tests passed. The migrated
-branch-preparation tests pass for local and remote-only branches. The common process tests pass,
-including cancellation, process-group cleanup and truncation reporting. The restored keyboard test
-proves a late Pi catalogue refreshes the open editor in the owner's checkout. ReviewLaunchTests is
-serialized because its form submissions exercise native window keyboard handling.
-
-All 16 focused daemon helper/routing cases passed. The explicit background command carries a long
-quoted argument, writes its result and status, and exits with either 0 or 23 in ordinary and driven
-windows. It verifies the role on the iTerm session before delivery. The complete daemon gate then
-passed with 1,733 tests, one opt-in live test skipped, and clean type checking/lint.
-
-Native hosted captures were taken before and after and inspected for review-step3, review-in-task
-and review-step3-ticket. The shared prompt placeholder and slash/@ hint are restored; destination,
-description controls and layout remain intact. Existing SheetSnapshots fixtures already cover these
-states and needed no source edit. The current README image is unchanged.
-
-The caller audit removed only the obsolete ManualReview request/snapshot/answer/profile pipeline,
-its app entry point, its HeadlessRun factory and the capture-only AgentProcess/PipeDrain branches.
-Common output truncation reporting remains. Harness read-only/headless support still serves the
-Oracle, query writer and workers; generic background-tab command staging and Operator worker/helper
-routing are untouched. Signal goldens, native skill compatibility captures and saved-workspace
-format are unchanged. No marketplace files were modified.
-
-The initial repository gate scripts/test.sh passed: 1,733 daemon tests, all 3,145 selected Swift tests
-(UI, app, core and Signal snapshots), type checking and lint. The Swift summaries include four
-deliberate known issues from existing test-harness self-checks; there were no unexpected failures.
-All test and snapshot processes have ended. Implementation remains uncommitted for review.
-
-Native real-agent desktop acceptance remains a maintainer check under docs/workflow/verify.md;
-no live app was launched or replaced and no real agent was exercised. This manual acceptance is
-separate from the completed isolated launch-boundary proof.
-
-## Implementation review corrections
-
-Antigravity · gemini-4-neon · high found one Important documentation issue and two Minor findings.
-The permission warning now explicitly includes manual reviews for both Codex and Antigravity,
-and New Review is described as using New Task's launch permissions rather than the CLI's defaults.
-The Files list names the actual new test and omits unused fixture edits. A hosted regression now
-switches Antigravity to Pi while the prompt is open and proves the newly discovered skill is
-accepted with Pi's syntax. Redundant before/after git assertions left over from the removed pinned
-snapshot test were deleted. The focused launch/workflow suites passed after these corrections;
-the repeated full gate also passed with 1,733 daemon tests, 3,146 selected Swift tests, type checking,
-lint and Signal snapshots. A second Antigravity pass confirmed all three findings settled and
-reported no remaining findings. Its verdict was Ready. One earlier attempt was superseded before
-findings because the full patch needed to be supplied as a local artifact; it is not counted as a
-completed review round. No Critical, Important or Minor findings remain open.
-
-The reviewer read the exported full patch, new tests and referenced source files. Its sandbox could
-not run repository-wide git queries or inspect the separate marketplace checkout; the primary
-agent performed the status/reference/caller audits and test/snapshot verification. All review
-processes have stopped. The implementation is ready for local commit approval; there is no PR in
-this repository's workflow.
+Implemented and merged in 567fb696; the gate passed. Its leftover tests and wording were trimmed by `2026-11-30-post-2-3-cleanup.md`. Native real-agent acceptance remained a maintainer check.

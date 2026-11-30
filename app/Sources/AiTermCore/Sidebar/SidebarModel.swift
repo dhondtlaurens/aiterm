@@ -313,19 +313,19 @@ public enum SidebarModel {
     }
 
     /// A row's work card: every tab's whole work list in tab order, whatever holds a turn, each job naming its tab's
-    /// vendor, then the active test runs of the tabs that ended their turn, as in `backgroundJobs`.
-    public static func displayJobs(of tabs: [SessionInfo]) -> [BackgroundJob] {
+    /// vendor, then the active test runs of the tabs that ended their turn, as in `backgroundJobs`. A helper of `task`
+    /// (`TaskItem.isHelper`) is one "Background task", never its key.
+    public static func displayJobs(of tabs: [SessionInfo], task: TaskItem? = nil) -> [BackgroundJob] {
+        let isHelper = { (tab: SessionInfo) in task?.isHelper(tab) == true }
         let jobs = tabs.sorted { $0.tabIndex < $1.tabIndex }.flatMap { tab -> [BackgroundJob] in
-            if tab.isHelper {
-                return [BackgroundJob(kind: .agent, text: tab.tabKey ?? "Background task", agent: tab.agent)]
-            }
+            if isHelper(tab) { return [BackgroundJob(kind: .agent, text: "Background task", agent: tab.agent)] }
             return tab.work.map { item in
                 var job = item.displayJob
                 job.agent = tab.agent
                 return job
             }
         }
-        let tests = tabs.filter { !$0.isHelper && $0.state.turnEnded }.compactMap(\.testActivity).filter(\.isActive)
+        let tests = tabs.filter { !isHelper($0) && $0.state.turnEnded }.compactMap(\.testActivity).filter(\.isActive)
         return jobs + tests.map { BackgroundJob(kind: .shell, text: $0.detail) }
     }
 
@@ -519,12 +519,12 @@ public enum SidebarModel {
     static func taskRow(_ task: TaskItem, tabs: Tabs, branchByCwd: [String: String],
                         diffByTask: [UUID: DiffStat], signalNames: [UUID: String] = [:]) -> TaskRow {
         let all = tabs.byTask[task.id] ?? []
-        let own = all.filter { !$0.isHelper }
+        let own = all.filter { !task.isHelper($0) }
         var row = TaskRow(id: task.id, title: task.title, jiraKey: task.jira?.key, jiraUrl: task.jira?.url, mr: task.mr,
                        branch: branchLabel(sessions: own, branchByCwd: branchByCwd, own: task.branch, fallback: nil),
                        avatars: avatars(for: own), status: aggregate(tabs: own),
                        diff: baseDiff(task: task, stat: diffByTask[task.id]),
-                       background: displayJobs(of: all))
+                       background: displayJobs(of: all, task: task))
         row.ticketIsGitLabIssue = task.jira?.isGitLabIssue ?? false
         row.mark = TaskRowMark(status: row.status, line: nil)
         row.needsYou = row.status.needsAttention
@@ -612,10 +612,12 @@ public enum SidebarModel {
 
     /// The selected task — or review — as the footer's first row: whatever runs in its active tab,
     /// that provider's last-known fill from `contexts`. A shell tab has no context. A task whose
-    /// window is closed shows its own `agent`, with its last fill.
+    /// window is closed shows its own `agent`, with its last fill. A task `underOperator` leaves its helpers out
+    /// (`TaskItem.isHelper`).
     public static func usageTaskRow(taskId: UUID, agent: AgentKind, sessions: [SessionInfo],
-                                    contexts: [AgentKind: Int]) -> UsageTaskRow {
-        usageRow(sessions.filter { $0.taskUUID == taskId && !$0.isHelper }, fallback: agent.session, contexts: contexts)
+                                    contexts: [AgentKind: Int], underOperator: Bool = false) -> UsageTaskRow {
+        usageRow(sessions.filter { $0.taskUUID == taskId && !TaskItem.isHelper($0, underOperator: underOperator) },
+                 fallback: agent.session, contexts: contexts)
     }
 
     /// The selected terminal as the footer's first row, on the same rules as ``usageTaskRow``. Its

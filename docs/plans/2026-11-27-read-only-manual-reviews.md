@@ -1,5 +1,7 @@
 # Review a pinned revision from New Review
 
+> Superseded: New Review stays interactive (`2026-11-28-interactive-new-review.md`). The one-shot manual review below was removed and is kept here as history only.
+
 ## Goal
 
 New Review runs the selected reviewer once and leaves its findings and the reviewed commit visible in the iTerm tab after the process exits. A blank prompt works on a machine without workflow plugins. The reviewer can trace the change into unchanged callers at that commit. The person can keep editing their checkout throughout the review.

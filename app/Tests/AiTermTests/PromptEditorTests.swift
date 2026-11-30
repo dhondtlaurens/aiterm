@@ -165,25 +165,6 @@ import Testing
         }
     }
 
-    @Test(.blocking, .enabled(if: ProcessInfo.processInfo.environment["AITERM_PROBE_NAMES"] != nil))
-    func installedSkillInvocations() async throws {
-        let env = ProcessInfo.processInfo.environment
-        let path = try #require(env["AITERM_PROBE_PATH"])
-        let skills = try #require(env["AITERM_PROBE_NAMES"]).split(separator: ",").map(String.init)
-        let plugin = try #require(env["AITERM_PROBE_PLUGIN"])
-        for agent in AgentKind.allCases {
-            let items = await BackgroundWork.run {
-                NativeSkills.live.discover(agent: agent, projectPath: path, home: FileManager.default.homeDirectoryForCurrentUser, claudeConfig: .loginShell)
-            }
-            for leaf in skills {
-                let name = (agent == .pi ? "skill" : plugin) + ":" + leaf
-                let value = try acceptSkill(from: items, agent: agent, query: leaf, name: name)
-                #expect(value == (agent == .codex ? "$" : "/") + name + " ")
-            }
-            print("INSTALLED PROBE: \(agent.rawValue) selected \(skills.count) of \(skills.count)")
-        }
-    }
-
     private func acceptSkill(from items: [AgentCompletion], agent: AgentKind, query: String, name: String) throws -> String {
         let text = TextBox(), completions = PromptCompletions()
         let editor = PromptEditor(text: Binding(get: { text.value }, set: { text.value = $0 }), agent: agent, completions: completions)

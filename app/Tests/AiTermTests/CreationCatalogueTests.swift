@@ -86,6 +86,35 @@ struct CreationCatalogueTests {
         #expect(model.completions.all.isEmpty)
     }
 
+    /// The prompt step reloads its skills each time it appears: the list already offered stays
+    /// while the reload is out, so the field never empties, and the reload's list replaces it.
+    @Test func aReloadKeepsThePreviousSkillsUntilItsOwnLands() async throws {
+        let home = try ScratchFolder.make(), entered = AsyncStream<Void>.makeStream()
+        let release = DispatchSemaphore(value: 0), calls = Mutex(0)
+        var context = CreationContext.scratch(home: home)
+        context.nativeSkills = NativeSkills { _, _, _ in
+            let call = calls.withLock { $0 += 1; return $0 }
+            if call > 1 {
+                entered.continuation.yield()
+                entered.continuation.finish()
+                _ = release.wait(timeout: .now() + 10)
+            }
+            return #"[{"name":"example","enabled":true,"skills":["\#(call == 1 ? "first" : "second")"]}]"#
+        }
+        let model = TaskCreationModel(project: .make(name: "Repo", path: home.path, addedAt: Date()),
+                                      draft: TaskDraft(ticket: nil, baseBranch: "main", agent: .agy, model: "demo", reasoning: nil),
+                                      context: context, searchIssues: { _ in [] }, createTask: { _ in })
+        await model.loadSkills()
+        #expect(model.completions.all.map(\.name) == ["example:first"])
+        let pending = Task { await model.loadSkills() }
+        defer { release.signal() }
+        for await _ in entered.stream { break }
+        #expect(model.completions.all.map(\.name) == ["example:first"])
+        release.signal()
+        await pending.value
+        #expect(model.completions.all.map(\.name) == ["example:second"])
+    }
+
     @Test func aSlowReviewReadCannotReplaceTheCurrentCheckoutsSuggestions() async throws {
         let home = try ScratchFolder.make(), first = try ScratchFolder.make(), second = try ScratchFolder.make()
         let release = DispatchSemaphore(value: 0), started = Mutex(false)

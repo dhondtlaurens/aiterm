@@ -23,6 +23,8 @@ final class TaskLauncher {
     private let workflow: TaskWorkflow
     private let git: any GitRunning
     private let daemon: @MainActor () -> (any DaemonCommands)?
+    /// The tabs as the helper last described them: Take Over revokes a delivery in flight to each of its task's.
+    private let live: LiveSessions
     /// Where a driven task's branch guard keeps its files, and the executable its hooks run.
     private let home: URL
     private let workerGuardExecutable: URL
@@ -31,7 +33,7 @@ final class TaskLauncher {
 
     init(workspace: WorkspaceStore, work: WorkInFlight, notices: Notices, checkouts: CheckoutMonitor, focus: RowFocus,
          tiling: SidebarTiling, workflow: TaskWorkflow, git: any GitRunning, home: URL, workerGuardExecutable: URL,
-         daemon: @escaping @MainActor () -> (any DaemonCommands)?) {
+         live: LiveSessions, daemon: @escaping @MainActor () -> (any DaemonCommands)?) {
         self.workspace = workspace
         self.work = work
         self.notices = notices
@@ -42,6 +44,7 @@ final class TaskLauncher {
         self.git = git
         self.home = home
         self.workerGuardExecutable = workerGuardExecutable
+        self.live = live
         self.daemon = daemon
     }
 
@@ -106,9 +109,7 @@ final class TaskLauncher {
         if let wid = current.windowId {
             do {
                 let tab = try await daemon.createTab(windowId: wid, cwd: current.worktreePath, agentCommand: command, tabKey: nil, background: false)
-                if let failure = tab.commandError {
-                    throw ActionUnavailable("The review command could not start: " + failure)
-                }
+                if let failure = tab.commandError { throw ActionUnavailable("Opened a tab, but its agent didn’t start: \(failure)") }
                 opened = true
                 try? await daemon.activate(windowId: wid)
             }
@@ -119,9 +120,7 @@ final class TaskLauncher {
             guard let window = try await openWindow(for: current, command: command, with: daemon) else {
                 throw ActionUnavailable("The task was removed while opening its review.")
             }
-            if let failure = window.commandError {
-                throw ActionUnavailable("The review command could not start: " + failure)
-            }
+            if let failure = window.commandError { throw ActionUnavailable("Opened the window, but its agent didn’t start: \(failure)") }
         }
         workspace.mutate { state in
             if let i = state.tasks.firstIndex(where: { $0.id == owner.id }) {
@@ -337,7 +336,7 @@ final class TaskLauncher {
         guard mayOpen() else { return false }
         if let windowId = ready.windowId {
             do {
-                let tab = try await daemon.createTab(windowId: windowId, cwd: ready.worktreePath, agentCommand: command, tabKey: nil, background: true, worker: ready.isUnderOperator)
+                let tab = try await daemon.createTab(windowId: windowId, cwd: ready.worktreePath, agentCommand: command, tabKey: nil, background: true)
                 if let failure = tab.commandError { throw ActionUnavailable("Opened a tab, but its agent didn’t start: \(failure)") }
                 guard state.task(id: id) != nil else { throw removed }
                 workspace.mutate(saving)
@@ -356,7 +355,7 @@ final class TaskLauncher {
         if let resumed { others.conversations.removeAll { $0 == resumed } }
         for resume in others.resumeCommands {
             do {
-                let tab = try await daemon.createTab(windowId: opened.id, cwd: ready.worktreePath, agentCommand: resume, tabKey: nil, background: true, worker: ready.isUnderOperator)
+                let tab = try await daemon.createTab(windowId: opened.id, cwd: ready.worktreePath, agentCommand: resume, tabKey: nil, background: true)
                 if let failure = tab.commandError {
                     notices.report(OperationIssue(title: "Opened the window, but not every conversation.", reason: failure, subject: id))
                     break
@@ -480,9 +479,10 @@ final class TaskLauncher {
     // -- Take Over ----------------------------------------------------------------------
     /// The person's Take Over of driven task `id`: the task becomes an ordinary task of its project
     /// (`AppState.takeOver`), saved, and returns once what follows has been tried once. A failed save stops
-    /// there. Each guard scope a worker of the task was launched with is written again with the raised
-    /// ownership, so a launch already past its last claim check cannot write one that still grants it; the
-    /// scope stays, as a worker still running uses it. A task whose worker never started gets its worktree
+    /// there. Each of its tabs listed now is given the raised ownership (`session.setOwnership`), so a delivery
+    /// already pasted gets no Enter and a later one of the Operator's is refused. Each guard scope a worker of
+    /// the task was launched with is written again with the raised ownership, so a launch already past its last
+    /// claim check cannot write one that still grants it; the scope stays, as a worker still running uses it. A task whose worker never started gets its worktree
     /// now, as an ordinary task has one, unless the Operator's checkout for it is under way: that one carries
     /// on for the person and saves its folder on the task (`checkOutWorker`). Each failure is said on the task.
     func takeOver(_ id: UUID) async {
@@ -492,7 +492,8 @@ final class TaskLauncher {
         guard let record = removed, workspace.flush() else { return }
         let home = home, executable = workerGuardExecutable, ownership = record.ownership + 1
         if let daemon = daemon() {
-            do { try await daemon.setWorkerSessions(taskId: id.uuidString, sessionIds: [], released: true, ownership: ownership) }
+            let tabs = live.sessions.filter { $0.taskUUID == id }.map(\.sessionId)
+            do { for tab in tabs { try await daemon.setOwnership(sessionId: tab, ownership: ownership) } }
             catch { notices.report(OperationIssue(title: "Couldn’t release the worker tabs.", error: error, subject: id)) }
         }
         let slots = ["main"] + record.extraTabs.map(\.key)
@@ -593,7 +594,7 @@ final class TaskLauncher {
         let opening = work.begin(.openingTaskWindow, onProject: task.projectId)
         defer { if let opening { work.end(opening) } }
         let opened = try await daemon.createTaskWindow(taskId: task.id.uuidString, cwd: task.worktreePath, title: task.branch,
-                                                       agentCommand: command, frame: tiling.taskFrame(), background: background, worker: task.isUnderOperator)
+                                                       agentCommand: command, frame: tiling.taskFrame(), background: background)
         guard let i = state.tasks.firstIndex(where: { $0.id == task.id }) else {
             try? await daemon.closeWindowIfOpen(opened.id)
             return nil

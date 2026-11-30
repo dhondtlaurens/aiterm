@@ -1,5 +1,7 @@
 # Workflow-agnostic Operator workers
 
+> Revised by `2026-11-30-post-2-3-cleanup.md`: the worker question policy stays; tab roles, staged commands and the helper session ID were replaced by a `worker:` tab-key namespace and an app-side helper test.
+
 ## Goal
 
 A signal can run an ordinary prompt or an installed workflow. A worker that needs an answer ends its turn with a final `Question:` paragraph that the Operator can read and answer. Headless helpers may run in the worker's shell or in a keyed background tab. Their output belongs to the caller. Their hooks, status lines and exit cannot change the worker's identity, finish its turn or wake the Operator.

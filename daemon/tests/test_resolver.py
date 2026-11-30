@@ -151,10 +151,12 @@ async def settle(resolver):
         await asyncio.gather(asyncio.shield(resolver._scan), return_exceptions=True)
 
 
-@pytest.mark.parametrize("agent", ["claude", "codex", "agy", "pi"])
-async def test_a_worker_cannot_take_an_unplaced_helper_event(tmp_path, agent):
+
+async def test_a_claude_workers_first_hook_lands_on_its_tab_without_a_pid_file(tmp_path):
     reg = SessionRegistry()
-    reg.apply_snapshot([RawSession("worker", "w", 0, agent, 201, "", "/repo", {"aiterm_role": "worker"})])
+    reg.apply_snapshot([RawSession("worker", "w", 0, "claude", 201, "", "/wt", {"aiterm_task": "t"})])
     resolver = SessionResolver(reg, ClaudeSessionFiles(tmp_path))
-    for reported_tab in [None, "aiterm-headless-helper", "w0t1p0:closed-helper"]:
-        assert await resolver.resolve_with_evidence(agent, "helper-question", "/repo", reported_tab) == (None, None)
+    # The PID scan finds no file for the new conversation: the directory places it.
+    assert await resolver.resolve_with_evidence("claude", "first", "/wt") == ("worker", None)
+    resolver.bind("worker", "claude", "first")
+    assert await resolver.resolve_with_evidence("claude", "first", "/elsewhere") == ("worker", None)

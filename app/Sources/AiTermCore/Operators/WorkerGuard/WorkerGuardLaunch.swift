@@ -91,24 +91,16 @@ public enum WorkerGuardLaunch {
     private static func shim(_ tool: String, folder: URL, executable: URL) -> String {
         let variable = "AITERM_REAL_" + tool.uppercased()
         if ["codex", "claude", "agy", "pi"].contains(tool) {
-            let options: String
-            switch tool {
-            case "codex": options = "-c allow_login_shell=false "
-            case "claude": options = "--plugin-dir " + AgentCommand.shellQuote(folder.appendingPathComponent("claude-guard").path) + " "
-            default: options = ""
+            // Codex exec_command defaults to a login shell, which resets PATH and loses the guard.
+            // A per-launch setting preserves the shims without changing personal CLI settings.
+            // Antigravity's commands inherit its PATH, so its own shim adds only the question policy.
+            let options = switch tool {
+            case "codex": "-c allow_login_shell=false "
+            case "claude": "--plugin-dir " + AgentCommand.shellQuote(folder.appendingPathComponent("claude-guard").path) + " "
+            case "agy": "--add-dir " + AgentCommand.shellQuote(folder.appendingPathComponent("agy-policy").path) + " "
+            default: ""
             }
-            let workerOptions = tool == "agy" ? "--add-dir " + AgentCommand.shellQuote(folder.appendingPathComponent("agy-policy").path) + " " : options
-            return """
-            #!/bin/sh
-            set -eu
-            if [ "${AITERM_WORKER_ENTRY:-}" = 1 ]; then
-                unset AITERM_WORKER_ENTRY
-                exec "$\(variable)" \(workerOptions)"$@"
-            fi
-            export ITERM_SESSION_ID=aiterm-headless-helper
-            exec "$\(variable)" \(options)"$@"
-
-            """
+            return "#!/bin/sh\nset -eu\nexec \"$\(variable)\" " + options + "\"$@\"\n"
         }
         let exec = tool == "git"
             ? "exec \"$\(variable)\" -c " + AgentCommand.shellQuote("core.hooksPath=" + folder.appendingPathComponent("hooks").path) + " \"$@\""
@@ -153,7 +145,6 @@ public enum WorkerGuardLaunch {
         AITERM_REAL_AGY=${AITERM_REAL_AGY:-$(/usr/bin/which agy 2>/dev/null || true)}
         AITERM_REAL_PI=${AITERM_REAL_PI:-$(/usr/bin/which pi 2>/dev/null || true)}
         export AITERM_REAL_GIT AITERM_REAL_GH AITERM_REAL_GLAB AITERM_REAL_CLAUDE AITERM_REAL_CODEX AITERM_REAL_AGY AITERM_REAL_PI
-        export AITERM_WORKER_ENTRY=1
         aiterm_guard_previous=$("$AITERM_REAL_GIT" rev-parse --git-path hooks/pre-push)
         if [ "$aiterm_guard_previous" != \(AgentCommand.shellQuote(folder.appendingPathComponent("hooks/pre-push").path)) ]; then
             AITERM_PREVIOUS_PRE_PUSH=$aiterm_guard_previous

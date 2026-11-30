@@ -57,7 +57,6 @@ import Foundation
                             searchMergeRequests: search, createReview: create, recover: recover)
     }
 
-
     /// The GitLab connection and the project's remote are read once, when the sheet is prepared —
     /// a Keychain read and a look at the checkout — and every query uses what was read then.
     @Test func aSearchUsesTheConnectionAndRemoteItWasPreparedWith() async {

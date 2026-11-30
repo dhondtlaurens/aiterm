@@ -60,3 +60,10 @@ earlier request id moved) and the manifest's method list were captured, with the
 every other frame kept its bytes.
 
 On 27 Nov 2026 the Service/FakeIterm capture added the reply for `task.setWorkerSessions`, which adopts worker sessions and releases them on Take Over. Its request follows the existing script so earlier frames keep their request IDs. Session frames gained the nullable tabRole field. The capture marks the Operator’s keyed extra tab as a worker and leaves the ordinary sessions unmarked.
+
+On 30 Nov 2026 the post-2.3 cleanup deliberately removed worker and helper roles from the daemon:
+`tabRole` left every session frame and `task.setWorkerSessions` left the method manifest and its reply.
+The app now tells a helper tab apart by its tab key, and Take Over revokes deliveries through
+`session.setOwnership`. Re-recorded with `AITERM_UPDATE_WIRE_FIXTURES=1 .venv/bin/pytest tests/test_wire_contract.py`
+through the synthetic Service and FakeIterm; no live account or iTerm2 used. Every frame is again
+byte-for-byte what it was before 27 Nov, including the extra tab's null `conversationId`.

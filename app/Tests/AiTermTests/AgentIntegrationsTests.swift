@@ -201,19 +201,6 @@ extension AgentIntegrationsTests {
 }
 
 extension AgentIntegrationsTests {
-    @Test func aSignalLoadsThePluginListOnceForAllProjects() throws {
-        let launches = Mutex(0)
-        let skills = NativeSkills { _, _, _ in
-            launches.withLock { $0 += 1 }
-            return #"[{"name":"example","enabled":true,"skills":["plan"]}]"#
-        }
-        let home = try ScratchFolder.make()
-        let found = OperatorSkills.listed(at: [home.path, home.appendingPathComponent("another").path],
-                                          home: home, config: ClaudeConfig(), skills: skills)
-        #expect(found.map(\.name) == ["example:plan"])
-        #expect(launches.withLock { $0 } == 1)
-    }
-
     /// Settings › Operator's `/` lists Claude's skills from the configured folder in the harness home.
     @Test func operatorSettingsListClaudesSkillsFromTheConfiguredFolder() async throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
