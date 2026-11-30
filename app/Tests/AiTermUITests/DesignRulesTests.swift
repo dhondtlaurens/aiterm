@@ -66,8 +66,6 @@ struct DesignRulesTests {
                   reason: "an SF Symbol drawn at the icon's size, which its caller passes from Metrics"),
         Exception(file: "AiTermUI/Logos.swift", rule: .font, line: ".font(.system(size: size * 0.9",
                   reason: "the SF Symbol standing in for a missing logo, sized as a fraction of that logo"),
-        Exception(file: "AiTerm/Views/VendorMark.swift", rule: .font, line: ".font(.system(size: size * 0.36",
-                  reason: "the shell mark's chevron, sized as a fraction of the mark it is drawn in"),
         Exception(file: "AiTerm/DevBuildIcon.swift", rule: .font, line: "NSFont.systemFont(ofSize: side * letterSize",
                   reason: "the DEV lettering drawn into the Dock icon, a fraction of whatever size the Dock asks for"),
     ]

@@ -167,7 +167,7 @@ struct IntegrationMark: View {
                 Circle().fill(Palette.markPaper)
                 Icon(.brand(Palette.github), size: size * LogoFit.standard.scale, tint: Palette.markInk)
             case .iterm:
-                // iTerm2's own icon is a terminal prompt on black, which is the shell mark already.
+                // The shell mark is iTerm2's own `$` and cursor on black.
                 VendorMark(agent: .shell, size: size)
             }
         }

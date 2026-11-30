@@ -47,18 +47,19 @@ picked 30 Nov 2026).
 - `app/Tests/AiTermUITests/PaletteDistinctionTests.swift` (modify): add both greens to `colors`;
   `everyPaletteColourIsInTheManifest` fails on a member missing from it.
 - `app/Tests/AiTermUITests/DesignRulesTests.swift` (modify): remove the chevron's `.font` exception
-  for `VendorMark.swift`, which fails as stale once the chevron is gone. Add whatever the new drawing
-  needs instead: the Menlo glyph's font size and the fallback's are fractions of the mark, so each
-  gets an exception with its reason, or the fraction becomes a private static let, as the rule's
-  message asks.
+  for `VendorMark.swift`, which fails as stale once the chevron is gone. The new drawing needs none:
+  it reads the glyph's outline at a fixed 1000 pt and scales it by its ink bounds, and the cursor's
+  fractions are private static lets.
 - `app/Tests/AiTermTests/ShellVendorMarkTests.swift` (create): a pixel test like
   `PiVendorMarkTests`. At 40 pt: inside the `$`'s stroke is bright green, inside the cursor is the
   darker green, and a point on the disc beside them is black.
 - `docs/design/design-system.html` (modify): delete the proposal (its CSS and its section) and put
   back "No open proposals."; add the two greens to the Palette swatches; update `markPaper`'s and
-  `markInk`'s usage lines and the `VendorMark` and `IntegrationMark` descriptions; publish with the
-  `design-system` skill.
-- `app/Sources/AiTermUI/README.md`: no change expected. The design-system skill's loop checks it.
+  `markInk`'s usage lines and the `VendorMark` and `IntegrationMark` descriptions; re-crop its
+  embedded native renders that show the shell mark from `AITERM_SNAPSHOT_HOSTED=1` captures; publish
+  with the `design-system` skill.
+- `app/Sources/AiTermUI/README.md` (modify): its colour rules name `itermPrompt`/`itermCursor`
+  beside `markPaper`/`markInk` as the shell mark's colours.
 
 ## Proof
 
@@ -71,10 +72,10 @@ picked 30 Nov 2026).
 
 ## To-dos
 
-- [ ] The two greens in `Palette` and in `PaletteDistinctionTests`; the `VendorMark` shell case with
+- [x] The two greens in `Palette` and in `PaletteDistinctionTests`; the `VendorMark` shell case with
       the Menlo outline and cursor at 0.57, with the pixel test; `DesignRulesTests` exceptions
-      updated; tests pass
-- [ ] Measure `LogoFit.iterm` on `marks.png` and adjust; comment fixes in `SettingsCard` and
+      removed; tests pass
+- [x] Measure `LogoFit.iterm` on `marks.png` and adjust; comment fixes in `SettingsCard` and
       `Palette`
-- [ ] Snapshot before/after comparison
-- [ ] Design-system sync: remove the proposal, sync the page and README, publish
+- [x] Snapshot before/after comparison
+- [x] Design-system sync: remove the proposal, sync the page and README, publish

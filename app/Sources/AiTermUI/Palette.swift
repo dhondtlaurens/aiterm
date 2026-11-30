@@ -155,11 +155,17 @@ public enum Palette {
 
     // -- vendor marks -------------------------------------------------------------------
     /// The white of a round vendor mark: the Codex, Antigravity, GitLab and GitHub discs, and the logo on Claude's,
-    /// Jira's, Pi's and the shell's. A mark keeps its vendor's colours, not the appearance's;
+    /// Jira's and Pi's. A mark keeps its vendor's colours, not the appearance's;
     /// the same white as `onAccent`, declared as an alias.
     public static let markPaper = onAccent
     /// The black of a round vendor mark: the Pi and shell discs.
     public static let markInk = Color.black
+    /// The green `$` of iTerm2's prompt on the shell mark, sampled from iTerm2's own icon. A brand
+    /// mark colour, not a UI colour: never a status, a button or a diff.
+    public static let itermPrompt = hex(0x1AC528)
+    /// The darker green block cursor beside the `$` on the shell mark, sampled from the same icon. A
+    /// brand mark colour, not a UI colour.
+    public static let itermCursor = hex(0x0A7A13)
 
     // Brand marks, not UI colours.
     /// Anthropic's vendor colour for the Claude logo/glyph — a brand mark, not a UI colour; never
