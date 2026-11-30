@@ -15,8 +15,10 @@ Decided in grilling:
   the dark background plus text that follows the sidebar size. Same place in Settings › Interface,
   **on by default**.
 - **Base font:** the profile's stored font (`original_guid` → `PartialProfile.async_query`). An earlier
-  iTerm2 ⌘+ on a tab is reset the first time AiTerm styles it. Switching the look off still restores
-  the tab's whole pre-AiTerm profile snapshot, as the background does today, which undoes both at once.
+  iTerm2 ⌘+ on a tab is reset the first time AiTerm styles it. Switching the look off restores the
+  tab's pre-AiTerm profile snapshot, as the background does today, then the profile's stored font. A
+  tab enlarged with iTerm2's ⌘+ before AiTerm styled it comes back at the profile's size, not the
+  enlarged one.
 
 ## Approach
 
@@ -46,11 +48,20 @@ takes a lock there. A separate task, started once the tick has finished, takes t
 the switch and scale current at that moment. A toggle or zoom that holds the background lock while its
 `tick()` discovers the move therefore never waits on itself. The toggle's own pass already covers the
 session, and the later pending pass is idempotent. That closes the same gap the background match has
-today. A zoom then becomes: resize the
-sidebar, **await** the look request with the new scale, then re-tile (`snapAll`). That order keeps the
-daemon's frame restore from overwriting the new tile. Sizes are computed from the stored profile font
+today. A session that left AiTerm's windows is restored by that pass whether the look is on or off, since a
+toggle turning it off restores only the sessions that are AiTerm's when it runs.
+
+A zoom sends the look with the new scale beside its usual re-tile (`snapAll`), without waiting for it.
+Each look holds the placement lock for its whole capture, change and restore, so a `setFrame` either
+lands before it (and its frame is the one restored) or waits for it. Either way every window ends on the newest tile. iTerm2 resizes the window
+before `async_set_profile_properties` returns, and an immediate `set_frame` holds (probed), so the
+restore doesn't race iTerm2 either. Sizes are computed from the stored profile font
 each time, rounded to one decimal, never from the current scaled size. If the profile has gone (query
-empty), the daemon falls back to the font in the session's restore snapshot.
+empty), the daemon falls back to the font in the session's restore snapshot. The frames go back in a
+`finally`, so a session closing mid-batch still leaves the windows already resized on their tiles.
+Switching the look off restores the snapshot and then the profile's stored font. A daemon started
+while the look was on (AiTerm relaunched with iTerm2 kept open) took the scaled session as its
+snapshot. The background keeps that gap, as it did before this change.
 
 ## Files
 
@@ -66,9 +77,9 @@ empty), the daemon falls back to the font in the session's restore snapshot.
 - `daemon/aitermd/service.py`, modify: hand `_placement_lock` to `WindowManager`. `_after_snapshot`
   records every session whose ownership changed, moved or not. They're applied in a separate task after the tick,
   never inline under the tick or the background lock.
-- `daemon/tests/fake_iterm.py`, modify: record `(ids, enabled, scale)` and keep a font and frame per
-  session, so tests can assert the frame survives.
-- `daemon/tests/test_service.py`, `test_startup_background.py`, `test_iterm_bridge.py`, modify/add: the
+- `daemon/tests/fake_iterm.py`, modify: record `look_requests` as `(ids, enabled, scale)`, with
+  `background_requests` kept as their `(ids, enabled)` view for the existing tests.
+- `daemon/tests/test_terminal_look.py` (new), `test_iterm_bridge.py`, and `test_service.py` (renamed calls): the
   scale reaches created windows, ⌘T tabs, startup and toggle; the frame is kept; the base comes from the
   stored profile; ×1 gives back the profile's size; off restores the snapshot. Also: a `window.setFrame`
   sent while a look is applying lands after its frame restore and stays. A tab moved into a scaled
@@ -82,18 +93,18 @@ empty), the daemon falls back to the font in the session's restore snapshot.
 - `app/Sources/AiTermCore/Daemon/DaemonClient.swift` + `DaemonCommands.swift`, modify:
   `InterfaceParams` gains `interfaceScale: Double`, and `setMatchItermBackground(_:scale:)`.
 - `app/Sources/AiTerm/HelperLink.swift`, modify: `sendItermBackground` sends the current size's factor
-  (`InterfaceSize.scale.factor`). Expose an awaitable `sendTerminalLook()` for size changes.
-- `app/Sources/AiTerm/SidebarTiling.swift` (`setInterfaceSize`), modify: after resizing the sidebar,
-  await the look send (when the switch is on and a daemon is attached), then `sidebarFrameChanged()`.
-  Wire the dependency through `AppController`.
+  (`InterfaceSize.scale.factor`). `interfaceSizeChanged()` sends it on a new size while the look is on.
+- `app/Sources/AiTerm/SidebarTiling.swift` (`setInterfaceSize`), modify: a `sizeChanged` closure, called
+  with each new size, beside the usual re-tile. `AppController` wires it to `helper.interfaceSizeChanged()`.
 - `app/Sources/AiTerm/Views/InterfaceSettingsPane.swift`, modify: copy only. Title "Match AiTerm's
   look", help "Terminal windows opened by AiTerm take the sidebar's dark background, and their text grows
   with the sidebar size. Your iTerm2 profiles stay unchanged." Also the Sidebar size group's help, to
   mention terminals. No layout change, so no design-system proposal is needed.
 - Tests: `DaemonClientTests` (the existing `setMatchItermBackground(true)` call at line 164 is updated,
   and the encoded request carries `interfaceScale`), `InterfaceSettingsTests` (default on), `HelperLinkTests` / `RecordingDaemon` (scale sent on
-  connect, toggle and size change), a `SidebarTiling` or `ControllerRaceTests` case (the look reply comes
-  before the re-tile), `SettingsToggleLayoutTests` (the new copy still fits).
+  connect and size change, nothing while it's off), `ControllerRaceTests` (⌘+ through the tiling sends
+  the scale; the toggle-only-on-change test flipped for the new default), `InterfacePreferencesTests`
+  (default on), `SettingsToggleLayoutTests` (the new copy still fits).
 - Settings snapshots (`scripts/snapshots.sh`) are redrawn for the new copy. The README picture is
   redrawn at release, as usual.
 
@@ -102,16 +113,15 @@ empty), the daemon falls back to the font in the session's restore snapshot.
 - `scripts/test.sh` (daemon + app suites it picks) green. No wire golden changes: the reply stays `{}`.
 - Live, with `scripts/run-dev.sh` against real iTerm2: open a task and a terminal window, ⌘+ twice →
   both terminals' text grows and both windows stay tiled beside the wider sidebar. ⌘T inside one opens
-  at the scaled size. ⌘0 brings back the profile size, still tiled. Switch the look off → background and
-  font return to what they were before. Another iTerm2 window not owned by AiTerm is untouched
+  at the scaled size. ⌘0 brings back the profile size, still tiled. Switch the look off → the background returns
+  to what it was and the font to the profile's size. Another iTerm2 window not owned by AiTerm is untouched
   throughout.
 
 ## To-dos
 
-- [ ] Daemon: the look carries a scale. Port, bridge (stored-profile base, frame kept) and windows
-      plumbing, fake + tests. App still sends scale 1, so nothing visible changes yet.
-- [ ] App: send the real scale on connect and toggle. Zoom awaits the look before re-tiling. Tests.
-- [ ] App: the switch defaults to on, and the Settings copy becomes "Match AiTerm's look". Layout test and
-      snapshots.
-- [ ] Live proof as above. The research file is adopted (note: `docs/research/` is gitignored, so adding
-      it needs `git add -f`, or leave it local).
+- [x] Daemon: the look carries a scale. Port, bridge (stored-profile base, frame kept) and windows
+      plumbing, fake + tests.
+- [x] App: the real scale is sent on connect, toggle and zoom. Tests.
+- [x] App: the switch defaults to on, and the Settings copy becomes "Match AiTerm's look". Snapshots read.
+- [ ] Live proof as above, by the maintainer (agents don't run the app). The research file stays local:
+      `docs/research/` is gitignored.

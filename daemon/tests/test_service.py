@@ -1965,7 +1965,7 @@ async def test_background_changes_take_effect_in_the_order_they_were_sent(stack)
     """Requests are answered concurrently, but a later toggle must not be overtaken by an earlier one."""
     svc, it, files, r, w = stack
     wid, sid = await task_tab(svc, r, w)
-    gate, calls = gate_first_call(it, "set_aiterm_background")
+    gate, calls = gate_first_call(it, "set_aiterm_look")
     await send(w, 2, "interface.setMatchItermBackground", {"matchItermBackground": True})
     await wait_until(lambda: calls[0] == 1)
     await send(w, 3, "interface.setMatchItermBackground", {"matchItermBackground": False})
@@ -1993,7 +1993,7 @@ async def test_a_window_created_while_the_background_is_being_turned_on_gets_it(
     """The toggle has already listed the sessions to paint when the window appears; the window
     must then read the setting the toggle is about to store, not the one it is replacing."""
     svc, it, files, r, w = stack
-    gate, calls = gate_first_call(it, "set_aiterm_background")
+    gate, calls = gate_first_call(it, "set_aiterm_look")
     await send(w, 2, "interface.setMatchItermBackground", {"matchItermBackground": True})
     await wait_until(lambda: calls[0] == 1)
     await send(w, 3, "window.createTerminal", {"projectId": "p1", "cwd": "/repo", "frame": FRAME})
@@ -2008,7 +2008,7 @@ async def test_a_window_created_while_the_background_is_being_turned_on_gets_it(
 async def test_a_tab_the_user_opens_while_the_background_is_being_turned_on_gets_it(stack):
     svc, it, files, r, w = stack
     wid = (await call(r, w, "window.createTask", {"taskId": "t1", "cwd": "/wt", "title": "x", "frame": FRAME}))["result"]["windowId"]
-    gate, calls = gate_first_call(it, "set_aiterm_background")
+    gate, calls = gate_first_call(it, "set_aiterm_look")
     await send(w, 2, "interface.setMatchItermBackground", {"matchItermBackground": True})
     await wait_until(lambda: calls[0] == 1)
     opened = asyncio.create_task(it.user_opens_tab(wid))  # its notification waits on the toggle

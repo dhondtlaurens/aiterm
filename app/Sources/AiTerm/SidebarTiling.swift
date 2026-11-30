@@ -14,6 +14,8 @@ final class SidebarTiling {
     /// that moves them.
     private let workspace: WorkspaceStore
     private let daemon: @MainActor () -> (any DaemonCommands)?
+    /// Told of each new interface size, so the terminals' text can follow it (`HelperLink.interfaceSizeChanged`).
+    private let sizeChanged: @MainActor () -> Void
     /// Trailing debounce for `sidebarMoved()`: `didMoveNotification` fires for every pixel of a
     /// drag, and each one would otherwise write state.json and re-frame every iTerm2 window.
     private var pendingMove: Task<Void, Never>?
@@ -27,11 +29,12 @@ final class SidebarTiling {
     private var frameBeforeSheet: CGRect?
 
     init(preferences: InterfacePreferences, moveDelay: TimeInterval = 0.15, workspace: WorkspaceStore,
-         daemon: @escaping @MainActor () -> (any DaemonCommands)?) {
+         daemon: @escaping @MainActor () -> (any DaemonCommands)?, sizeChanged: @escaping @MainActor () -> Void = {}) {
         self.moveDelay = moveDelay
         self.preferences = preferences
         self.workspace = workspace
         self.daemon = daemon
+        self.sizeChanged = sizeChanged
     }
 
     private static let defaultSidebarRect = CGRect(x: 0, y: 0, width: 300, height: 800)
@@ -48,13 +51,16 @@ final class SidebarTiling {
     }
 
     /// Draws the sidebar at `size`, keeping its window in proportion to its content, then re-tiles
-    /// the terminal windows beside it. Settings' Save and the View menu both come here. The
-    /// re-tiling, if any window was moved.
+    /// the terminal windows beside it, whose text follows the size when the look is on. Settings' Save
+    /// and the View menu both come here. The re-tiling, if any window was moved.
     @discardableResult
     func setInterfaceSize(_ size: InterfaceSize) -> Task<Void, Never>? {
         guard size != preferences.interfaceSize else { return nil }
         let old = preferences.interfaceSize.scale
         preferences.interfaceSize = size
+        // In either order with the re-tiling: the daemon resizes text and frames windows in turn, and
+        // puts each window the text resized back on the frame it had.
+        sizeChanged()
         guard let window = sidebarWindow else { return nil }
         let scale = size.scale
         let limit = (window.screen?.visibleFrame.maxX ?? .greatestFiniteMagnitude) - window.frame.minX

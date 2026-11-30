@@ -117,7 +117,8 @@ final class AppController {
                                 notices: notices, connectionGrace: timings.connectionGrace)
         let daemon: @MainActor () -> (any DaemonCommands)? = { helper.daemon }
         let live = LiveSessions(workspace: workspace)
-        let tiling = SidebarTiling(preferences: preferences, workspace: workspace, daemon: daemon)
+        let tiling = SidebarTiling(preferences: preferences, workspace: workspace, daemon: daemon,
+                                   sizeChanged: { helper.interfaceSizeChanged() })
         let checkouts = CheckoutMonitor(live: live, scan: scan, pollInterval: checkoutPollInterval, git: git, workspace: workspace,
                                         onTitles: { await helper.sendTitles($0) })
         let teardown = TaskTeardown(workspace: workspace, work: work, workflow: workflow, notices: notices, prompter: prompter,

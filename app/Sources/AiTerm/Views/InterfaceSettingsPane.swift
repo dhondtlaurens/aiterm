@@ -61,12 +61,12 @@ struct InterfaceSettingsPane: View {
                 .groupChrome(fill: Palette.sidebar)
                 .overlay(Text("#17").font(Typography.monoChip).foregroundStyle(Palette.muted))
             VStack(alignment: .leading, spacing: Space.tight) {
-                Text("Use dark terminal background")
+                Text("Match AiTerm’s look")
                     .font(Typography.bodyEmphasis).foregroundStyle(Palette.text)
-                HelpText("Applies to terminal windows opened by AiTerm, including existing ones. Your iTerm2 profiles stay unchanged.")
+                HelpText("Terminal windows opened by AiTerm take the sidebar’s dark background, and their text grows with the sidebar size. Your iTerm2 profiles stay unchanged.")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            SettingsSwitch(title: "Use dark terminal background", isOn: matchItermBackground)
+            SettingsSwitch(title: "Match AiTerm’s look", isOn: matchItermBackground)
         }
         .padding(Space.block).groupChrome()
     }
@@ -75,7 +75,7 @@ struct InterfaceSettingsPane: View {
     /// behind it, as soon as it is picked; Cancel puts the old size back.
     private var sizeGroup: some View {
         SettingsGroup(title: "Sidebar size",
-                      help: "Draws the sidebar’s text, rows and badges larger. View › Zoom In (⌘+), Zoom Out (⌘−) and Actual Size (⌘0) pick the same sizes.") {
+                      help: "Draws the sidebar’s text, rows and badges larger, and AiTerm’s terminal text with them when it matches AiTerm’s look. View › Zoom In (⌘+), Zoom Out (⌘−) and Actual Size (⌘0) pick the same sizes.") {
             SegmentedControl(values: InterfaceSize.allCases, selection: interfaceSize) { size, _ in
                 Text(size.title).font(Typography.body)
             }

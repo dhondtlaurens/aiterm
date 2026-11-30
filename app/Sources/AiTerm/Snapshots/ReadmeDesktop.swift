@@ -168,8 +168,8 @@ private struct DesktopWindow<Content: View>: View {
 }
 
 /// The iTerm2 profile the picture draws: the default profile's Monokai colours, in MesloLGS NF,
-/// with Interface → "Use dark terminal background" on, so the daemon paints AiTerm's tabs the
-/// `#17181B` it sets in `set_aiterm_background` — the sidebar's own ground. The profile's tab style is Minimal, so the title
+/// with Interface → "Match AiTerm’s look" on, so the daemon paints AiTerm's tabs the
+/// `#17181B` it sets in `set_aiterm_look` — the sidebar's own ground. The profile's tab style is Minimal, so the title
 /// bar and the tabs take that background too.
 private enum Monokai {
     static let background = Color(hex: 0x17181B), foreground = Color(hex: 0xFDFFF1)

@@ -9,22 +9,42 @@ from typing import Any
 
 from . import protocol
 from .iterm_port import ItermPort, ItermUnavailable
-from .models import PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG
+from .models import PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG, SessionInfo
 from .rpc_params import frame_param, guard, optional_param, param, require_iterm
 from .rpc_server import RpcError
 from .sessions import SessionRegistry
 
 log = logging.getLogger(__name__)
 
+# The sidebar's sizes are ×1, ×1.15 and ×1.3; anything outside this is not a size the app sends.
+INTERFACE_SCALE_RANGE = (0.5, 3.0)
+
+
+def interface_scale_param(p: Any) -> float:
+    """`interfaceScale`, the factor the sidebar is drawn at: 1 when absent, as an app from before the
+    look scaled text sends it."""
+    value = p.get("interfaceScale") if isinstance(p, dict) else None
+    if value is None:
+        return 1
+    low, high = INTERFACE_SCALE_RANGE
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+        raise RpcError(protocol.BAD_PARAMS, f"interfaceScale must be a number from {low:g} to {high:g}")
+    return float(value)
+
 
 class WindowManager:
     """Creates task and terminal windows and their tabs, tags a tab the user opens in one and
-    moves it to where its window works, and keeps the tab titles and the background the app asks
-    for. `tick` refreshes the registry from iTerm2 after each change."""
+    moves it to where its window works, and keeps the tab titles and the look the app asks for: the
+    sidebar's background, and text at the sidebar's scale. `tick` refreshes the registry from iTerm2
+    after each change."""
 
     def __init__(self, iterm: ItermPort, registry: SessionRegistry, tick: Callable[[], Awaitable[None]],
-                 typed_in: Callable[[str], bool] = lambda _session_id: False):
+                 typed_in: Callable[[str], bool] = lambda _session_id: False,
+                 placement_lock: asyncio.Lock | None = None):
         self.iterm, self.registry, self.tick = iterm, registry, tick
+        # The service's lock for frame and focus changes. A look puts each window it resized back on
+        # the frame it had, and must not do so around a newer frame the app sent meanwhile.
+        self._placement_lock = placement_lock or asyncio.Lock()
         # Whether the keystroke monitor saw a key in a session (TypingGuard.typed_in).
         self.typed_in = typed_in
         self._creation_lock = asyncio.Lock()
@@ -38,6 +58,14 @@ class WindowManager:
         # seen during the request left the title on the tab the session was leaving.
         self._titles_in_flight: set[str] = set()
         self.match_iterm_background = False
+        # The factor the sidebar is drawn at, which the look scales each terminal's font by.
+        self.interface_scale: float = 1
+        # Sessions a snapshot found had joined or left AiTerm's windows without being opened (a tab
+        # dragged in or out, or a window that inherited a dragged tab's tags), and the task that
+        # gives them the look or takes it back. Not done in the snapshot itself: a toggle holds the
+        # background lock while its own tick runs, and that tick may be the one that finds them.
+        self._look_pending: set[str] = set()
+        self._look_pending_task: asyncio.Task[None] | None = None
         # Background-only ownership: the untagged startup window is not a project or task.
         # Window ids admit new tabs; session ids let a moved tab restore its original background
         # without adopting the unrelated window it moved into.
@@ -76,7 +104,7 @@ class WindowManager:
             self._startup_windows.update(s.window_id for s in sessions)
             self._startup_sessions.update(s.session_id for s in sessions)
             if self.match_iterm_background:
-                await self.iterm.set_aiterm_background([s.session_id for s in sessions], True)
+                await self._apply_look([s.session_id for s in sessions], True)
 
     def forget_title(self, session_id: str) -> None:
         """A session that moved keeps its id but not its tab's title, so it is applied again."""
@@ -161,7 +189,7 @@ class WindowManager:
         self._self_created.add(sid)
         async with self._background_lock:
             if self.match_iterm_background:
-                await self._after_create("matching the background", self.iterm.set_aiterm_background([sid], True))
+                await self._after_create("matching the look", self._apply_look([sid], True))
         if cmd:
             # Typed while the shell may still be starting, where a one-key prompt can take the first
             # key: Oh My Zsh's "update? [Y/n]" once ran `laude`. A leading space is the key to lose
@@ -190,17 +218,58 @@ class WindowManager:
         return None
 
     async def set_match_iterm_background(self, p: Any) -> dict[str, Any]:
+        """The look's switch and the sidebar's scale, applied to every AiTerm session. The app sends it on
+        a change of either and on each connection to iTerm2."""
         enabled = bool(optional_param(p, "matchItermBackground", bool))
+        scale = interface_scale_param(p)
         async with self._background_lock:
             require_iterm(self.iterm)
             # Refresh first: an iTerm2 tab created just before this request belongs to its tagged
             # window even if the regular two-second poll has not observed it yet.
             await guard(self.tick())
-            session_ids = [s.session_id for s in self.registry.all()
-                           if s.task_id or s.project_id or s.session_id in self._startup_sessions]
-            await guard(self.iterm.set_aiterm_background(session_ids, enabled))
-            self.match_iterm_background = enabled
+            session_ids = [s.session_id for s in self.registry.all() if self.owns(s)]
+            await guard(self._apply_look(session_ids, enabled, scale))
+            self.match_iterm_background, self.interface_scale = enabled, scale
         return {}
+
+    def owns(self, session: SessionInfo) -> bool:
+        """Whether a session has AiTerm's look when it is on: a task's or project's, or a tab of the window
+        AiTerm's launch opened."""
+        return bool(session.task_id or session.project_id or session.session_id in self._startup_sessions)
+
+    async def _apply_look(self, session_ids: list[str], enabled: bool, scale: float | None = None) -> None:
+        """Under the placement lock, which the look's frame restore needs (see `_placement_lock`). Callers
+        hold the background lock first; nothing holds the placement lock and waits for the background one."""
+        async with self._placement_lock:
+            await self.iterm.set_aiterm_look(session_ids, enabled, self.interface_scale if scale is None else scale)
+
+    def ownership_changed(self, session_ids: list[str]) -> None:
+        """Called from a snapshot: these sessions joined or left AiTerm's windows. They get the look, or
+        lose it, in a task of their own, once the background lock is free."""
+        self._look_pending.update(session_ids)
+        if self._look_pending_task is None or self._look_pending_task.done():
+            self._look_pending_task = asyncio.get_running_loop().create_task(self._apply_pending_look())
+
+    async def _apply_pending_look(self) -> None:
+        # Until nothing is pending: a move noted while a pass awaits iTerm2 finds this task still running.
+        while self._look_pending:
+            await self._apply_pending_once()
+
+    async def _apply_pending_once(self) -> None:
+        async with self._background_lock:
+            pending, self._look_pending = self._look_pending, set()
+            if not self.iterm.is_connected():
+                return
+            owned = {s.session_id for s in self.registry.all() if s.session_id in pending and self.owns(s)}
+            try:
+                if owned and self.match_iterm_background:
+                    await self._apply_look(sorted(owned), True)
+                # Whatever the switch: one that left and still has the look keeps it otherwise, since a
+                # toggle turning it off restores only the sessions that are AiTerm's when it runs.
+                if left := sorted(pending - owned):
+                    await self._apply_look(left, False)
+            except Exception:  # a session that closed meanwhile, or iTerm2 gone: the next toggle or connect re-applies
+                log.exception("giving moved sessions the look failed")
 
     def _anchor_cwd(self, window_id: str, exclude: str | None = None) -> str | None:
         """The directory a new tab in this window should inherit.
@@ -304,7 +373,7 @@ class WindowManager:
                 if startup:
                     self._startup_sessions.add(session_id)
                 if (tags or startup) and self.match_iterm_background:
-                    await self.iterm.set_aiterm_background([session_id], True)
+                    await self._apply_look([session_id], True)
             if tags and cwd:
                 await self.iterm.send_text(session_id, f" cd {shlex.quote(cwd)} && clear\n")
             await self.tick()

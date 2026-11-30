@@ -243,6 +243,38 @@ def _iterm_frame(frame: Frame) -> iterm2.Frame:
     return iterm2.Frame(iterm2.Point(frame.x, frame.y), iterm2.Size(frame.w, frame.h))  # type: ignore[arg-type]
 
 
+def scaled_font(font: str, scale: float) -> str | None:
+    """iTerm2's font setting, `"<PostScript name> <size>"`, at `scale`: the size to one decimal, which
+    iTerm2 takes as it is (probed: 13 × 1.15 sets 14.9). At 1 the setting as it was. None for a value
+    that does not end in a size, which is left alone."""
+    name, _, size = font.rpartition(" ")
+    try:
+        points = float(size)
+    except ValueError:
+        return None
+    if not name or points <= 0:
+        return None
+    return font if scale == 1 else f"{name} {round(points * scale, 1):g}"
+
+
+def _profile_guid(profile: Any) -> str | None:
+    """The stored profile a session's profile came from: `original_guid` once the session has local
+    changes (every window AiTerm opens has its directory set), else its own `guid`."""
+    guid = getattr(profile, "original_guid", None) or getattr(profile, "guid", None)
+    return guid if isinstance(guid, str) and guid else None
+
+
+def _session_gone(exc: Exception) -> bool:
+    """Whether a session call failed because the tab has closed: the bridge's own lookup, or the SDK
+    answering a profile read or write with `RPCException("SESSION_NOT_FOUND")`."""
+    return isinstance(exc, SessionNotFound) or (isinstance(exc, iterm2.rpc.RPCException)
+                                                and exc.args[:1] == ("SESSION_NOT_FOUND",))
+
+
+def _same_frame(a: iterm2.Frame, b: iterm2.Frame) -> bool:
+    return (a.origin.x, a.origin.y, a.size.width, a.size.height) == (b.origin.x, b.origin.y, b.size.width, b.size.height)
+
+
 def _in_directory(cwd: str) -> iterm2.LocalWriteOnlyProfile:
     """The profile a new window or tab opens with: its session starts in `cwd`."""
     prof = iterm2.LocalWriteOnlyProfile()
@@ -304,7 +336,7 @@ class ItermBridge:
         self._tree: iterm2.App | None = None
         # The original profile is retained only for a live session. The Interface toggle changes
         # sessions, not a user-owned iTerm2 profile; holding the full pre-change profile is what
-        # lets turning it off restore the terminal's own colours.
+        # lets turning it off restore the terminal's own colours and font.
         self._background_restore_profiles: dict[str, iterm2.profile.Profile] = {}
 
     # -- connection -------------------------------------------------------
@@ -664,34 +696,118 @@ class ItermBridge:
         return applied
 
     @_bounded
-    async def set_aiterm_background(self, session_ids: list[str], enabled: bool) -> None:
-        """Match or restore the background for the supplied AiTerm sessions.
+    async def set_aiterm_look(self, session_ids: list[str], enabled: bool, scale: float = 1) -> None:
+        """Give the supplied AiTerm sessions the sidebar's look, or restore their own.
 
-        Session-local profile changes are deliberately used here. Updating an iTerm2 profile
-        would also recolour terminals AiTerm does not own, and would persist after the preference
-        was switched back off.
+        The look is the sidebar's background and the session's stored profile font at `scale`, the
+        factor the sidebar is drawn at. Session-local profile changes are deliberately used here.
+        Updating an iTerm2 profile would also restyle terminals AiTerm does not own, and would
+        persist after the preference was switched back off. The font is computed from the profile as
+        iTerm2 stores it, never from the session's current, possibly already scaled one, so a tab
+        enlarged with iTerm2's own ⌘+ is reset to it.
+
+        iTerm2 keeps a session's grid when its font changes and resizes the window around it, before
+        the call returns (probed). Each window the change touched is put back on the frame it had, so
+        the tiling holds and the grid reflows instead. The caller serialises this against the frame
+        changes it sends.
         """
-        async for session_id, session in self._sessions(session_ids):
-            try:
-                if session is None:
-                    raise SessionNotFound(session_id)
-                if enabled:
-                    if session_id not in self._background_restore_profiles:
-                        self._background_restore_profiles[session_id] = await session.async_get_profile()
-                    change = iterm2.LocalWriteOnlyProfile()
-                    color = iterm2.Color(*AITERM_BACKGROUND)
-                    # Populate every iTerm2 profile slot so the requested background stays fixed
-                    # regardless of iTerm2's own appearance settings.
-                    change.set_background_color(color)
-                    change.set_background_color_light(color)
-                    change.set_background_color_dark(color)
-                    await session.async_set_profile_properties(change)
-                elif original := self._background_restore_profiles.pop(session_id, None):
-                    await session.async_set_profile(original)
-            except SessionNotFound:
-                # A tab can be closed between the registry snapshot and this request. It no
-                # longer needs a profile update, and stale restore data should not accumulate.
-                self._background_restore_profiles.pop(session_id, None)
+        found = [(sid, s) async for sid, s in self._sessions(session_ids)]
+        frames = await self._window_frames(s for _, s in found if s is not None)
+        try:
+            if enabled:
+                for session_id, session in found:
+                    if session is not None and session_id not in self._background_restore_profiles:
+                        try:
+                            self._background_restore_profiles[session_id] = await session.async_get_profile()
+                        except (SessionNotFound, iterm2.rpc.RPCException) as exc:
+                            if not _session_gone(exc):
+                                raise
+            stored = await self._stored_fonts(self._background_restore_profiles.get(sid) for sid, _ in found)
+            for session_id, session in found:
+                try:
+                    if session is None:
+                        raise SessionNotFound(session_id)
+                    if enabled:
+                        if (original := self._background_restore_profiles.get(session_id)) is None:
+                            raise SessionNotFound(session_id)
+                        await session.async_set_profile_properties(self._look(original, stored, scale))
+                    elif original := self._background_restore_profiles.pop(session_id, None):
+                        await session.async_set_profile(original)
+                        # A daemon started while the look was already on (AiTerm relaunched, iTerm2 kept
+                        # open) took the scaled session as its original: the stored font undoes that.
+                        if (fonts := self._fonts(stored.get(_profile_guid(original) or ""), 1)).values:
+                            await session.async_set_profile_properties(fonts)
+                except (SessionNotFound, iterm2.rpc.RPCException) as exc:
+                    # A tab can be closed between the registry snapshot and this request, also while the
+                    # batch runs. It no longer needs a profile update, stale restore data should not
+                    # accumulate, and the rest go on.
+                    if not _session_gone(exc):
+                        raise
+                    self._background_restore_profiles.pop(session_id, None)
+        except asyncio.CancelledError:
+            # `_call`'s deadline, or the caller, gave up: iTerm2 is not answering, and a frame request now
+            # would wait past the deadline with no other to stop it, holding the caller's locks.
+            frames = {}
+            raise
+        finally:
+            # Also when a session closed mid-batch: the windows already resized go back on their frames,
+            # still under `_call`'s deadline.
+            for window, frame in frames.values():
+                with contextlib.suppress(Exception):  # a window closed meanwhile has no frame to keep
+                    if not _same_frame(await window.async_get_frame(), frame):
+                        await window.async_set_frame(frame)
+
+    @classmethod
+    def _look(cls, original: Any, stored: dict[str, tuple[str | None, str | None]], scale: float) -> iterm2.LocalWriteOnlyProfile:
+        """The session-local change: the sidebar's background in every iTerm2 slot, so it stays fixed
+        whatever iTerm2's own appearance settings, and the stored fonts at `scale`. Fonts fall back to
+        the session's own from before AiTerm styled it when its profile is gone."""
+        normal, non_ascii = stored.get(_profile_guid(original) or "", (None, None))
+        change = cls._fonts((normal or getattr(original, "normal_font", None),
+                             non_ascii or getattr(original, "non_ascii_font", None)), scale)
+        color = iterm2.Color(*AITERM_BACKGROUND)
+        change.set_background_color(color)
+        change.set_background_color_light(color)
+        change.set_background_color_dark(color)
+        return change
+
+    @staticmethod
+    def _fonts(fonts: tuple[Any, Any] | None, scale: float) -> iterm2.LocalWriteOnlyProfile:
+        """A change setting the normal and non-ASCII fonts at `scale`; empty for fonts not known."""
+        change = iterm2.LocalWriteOnlyProfile()
+        normal, non_ascii = fonts or (None, None)
+        if isinstance(normal, str) and (font := scaled_font(normal, scale)):
+            change.set_normal_font(font)
+        if isinstance(non_ascii, str) and (font := scaled_font(non_ascii, scale)):
+            change.set_non_ascii_font(font)
+        return change
+
+    async def _stored_fonts(self, originals: Iterable[Any]) -> dict[str, tuple[str | None, str | None]]:
+        """Each profile's stored normal and non-ASCII font by guid, in one query. A failed query
+        leaves every session on its own fonts from before AiTerm styled it."""
+        guids = sorted({guid for original in originals if original is not None and (guid := _profile_guid(original))})
+        if not guids:
+            return {}
+        try:
+            found = await iterm2.PartialProfile.async_query(self._require(), guids=guids,
+                                                            properties=["Guid", "Normal Font", "Non Ascii Font"])
+        except Exception:
+            log.warning("reading the stored fonts of profiles %s failed", guids, exc_info=True)
+            return {}
+        return {p.guid: (p.normal_font, p.non_ascii_font) for p in found if p.guid}
+
+    async def _window_frames(self, sessions: Iterable[iterm2.Session]) -> dict[str, tuple[iterm2.Window, iterm2.Frame]]:
+        """The windows holding `sessions`, each with its frame now, from the hierarchy they were found in."""
+        frames: dict[str, tuple[iterm2.Window, iterm2.Frame]] = {}
+        if (tree := self._tree) is None:
+            return frames
+        for session in sessions:
+            window, _tab = tree.get_window_and_tab_for_session(session)
+            if window is None or window.window_id in frames:
+                continue
+            with contextlib.suppress(Exception):  # a window closed meanwhile has no frame to keep
+                frames[window.window_id] = (window, await window.async_get_frame())
+        return frames
 
     async def _read_variables(self, session: iterm2.Session) -> list[Any]:
         """Read all session variables in one request, raising for a closed session or refusal."""
