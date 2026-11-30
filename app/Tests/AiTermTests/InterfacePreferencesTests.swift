@@ -13,16 +13,16 @@ struct InterfacePreferencesTests {
         let preferences = InterfacePreferences(defaults: defaults)
         #expect(preferences.badgeDetails == BadgeDetails())
         #expect(preferences.interfaceSize == .standard)
-        #expect(!preferences.matchItermBackground)
+        #expect(preferences.matchItermBackground)
 
         let trimmed = BadgeDetails(jiraProject: false, jiraTicket: true, mergeRequest: false, diff: true)
         preferences.badgeDetails = trimmed
         preferences.interfaceSize = .extraLarge
-        preferences.matchItermBackground = true
+        preferences.matchItermBackground = false
 
         let relaunched = InterfacePreferences(defaults: defaults)
         #expect(relaunched.badgeDetails == trimmed)
         #expect(relaunched.interfaceSize == .extraLarge)
-        #expect(relaunched.matchItermBackground)
+        #expect(!relaunched.matchItermBackground)
     }
 }

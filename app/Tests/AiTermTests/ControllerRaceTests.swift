@@ -430,12 +430,29 @@ import Testing
         let controller = fixture.controller
         controller.helper.setDaemonClient(server)
 
-        #expect(controller.helper.setMatchItermBackground(false) == nil)
-        await controller.helper.setMatchItermBackground(true)?.value
         #expect(controller.helper.setMatchItermBackground(true) == nil)
+        await controller.helper.setMatchItermBackground(false)?.value
+        #expect(controller.helper.setMatchItermBackground(false) == nil)
 
-        #expect(controller.preferences.matchItermBackground)
-        #expect(server.requests("interface.setMatchItermBackground").map { $0.params["matchItermBackground"] as? Bool } == [true])
+        #expect(!controller.preferences.matchItermBackground)
+        #expect(server.requests("interface.setMatchItermBackground").map { $0.params["matchItermBackground"] as? Bool } == [false])
+    }
+
+    /// ⌘+ and Settings' size both come through the tiling: with the look on, the terminals' text follows.
+    @Test func aNewInterfaceSizeScalesTheTerminalsText() async throws {
+        let fixture = try await RaceFixture()
+        let server = RecordingDaemon()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        controller.helper.setDaemonClient(server)
+
+        controller.tiling.setInterfaceSize(.large)
+        try await server.received("interface.setMatchItermBackground")
+        controller.tiling.setInterfaceSize(.large)  // no change, nothing sent
+        controller.tiling.setInterfaceSize(.standard)
+        try await server.received("interface.setMatchItermBackground", count: 2)
+
+        #expect(server.requests("interface.setMatchItermBackground").map { $0.params["interfaceScale"] as? Double } == [1.15, 1])
     }
 
     /// New Task, New Review, New Terminal and Settings each read something off the main actor

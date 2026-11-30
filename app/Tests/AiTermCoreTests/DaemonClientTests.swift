@@ -161,9 +161,10 @@ private func nextEvent(_ box: EventBox, timeoutSeconds: Double = 2) async -> Nex
         }
         try client.connect()
         #expect(server.waitForClient(timeout: 2))
-        try await client.setMatchItermBackground(true)
+        try await client.setMatchItermBackground(true, scale: 1.15)
         let params = server.received.first?["params"] as? [String: Any]
         #expect(params?["matchItermBackground"] as? Bool == true)
+        #expect(params?["interfaceScale"] as? Double == 1.15)
     }
 
     @Test func testSessionTitlesReachTheDaemonAsOneBatch() async throws {

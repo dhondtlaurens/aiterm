@@ -4,13 +4,14 @@ import Foundation
 @testable import AiTermTestSupport
 
 @Suite struct InterfaceSettingsTests {
-    @Test func matchItermBackgroundDefaultsOffAndRoundTrips() {
+    /// On until turned off, and a switch turned off stays off.
+    @Test func matchItermBackgroundDefaultsOnAndRoundTrips() {
         let defaults = ScratchDefaults.make()
-        #expect(!InterfaceSettings.matchItermBackground(defaults: defaults))
-        InterfaceSettings.saveMatchItermBackground(true, defaults: defaults)
         #expect(InterfaceSettings.matchItermBackground(defaults: defaults))
         InterfaceSettings.saveMatchItermBackground(false, defaults: defaults)
         #expect(!InterfaceSettings.matchItermBackground(defaults: defaults))
+        InterfaceSettings.saveMatchItermBackground(true, defaults: defaults)
+        #expect(InterfaceSettings.matchItermBackground(defaults: defaults))
     }
 
     @Test func everyBadgeDetailDefaultsOnAndRoundTripsOnItsOwn() {

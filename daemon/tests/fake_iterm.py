@@ -32,7 +32,8 @@ class FakeIterm:
         self.sent: list[tuple[str, str]] = []
         self.titles: dict[str, str] = {}
         self.title_calls = 0
-        self.background_requests: list[tuple[list[str], bool]] = []
+        # Each set_aiterm_look: its sessions, whether the look is on, and the scale.
+        self.look_requests: list[tuple[list[str], bool, float]] = []
         # What each session's screen shows, the sessions whose screen was read, and an error to fail
         # every read with.
         self.screens: dict[str, str] = {}
@@ -158,8 +159,13 @@ class FakeIterm:
         self.titles.update({sid: titles[sid] for sid in applied})
         return applied
 
-    async def set_aiterm_background(self, session_ids: list[str], enabled: bool) -> None:
-        self.background_requests.append((list(session_ids), enabled))
+    async def set_aiterm_look(self, session_ids: list[str], enabled: bool, scale: float = 1) -> None:
+        self.look_requests.append((list(session_ids), enabled, scale))
+
+    @property
+    def background_requests(self) -> list[tuple[list[str], bool]]:
+        """The look requests without their scale, for the tests about which sessions get the look."""
+        return [(ids, enabled) for ids, enabled, _ in self.look_requests]
 
     async def screen_text(self, session_id: str) -> str | None:
         self.screen_reads.append(session_id)

@@ -199,15 +199,23 @@ final class HelperLink {
         return sendItermBackground()
     }
 
+    /// The sidebar was drawn at another size: with the look on, the terminals' text follows it. The daemon
+    /// puts each window it resizes back on its frame, in turn with the re-tiling that comes with the size.
+    @discardableResult
+    func interfaceSizeChanged() -> Task<Void, Never>? {
+        preferences.matchItermBackground ? sendItermBackground() : nil
+    }
+
     /// The daemon owns iTerm2's API connection, so the preference is applied whenever iTerm2 is
     /// reachable: on a change, and on each connection to it.
     @discardableResult
     private func sendItermBackground() -> Task<Void, Never>? {
         guard let daemon else { return nil }
         let enabled = preferences.matchItermBackground
+        let scale = Double(preferences.interfaceSize.scale.factor)
         return Task {
-            do { try await daemon.setMatchItermBackground(enabled) }
-            catch { notices.report(OperationIssue(title: "Couldn’t update the iTerm2 background.", error: error)) }
+            do { try await daemon.setMatchItermBackground(enabled, scale: scale) }
+            catch { notices.report(OperationIssue(title: "Couldn’t update the iTerm2 terminals’ look.", error: error)) }
         }
     }
 

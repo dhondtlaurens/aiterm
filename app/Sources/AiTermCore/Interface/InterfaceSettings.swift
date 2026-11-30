@@ -63,9 +63,11 @@ public enum InterfaceSettings {
                                           mergeRequest: "badgeDetail.mergeRequest", diff: "badgeDetail.diff")
     private static let badgeBrandColoursKey = "badge.brandColours"
 
-    /// Off by default so installing AiTerm never changes an existing iTerm2 appearance unasked.
+    /// Whether AiTerm's terminals match its look: the sidebar's background, and text that grows with the
+    /// sidebar size. On until turned off; the key keeps the name it had when it was the background alone,
+    /// so a switch someone turned off stays off.
     public static func matchItermBackground(defaults: UserDefaults) -> Bool {
-        defaults.bool(forKey: matchItermBackgroundKey)
+        defaults.object(forKey: matchItermBackgroundKey) as? Bool ?? true
     }
 
     public static func saveMatchItermBackground(_ enabled: Bool, defaults: UserDefaults) {
