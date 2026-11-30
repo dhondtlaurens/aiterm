@@ -272,8 +272,8 @@ import Testing
     /// Take Over hands the task to the person: its record goes, the task is marked, its question is withdrawn, its
     /// project opens, and its recorded guard scopes carry the raised ownership, so a launch past its claim check cannot
     /// write one that still grants the Operator anything. Each of its live tabs gets that ownership in the daemon, which
-    /// holds back the Enter of a delivery paused after its paste (`ownership`), and its extra tab and helper become
-    /// ordinary tabs.
+    /// holds back the Enter of a delivery paused after its paste (`ownership`). Its extra tab becomes an ordinary tab;
+    /// a workflow's own tab stays a helper, as on any task.
     @Test func takeOverRevokesTheStageAndWithdrawsItsQuestions() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
@@ -311,7 +311,8 @@ import Testing
         #expect(current.signalTask == nil && current.takenOver)
         #expect(daemon.requests("session.setOwnership").map { "\($0.params["sessionId"] ?? "") \($0.params["ownership"] ?? "")" }
                 == ["main 3", "extra 3", "helper 3"])
-        #expect(!current.isHelper(extra) && !current.isHelper(helper) && current.workerTabs(in: controller.live.sessions).count == 1)
+        // The extra tab is an ordinary tab of the task now; a workflow's own tab stays a helper, as on any task.
+        #expect(!current.isHelper(extra) && current.isHelper(helper) && current.workerTabs(in: controller.live.sessions).count == 1)
         #expect(controller.state.project(id: project)?.collapsed == false)
         #expect(controller.state.operatorSession?.questions.isEmpty == true)
         for slot in ["main", "review"] {

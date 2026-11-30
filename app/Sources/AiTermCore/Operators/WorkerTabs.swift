@@ -96,18 +96,18 @@ public extension TaskItem {
         sessions.filter { $0.taskUUID == id && $0.agent.agentKind != nil && $0.tabKey == nil }.min { $0.tabIndex < $1.tabIndex }
     }
 
-    /// Whether `session` is a helper: while the task is under the Operator, a tab tagged with it whose key a workflow chose
-    /// (no `worker:`, `WorkerTab.key(fromDaemonKey:)`), such as a review its worker runs in the background. A helper is
-    /// none of its worker tabs: it holds no turn, wakes nothing, is not in the digest and is not remembered for reopen.
-    /// Without a `signalTask` (a task of your own, or one taken over) nothing is a helper.
+    /// Whether `session` is a helper: a tab tagged with the task whose key a workflow chose (no `worker:`,
+    /// `WorkerTab.key(fromDaemonKey:)`), such as a review its agent runs in the background, on a driven task and on one
+    /// of your own alike. A helper is none of the task's own tabs: it leaves the row's status and avatars alone, the card
+    /// shows it as one "Background task", and it is not remembered for reopen. Under the Operator it is none of the
+    /// worker tabs either: it holds no turn, wakes nothing and is not in the digest. An extra tab (`worker:`) is never one.
     func isHelper(_ session: SessionInfo) -> Bool {
-        session.taskUUID == id && Self.isHelper(session, underOperator: isUnderOperator)
+        session.taskUUID == id && Self.isHelper(session)
     }
 
-    /// `isHelper(_:)` for one of a task's tabs, the task known only by whether it is under the Operator: what a view
-    /// reads without observing the whole task.
-    static func isHelper(_ session: SessionInfo, underOperator: Bool) -> Bool {
-        underOperator && session.tabKey.map { WorkerTab.key(fromDaemonKey: $0) == nil } == true
+    /// `isHelper(_:)` for a tab already known to be the task's: what a view reads without observing the whole task.
+    static func isHelper(_ session: SessionInfo) -> Bool {
+        session.tabKey.map { WorkerTab.key(fromDaemonKey: $0) == nil } == true
     }
 
     /// The conversation its first worker last named, as its window last showed it (`conversations`): the first of its own
