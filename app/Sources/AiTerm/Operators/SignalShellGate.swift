@@ -7,10 +7,10 @@ import AiTermCore
     let workspace: WorkspaceStore, folder: URL
     let now: () -> Date
     let validate: (OperatorRequest) throws -> Void
-    let consult: (OracleLaunch.Question) async -> OracleConsult.Outcome
+    let consult: @MainActor (OracleLaunch.Question) async -> OracleConsult.Outcome
     let decisions: OperatorUserDecisions
     init(workspace: WorkspaceStore, folder: URL, now: @escaping () -> Date,
-         validate: @escaping (OperatorRequest) throws -> Void, consult: @escaping (OracleLaunch.Question) async -> OracleConsult.Outcome,
+         validate: @escaping (OperatorRequest) throws -> Void, consult: @escaping @MainActor (OracleLaunch.Question) async -> OracleConsult.Outcome,
          decisions: OperatorUserDecisions? = nil) {
         self.workspace = workspace; self.folder = folder; self.now = now; self.validate = validate; self.consult = consult
         self.decisions = decisions ?? OperatorUserDecisions(workspace: workspace, now: now)
@@ -20,8 +20,8 @@ import AiTermCore
             ["decision": .string(decision), "reason": .string(reason), "rewrite": rewrite.map(JSONValue.string) ?? .null]
         }
         do { try validate(request) } catch { return answer("deny", OperationIssue.reason(of: error)) }
-        guard let command = request.arguments["command"]?.stringValue, !command.isEmpty,
-              let directory = request.arguments["directory"]?.stringValue, !directory.isEmpty else {
+        guard let command = request.arguments["command"]?.stringValue, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let directory = request.arguments["directory"]?.stringValue, !directory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return answer("deny", "The shell check needs its exact command and directory.")
         }
         if let denial = ShellGate.hardDenial(command) { return answer("deny", denial) }
@@ -56,8 +56,8 @@ import AiTermCore
         case .retry: return answer("deny", "The Oracle settings changed. Check this command again.")
         case .agreed: return answer("allow", "The Oracle said yes.")
         case .unavailable(.off): return answer("allow", "unchecked: the Oracle is off")
-        case .unavailable(.failed): return answer("allow", "unchecked: the Oracle could not answer")
-        case .unavailable(.unclear): return answer("allow", "unchecked: the Oracle gave no clear answer")
+        case .unavailable(.failed(let reason)), .unavailable(.unclear(let reason)):
+            return answer("deny", "The Oracle could not judge this command. " + reason + " Check this command again after the reviewer recovers.")
         case .critique(let reason, _, _): return answer("deny", "Send this to a worker with message_task. " + reason)
         case .person(let reason):
             return userDecision(.shell(command: command, directory: directory, reason: reason))

@@ -5,7 +5,8 @@ import Foundation
 struct CodexDriver: HarnessDriver {
     static let configPath = ".codex/config.toml"
 
-    let home: URL, daemonPort: Int
+    let home: URL, endpoint: HookEndpoint
+    let runtime: HookClientRuntime
 
     var config: UserConfigFile { UserConfigFile(home: home, Self.configPath) }
 
@@ -14,16 +15,17 @@ struct CodexDriver: HarnessDriver {
         return file.readText().probe(file) { text in
             let parsed = TOMLStatements.parsed(text)
             if let reason = Self.unmergeable(text, parsed) { return .refused(file, reason) }
-            if CodexHookConfig.merge(text, hookURL: "http://127.0.0.1:\(daemonPort)", tables: parsed.tables) == text { return DriverProbe(.current) }
+            if runtime.isUsable, CodexHookConfig.merge(text, endpoint: endpoint, runtime: CodexHookConfig.installedRuntime(in: text) ?? runtime, tables: parsed.tables) == text { return DriverProbe(.current) }
             return DriverProbe(CodexHookConfig.hasAiTermEntries(parsed.tables) ? .outdated : .missing)
         }
     }
 
     func install() throws {
+        guard runtime.isUsable else { throw HarnessServiceError.resourceUnavailable("AiTerm’s Python client is unavailable.") }
         let file = config
         let text = try file.readText().requiringReadable(file)
         if let text, let reason = Self.unmergeable(text, TOMLStatements.parsed(text)) { throw file.refusal(reason) }
-        let merged = CodexHookConfig.merge(text, hookURL: "http://127.0.0.1:\(daemonPort)")
+        let merged = CodexHookConfig.merge(text, endpoint: endpoint, runtime: runtime)
         guard merged != text else { return }
         try file.backUp()
         try file.write(Data(merged.utf8))

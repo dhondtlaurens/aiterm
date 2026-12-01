@@ -297,9 +297,9 @@ import AiTermCore
             HarnessResources([.claude: "/missing/shim", .pi: "owned"], installationAllowed: false,
                              unavailableReason: BundleLocation.translocationWarning),
         ] {
-            let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+            let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                          resources: resources,
-                                         testTransport: HarnessTestTransport { _, _, _ in throw URLError(.cannotConnectToHost) })
+                                         testTransport: HarnessTestTransport { _, _, _, _ in throw URLError(.cannotConnectToHost) })
             let model = HarnessSettingsModel(service: service, rememberedModels: { [:] },
                                              defaults: isolatedDefaults())
             await model.install(.claude)

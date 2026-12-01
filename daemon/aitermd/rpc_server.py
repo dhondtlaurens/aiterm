@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from . import protocol
+from .rpc_auth import AUTHENTICATE, DIAGNOSTICS, LaunchAuthority
 
 log = logging.getLogger(__name__)
 Handler = Callable[[Any], Awaitable[Any]]
@@ -25,11 +26,13 @@ class RpcError(Exception):
 
 
 class RpcServer:
-    def __init__(self, path: str):
+    def __init__(self, path: str, authority: LaunchAuthority | None = None):
         self.path = path
+        self._authority = authority
         self._handlers: dict[str, Handler] = {}
         self._server: asyncio.AbstractServer | None = None
         self._clients: set[asyncio.StreamWriter] = set()
+        self._managers: set[asyncio.StreamWriter] = set()
         # Requests being answered. Held here because the loop keeps only weak references to tasks.
         self._requests: set[asyncio.Task[None]] = set()
         self._stopping = False
@@ -37,9 +40,9 @@ class RpcServer:
 
     @property
     def client_count(self) -> int:
-        """Live RPC connections. The idle watchdog reads this to decide whether any
+        """Authenticated app connections. The idle watchdog reads this to decide whether any
         app is still using this daemon."""
-        return len(self._clients)
+        return len(self._managers)
 
     def register(self, method: str, handler: Handler) -> None:
         self._handlers[method] = handler
@@ -47,7 +50,7 @@ class RpcServer:
     @property
     def methods(self) -> list[str]:
         """The names a request may have, in order: the wire contract's list of them."""
-        return sorted(self._handlers)
+        return sorted((*self._handlers, AUTHENTICATE))
 
     async def start(self) -> None:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -84,6 +87,7 @@ class RpcServer:
         # Aborted, not closed: close() waits to flush what the client has not read, and the
         # server's wait_closed() waits on that -- for good, if the client has stopped reading.
         for w in list(self._clients):
+            self._managers.discard(w)
             w.transport.abort()
         if self._server:
             self._server.close()
@@ -104,20 +108,22 @@ class RpcServer:
 
     async def broadcast(self, event_name: str, payload: Any) -> None:
         data = protocol.encode(protocol.event(event_name, payload))
-        # Write to every client before yielding. A later snapshot cannot overtake
+        # Write to every authenticated app before yielding. A later snapshot cannot overtake
         # an earlier event for a client at the back of this set.
         waiting = []
-        for w in list(self._clients):
+        for w in list(self._managers):
             try:
                 if w.transport.get_write_buffer_size() > (1 << 20):
                     # A client this far behind is not reading: its buffer would never flush.
                     w.transport.abort()
                     self._clients.discard(w)
+                    self._managers.discard(w)
                     continue
                 w.write(data)
                 waiting.append(self._drain(w))
             except (ConnectionError, RuntimeError):
                 self._clients.discard(w)
+                self._managers.discard(w)
                 w.transport.abort()
         if waiting:
             await asyncio.gather(*waiting)
@@ -127,6 +133,7 @@ class RpcServer:
             await asyncio.wait_for(writer.drain(), timeout=2)
         except (TimeoutError, ConnectionError, RuntimeError):
             self._clients.discard(writer)
+            self._managers.discard(writer)
             writer.transport.abort()  # as in broadcast: unflushed, a close would never finish
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -135,9 +142,30 @@ class RpcServer:
             while line := await reader.readline():
                 if self._stopping:
                     break  # stop() has cancelled what was running; nothing may start after it
+                try:
+                    message = protocol.decode(line)
+                except protocol.ProtocolError:
+                    message = {}
+                if message.get("method") == AUTHENTICATE:
+                    # Handshake is inline, before concurrent dispatch, and its reply is written
+                    # before any event can reach this connection. No request task can promote it.
+                    sock = writer.get_extra_info("socket")
+                    accepted = (writer not in self._managers and self._authority is not None and sock is not None
+                                and self._authority.accepts(sock, message.get("params")))
+                    if accepted:
+                        writer.write(protocol.encode(protocol.response(message.get("id"), {})))
+                        self._managers.add(writer)
+                    else:
+                        writer.write(protocol.encode(protocol.error(message.get("id"), protocol.UNAUTHORIZED,
+                                                                    "Management authentication failed")))
+                    await self._drain(writer)
+                    if not accepted:
+                        break
+                    continue
                 # Each request is answered on its own, so a slow one -- a createTask waiting on
                 # iTerm2 -- does not hold up, and time out, the ones sent after it.
-                task = asyncio.get_running_loop().create_task(self._answer(line, writer))
+                authenticated = writer in self._managers
+                task = asyncio.get_running_loop().create_task(self._answer(line, writer, authenticated))
                 self._requests.add(task)
                 task.add_done_callback(self._answered)
         except (ConnectionError, RuntimeError, ValueError):
@@ -149,10 +177,11 @@ class RpcServer:
             pass
         finally:
             self._clients.discard(writer)
+            self._managers.discard(writer)
             writer.close()
 
-    async def _answer(self, line: bytes, writer: asyncio.StreamWriter) -> None:
-        reply = await self._handle_line(line)
+    async def _answer(self, line: bytes, writer: asyncio.StreamWriter, authenticated: bool) -> None:
+        reply = await self._handle_line(line, authenticated=authenticated)
         # Written in the step the handler returned in, before anything else can run: a reply is
         # one write, so two can't interleave, and the workspace.snapshot reply goes out ahead of
         # every event broadcast after its handler read the state it reports.
@@ -166,7 +195,7 @@ class RpcServer:
         if not task.cancelled() and (exc := task.exception()) is not None:
             log.error("answering a request failed", exc_info=exc)
 
-    async def _handle_line(self, line: bytes) -> dict[str, Any]:
+    async def _handle_line(self, line: bytes, *, authenticated: bool = False) -> dict[str, Any]:
         try:
             msg = protocol.decode(line)
         except protocol.ProtocolError as exc:
@@ -175,6 +204,8 @@ class RpcServer:
         method = msg.get("method")
         if not isinstance(method, str):
             return protocol.error(request_id, protocol.PROTOCOL, "method must be a string")
+        if not authenticated and method not in DIAGNOSTICS:
+            return protocol.error(request_id, protocol.UNAUTHORIZED, "Authenticated app connection required")
         handler = self._handlers.get(method)
         if handler is None:
             return protocol.error(request_id, protocol.UNKNOWN_METHOD, str(method))

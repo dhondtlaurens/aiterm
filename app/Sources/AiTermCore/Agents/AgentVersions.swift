@@ -3,8 +3,8 @@ import Synchronization
 
 /// The version each agent CLI installed on this Mac reports: its `--version`, asked in the login shell,
 /// which has the `PATH` a Node-run CLI needs, the way the delivery check reads it
-/// (`daemon/tools/delivery_check.py`). One shell asks every agent at once, and is asked again only once
-/// an agent's executable has changed, as an update changes it: `run_status` reads it often.
+/// (`daemon/tools/delivery_check.py`). One shell asks every agent at once. Ordinary reads reuse its
+/// answer until an executable changes; a launch can explicitly retry an unavailable result.
 public final class AgentVersions: Sendable {
     /// The app's, over the locator Settings and the New Task sheet go by.
     public static let shared = AgentVersions()
@@ -22,15 +22,16 @@ public final class AgentVersions: Sendable {
         self.shell = shell
     }
 
-    /// Each of `agents` whose version was read. Blocking: call it off the main actor.
-    public func current(_ agents: [AgentKind], retryFailures: Bool = false) -> [AgentKind: String] {
+    /// Each of `agents` whose version was read. A launch may retry an unavailable result without
+    /// changing the ordinary status reader's cache. Blocking: call it off the main actor.
+    public func current(_ agents: [AgentKind], retryUnavailable: Bool = false) -> [AgentKind: String] {
         guard let executables = executables() else { return [:] }
         let paths = agents.compactMap { agent in executables[agent.harness.executable].map { (agent, $0) } }
         guard !paths.isEmpty else { return [:] }
         // An update relinks or rewrites the file a path resolves to.
         let stamps = FileStamps(paths.map { URL(fileURLWithPath: $0.1).resolvingSymlinksInPath().path })
         if let kept = known.withLock({ $0.stamps == stamps ? $0.versions : nil }),
-           !retryFailures || paths.allSatisfy({ kept[$0.0] != nil }) { return kept }
+           !retryUnavailable || paths.allSatisfy({ kept[$0.0] != nil }) { return kept }
         let query = paths.map { agent, path in
             "printf '%s\\t' \(agent.rawValue); \(AgentCommand.shellQuote(path)) --version 2>/dev/null | head -n 1; echo"
         }.joined(separator: "; ") + "; true"

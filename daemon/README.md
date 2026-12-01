@@ -31,12 +31,24 @@ The default suite uses `FakeIterm`, fake clocks and temporary homes. Live integr
 `AITERMD_LIVE=1`; delivery checks open isolated agent sessions and are separate from ordinary tests.
 Tests never touch the live test-run records: an audit hook fails any that tries. Shared session,
 transcript and rollout builders are in `tests/builders.py`. See [testing](../docs/testing.md). Do
-not start another helper on the installed app's socket/port. For a deliberately separate development instance, `python -m aitermd run` accepts `--socket`,
-`--hook-port`, `--idle-exit-seconds` and `--cookies-from-app`; `ctl METHOD [JSON] --socket PATH`
-sends one RPC. The app starts and supervises the bundled helper and talks only to one it started: a
+not start another helper on the installed app's sockets. For a deliberately separate development instance, `python -m aitermd run` accepts `--socket`,
+`--hook-socket`, `--idle-exit-seconds` and `--cookies-from-app`; `ctl METHOD [JSON] --socket PATH`
+sends a diagnostic query (`iterm.status` or `usage.get`). Standalone helpers have no management
+authority; there is no credential-file or environment switch that grants it. The app starts and
+supervises the bundled helper and talks only to one it started: a
 helper a crash left holding the socket is ended, and the app starts its own.
 
 ## App connection
+
+The supervisor gives each child a fresh credential over a private inherited pipe, explicitly using
+`--management-from-stdin`; the bounded bootstrap is not an interactive stdin read. The app verifies
+the actual socket's peer PID/user and authenticates before sending its snapshot or any cookie.
+The helper verifies the app's peer and credential. Each reconnect authenticates again, and a new
+child gets new authority. Only authenticated app sockets receive broadcasts and count for cookie
+waits, Operator requests or idle shutdown. All other methods default to management-only, so a new
+method cannot accidentally become diagnostic.
+External workflow scripts therefore cannot open helper tabs through this socket. The psg 0.16.1
+review script catches that refusal and runs a child process instead, without a reviewer tab or mark.
 
 `workspace.snapshot` returns protocol version 1, availability, tagged sessions and usage. The app
 supplies its resolved `claudeConfigDirectory`; the helper applies it and echoes it exactly.
@@ -55,7 +67,13 @@ telemetry; it does not delete a checkout, rewrite shell commands or close its wi
 
 ## Hook HTTP
 
-The loopback receiver defaults to `127.0.0.1:47821`:
+HTTP is carried over `~/Library/Application Support/AiTerm/helper/hooks.sock`. The runtime directory
+is owned by this account and mode 0700; the socket is mode 0600. Both listener and senders reject
+unsafe ownership, permissions, links and file types before sending. A live socket conflict is a
+startup failure, and stale/shutdown cleanup is limited to the owned socket. There is no TCP fallback.
+The existing RPC socket remains separate.
+
+The routes are:
 
 | Route | Input |
 | --- | --- |
@@ -70,6 +88,12 @@ tab placement uses `X-AiTerm-iTerm-Session`, never a same-named body field. Tele
 with `{}` before handling and carries no decision. Harness test IDs are echoed and never applied to
 state. Strict decimal Content-Length, a 1 MiB body cap, 100-header/32 KiB head limits and
 `100-continue` support bound the receiver.
+
+`aitermd/hook_client.py` is a standalone stdlib-only stdio/gate adapter, launched by an absolute
+Python 3.11+ interpreter with `-I` and an absolute script path. It reconnects for each request and
+keeps running through helper outages; it never replays an uncertain tool call. Codex's generated
+stdio configuration explicitly forwards `ITERM_SESSION_ID`. Status-line scripts retain their
+shell/curl path and use `zsh/stat` rather than a Python or external-stat process on every tick.
 
 Operator MCP has a separate token/ownership-controlled surface. Its thirteen tools are described by
 `aitermd/signal_tools.json`, which `SignalOperatorContractTests` holds byte for byte against

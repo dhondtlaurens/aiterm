@@ -98,7 +98,7 @@ final class HelperLink {
             }
             let daemonDir = resources.appendingPathComponent("daemon"), link = self
             runtime = Runtime(python: python, daemonDir: daemonDir)
-            supervisor = DaemonSupervisor(python: python, daemonDir: daemonDir, socketPath: socketPath) { [weak link] status in
+            supervisor = DaemonSupervisor(python: python, daemonDir: daemonDir, socketPath: socketPath, hookEndpoint: HookEndpoint(home: home)) { [weak link] status in
                 Task { @MainActor in link?.supervisorChanged(status) }
             }
             supervisor?.start()
@@ -148,9 +148,13 @@ final class HelperLink {
         switch st {
         // A child is connected to once it listens, not when it is spawned: until then there is
         // no socket to reach.
-        case .listening:
-            if connection == nil {
-                connection = DaemonConnection(socketPath: socketPath, claudeConfigDirectory: claudeDirectory,
+        case .listening(let pid):
+            guard let authority = supervisor?.authority(for: pid) else { return }
+            if connection?.helperPID != pid {
+                connection?.stop()
+                let supervisor = self.supervisor
+                connection = DaemonConnection(socketPath: socketPath, authority: authority,
+                    isCurrent: { supervisor?.isCurrent(authority) == true }, claudeConfigDirectory: claudeDirectory,
                     onClient: { [weak self] in self?.setDaemonClient($0) },
                     onStatus: { [weak self] in self?.itermConnection = $0 },
                     onEvent: { [weak self] in self?.handle($0) })
@@ -160,7 +164,13 @@ final class HelperLink {
         // banner as it was rather than blanking a message that still applies. From the second
         // failure on the daemon is genuinely stuck, and the log is the only way to find out why.
         case .failed(let attempt, let msg): if attempt >= 2 { itermConnection = .helperFailing(msg) }
-        case .starting, .running, .stopped: break
+        case .running(let pid):
+            guard supervisor?.authority(for: pid) != nil else { return }
+            if connection?.helperPID != pid { connection?.stop(); connection = nil }
+        case .stopped:
+            connection?.stop()
+            connection = nil
+        case .starting: break
         }
     }
 

@@ -43,6 +43,18 @@ private func nextEvent(_ box: EventBox, timeoutSeconds: Double = 2) async -> Nex
     }
     deinit { client.disconnect(); server.stop() }
 
+    @Test func aDifferentPeerIsRejectedBeforeAnyRequestIsWritten() throws {
+        #expect(throws: DaemonError.self) { try client.connect(expectedPeerPID: getpid() + 1) }
+        #expect(server.received.isEmpty)
+    }
+
+    @Test func theExpectedPeerIsCheckedOnTheManagementDescriptor() async throws {
+        server.handler = { req in ["id": req["id"]!, "result": [:]] }
+        try client.connect(expectedPeerPID: getpid())
+        let _: DaemonClient.Empty = try await client.request(.itermStatus, as: DaemonClient.Empty.self)
+        #expect(server.received.count == 1)
+    }
+
     @Test func testTypedRequestRoundTrip() async throws {
         server.handler = { req in
             #expect(req["method"] as? String == "window.createTask")

@@ -116,7 +116,7 @@ import Testing
     }
     @Test func anInstalledWorkerWhoseCatalogueThrowsKeepsItsSavedRowAndStaysInNewSignals() async throws {
         let runner = HarnessCommandRunner(locate: { _ in "/bin/echo" }, run: { _, _, _, _ in throw HarnessProcessError.launchFailed("offline") })
-        let service = HarnessService(home: ScratchHome.bare, daemonPort: 0, runner: runner,
+        let service = HarnessService(home: ScratchHome.bare, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([:], installationAllowed: false, unavailableReason: nil))
         let harness = HarnessSettingsModel(service: service, rememberedModels: { [:] }, defaults: ScratchDefaults.make())
         await harness.load([.agy])
@@ -140,7 +140,7 @@ import Testing
             if fail.withLock({ $0 }) { return ProcessOutput(status: 1, stdout: "", stderr: "Signed out", timedOut: false) }
             return ProcessOutput(status: 0, stdout: "gemini-high\tGemini (High)", stderr: "", timedOut: false)
         })
-        let service = HarnessService(home: ScratchHome.bare, daemonPort: 0, runner: runner,
+        let service = HarnessService(home: ScratchHome.bare, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([:], installationAllowed: false, unavailableReason: nil))
         let harness = HarnessSettingsModel(service: service, rememberedModels: { [:] }, defaults: ScratchDefaults.make())
         await harness.load([.agy])

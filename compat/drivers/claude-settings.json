@@ -6,12 +6,9 @@
           {
             "_aiterm" : true,
             "async" : true,
-            "headers" : {
-              "X-AiTerm-Hook" : "1"
-            },
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2'",
             "timeout" : 3,
-            "type" : "http",
-            "url" : "http://127.0.0.1:__AITERM_HOOK_PORT__/hook/claude"
+            "type" : "command"
           }
         ],
         "matcher" : ""
@@ -23,12 +20,9 @@
           {
             "_aiterm" : true,
             "async" : true,
-            "headers" : {
-              "X-AiTerm-Hook" : "1"
-            },
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2'",
             "timeout" : 3,
-            "type" : "http",
-            "url" : "http://127.0.0.1:__AITERM_HOOK_PORT__/hook/claude"
+            "type" : "command"
           }
         ],
         "matcher" : ""
@@ -40,7 +34,7 @@
           {
             "_aiterm" : true,
             "async" : true,
-            "command" : "curl -s -m 2 -X POST -H 'Content-Type: application/json' -H 'X-AiTerm-Hook: 1' -H 'Expect:' --data-binary @- http://127.0.0.1:__AITERM_HOOK_PORT__/hook/claude",
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2'",
             "timeout" : 3,
             "type" : "command"
           }
@@ -54,12 +48,9 @@
           {
             "_aiterm" : true,
             "async" : true,
-            "headers" : {
-              "X-AiTerm-Hook" : "1"
-            },
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2'",
             "timeout" : 3,
-            "type" : "http",
-            "url" : "http://127.0.0.1:__AITERM_HOOK_PORT__/hook/claude"
+            "type" : "command"
           }
         ],
         "matcher" : ""
@@ -71,12 +62,9 @@
           {
             "_aiterm" : true,
             "async" : true,
-            "headers" : {
-              "X-AiTerm-Hook" : "1"
-            },
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2'",
             "timeout" : 3,
-            "type" : "http",
-            "url" : "http://127.0.0.1:__AITERM_HOOK_PORT__/hook/claude"
+            "type" : "command"
           }
         ],
         "matcher" : ""
@@ -88,12 +76,9 @@
           {
             "_aiterm" : true,
             "async" : true,
-            "headers" : {
-              "X-AiTerm-Hook" : "1"
-            },
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2'",
             "timeout" : 3,
-            "type" : "http",
-            "url" : "http://127.0.0.1:__AITERM_HOOK_PORT__/hook/claude"
+            "type" : "command"
           }
         ],
         "matcher" : ""
@@ -105,12 +90,9 @@
           {
             "_aiterm" : true,
             "async" : true,
-            "headers" : {
-              "X-AiTerm-Hook" : "1"
-            },
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2'",
             "timeout" : 3,
-            "type" : "http",
-            "url" : "http://127.0.0.1:__AITERM_HOOK_PORT__/hook/claude"
+            "type" : "command"
           }
         ],
         "matcher" : ""
@@ -122,12 +104,9 @@
           {
             "_aiterm" : true,
             "async" : true,
-            "headers" : {
-              "X-AiTerm-Hook" : "1"
-            },
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2'",
             "timeout" : 3,
-            "type" : "http",
-            "url" : "http://127.0.0.1:__AITERM_HOOK_PORT__/hook/claude"
+            "type" : "command"
           }
         ],
         "matcher" : ""

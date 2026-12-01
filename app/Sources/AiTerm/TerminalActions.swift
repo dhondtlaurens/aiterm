@@ -75,7 +75,7 @@ final class TerminalActions {
         } else if !adding, let i = state.terminals.firstIndex(where: { $0.id == terminal.id }) {
             workspace.mutate { $0.terminals[i].windowId = wid }
         } else {
-            try? await daemon.closeWindowIfOpen(wid)
+            try? await daemon.closeWindowIfOpen(wid, owner: .terminal(projectId: terminal.projectId.uuidString, terminalId: terminal.id.uuidString))
             return nil
         }
         return wid
@@ -102,7 +102,7 @@ final class TerminalActions {
             guard workspace.canChangeWorkspace else { return }
             if let wid = workspace.state.terminal(id: terminal.id)?.windowId {
                 guard let daemon = daemon() else { notices.report(.disconnected("Remove Terminal again")); return }
-                do { try await daemon.closeWindowIfOpen(wid) }
+                do { try await daemon.closeWindowIfOpen(wid, owner: .terminal(projectId: terminal.projectId.uuidString, terminalId: terminal.id.uuidString)) }
                 catch { notices.report(OperationIssue(title: "Couldn’t close the terminal.", error: error)); return }
             }
             workspace.mutate { $0.terminals.removeAll { $0.id == terminal.id } }

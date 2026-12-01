@@ -52,8 +52,8 @@ private let neverAbandoned: TimeInterval = 3600
     /// Without the flag the helper runs osascript for its cookies, and each one bounced a second
     /// AiTerm icon in the Dock.
     @Test func testTheHelperAsksTheAppForItsCookies() {
-        #expect(DaemonSupervisor.arguments(socketPath: "/tmp/s.sock", hookPort: 47821)
-                == ["-m", "aitermd", "run", "--socket", "/tmp/s.sock", "--hook-port", "47821", "--cookies-from-app"])
+        #expect(DaemonSupervisor.arguments(socketPath: "/tmp/s.sock", hookEndpoint: .fixture)
+                == ["-m", "aitermd", "run", "--socket", "/tmp/s.sock", "--hook-socket", HookEndpoint.fixture.socketPath, "--cookies-from-app", "--management-from-stdin"])
     }
 
     @Test func testBackoffSequence() {
@@ -122,6 +122,56 @@ private let neverAbandoned: TimeInterval = 3600
 
         #expect(box.runningCount >= 2, "a daemon that exits must be relaunched, got \(box.states)")
         #expect(box.states.contains { if case .failed(let attempt, _) = $0 { return attempt == 1 } else { return false } })
+    }
+
+    @Test func eachChildGetsFreshAuthorityOnlyThroughItsPrivatePipe() async throws {
+        try FileManager.default.createDirectory(at: logDirectory, withIntermediateDirectories: true)
+        let socket = "/tmp/at-auth-\(UUID().uuidString.prefix(8)).sock"
+        let records = logDirectory.appendingPathComponent("bootstrap.jsonl")
+        let release = logDirectory.appendingPathComponent("release")
+        let script = """
+import hashlib,json,os,socket,sys,time
+bootstrap=json.loads(sys.stdin.readline())
+path,records,release=sys.argv[1:]
+try: os.unlink(path)
+except FileNotFoundError: pass
+s=socket.socket(socket.AF_UNIX);s.bind(path);s.listen()
+secret=bootstrap['credential']
+record={'pid':os.getpid(),'appPID':bootstrap['appPID'],
+        'digest':hashlib.sha256(secret.encode()).hexdigest(),
+        'exposed':any(secret in value for value in [*sys.argv,*os.environ.values()])}
+with open(records,'a') as f: f.write(json.dumps(record)+'\\n')
+while not os.path.exists(release): time.sleep(.01)
+os.unlink(release)
+"""
+        let box = StateBox()
+        let supervisor = DaemonSupervisor(python: URL(fileURLWithPath: "/usr/bin/python3"),
+            daemonDir: logDirectory, socketPath: socket, arguments: ["-c", script, socket, records.path, release.path],
+            logURL: logURL, backoff: { _ in 0.01 }, onStateChange: { box.append($0) })
+        defer { supervisor.stop(); try? FileManager.default.removeItem(atPath: socket) }
+        func listeningPids() -> [Int32] {
+            box.states.compactMap { if case .listening(let pid) = $0 { pid } else { nil } }
+        }
+        supervisor.start()
+        await eventually { listeningPids().count == 1 }
+        let firstPid = try #require(listeningPids().first)
+        let first = try #require(supervisor.authority(for: firstPid))
+        try Data().write(to: release)
+        await eventually { listeningPids().count >= 2 }
+        let secondPid = try #require(listeningPids().last)
+        let second = try #require(supervisor.authority(for: secondPid))
+        let rotated = first.credential != second.credential
+        #expect(rotated)
+        let oldIsCurrent = supervisor.isCurrent(first), newIsCurrent = supervisor.isCurrent(second)
+        #expect(!oldIsCurrent && newIsCurrent)
+        #expect(supervisor.authority(for: first.pid) == nil)
+        let lines = try String(contentsOf: records, encoding: .utf8).split(separator: "\n")
+        #expect(lines.count == 2)
+        for line in lines {
+            let record = try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+            #expect(record["appPID"] as? Int32 == getpid())
+            #expect(record["exposed"] as? Bool == false)
+        }
     }
 
     // C8: `exited(_:)` used to act on any `Process` its `terminationHandler` was ever given, not

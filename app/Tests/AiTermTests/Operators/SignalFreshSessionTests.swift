@@ -12,12 +12,17 @@ import Testing
         let daemon = RecordingDaemon(); var ports = OperatorPorts.scratch()
         defer { try? FileManager.default.removeItem(at: ports.home) }
         let cached = Mutex<[AgentKind: String]>([:])
+        let attempts = Mutex(0)
         ports.installedVersions = { _ in cached.withLock { $0 } }
-        ports.refreshedVersions = { _ in cached.withLock { $0 = [.claude: "2.1.301"]; return $0 } }
+        ports.operatorVersion = {
+            guard attempts.withLock({ $0 += 1; return $0 }) > 1 else { return nil }
+            return cached.withLock { $0 = [.claude: "2.1.301"]; return $0[.claude] }
+        }
         let root = SignalOperatorController(workspace: h.workspace, live: LiveSessions(workspace: h.workspace), work: WorkInFlight(), ports: ports,
             daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
         root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
         #expect(daemon.requests("window.createTask").isEmpty)
+        #expect(cached.withLock { $0.isEmpty })
         // The explicit retry refreshes the failed cache; a real successful read is cached for the subsequent open.
         try await root.chat.open()
         #expect(daemon.requests("window.createTask").count == 1)
@@ -64,8 +69,8 @@ import Testing
         let h = try SignalHarness(world); defer { h.cleanUp() }
         let daemon = RecordingDaemon(); var ports = OperatorPorts.scratch()
         defer { try? FileManager.default.removeItem(at: ports.home) }
-        ports.refreshedVersions = { _ in version.map { [.claude: $0] } ?? [:] }
-        ports.installedVersions = ports.refreshedVersions!
+        ports.operatorVersion = { version }
+        ports.installedVersions = { _ in version.map { [.claude: $0] } ?? [:] }
         let live = LiveSessions(workspace: h.workspace)
         live.sessions = [OperatorServiceFixtures.session("operator", window: "existing-operator", tag: session.id, state: .done, conversation: "existing-conversation")]
         let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,

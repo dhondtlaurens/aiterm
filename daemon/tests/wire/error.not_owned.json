@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "not_owned",
+    "message": "The window contains unowned or other work. Move it to its own window or close it first."
+  },
+  "id": -1
+}

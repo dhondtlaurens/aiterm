@@ -16,14 +16,13 @@ enum AgyHooks {
     static let name = "aiterm"
     static let events = ["SessionStart", "PreInvocation", "Stop"]
 
-    static func command(hookURL: String) -> String {
-        "curl -s -m 1 -o /dev/null -X POST -H 'Content-Type: application/json' -H 'X-AiTerm-Hook: 1' "
-            + "-H \"X-AiTerm-iTerm-Session: $ITERM_SESSION_ID\" -H 'Expect:' --data-binary @- \(hookURL); echo '{}'"
+    static func command(hookCommand: String) -> String {
+        hookCommand + " >/dev/null 2>&1; printf '{}'"
     }
 
     /// The `aiterm` entry an install writes: each event a flat list of one command handler.
-    static func entry(hookURL: String) -> [String: Any] {
-        let handler: [String: Any] = ["type": "command", "command": command(hookURL: hookURL), "timeout": 5]
+    static func entry(hookCommand: String) -> [String: Any] {
+        let handler: [String: Any] = ["type": "command", "command": command(hookCommand: hookCommand), "timeout": 5]
         return Dictionary(uniqueKeysWithValues: events.map { ($0, [handler]) })
     }
 
@@ -39,14 +38,14 @@ enum AgyHooks {
         return object
     }
 
-    static func state(_ hooks: [String: Any], hookURL: String) -> HarnessIntegrationState {
+    static func state(_ hooks: [String: Any], hookCommand: String) -> HarnessIntegrationState {
         guard let owned = hooks[name] else { return .missing }
-        return (owned as? NSDictionary) == (entry(hookURL: hookURL) as NSDictionary) ? .current : .outdated
+        return (owned as? NSDictionary) == (entry(hookCommand: hookCommand) as NSDictionary) ? .current : .outdated
     }
 
-    static func merge(_ json: Data?, hookURL: String) throws -> Data {
+    static func merge(_ json: Data?, hookCommand: String) throws -> Data {
         var hooks = try mergeable(json)
-        hooks[name] = entry(hookURL: hookURL)
+        hooks[name] = entry(hookCommand: hookCommand)
         return try JSONSerialization.data(withJSONObject: hooks, options: ClaudeSettings.jsonOptions)
     }
 }
@@ -79,7 +78,7 @@ enum AgyStatusLine {
 
     /// Whether the status line runs this shim, or another copy of it that still runs.
     static func isInstalled(_ settings: [String: Any], shimPath: String,
-                            isRunnable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> Bool {
+                            isRunnable: (String) -> Bool = HookClientRuntime.currentStatusLine) -> Bool {
         guard let line = line(settings), let command = line["command"] as? String,
               line["type"] as? String == "command", line["enabled"] as? Bool != false else { return false }
         return command == shimPath || (isOurShim(command, shimPath: shimPath) && isRunnable(command))
@@ -114,21 +113,30 @@ enum AgyStatusLine {
 }
 
 /// Antigravity's driver: the `aiterm` named hook in `~/.gemini/config/hooks.json` (`AgyHooks`), and
-/// the status-line shim in its `settings.json` (`AgyStatusLine`), which posts to the port it reads from
-/// the support folder's `hook-port`.
+/// the status-line shim in its `settings.json` (`AgyStatusLine`), which posts to the per-user private helper socket.
 struct AgyDriver: HarnessDriver {
-    let home: URL, daemonPort: Int, shimPath: String
+    let home: URL, endpoint: HookEndpoint, shimPath: String
+    let runtime: HookClientRuntime
 
     var hooks: UserConfigFile { UserConfigFile(home: home, AgyHooks.path) }
     var settings: UserConfigFile { UserConfigFile(home: home, AgyStatusLine.path) }
-    private var hookURL: String { Harness.agy.hookURL(port: daemonPort) }
+    private var hookCommand: String { runtime.postCommand(endpoint: endpoint, route: Harness.agy.hookEndpoint, timeout: "1") }
 
     func probe() -> DriverProbe {
         let hooksFile = hooks, settingsFile = settings
         var hooksState = HarnessIntegrationState.missing
         let hooksProbe = hooksFile.read().probe(hooksFile) { data in
             do throws(AgyHooks.Unmergeable) {
-                hooksState = AgyHooks.state(try AgyHooks.mergeable(data), hookURL: hookURL)
+                let hooks = try AgyHooks.mergeable(data)
+                let entries = hooks[AgyHooks.name] as? [String: [[String: Any]]]
+                let installed = entries?[AgyHooks.events[0]]?.first?["command"] as? String
+                let suffix = " >/dev/null 2>&1; printf '{}'"
+                let command = installed.flatMap { value -> String? in
+                    guard value.hasSuffix(suffix) else { return nil }
+                    return runtime.installedCommand(String(value.dropLast(suffix.count)), endpoint: endpoint,
+                                                    route: Harness.agy.hookEndpoint, timeout: "1")
+                } ?? hookCommand
+                hooksState = AgyHooks.state(hooks, hookCommand: command)
                 return DriverProbe(hooksState)
             } catch {
                 return .refused(hooksFile, error.reason)
@@ -144,18 +152,19 @@ struct AgyDriver: HarnessDriver {
         let line: [String: Any]
         do throws(AgyHooks.Unmergeable) { line = try AgyStatusLine.mergeable(settingsData) } catch { return .refused(settingsFile, error.reason) }
         let lineInstalled = AgyStatusLine.isInstalled(line, shimPath: shimPath)
-        if hooksState == .current, lineInstalled, ShimPort.isRecorded(daemonPort, home: home) { return DriverProbe(.current) }
+        if hooksState == .current, lineInstalled, runtime.isUsable { return DriverProbe(.current) }
         let anything = hooksState != .missing || AgyStatusLine.isOwned(line, shimPath: shimPath)
         return DriverProbe(anything ? .outdated : .missing)
     }
 
     func install() throws {
+        guard runtime.isUsable else { throw HarnessServiceError.resourceUnavailable("AiTerm’s Python client is unavailable.") }
         let hooksFile = hooks, settingsFile = settings
         let hooksData = try hooksFile.read().requiringReadable(hooksFile)
         let settingsData = try settingsFile.read().requiringReadable(settingsFile)
         let mergedHooks: Data, mergedSettings: Data, before: StatusLineOriginal.Before
         do {
-            mergedHooks = try AgyHooks.merge(hooksData, hookURL: hookURL)
+            mergedHooks = try AgyHooks.merge(hooksData, hookCommand: hookCommand)
         } catch let refusal as AgyHooks.Unmergeable {
             throw hooksFile.refusal(refusal.reason)
         }
@@ -164,9 +173,7 @@ struct AgyDriver: HarnessDriver {
         } catch let refusal as AgyHooks.Unmergeable {
             throw settingsFile.refusal(refusal.reason)
         }
-        // The shim's port and the person's own status line are on disk before the settings point
-        // Antigravity at the shim, as Claude's driver does it.
-        try ShimPort.record(daemonPort, home: home)
+        // Preserve the person's own status line before the settings point Antigravity at our shim.
         try StatusLineOriginal.record(before, home: home, agent: .agy)
         if !ClaudeSettings.same(hooksData, mergedHooks) {
             try hooksFile.backUp()

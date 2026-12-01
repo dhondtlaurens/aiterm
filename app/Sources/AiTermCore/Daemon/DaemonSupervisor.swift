@@ -1,8 +1,17 @@
 import Foundation
 import Synchronization
+import Security
 #if canImport(Darwin)
 import Darwin
 #endif
+
+/// Kept in memory for one spawned child. Its credential never goes in argv, the environment or logs.
+public struct DaemonAuthority: Sendable, CustomStringConvertible {
+    public let pid: Int32
+    public let credential: String
+    public init(pid: Int32, credential: String) { self.pid = pid; self.credential = credential }
+    public var description: String { "supervised helper \(pid)" }
+}
 
 /// Its work runs on `queue` (`start`/`stop` hop onto it, and the termination handler and timed
 /// actions run on it), which keeps launches, exits and probes in order; what that work changes is
@@ -28,13 +37,14 @@ public final class DaemonSupervisor: Sendable {
     /// past any of those, and is as long as the app waits for any answer from the helper.
     public static let bindDeadline: TimeInterval = 15
 
-    private let python: URL, daemonDir: URL, socketPath: String, hookPort: Int, arguments: [String]?
+    private let python: URL, daemonDir: URL, socketPath: String, hookEndpoint: HookEndpoint, arguments: [String]?
     private let logURL: URL
     private let bindDeadline: TimeInterval
     private let backoff: @Sendable (_ attempt: Int) -> TimeInterval
     private let onStateChange: @Sendable (State) -> Void
     private struct Supervision {
         var process: Process?
+        var authority: DaemonAuthority?
         /// Children given up on for never listening that have not exited yet; `stop()` ends them.
         var abandoned: [Process] = []
         var attempt = 0
@@ -48,8 +58,24 @@ public final class DaemonSupervisor: Sendable {
     private let state = Mutex(Supervision())
     private let queue = DispatchQueue(label: "aiterm.supervisor")
 
-    public init(python: URL, daemonDir: URL, socketPath: String, hookPort: Int = AiTermPaths.hookPort, arguments: [String]? = nil, logURL: URL = AiTermPaths.daemonLogURL, bindDeadline: TimeInterval = DaemonSupervisor.bindDeadline, backoff: @escaping @Sendable (_ attempt: Int) -> TimeInterval = { Backoff.delay(attempt: $0) }, onStateChange: @escaping @Sendable (State) -> Void) {
-        self.python = python; self.daemonDir = daemonDir; self.socketPath = socketPath; self.hookPort = hookPort; self.arguments = arguments; self.logURL = logURL; self.bindDeadline = bindDeadline; self.backoff = backoff; self.onStateChange = onStateChange
+    public func authority(for pid: Int32) -> DaemonAuthority? {
+        state.withLock { state in
+            guard state.process?.processIdentifier == pid, state.process?.isRunning == true else { return nil }
+            return state.authority
+        }
+    }
+
+    /// Validate the launch lifetime as well as its PID, including while a retry waits off the
+    /// main actor. An exited child's number being reused must not revive its old authority.
+    public func isCurrent(_ authority: DaemonAuthority) -> Bool {
+        state.withLock {
+            $0.process?.isRunning == true && $0.authority?.pid == authority.pid
+                && $0.authority?.credential == authority.credential
+        }
+    }
+
+    public init(python: URL, daemonDir: URL, socketPath: String, hookEndpoint: HookEndpoint = HookEndpoint(), arguments: [String]? = nil, logURL: URL = AiTermPaths.daemonLogURL, bindDeadline: TimeInterval = DaemonSupervisor.bindDeadline, backoff: @escaping @Sendable (_ attempt: Int) -> TimeInterval = { Backoff.delay(attempt: $0) }, onStateChange: @escaping @Sendable (State) -> Void) {
+        self.python = python; self.daemonDir = daemonDir; self.socketPath = socketPath; self.hookEndpoint = hookEndpoint; self.arguments = arguments; self.logURL = logURL; self.bindDeadline = bindDeadline; self.backoff = backoff; self.onStateChange = onStateChange
     }
 
     public func start() {
@@ -104,7 +130,7 @@ public final class DaemonSupervisor: Sendable {
                 state.stopping = true
                 state.scheduled += 1
                 let victims = (state.process.map { [$0] } ?? []) + state.abandoned
-                state.process = nil; state.abandoned = []
+                state.process = nil; state.authority = nil; state.abandoned = []
                 return victims
             }
             onStateChange(.stopped)
@@ -152,8 +178,8 @@ public final class DaemonSupervisor: Sendable {
     /// `--cookies-from-app`: the daemon asks this app for each iTerm2 API cookie instead of running
     /// osascript. macOS attributes every process AiTerm starts to AiTerm, whatever its environment,
     /// so each osascript checked in as a second foreground AiTerm and bounced a Dock icon of its own.
-    static func arguments(socketPath: String, hookPort: Int) -> [String] {
-        ["-m", "aitermd", "run", "--socket", socketPath, "--hook-port", String(hookPort), "--cookies-from-app"]
+    static func arguments(socketPath: String, hookEndpoint: HookEndpoint) -> [String] {
+        ["-m", "aitermd", "run", "--socket", socketPath, "--hook-socket", hookEndpoint.socketPath, "--cookies-from-app", "--management-from-stdin"]
     }
 
     /// The app's environment minus its launch identity. LaunchServices hands AiTerm
@@ -172,14 +198,35 @@ public final class DaemonSupervisor: Sendable {
     private func launch() {
         let p = Process()
         p.executableURL = python
-        p.arguments = arguments ?? Self.arguments(socketPath: socketPath, hookPort: hookPort)
+        p.arguments = arguments ?? Self.arguments(socketPath: socketPath, hookEndpoint: hookEndpoint)
         p.currentDirectoryURL = daemonDir
         p.environment = Self.daemonEnvironment(inheriting: ProcessInfo.processInfo.environment, daemonDir: daemonDir)
         if let log = openLog() { p.standardOutput = log; p.standardError = log }
         p.terminationHandler = { [weak self] proc in self?.queue.async { [weak self] in self?.exited(proc) } }
         onStateChange(.starting)
-        do { try p.run() } catch { recordFailure(message: error.localizedDescription); return }
-        state.withLock { $0.process = p; $0.startedAt = Date() }
+        let pipe = Pipe()
+        p.standardInput = pipe.fileHandleForReading
+        defer { try? pipe.fileHandleForReading.close(); try? pipe.fileHandleForWriting.close() }
+        let credential: String
+        do {
+            var bytes = [UInt8](repeating: 0, count: 32)
+            guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+                throw DaemonError(code: .unauthorized, message: "Could not create helper launch authority")
+            }
+            credential = bytes.map { String(format: "%02x", $0) }.joined()
+            struct Bootstrap: Encodable { let appPID: Int32; let credential: String }
+            var data = try JSONEncoder().encode(Bootstrap(appPID: getpid(), credential: credential))
+            data.append(10)
+            // Write the small bootstrap before spawning: no broken-pipe signal if a child exits
+            // immediately. The parent still holds the read end until run() has inherited it.
+            try pipe.fileHandleForWriting.write(contentsOf: data)
+            try pipe.fileHandleForWriting.close()
+            try p.run()
+        } catch { recordFailure(message: error.localizedDescription); return }
+        state.withLock {
+            $0.process = p; $0.authority = DaemonAuthority(pid: p.processIdentifier, credential: credential)
+            $0.startedAt = Date()
+        }
         onStateChange(.running(pid: p.processIdentifier))
         awaitListening(p)
     }
@@ -211,7 +258,7 @@ public final class DaemonSupervisor: Sendable {
     /// `process` before it is ended, so its own exit is not counted a second time; it is kept in
     /// `abandoned` until `exited(_:)` hears it is gone, so a `stop()` meanwhile still waits for it.
     private func abandon(_ child: Process) {
-        state.withLock { $0.process = nil; $0.abandoned.append(child) }
+        state.withLock { $0.process = nil; $0.authority = nil; $0.abandoned.append(child) }
         child.terminate()
         // One stuck where SIGTERM is not acted on gets SIGKILL after the grace `stop()` gives.
         let pid = child.processIdentifier
@@ -235,6 +282,7 @@ public final class DaemonSupervisor: Sendable {
             guard !state.stopping, proc === state.process else { return false }
             // A child that exits before it listens leaves its socket probe behind.
             state.scheduled += 1
+            state.authority = nil
             return true
         }
         guard supervised else { return }

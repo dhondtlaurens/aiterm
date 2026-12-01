@@ -106,6 +106,13 @@ final class Notices {
         if issue?.signal == signal { clearIssue() }
     }
 
+    /// Clear a resolved app notice even when a question kept it queued behind the visible banner.
+    func dropIssue(titled title: String) {
+        if deferredIssue?.title == title { deferredIssue = nil }
+        if heldBackground?.title == title { heldBackground = nil }
+        if issue?.title == title { clearIssue() }
+    }
+
     /// Shows `issue` in place of the banner's, withdrawing that one's task. A background banner something else takes the
     /// place of is put back behind it, unless a newer one waits there already.
     private func replace(with issue: OperationIssue) {

@@ -6,11 +6,11 @@ import stat
 import pytest
 
 from aitermd.rpc_server import RpcError, RpcServer
-from tests.conftest import wait_until
+from tests.conftest import wait_until, app_connection, TEST_AUTHORITY
 
 
 async def _client(path):
-    return await asyncio.open_unix_connection(path)
+    return await app_connection(path)
 
 
 async def _call(reader, writer, obj):
@@ -21,7 +21,7 @@ async def _call(reader, writer, obj):
 
 @pytest.fixture
 async def server(sock_dir):
-    srv = RpcServer(os.path.join(sock_dir, "t.sock"))
+    srv = RpcServer(os.path.join(sock_dir, "t.sock"), authority=TEST_AUTHORITY)
     srv.register("echo", lambda params: _async_identity(params))
 
     async def boom(params):
@@ -88,7 +88,7 @@ async def test_broadcast_reaches_every_client(server):
 
 async def test_socket_file_has_restricted_permissions(sock_dir):
     sock_path = os.path.join(sock_dir, "t.sock")
-    srv = RpcServer(sock_path)
+    srv = RpcServer(sock_path, authority=TEST_AUTHORITY)
     await srv.start()
     assert stat.S_IMODE(os.stat(sock_path).st_mode) == 0o600
     await srv.stop()
@@ -96,7 +96,7 @@ async def test_socket_file_has_restricted_permissions(sock_dir):
 
 async def test_socket_file_removed_after_stop(sock_dir):
     sock_path = os.path.join(sock_dir, "t.sock")
-    srv = RpcServer(sock_path)
+    srv = RpcServer(sock_path, authority=TEST_AUTHORITY)
     await srv.start()
     assert os.path.exists(sock_path)
     await srv.stop()
@@ -137,12 +137,12 @@ async def test_oversized_line_disconnects_client_without_crashing_server(server,
 async def test_client_count_tracks_connected_clients(sock_dir):
     # The idle watchdog exits the daemon once no app has been connected for a
     # while, so it needs an honest count of live RPC clients.
-    srv = RpcServer(os.path.join(sock_dir, "s.sock"))
+    srv = RpcServer(os.path.join(sock_dir, "s.sock"), authority=TEST_AUTHORITY)
     await srv.start()
     try:
         assert srv.client_count == 0
-        r1, w1 = await asyncio.open_unix_connection(srv.path)
-        r2, w2 = await asyncio.open_unix_connection(srv.path)
+        r1, w1 = await app_connection(srv.path)
+        r2, w2 = await app_connection(srv.path)
         await wait_until(lambda: srv.client_count == 2)
         assert srv.client_count == 2
         w1.close()
@@ -156,7 +156,7 @@ async def test_client_count_tracks_connected_clients(sock_dir):
 
 
 async def test_failed_second_server_cannot_unlink_the_first_socket(server):
-    second = RpcServer(server.path)
+    second = RpcServer(server.path, authority=TEST_AUTHORITY)
     with pytest.raises(RuntimeError, match="already running"):
         await second.start()
     await second.stop()
@@ -233,7 +233,7 @@ async def test_a_request_outliving_its_client_is_finished_quietly(server, caplog
 
 
 async def test_stop_cancels_the_requests_still_running(sock_dir):
-    srv = RpcServer(os.path.join(sock_dir, "s.sock"))
+    srv = RpcServer(os.path.join(sock_dir, "s.sock"), authority=TEST_AUTHORITY)
     started, cancelled = asyncio.Event(), asyncio.Event()
 
     async def forever(params):

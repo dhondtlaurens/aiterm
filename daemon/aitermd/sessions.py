@@ -29,6 +29,11 @@ class SessionRegistry:
     # -- snapshot -------------------------------------------------------
     def apply_snapshot(self, raw: list[RawSession]) -> SnapshotDiff:
         diff = SnapshotDiff()
+        # A window's association follows its current tagged sessions. A visitor that leaves
+        # must not keep its old window in a teardown set or tag later tabs with a stale owner.
+        self._window_task.clear()
+        self._window_project.clear()
+        self._window_terminal.clear()
         for r in raw:  # learn tags first so untagged siblings can inherit
             if t := r.user_vars.get(TASK_TAG):
                 self._window_task[r.window_id] = t

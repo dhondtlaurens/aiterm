@@ -113,7 +113,8 @@ final class AppController {
         let workspace = WorkspaceStore(file: store), work = WorkInFlight(), workflow = TaskWorkflow(git: git)
         let notices = Notices(toastLifetime: toastLifetime,
                               isStale: { [weak workspace] issue in workspace.map { issue.isStale(in: $0.state) } ?? false })
-        let helper = HelperLink(bundledResourcesURL: bundledResourcesURL, preferences: preferences, findPython: findPython, claudeConfig: claudeConfig, harnessHome: harnessHome,
+        let clientRuntime = HookClientRuntimeProvider(resources: bundledResourcesURL, findPython: findPython)
+        let helper = HelperLink(bundledResourcesURL: bundledResourcesURL, preferences: preferences, findPython: { clientRuntime.resolve()?.python ?? findPython() }, claudeConfig: claudeConfig, harnessHome: harnessHome,
                                 notices: notices, connectionGrace: timings.connectionGrace)
         let daemon: @MainActor () -> (any DaemonCommands)? = { helper.daemon }
         let live = LiveSessions(workspace: workspace)
@@ -127,7 +128,15 @@ final class AppController {
                              activateIterm: activateIterm, isRemoving: { teardown.isLeaving($0) }, notices: notices)
         let agents = AgentIntegrations(harnessHome: harnessHome, bundledResourcesURL: bundledResourcesURL, locateAgents: locateAgents,
                                        rememberedModels: { workspace.state.lastModelByAgent },
-                                       defaults: preferences.defaults, claudeConfig: claudeConfig, nativeSkills: ports.nativeSkills)
+                                       defaults: preferences.defaults, claudeConfig: claudeConfig, nativeSkills: ports.nativeSkills,
+                                       clientRuntime: clientRuntime, upgradeNotice: { [weak notices] agents, operatorNeedsReload in
+                                           guard let notices else { return }
+                                           if let issue = AgentIntegrations.upgradeIssue(agents, operatorNeedsReload: operatorNeedsReload) {
+                                               notices.report(issue)
+                                           } else {
+                                               notices.dropIssue(titled: AgentIntegrations.upgradeIssueTitle)
+                                           }
+                                       })
         // The agents, model lists and Operator profile come from Settings › Agents unless the caller supplied ports.
         let operatorPorts = ports.operatorPorts ?? .live(home: harnessHome, git: git, jiraSettings: jiraSettings, claudeConfig: claudeConfig,
                                                     agents: agents, preferences: preferences.defaults)
@@ -210,6 +219,7 @@ final class AppController {
         helper.onAttach { [weak signalController] in signalController?.daemonAttached() }
         sheets = SheetCoordinator(projects: projects, workspace: workspace, checkouts: checkouts, agents: agents, git: git, harnessHome: harnessHome,
                                   jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
+                                  integrationSettings: ports.integrationSettings,
                                   launcher: launcher, defaults: preferences.defaults)
         projects.presentAdd = { [weak sheets] path in
             guard let sheets else { return }
@@ -593,7 +603,8 @@ extension AppController {
         let ports = AppPorts(store: store, nativeSkills: nativeSkills, harnessHome: harnessHome, claudeConfig: claudeConfig, bundledResourcesURL: bundledResourcesURL,
                              locateAgents: locateAgents, findPython: { PythonLocator.find() },
                              jiraSettings: { JiraSettings.load() }, gitLabSettings: { GitLabSettings.load() },
-                             gitHubSettings: { GitHubSettings.load() }, prompter: ModalPrompter(), setBadge: setBadge,
+                             gitHubSettings: { GitHubSettings.load() }, integrationSettings: { IntegrationSettingsState.load() },
+                             prompter: ModalPrompter(), setBadge: setBadge,
                              activateIterm: activateIterm, launchIterm: launchIterm, itermRunning: itermRunning,
                              backpackPorts: backpackPorts, backpackSecrets: Keychain.shared,
                              openLocationSettings: {

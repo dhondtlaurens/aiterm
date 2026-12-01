@@ -5,10 +5,11 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 fixture_dir="$(mktemp -d -t aiterm-bundle-fixture)"
 trap 'rm -rf "$fixture_dir"' EXIT
 app="$fixture_dir/AiTerm.app"
-mkdir -p "$app/Contents/Resources/hooks" "$app/Contents/Resources/daemon/tools" "$app/Contents/Resources/compat" "$app/Contents/MacOS"
+mkdir -p "$app/Contents/Resources/hooks" "$app/Contents/Resources/daemon/tools" "$app/Contents/Resources/daemon/aitermd" "$app/Contents/Resources/compat" "$app/Contents/MacOS"
 cp "$ROOT/app/Sources/AiTerm/Resources/Info.plist" "$app/Contents/Info.plist"
 cp "$ROOT/app/Sources/AiTerm/Resources/AiTerm.icns" "$app/Contents/Resources/"
 cp "$ROOT/hooks/"* "$app/Contents/Resources/hooks/"
+cp "$ROOT/daemon/aitermd/hook_client.py" "$app/Contents/Resources/daemon/aitermd/"
 cp "$ROOT/daemon/tools/"{__init__.py,delivery_check.py,compat_preflight.py} "$app/Contents/Resources/daemon/tools/"
 cp "$ROOT/compat/verified.json" "$app/Contents/Resources/compat/"
 touch "$app/Contents/MacOS/AiTerm"
@@ -22,7 +23,7 @@ chmod +x "$fixture_dir/python"
 rc=0
 PYTHON="$fixture_dir/python" "$ROOT/scripts/test-app-bundle.sh" "$app" >"$fixture_dir/output" 2>&1 || rc=$?
 [[ "$rc" == 73 ]] || { print -u2 "bundle verifier ignored PYTHON (status $rc)"; cat "$fixture_dir/output" >&2; exit 1; }
-for hook in claude-statusline-shim.sh agy-statusline-shim.sh pi-aiterm-status.ts; do
+for hook in claude-statusline-shim.sh agy-statusline-shim.sh aiterm-hook.sh hook-transport.sh pi-aiterm-status.ts; do
     print 'stale bundled resource' >> "$app/Contents/Resources/hooks/$hook"
     rc=0
     PYTHON="$fixture_dir/python" "$ROOT/scripts/test-app-bundle.sh" "$app" >"$fixture_dir/output" 2>&1 || rc=$?

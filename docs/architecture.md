@@ -86,6 +86,11 @@ open concurrently. An extra tab's daemon key is `worker:<key>` (`WorkerTab.daemo
 task keyed without that prefix is a helper (`TaskItem.isHelper`), on a driven task and on one of your
 own alike: every worker reader leaves it out, it leaves its row's status and avatars alone, and the
 card shows it as "Background task".
+Creation over RPC belongs to the authenticated app. External skills cannot call `sessions.list`
+or `tab.create` through the diagnostic socket. The psg 0.16.1 review script falls back to a child
+process when this path is unavailable or refused; that fallback creates no reviewer tab or mark.
+Existing keyed tabs retain the helper behavior above, and app-owned Signal workers retain their
+management operations.
 
 `RowWindows` clears a row's window when iTerm2 says it is gone, adopts tagged windows through the
 pure `AppState.windowPlan(sessions:)`, and opens a chosen row's window through the opener for its
@@ -198,8 +203,32 @@ The app-resolved Claude configuration directory travels in `workspace.snapshot` 
 bootstrap compatibility check. A snapshot is a barrier before later events; overflow, malformed
 frames or an unreadable known event disconnect and bootstrap again. The app talks only to a helper
 it started: one a crash left holding the socket is ended, and the app starts its own.
+The connected descriptor's kernel peer identity must match the supervised child before the app
+sends its private launch credential. The helper also checks the app's peer identity; successful
+authentication grants management only to that socket. Diagnostics have only status and usage
+queries, receive no management broadcasts, and do not keep an abandoned helper alive.
+
+Destructive targets carry an expected task or terminal owner. The bridge checks fresh raw tags for
+the complete target set inside a bounded iTerm transaction before issuing one batch close; inherited
+registry ownership cannot authorize closing unowned siblings. A single target-owner refusal closes
+none of the windows. The app preserves the original row/window and checkout and reports recovery;
+automatic missing-checkout cleanup waits for changed targets or an explicit retry. Existing
+conversation/generation/input guards still govern a single idle-session close. Session tags remain
+association metadata rather than a new authentication credential.
+Window associations are rebuilt from currently tagged sessions on each snapshot, so moving a
+tagged visitor away also removes its inherited association from its former window.
 [Protocol reference](daemon-protocol.md) and
 [daemon development](../daemon/README.md).
+
+Hook clients identify the receiver through the user's private filesystem namespace. The helper
+refuses unsafe directories, links, non-sockets and live incumbents; shutdown removes only the
+socket inode it bound. This boundary trusts the user's account and does not sandbox another process
+that can change their private files. Claude and Antigravity use bundled command adapters, Pi uses
+Node's Unix HTTP transport, and Codex Stop and Operator MCP use a persistent stdio bridge. The
+bridge survives helper outages and reconnects on the next request without replaying uncertain calls.
+Operator client settings and deferred launch scripts are generation-scoped beside their immutable
+credential references; retirement removes the whole generation folder. Rereading old settings or
+an old launch file cannot give that client a newer generation's authority.
 
 ## Where the facts come from
 
@@ -209,7 +238,7 @@ it started: one a crash left holding the socket is ended, and the app starts its
 | avatars | iTerm2's session list, plus a native agent child of an unrecognized foreground runner (such as a piped review). A single current-user process-table read per snapshot resolves children in the runner's process group, using the agent's own pid; background jobs and ambiguous parallel agents keep the terminal mark. One mark per tab, in tab order |
 | branch | the *agent's* working directory, never iTerm2's: `session.path` is the shell's and never follows a Claude that entered a worktree |
 | diff badge | `git diff --numstat` from the merge-base with the task's base, plus the untracked files' lines (at most 2,000 files and 20 MB; a file over 1 MB is skipped). Kept 5 s, inside the 2 s checkout pass; the merge-base is kept until a ref it joins moves. While the refs stand still an expiry costs two git processes per task — 40 at 20 tasks |
-| Claude usage | the `statusLine` shim — Claude Code hands rate limits to that command and to nothing else. It posts with `curl` to the hook port its driver recorded in `hook-port` and starts no `python3` |
+| Claude usage | the `statusLine` shim — Claude Code hands rate limits to that command and to nothing else. It posts with `curl` over the private per-user Unix socket, checking filesystem ownership with zsh builtins and starting no `python3` |
 | Codex usage | the `rate_limits` block Codex writes into every `token_count` record of its rollout file under `~/.codex/sessions` — the same file the context fill comes from, no subprocess — and the same block PI's `openai-codex` provider receives, which AiTerm's PI extension posts; the newest wins |
 | context fill | the same `statusLine` payload's `context_window`; the reporting session updates its task's last-known value, and the footer draws it only while that task is selected |
 | provider icon | the git remote URL, or the repo itself |
@@ -226,14 +255,14 @@ it started: one a crash left holding the socket is ended, and the app starts its
 | Data | Owner/location |
 | --- | --- |
 | Workspace, recovery and logs | `~/Library/Application Support/AiTerm/`; `StateStore`, `WorkspaceStore`, logging and daemon supervisor. |
-| Credentials | Keychain service `com.laurensdhondt.aiterm`, account `secrets`: service tokens and hotspot password. Settings validates before writing and rolls back failed changes. |
+| Credentials | Keychain service `com.laurensdhondt.aiterm`, account `secrets`: service credentials and hotspot password. JiraSettings and GitLabSettings store each token with its approved scheme, normalized host and effective port in one protected record; preferences cannot rebind it. Token-only, invalid and mismatched records yield no configured client. Settings prepares editing metadata off the main actor, clears tokens on origin changes, validates before sending or saving, and restores complete records/preferences after failed changes. Unavailable snapshot reads stop Save before writing. |
 | Task worktrees | `<repo>/.worktrees/<slug>`; task operations reserve archived paths and check branch/worktree ownership before deletion. A folder git still lists counts as taken, and cleanup prunes git's record of a worktree deleted outside AiTerm. `.worktreeinclude` copies selected ignored files. |
 | Agent drivers | Claude's resolved config directory, `~/.codex/`, `~/.pi/agent/extensions/`, and Antigravity's `~/.gemini/config/hooks.json` (the `aiterm` named hook) and `~/.gemini/antigravity-cli/settings.json` (its status line); explicit Install/Repair keeps backups and foreign entries. Hook resources ship in the app bundle. |
 | Codex tab identity | iTerm user variable `aiterm_codex_thread`, containing the proven thread and foreground process ID, owned by the daemon's `CodexThreads`. Written after corroboration and reused only for that process; subagent hooks and inferred directory matches cannot supply it. |
-| Operator artifacts | One private `operators/operator` folder under application support: `session.json` binds the token to the session's id and generation; the token, `brief.md`, `mcp.json`, `gate.json`, the launch script, `activity.jsonl` and `journals/` beside it. Large worker messages go under the task's `.aiterm/messages/`. |
+| Operator artifacts | One private `operators/operator` folder under application support: `session.json` binds the current token to the session's id and generation; `credentials/<id>/<generation>/` holds that generation's token, MCP/gate settings and deferred launch script. The shared folder holds `brief.md`, `activity.jsonl` and `journals/`. Large worker messages go under the task's `.aiterm/messages/`. |
 | Preferences | Interface and integration choices, hotspot name and engagement marker. Tests use scratch defaults. |
 | Lid sleep permission | `/etc/sudoers.d/aiterm`, installed/removed only through the Mac permission action. |
-| Local transports | Application-support Unix socket; hook HTTP on `127.0.0.1:47821`. |
+| Local transports | Application-support RPC Unix socket; hook/Operator HTTP over `helper/hooks.sock` in a 0700 runtime directory, with a 0600 socket. Clients validate this account-owned namespace before sending. No TCP fallback. |
 
 Archiving saves the record before removing the worktree and keeps its branch/conversations. Restoring
 uses its reserved path and checks that the folder/branch can be used. Removing a project forgets

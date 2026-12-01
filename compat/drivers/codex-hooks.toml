@@ -1,21 +1,17 @@
 # >>> aiterm hooks >>>
 [mcp_servers.aiterm_hooks]
-url = "http://127.0.0.1:__AITERM_HOOK_PORT__/mcp"
+command = "/__AITERM_PYTHON__"
+args = ["-I","/__AITERM_RESOURCE__/daemon/aitermd/hook_client.py","mcp","--socket","__AITERM_HOOK_SOCKET__","--route","/mcp","--timeout","2"]
+env_vars = ["ITERM_SESSION_ID"]
 enabled = true
 required = false
 enabled_tools = ["post_codex_hook"]
-
-[mcp_servers.aiterm_hooks.http_headers]
-X-AiTerm-Hook = "1"
-
-[mcp_servers.aiterm_hooks.env_http_headers]
-X-AiTerm-iTerm-Session = "ITERM_SESSION_ID"
 
 [[hooks.SessionStart]]
 matcher = ""
 [[hooks.SessionStart.hooks]]
 type = "command"
-command = 'curl -s -m 2 -X POST -H "Content-Type: application/json" -H "X-AiTerm-Hook: 1" -H "X-AiTerm-iTerm-Session: $ITERM_SESSION_ID" -H "Expect:" --data-binary @- http://127.0.0.1:__AITERM_HOOK_PORT__/hook/codex'
+command = "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/codex' '2'"
 timeout = 5
 async = true
 
@@ -23,7 +19,7 @@ async = true
 matcher = ""
 [[hooks.UserPromptSubmit.hooks]]
 type = "command"
-command = 'curl -s -m 2 -X POST -H "Content-Type: application/json" -H "X-AiTerm-Hook: 1" -H "X-AiTerm-iTerm-Session: $ITERM_SESSION_ID" -H "Expect:" --data-binary @- http://127.0.0.1:__AITERM_HOOK_PORT__/hook/codex'
+command = "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/codex' '2'"
 timeout = 5
 async = true
 
@@ -31,7 +27,7 @@ async = true
 matcher = ""
 [[hooks.SubagentStart.hooks]]
 type = "command"
-command = 'curl -s -m 2 -X POST -H "Content-Type: application/json" -H "X-AiTerm-Hook: 1" -H "X-AiTerm-iTerm-Session: $ITERM_SESSION_ID" -H "Expect:" --data-binary @- http://127.0.0.1:__AITERM_HOOK_PORT__/hook/codex'
+command = "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/codex' '2'"
 timeout = 5
 async = true
 
@@ -39,7 +35,7 @@ async = true
 matcher = ""
 [[hooks.SubagentStop.hooks]]
 type = "command"
-command = 'curl -s -m 2 -X POST -H "Content-Type: application/json" -H "X-AiTerm-Hook: 1" -H "X-AiTerm-iTerm-Session: $ITERM_SESSION_ID" -H "Expect:" --data-binary @- http://127.0.0.1:__AITERM_HOOK_PORT__/hook/codex'
+command = "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/codex' '2'"
 timeout = 5
 async = true
 
@@ -56,7 +52,7 @@ timeout = 5
 matcher = ""
 [[hooks.PermissionRequest.hooks]]
 type = "command"
-command = 'curl -s -m 2 -X POST -H "Content-Type: application/json" -H "X-AiTerm-Hook: 1" -H "X-AiTerm-iTerm-Session: $ITERM_SESSION_ID" -H "Expect:" --data-binary @- http://127.0.0.1:__AITERM_HOOK_PORT__/hook/codex'
+command = "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/codex' '2'"
 timeout = 5
 async = true
 

@@ -7,6 +7,9 @@ struct OperatorClock: Sendable {
 
 struct OperatorPorts {
     var home: URL
+    var clientRuntime: @Sendable () -> HookClientRuntime? = { nil }
+    /// Refreshes the integration notice after an Operator open activated its current client files.
+    var clientConfigurationChanged: @MainActor () async -> Void = {}
     /// Where under `home` Claude keeps its conversations and skills: the app's `ClaudeConfig`, from the login shell.
     var claudeConfig = ClaudeConfig()
     var git: any GitRunning
@@ -30,8 +33,9 @@ struct OperatorPorts {
     var installedAgents: @MainActor () -> Set<AgentKind> = { Set(AgentKind.allCases) }
     /// The version each agent CLI installed here reports (`AgentVersions`). Blocking: read through `BackgroundWork`.
     var installedVersions: @Sendable ([AgentKind]) -> [AgentKind: String] = { _ in [:] }
-    /// An explicit Operator launch/retry rechecks a failed version read; ordinary status reads stay cached.
-    var refreshedVersions: (@Sendable ([AgentKind]) -> [AgentKind: String])? = nil
+    /// The Operator's launch-only version check can retry an unavailable read. Nil uses the
+    /// installed-version port (the isolated fixtures' reader); status and worker reads stay cached.
+    var operatorVersion: (@Sendable () -> String?)?
     /// Settings › Operator's current profile (`OperatorProfileStore.load`). Blocking: read
     /// through `BackgroundWork`.
     var profile: @Sendable () -> OperatorProfile = { OperatorProfileStore.load(claudeDefault: OperatorProfileStore.claudeDefault(models: [])) }
@@ -40,17 +44,25 @@ struct OperatorPorts {
     /// Oracle's settings are read again during a signal.
     var preferences: UserDefaults = .standard
 
+    /// One reader supplies ordinary cached versions and the launch's retry of an unavailable read.
+    mutating func useVersionReader(_ reader: AgentVersions) {
+        installedVersions = { reader.current($0) }
+        operatorVersion = { reader.current([.claude], retryUnavailable: true)[.claude] }
+    }
+
     /// The app's ports: its home, git and Jira, and what Settings › Agents (`agents`) and the app's `preferences` keep.
     @MainActor static func live(home: URL, git: any GitRunning, jiraSettings: @escaping @Sendable () -> JiraConfig?,
                                 claudeConfig: ClaudeConfig = ClaudeConfig(), agents: AgentIntegrations,
                                 preferences: UserDefaults) -> OperatorPorts {
         var ports = OperatorPorts(home: home, claudeConfig: claudeConfig, git: git, notifications: LiveOperatorNotifications(),
                                   oracle: .live)
+        let runtime = agents.clientRuntime
+        ports.clientRuntime = { runtime.resolve() }
+        ports.clientConfigurationChanged = { [weak agents] in await agents?.refreshUpgradeNotice() }
         ports.queryWriter = .live
         ports.network = .live
         ports.pause = .live
-        ports.installedVersions = { AgentVersions.shared.current($0) }
-        ports.refreshedVersions = { AgentVersions.shared.current($0, retryFailures: true) }
+        ports.useVersionReader(.shared)
         ports.installedAgents = { [weak agents] in agents?.availableAgents ?? [] }
         // Read the Operator's current model, Oracle and standing instructions from its preferences.
         ports.profile = agents.operatorProfile

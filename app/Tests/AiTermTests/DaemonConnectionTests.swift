@@ -10,7 +10,7 @@ import Testing
     /// says `connectedAtAttach`, and which — when it was not — then connects iTerm2 and says so.
     private func backgroundSends(connectedAtAttach: Bool) async throws -> Int {
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("aiterm-background-\(UUID().uuidString).log")
-        let server = try await PythonSocketServer.start(script: """
+        let server = try await PythonSocketServer.start(authenticates: true, script: """
 import json,socket,sys
 path,log,attached=sys.argv[1:]
 s=socket.socket(socket.AF_UNIX)
@@ -36,7 +36,7 @@ with c:
         let preferences = InterfacePreferences.scratch()
         preferences.matchItermBackground = true
         let controller = AppController(preferences: preferences)
-        let connection = DaemonConnection(socketPath: server.path,
+        let connection = DaemonConnection(socketPath: server.path, authority: server.authority,
             onClient: { controller.helper.setDaemonClient($0) },
             onStatus: { _ in },
             onEvent: { controller.helper.handle($0) })
@@ -67,7 +67,7 @@ with c:
     }
 
     @Test func socketLossReconnectsWhileServerStaysAliveAndStopEndsRetries() async throws {
-        let server = try await PythonSocketServer.start(script: """
+        let server = try await PythonSocketServer.start(authenticates: true, script: """
 import socket,json,sys
 s=socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[1]);s.listen()
@@ -86,7 +86,7 @@ while True:
         defer { server.stop() }
         var snapshots = 0, activeClients = 0
         // A 10 ms retry, so the reconnect is seen in a blink and the window below is several of them.
-        let connection = DaemonConnection(socketPath: server.path, onClient: { if $0 != nil { activeClients += 1 } },
+        let connection = DaemonConnection(socketPath: server.path, authority: server.authority, onClient: { if $0 != nil { activeClients += 1 } },
                                           onStatus: { _ in }, onEvent: { if case .snapshot = $0 { snapshots += 1 } },
                                           backoff: { _ in 0.01 })
         connection.start()
@@ -105,7 +105,7 @@ while True:
     /// the event stream. Waiting for it before reading on held every event behind it — a closed
     /// window, a session's status — for as long as the helper took, up to the request timeout.
     @Test func eventsAfterItermConnectsDoNotWaitForItsSnapshot() async throws {
-        let server = try await PythonSocketServer.start(script: """
+        let server = try await PythonSocketServer.start(authenticates: true, script: """
 import json,socket,sys,time
 s=socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[1]);s.listen()
@@ -127,7 +127,7 @@ with c:
 """)
         defer { server.stop() }
         var events: [DaemonEvent] = []
-        let connection = DaemonConnection(socketPath: server.path, onClient: { _ in }, onStatus: { _ in },
+        let connection = DaemonConnection(socketPath: server.path, authority: server.authority, onClient: { _ in }, onStatus: { _ in },
                                           onEvent: { events.append($0) })
         connection.start()
         defer { connection.stop() }
@@ -141,7 +141,7 @@ with c:
     /// to — the same `.helperMismatch` as an explicit protocol-version refusal, not a retryable
     /// `.helperUnreachable`.
     @Test func aSnapshotDecodingFailureIsAHelperMismatchNotAnUnreachableHelper() async throws {
-        let server = try await PythonSocketServer.start(script: """
+        let server = try await PythonSocketServer.start(authenticates: true, script: """
 import json,socket,sys
 s=socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[1]);s.listen()
@@ -156,7 +156,7 @@ with c:
 """)
         defer { server.stop() }
         var states: [ItermConnection] = []
-        let connection = DaemonConnection(socketPath: server.path, onClient: { _ in },
+        let connection = DaemonConnection(socketPath: server.path, authority: server.authority, onClient: { _ in },
                                           onStatus: { if states.last != $0 { states.append($0) } }, onEvent: { _ in })
         connection.start()
         defer { connection.stop() }
@@ -185,7 +185,7 @@ with c:
     /// The backoff's first three attempts, and every status said, against a helper that answers
     /// each connection's snapshot and then sends a `session.changed` this app cannot read.
     private func retries(steadyAfter: Duration) async throws -> (attempts: [Int], states: [ItermConnection]) {
-        let server = try await PythonSocketServer.start(script: """
+        let server = try await PythonSocketServer.start(authenticates: true, script: """
 import json,socket,sys
 s=socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[1]);s.listen()
@@ -204,7 +204,7 @@ while True:
         defer { server.stop() }
         var states: [ItermConnection] = []
         let attempts = Attempts()
-        let connection = DaemonConnection(socketPath: server.path, onClient: { _ in },
+        let connection = DaemonConnection(socketPath: server.path, authority: server.authority, onClient: { _ in },
                                           onStatus: { if states.last != $0 { states.append($0) } }, onEvent: { _ in },
                                           backoff: { attempts.record($0); return 0.01 }, steadyAfter: steadyAfter)
         connection.start()
@@ -214,7 +214,7 @@ while True:
     }
 
     @Test func refusedITerm2AuthenticationIsAWarningFromTheSnapshotAndFromTheEvent() async throws {
-        let server = try await PythonSocketServer.start(script: """
+        let server = try await PythonSocketServer.start(authenticates: true, script: """
 import json,socket,sys,time
 s=socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[1]);s.listen()
@@ -231,7 +231,7 @@ with c:
 """)
         defer { server.stop() }
         var states: [ItermConnection] = []
-        let connection = DaemonConnection(socketPath: server.path, onClient: { _ in },
+        let connection = DaemonConnection(socketPath: server.path, authority: server.authority, onClient: { _ in },
                                           onStatus: { if states.last != $0 { states.append($0) } }, onEvent: { _ in })
         connection.start()
         defer { connection.stop() }
@@ -245,7 +245,7 @@ with c:
     /// second snapshot repeating the first request must not fetch a second single-use cookie.
     @Test func cookieRequestsFromTheSnapshotAndTheEventAreEachAnsweredOnce() async throws {
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("aiterm-cookie-\(UUID().uuidString).log")
-        let server = try await PythonSocketServer.start(script: """
+        let server = try await PythonSocketServer.start(authenticates: true, script: """
 import json,socket,sys
 path,log=sys.argv[1:]
 s=socket.socket(socket.AF_UNIX)
@@ -272,7 +272,7 @@ with c:
         }
         var asked = 0
         var states: [ItermConnection] = []
-        let connection = DaemonConnection(socketPath: server.path, onClient: { _ in },
+        let connection = DaemonConnection(socketPath: server.path, authority: server.authority, onClient: { _ in },
                                           onStatus: { if states.last != $0 { states.append($0) } }, onEvent: { _ in },
                                           requestCookie: {
                                               asked += 1
@@ -305,7 +305,7 @@ private final class Attempts: Sendable {
 extension DaemonConnectionControllerTests {
     @Test func everyConnectionSendsTheAppsClaudeDirectoryBeforeItsSnapshot() async throws {
         let log = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let server = try await PythonSocketServer.start(script: """
+        let server = try await PythonSocketServer.start(authenticates: true, script: """
 import json,socket,sys
 path,log=sys.argv[1:]
 s=socket.socket(socket.AF_UNIX);s.bind(path);s.listen()
@@ -318,7 +318,7 @@ for _ in range(2):
   c.sendall((json.dumps({'id':message['id'],'result':result})+'\\n').encode())
 """, arguments: [log.path])
         let directory = "/tmp/Claude Profile"
-        let connection = DaemonConnection(socketPath: server.path, claudeConfigDirectory: directory,
+        let connection = DaemonConnection(socketPath: server.path, authority: server.authority, claudeConfigDirectory: directory,
                                           onClient: { _ in }, onStatus: { _ in }, onEvent: { _ in }, backoff: { _ in 0.01 })
         defer { connection.stop(); server.stop(); try? FileManager.default.removeItem(at: log) }
         connection.start()
@@ -337,6 +337,9 @@ extension DaemonConnectionControllerTests {
     @Test func refreshSendsTheClaudeDirectoryAndDeliversASnapshot() async throws {
         let server = FakeSocketServer(path: "/tmp/aiterm-test-\(UUID().uuidString.prefix(8)).sock")
         server.handler = { request in
+            if request["method"] as? String == "connection.authenticate" {
+                return ["id": request["id"]!, "result": [:]]
+            }
             let params = request["params"] as? [String: String]
             return ["id": request["id"]!, "result": ["protocolVersion": 1, "connected": true,
                 "sessions": [], "usage": ["claude": NSNull(), "codex": NSNull()],
@@ -345,15 +348,17 @@ extension DaemonConnectionControllerTests {
         server.start()
         var snapshots: [DaemonSnapshot] = []
         let directory = "/tmp/Claude Profile"
-        let connection = DaemonConnection(socketPath: server.path, claudeConfigDirectory: directory,
+        let connection = DaemonConnection(socketPath: server.path,
+            authority: DaemonAuthority(pid: getpid(), credential: String(repeating: "a", count: 64)), claudeConfigDirectory: directory,
             onClient: { _ in }, onStatus: { _ in }, onEvent: { if case .snapshot(let snapshot) = $0 { snapshots.append(snapshot) } })
         defer { connection.stop(); server.stop() }
         connection.start()
         await eventually { snapshots.count == 1 }
         await connection.refresh()
         await eventually { snapshots.count == 2 }
-        #expect(server.received.count == 2)
-        for request in server.received {
+        let requests = server.received.filter { $0["method"] as? String == "workspace.snapshot" }
+        #expect(requests.count == 2)
+        for request in requests {
             #expect(request["method"] as? String == "workspace.snapshot")
             #expect((request["params"] as? [String: String])?["claudeConfigDirectory"] == directory)
         }
@@ -361,7 +366,7 @@ extension DaemonConnectionControllerTests {
     }
 
     @Test func anOlderHelperCannotSilentlyIgnoreTheClaudeDirectory() async throws {
-        let server = try await PythonSocketServer.start(script: """
+        let server = try await PythonSocketServer.start(authenticates: true, script: """
 import json,socket,sys
 s=socket.socket(socket.AF_UNIX);s.bind(sys.argv[1]);s.listen()
 c,_=s.accept()
@@ -372,7 +377,7 @@ with c:
   c.sendall((json.dumps({'id':message['id'],'result':result})+'\\n').encode())
 """)
         var mismatch = false, attached = false
-        let connection = DaemonConnection(socketPath: server.path, claudeConfigDirectory: "/tmp/Claude Profile",
+        let connection = DaemonConnection(socketPath: server.path, authority: server.authority, claudeConfigDirectory: "/tmp/Claude Profile",
                                           onClient: { if $0 != nil { attached = true } },
                                           onStatus: { if $0 == .helperMismatch { mismatch = true } }, onEvent: { _ in })
         defer { connection.stop(); server.stop() }
@@ -380,5 +385,53 @@ with c:
         await eventually { mismatch || attached }
         #expect(mismatch)
         #expect(!attached)
+    }
+}
+
+extension DaemonConnectionControllerTests {
+    @Test func anExpiredLaunchCannotSendItsCredentialOnARetry() async throws {
+        let server = FakeSocketServer(path: "/tmp/aiterm-test-\(UUID().uuidString.prefix(8)).sock")
+        server.start()
+        var refused = false, attached = false
+        let connection = DaemonConnection(socketPath: server.path,
+            authority: DaemonAuthority(pid: getpid(), credential: String(repeating: "a", count: 64)), isCurrent: { false },
+            onClient: { if $0 != nil { attached = true } },
+            onStatus: { if $0 == .helperUnreachable { refused = true } }, onEvent: { _ in }, backoff: { _ in 3600 })
+        defer { connection.stop(); server.stop() }
+        connection.start()
+        await eventually { refused }
+        #expect(!attached && server.received.isEmpty)
+    }
+
+    @Test func aReplacedListenerReceivesNeitherCredentialsNorManagementTraffic() async throws {
+        let original = try await PythonSocketServer.start(script: """
+import socket,sys,threading
+s=socket.socket(socket.AF_UNIX);s.bind(sys.argv[1]);s.listen()
+threading.Event().wait()
+""")
+        defer { original.stop() }
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("aiterm-peer-\(UUID().uuidString)")
+        try FileManager.default.removeItem(atPath: original.path)
+        let replacement = try await PythonSocketServer.start(script: """
+import socket,sys
+s=socket.socket(socket.AF_UNIX);s.bind(sys.argv[2]);s.listen()
+while True:
+ c,_=s.accept()
+ with c:
+  data=c.recv(4096)
+  with open(sys.argv[3],'a') as f: f.write(str(len(data))+'\\n')
+""", arguments: [original.path, log.path])
+        var attached = false, cookies = 0
+        let connection = DaemonConnection(socketPath: original.path, authority: original.authority,
+            onClient: { if $0 != nil { attached = true } }, onStatus: { _ in }, onEvent: { _ in },
+            backoff: { _ in 3600 }, requestCookie: { cookies += 1; return .notRunning })
+        defer {
+            connection.stop(); replacement.stop()
+            try? FileManager.default.removeItem(at: log)
+        }
+        connection.start()
+        await eventually { FileManager.default.fileExists(atPath: log.path) }
+        #expect(try String(contentsOf: log, encoding: .utf8) == "0\n")
+        #expect(!attached && cookies == 0)
     }
 }

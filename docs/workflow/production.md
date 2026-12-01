@@ -14,8 +14,8 @@ quits, restarts or replaces the running app. Where AiTerm writes what is mapped 
 | Wrong or missing sidebar data | `state.json` beside the log, `state.json.backup` | `jq` for the keys in question, never the whole file. |
 | "Couldn't open your workspace … missing", Restore Backup greyed out | `state.json` written by a newer dev build | Install the matching release (from its DMG); never edit the state. |
 | Claude usage stale or missing | `statusLine.command` in `~/.claude/settings.json` | It points at the bundle that launched last; a deleted worktree build stops the feed. |
-| Agent status or hooks not arriving | hook port `127.0.0.1:47821`; integration entries in `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.pi/agent/extensions/` | `lsof -nP -iTCP:47821 -sTCP:LISTEN`; read the entries. Other tools (Emdash) own slots there too. |
-| Operator or signal behaviour | `operators/operator/` beside the log: `activity.jsonl`, `journals/`, `gate.json` | Read the lines around the time in question. |
+| Agent status or hooks not arriving | private hook socket `~/Library/Application Support/AiTerm/helper/hooks.sock`; integration entries in `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.pi/agent/extensions/` | `lsof -nP -U -- "$HOME/Library/Application Support/AiTerm/helper/hooks.sock"`; check the account owner and private directory/socket permissions, then read the integration entries. Other tools (Emdash) own slots there too. |
+| Operator or signal behaviour | `operators/operator/` beside the log: `activity.jsonl`, `journals/`, generation-scoped `credentials/<id>/<generation>/gate.json` | Read the lines around the time in question. |
 
 ## Access
 

@@ -136,20 +136,30 @@ def test_a_capture_still_holding_a_private_value_in_another_case_is_not_written(
 
 
 def test_the_claude_settings_point_at_the_listener_and_run_the_shim_on_a_scratch_home():
-    template = json.dumps({"hooks": {"Stop": [{"matcher": "", "hooks": [{"url": "http://127.0.0.1:__AITERM_HOOK_PORT__/hook/claude"}]}]},
+    template = json.dumps({"hooks": {"Stop": [{"matcher": "", "hooks": [{"url": "__AITERM_HOOK_SOCKET__"}]}]},
                            "statusLine": {"type": "command", "command": "__AITERM_SHIM__", "padding": 0}})
-    settings = json.loads(claude_settings(template, 50123, Path("/tmp/x home"), Path("/r/shim.sh"), {"theme": "dark"}))
-    assert settings["hooks"]["Stop"][0]["hooks"][0]["url"] == "http://127.0.0.1:50123/hook/claude"
+    settings = json.loads(claude_settings(template, "/tmp/private/hooks.sock", Path("/tmp/x home"), Path("/r/shim.sh"), {"theme": "dark"}))
+    assert settings["hooks"]["Stop"][0]["hooks"][0]["url"] == "/tmp/private/hooks.sock"
     assert settings["statusLine"] == {"type": "command", "command": "env HOME='/tmp/x home' /r/shim.sh", "padding": 0}
     assert settings["theme"] == "dark"
 
 
 def test_the_codex_config_is_the_screen_settings_then_the_hook_block():
     real = '[tui]\ntheme = "dark"\n\n[mcp_servers.other]\nurl = "x"\n'
-    config = codex_config('url = "http://127.0.0.1:__AITERM_HOOK_PORT__/mcp"\n', 50123, real)
+    config = codex_config('args = ["__AITERM_HOOK_SOCKET__"]\n', "/tmp/private/hooks.sock", real)
     assert config.startswith('[tui]\ntheme = "dark"\n')
     assert "other" not in config
-    assert config.endswith('url = "http://127.0.0.1:50123/mcp"\n')
+    assert config.endswith('args = ["/tmp/private/hooks.sock"]\n')
+
+
+def test_private_endpoint_placeholders_remain_literal_shell_words():
+    import shlex
+    from tools.compat_capture import driver_template
+    endpoint = "/tmp/a' $(not-a-command)/private/hooks.sock"
+    command = "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2'"
+    template = json.dumps({"command": command})
+    rendered = json.loads(driver_template(template, endpoint))["command"]
+    assert shlex.split(rendered)[1:] == [endpoint, "/hook/claude", "2"]
 
 
 def test_pi_keeps_only_its_default_provider_and_model():

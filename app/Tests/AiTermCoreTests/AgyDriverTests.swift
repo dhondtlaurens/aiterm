@@ -1,15 +1,15 @@
-import AiTermTestSupport
+@testable import AiTermTestSupport
 import Foundation
 import Testing
 @testable import AiTermCore
 
 /// The `aiterm` named hook in Antigravity's `~/.gemini/config/hooks.json`.
-@Suite struct AgyDriverTests {
+@Suite(.blocking) struct AgyDriverTests {
     private let port = 47821
     private let shim = "/Applications/AiTerm.app/Contents/Resources/hooks/agy-statusline-shim.sh"
 
     private func driver(_ home: URL, port: Int? = nil) -> AgyDriver {
-        AgyDriver(home: home, daemonPort: port ?? self.port, shimPath: shim)
+        AgyDriver(home: home, endpoint: HookEndpoint(socketPath: "/tmp/fixture-\(port ?? self.port)/helper/hooks.sock"), shimPath: shim, runtime: .fixture)
     }
     private func url(_ home: URL) -> URL { home.appendingPathComponent(AgyHooks.path) }
     private func settingsURL(_ home: URL) -> URL { home.appendingPathComponent(AgyStatusLine.path) }
@@ -38,9 +38,10 @@ import Testing
         let handler = try #require((aiterm["Stop"] as? [[String: Any]])?.first)
         #expect(handler["type"] as? String == "command")
         let command = try #require(handler["command"] as? String)
-        #expect(command.contains("http://127.0.0.1:47821/hook/agy"))
-        #expect(command.contains(#"X-AiTerm-iTerm-Session: $ITERM_SESSION_ID"#))
-        #expect(command.hasSuffix("; echo '{}'"))
+        #expect(command.contains("/tmp/fixture-47821/helper/hooks.sock") && command.contains("/hook/agy"))
+        #expect(command.contains(HookClientRuntime.fixture.hookCommand.path))
+        #expect(command.hasSuffix("'1' >/dev/null 2>&1; printf '{}'"))
+        #expect(handler["timeout"] as? Int == 5)
     }
 
     /// The person's own named hooks, a plugin's, and keys AiTerm does not know stay as they are.
@@ -100,7 +101,7 @@ import Testing
         #expect(line["type"] as? String == "command" && line["command"] as? String == shim)
         #expect(line["stack_with_default"] as? Bool == true)
         #expect(try FileManager.default.attributesOfItem(atPath: settingsURL(home).path)[.posixPermissions] as? Int == 0o600)
-        #expect(ShimPort.isRecorded(port, home: home))
+        #expect(!FileManager.default.fileExists(atPath: AiTermPaths.supportDirectory(home: home).appendingPathComponent("hook-port").path))
         #expect(!FileManager.default.fileExists(atPath: AiTermPaths.statusLineOriginalURL(home: home, agent: .agy).path))
     }
 

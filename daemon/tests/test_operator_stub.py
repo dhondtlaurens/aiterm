@@ -4,9 +4,8 @@ was given, answers each call from a scenario's replies, and logs every call, ove
 import json
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
+from aitermd.hook_client import LocalHTTP
 
 DAEMON = Path(__file__).resolve().parent.parent
 TOOLS = [
@@ -18,14 +17,14 @@ HEADERS = {"Authorization": "Bearer any-token", "X-AiTerm-Hook": "1", "Content-T
 
 
 def post(port, message, headers=HEADERS):
-    request = urllib.request.Request(f"http://127.0.0.1:{port}/operator", data=json.dumps(message).encode(), headers=headers,
-                                     method="POST")
+    connection = LocalHTTP(Path(port), timeout=10)
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            body = response.read()
-            return response.status, json.loads(body) if body else None
-    except urllib.error.HTTPError as error:
-        return error.code, None
+        connection.request("POST", "/operator", body=json.dumps(message).encode(), headers=headers)
+        response = connection.getresponse()
+        body = response.read()
+        return response.status, json.loads(body) if body else None
+    finally:
+        connection.close()
 
 
 def call(port, request_id, tool, arguments):
@@ -35,19 +34,20 @@ def call(port, request_id, tool, arguments):
     return answer["result"]
 
 
-def test_the_stub_lists_the_tools_it_was_given_and_logs_each_call(tmp_path):
+def test_the_stub_lists_the_tools_it_was_given_and_logs_each_call(tmp_path, sock_dir):
     (tmp_path / "tools.json").write_text(json.dumps(TOOLS), encoding="utf-8")
     replies = {"run_status": {"revision": 3}, "read_task/prompt": {"prompt": None}, "find_user": {"error": "AiTerm isn't answering"}}
     (tmp_path / "replies.json").write_text(json.dumps(replies), encoding="utf-8")
     log = tmp_path / "calls.jsonl"
     stub = subprocess.Popen([sys.executable, "-m", "tools.operator_stub", "--tools", str(tmp_path / "tools.json"),
-                             "--replies", str(tmp_path / "replies.json"), "--log", str(log)],
+                             "--replies", str(tmp_path / "replies.json"), "--log", str(log),
+                             "--socket", str(Path(sock_dir) / "private/stub.sock")],
                             cwd=DAEMON, stdout=subprocess.PIPE, text=True)
     try:
         assert stub.stdout is not None
-        first = stub.stdout.readline().split()
-        assert first[0] == "port" and int(first[1]) > 0
-        port = int(first[1])
+        first = stub.stdout.readline().strip().partition(" ")
+        assert first[0] == "socket"
+        port = first[2]
 
         status, answer = post(port, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
         assert status == 200 and answer["result"]["serverInfo"]["name"] == "aiterm"

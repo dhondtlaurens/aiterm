@@ -182,6 +182,7 @@ public struct UsageSnapshot: Codable, Equatable, Sendable { public var claude, c
 /// so it is what the log and a developer read (`description`); the person reads `userMessage`.
 public struct DaemonError: Error, Equatable, LocalizedError, CustomStringConvertible {
     public let code: Code, message: String
+    public init(code: Code, message: String) { self.code = code; self.message = message }
     public var errorDescription: String? { userMessage }
     public var description: String { message }
 
@@ -190,6 +191,8 @@ public struct DaemonError: Error, Equatable, LocalizedError, CustomStringConvert
     /// helper's problem, as `internal` does.
     public var userMessage: String {
         switch code {
+        case .unauthorized: "AiTerm couldn’t authenticate its helper connection."
+        case .notOwned: "The window contains unowned or other work. Move that work to its own window or close it, then try again."
         case .itermUnavailable: "iTerm2 isn’t connected."
         case .notFound: "The iTerm2 window or tab is already gone."
         case .timeout: "AiTerm’s helper didn’t answer in time; it may still finish."

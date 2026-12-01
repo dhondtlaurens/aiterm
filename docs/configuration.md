@@ -99,6 +99,17 @@ it says **iTerm2 refused AiTerm.** and names the Automation switch to turn on.
 Enter service credentials in their cards. Connection tests run when Settings opens and shortly
 after you finish editing the fields. **Save** stores service tokens in the Keychain.
 
+Jira and GitLab credentials are approved for one origin: scheme, host and effective port. Changing
+any of those clears the token field. Check the URL, then enter a credential for that origin before
+automatic testing or Save can use it. Case changes and an explicit default port (HTTPS 443 or HTTP
+80) keep the same origin.
+
+Existing connections saved without an approved origin require credential entry again. Their URL
+and email stay visible and **Disconnect**, then **Save**, removes the old setup without reconnecting.
+If preferences point at another origin, the card names the saved credential's approved origin and
+leaves its token empty. An untouched setup needing credentials does not block saving other Settings;
+Cancel preserves the saved setup.
+
 | Service | Configuration and permissions |
 | --- | --- |
 | Jira | Site URL, account email and API token. Optionally link Jira projects from a project's context menu; the New Task sheet can use a ticket to fill its name and branch. |
@@ -190,8 +201,20 @@ under their repositories. Installing agent drivers writes integration files in t
 configuration directories with backups. Service credentials and the hotspot password live in the
 Keychain.
 
-The helper listens on `127.0.0.1:47821` for hook telemetry. The
-[data ownership reference](architecture.md#what-aiterm-writes-and-where) lists the files and local
+Agent hooks and the Operator connect to the per-user private socket
+`~/Library/Application Support/AiTerm/helper/hooks.sock`. The helper and clients verify its private
+filesystem namespace before sending prompts or credentials. An unavailable or unsafe socket never
+causes a fallback to a network receiver.
+
+After upgrading from a build with TCP hooks, choose **Repair** for the affected entries in
+**Settings › Agents**, then reload their configuration or restart/resume the agent sessions. AiTerm
+shows a launch notice for outdated owned integrations and keeps foreign settings and backups.
+Already-running sessions can retain their old configuration until reloaded; updating the file alone
+does not protect those cached clients. AiTerm does not restart them or discard their work.
+Close and reopen the Operator chat window once as well, so AiTerm regenerates its MCP and gate
+configuration with generation-specific private client files.
+
+The [data ownership reference](architecture.md#what-aiterm-writes-and-where) lists the files and local
 transports AiTerm uses. Agent requests use the selected provider's services and configuration.
 
 While signals can start work, Backpack Mode cannot stop merely because agent turns ended. Pause the

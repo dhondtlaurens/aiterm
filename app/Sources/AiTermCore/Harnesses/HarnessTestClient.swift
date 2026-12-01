@@ -1,28 +1,22 @@
 import Foundation
 
 public struct HarnessTestTransport: Sendable {
-    public var post: @Sendable (_ url: URL, _ body: Data,
-                                _ headers: [String: String]) async throws -> Data
+    public var post: @Sendable (_ endpoint: HookEndpoint, _ route: String, _ body: Data,
+                                _ runtime: HookClientRuntime?) async throws -> Data
 
-    public init(post: @escaping @Sendable (URL, Data, [String: String]) async throws -> Data) {
+    public init(post: @escaping @Sendable (HookEndpoint, String, Data, HookClientRuntime?) async throws -> Data) {
         self.post = post
     }
 
-    public static let live = HarnessTestTransport { url, body, headers in
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.httpBody = body
-        request.timeoutInterval = 2
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 2
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
+    public static let live = HarnessTestTransport { endpoint, route, body, runtime in
+        guard let runtime else { throw URLError(.cannotConnectToHost) }
+        return try await BackgroundWork.run {
+            guard runtime.isUsable else { throw URLError(.cannotConnectToHost) }
+            let result = try ProcessRunner.run(runtime.hookCommand, [endpoint.socketPath, route, "2"],
+                                               in: FileManager.default.temporaryDirectory, input: body, timeout: 3)
+            guard result.status == 0, !result.timedOut else { throw URLError(.badServerResponse) }
+            return Data(result.stdout.utf8)
         }
-        return data
     }
 }
 
@@ -36,34 +30,29 @@ public struct HarnessTestResult: Equatable, Sendable {
 public struct HarnessTestClient: Sendable {
     private let runner: HarnessCommandRunner
     private let transport: HarnessTestTransport
-    private let daemonPort: Int
+    private let endpoint: HookEndpoint
+    private let runtime: HookClientRuntime?
 
     public init(runner: HarnessCommandRunner = .live,
                 transport: HarnessTestTransport = .live,
-                daemonPort: Int = AiTermPaths.hookPort) {
+                endpoint: HookEndpoint = HookEndpoint(), runtime: HookClientRuntime? = nil) {
         self.runner = runner
         self.transport = transport
-        self.daemonPort = daemonPort
+        self.endpoint = endpoint; self.runtime = runtime
     }
 
     /// Posts a test event to `endpoint`, the daemon's path for a driver's events, as an HTTP
     /// driver's hook would.
     public func testHTTP(endpoint: String) async -> HarnessTestResult {
-        guard let url = URL(string: "http://127.0.0.1:\(daemonPort)" + endpoint) else {
-            return HarnessTestResult(checks: [deliveryCheck(passed: false, explanation: "AiTerm did not receive the test event.")])
-        }
-        let daemon = await daemonCheck(url: url)
+        let daemon = await daemonCheck(route: endpoint)
         guard daemon.passed else { return HarnessTestResult(checks: [daemon, skippedDeliveryCheck()]) }
-        let passed = await roundTrip(url: url, requestKey: "_aiterm_test_id", responseKey: "testId")
+        let passed = await roundTrip(route: endpoint, requestKey: "_aiterm_test_id", responseKey: "testId")
         return HarnessTestResult(checks: [daemon, deliveryCheck(passed: passed,
             explanation: passed ? nil : "AiTerm did not receive the test event.")])
     }
 
     public func testPi(extensionPath: String) async -> HarnessTestResult {
-        guard let url = URL(string: Harness.pi.hookURL(port: daemonPort)) else {
-            return HarnessTestResult(checks: [deliveryCheck(passed: false, explanation: "AiTerm did not receive the test event.")])
-        }
-        let daemon = await daemonCheck(url: url)
+        let daemon = await daemonCheck(route: Harness.pi.hookEndpoint)
         guard daemon.passed else { return HarnessTestResult(checks: [daemon, skippedDeliveryCheck()]) }
         // Both launch processes, which the cooperative pool must not wait on.
         let runner = self.runner
@@ -96,16 +85,16 @@ public struct HarnessTestClient: Sendable {
         return HarnessTestResult(checks: [daemon, deliveryCheck(passed: true, explanation: nil)])
     }
 
-    private func daemonCheck(url: URL) async -> HarnessCheck {
-        let passed = await roundTrip(url: url, requestKey: "_aiterm_daemon_test_id", responseKey: "daemonTestId")
+    private func daemonCheck(route: String) async -> HarnessCheck {
+        let passed = await roundTrip(route: route, requestKey: "_aiterm_daemon_test_id", responseKey: "daemonTestId")
         return HarnessCheck(.daemon, passed: passed, explanation: passed ? nil : "AiTerm’s helper is unavailable.")
     }
 
-    private func roundTrip(url: URL, requestKey: String, responseKey: String) async -> Bool {
+    private func roundTrip(route: String, requestKey: String, responseKey: String) async -> Bool {
         let id = UUID().uuidString
         do {
             let body = try JSONSerialization.data(withJSONObject: [requestKey: id])
-            let data = try await transport.post(url, body, ["Content-Type": "application/json", "X-AiTerm-Hook": "1"])
+            let data = try await transport.post(endpoint, route, body, runtime)
             let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             return object?["ok"] as? Bool == true && object?[responseKey] as? String == id
         } catch { return false }

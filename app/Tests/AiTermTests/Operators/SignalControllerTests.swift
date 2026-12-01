@@ -1,10 +1,96 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import AiTerm
 @testable import AiTermCore
 @testable import AiTermTestSupport
 
 @Suite @MainActor struct SignalControllerTests {
+    @Test(arguments: ["2.1.294", "2.1.295", "2.1.332", "unreadable", nil] as [String?])
+    func shellHookCapabilityIsRequiredBeforeRegisteringOrOpening(version: String?) async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let daemon = RecordingDaemon(); var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        ports.installedVersions = { _ in version.map { [.claude: $0] } ?? [:] }
+        let controller = SignalOperatorController(workspace: h.workspace, live: LiveSessions(workspace: h.workspace),
+            work: WorkInFlight(), ports: ports, daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        controller.tabsKnown = true; controller.sourceRegistrations = { _ in [] }
+        controller.start(); await ports.work.settled(); defer { controller.stop() }
+        let supported = version == "2.1.295" || version == "2.1.332"
+        #expect(daemon.requests("operator.register").count == (supported ? 1 : 0))
+        #expect(daemon.requests("window.createTask").count == (supported ? 1 : 0))
+        if !supported {
+            let issue = try #require(controller.log.issues.current.first { $0.source == .session })
+            #expect(issue.text.contains(version == "2.1.294" ? "2.1.295" : "could not be read"))
+        }
+    }
+
+    @Test func anUnreadableHookVersionCanRecoverOnTheNextLaunchAttempt() async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let folder = try ScratchFolder.make("aiterm-operator-version-")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let executable = folder.appendingPathComponent("claude")
+        try Data("unchanged executable".utf8).write(to: executable)
+        let reported = Mutex<String?>(nil)
+        let lookups = Mutex(0)
+        let reader = AgentVersions(executables: { ["claude": executable.path] }, shell: { _ in
+            lookups.withLock { $0 += 1 }
+            return reported.withLock { $0 }.map { "claude\t\($0) (Claude Code)\n" }
+        })
+        let daemon = RecordingDaemon(); let ports = OperatorPorts.scratch(versionReader: reader)
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let cachedRead = ports.installedVersions
+        let controller = SignalOperatorController(workspace: h.workspace, live: LiveSessions(workspace: h.workspace),
+            work: WorkInFlight(), ports: ports, daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        controller.tabsKnown = true; controller.sourceRegistrations = { _ in [] }
+        controller.start(); await ports.work.settled(); defer { controller.stop() }
+        #expect(daemon.requests("operator.register").isEmpty && daemon.requests("window.createTask").isEmpty)
+        #expect(lookups.withLock { $0 } == 1)
+        reported.withLock { $0 = "2.1.295" }
+        #expect(await BackgroundWork.run { cachedRead([.claude]).isEmpty })
+        #expect(lookups.withLock { $0 } == 1, "The ordinary reader retains the unavailable result.")
+        await controller.reconcile(); await ports.work.settled()
+        #expect(daemon.requests("operator.register").count == 1 && daemon.requests("window.createTask").count == 1)
+        #expect(lookups.withLock { $0 } == 2, "The production launch port bypasses that failed cache with unchanged executable stamps.")
+        #expect(!controller.log.issues.current.contains { $0.source == .session })
+    }
+
+    enum ShellReviewPolicy: CaseIterable { case defaultOff, unreadableOff, savedOff, configuredOutage }
+    @Test(arguments: ShellReviewPolicy.allCases)
+    func onlyASavedOracleOffChoiceAllowsUncheckedShell(policy: ShellReviewPolicy) async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let daemon = RecordingDaemon(); var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        ports.profile = { OperatorServiceFixtures.profile(oracle: policy == .configuredOutage) }
+        if policy == .unreadableOff { ports.preferences.set(Data("unreadable".utf8), forKey: "operator.profile") }
+        if policy == .savedOff {
+            var profile = OperatorServiceFixtures.profile(); profile.instructions = "Check carefully."
+            OperatorProfileStore.save(profile, ports.preferences)
+        }
+        let controller = SignalOperatorController(workspace: h.workspace, live: LiveSessions(workspace: h.workspace),
+            work: WorkInFlight(), ports: ports, daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        controller.tabsKnown = true; controller.sourceRegistrations = { _ in [] }
+        controller.start(); await ports.work.settled(); defer { controller.stop() }
+        let session = try #require(h.workspace.state.operatorSession)
+        #expect(session.launchPolicy == OperatorLaunch.userDecisionPolicy && controller.chat.versionCompatible)
+        func check(_ command: String) async throws -> JSONValue {
+            controller.handle(.operatorRequest(OperatorRequest(requestId: UUID().uuidString, operatorId: session.id.uuidString,
+                tool: "gate_command", arguments: ["command": .string(command), "directory": .string(OperatorLaunch.folder(home: ports.home).path)], generation: session.generation)))
+            await ports.work.settled()
+            let reply = try #require(daemon.requests("operator.reply").last)
+            #expect(reply.params["error"] == nil)
+            return try #require(reply.params["result"] as? JSONValue)
+        }
+        #expect(try await check("cat README.md")["decision"] == "allow")
+        #expect(try await check("git push origin HEAD")["decision"] == "deny")
+        #expect(try await check("./inspect")["decision"] == (policy == .savedOff ? "allow" : "deny"))
+        controller.stop()
+        #expect(await controller.gate.respond(OperatorRequest(requestId: "stopped", operatorId: session.id.uuidString,
+            tool: "gate_command", arguments: ["command": "./inspect", "directory": .string(h.folder.path)], generation: session.generation))["decision"] == "deny")
+    }
     @Test(arguments: [TaskPhase.done, .archived, .watching])
     func aQueuedStageStartsAfterACompanionsTurnEndsWithoutAnotherMatch(phase: TaskPhase) async throws {
         var world = SignalWorld(); let original = world.signal(), id = world.workingTask(signal: original)

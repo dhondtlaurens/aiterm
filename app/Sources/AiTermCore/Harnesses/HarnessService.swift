@@ -21,10 +21,13 @@ public enum HarnessServiceError: Error, Equatable, LocalizedError {
 public actor HarnessService {
     private let runner: HarnessCommandRunner
     private let resources: HarnessResources
-    private let testClient: HarnessTestClient
+    private var testClient: HarnessTestClient
     /// Each agent's driver, when this copy of AiTerm can install it: none from a translocated
     /// bundle, or without the bundled resource it writes.
-    private let drivers: [AgentKind: any HarnessDriver]
+    private var drivers: [AgentKind: any HarnessDriver]
+    private let resolveClientRuntime: @Sendable () -> HookClientRuntime?
+    private let makeDrivers: @Sendable (HookClientRuntime) -> [AgentKind: any HarnessDriver]
+    private let makeTestClient: @Sendable (HookClientRuntime) -> HarnessTestClient
     /// The model lists, shared with the creation sheets in the app; it keeps the last list each
     /// agent's probe read, for a probe whose read fails.
     private let catalogue: ModelCatalogue
@@ -32,22 +35,27 @@ public actor HarnessService {
     /// `catalogue` is the app's, shared with the sheets; without one, the service reads `home`'s
     /// through `runner` on its own.
     public init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                daemonPort: Int, runner: HarnessCommandRunner = .live,
+                endpoint: HookEndpoint? = nil, clientRuntime: HookClientRuntime? = nil,
+                resolveClientRuntime: @escaping @Sendable () -> HookClientRuntime? = { nil }, runner: HarnessCommandRunner = .live,
                 catalogue: ModelCatalogue? = nil,
                 resources: HarnessResources = .bundled(),
                 testTransport: HarnessTestTransport = .live, claudeConfig: ClaudeConfig = ClaudeConfig()) {
         self.runner = runner
         self.catalogue = catalogue ?? ModelCatalogue(home: home, runner: runner, claudeConfig: claudeConfig)
         self.resources = resources
-        self.testClient = HarnessTestClient(runner: runner, transport: testTransport,
-                                            daemonPort: daemonPort)
-        var drivers: [AgentKind: any HarnessDriver] = [:]
-        if resources.installationAllowed {
+        let endpoint = endpoint ?? HookEndpoint(home: home)
+        self.testClient = HarnessTestClient(runner: runner, transport: testTransport, endpoint: endpoint, runtime: clientRuntime)
+        self.resolveClientRuntime = clientRuntime.map { value in { @Sendable in value } } ?? resolveClientRuntime
+        self.makeTestClient = { HarnessTestClient(runner: runner, transport: testTransport, endpoint: endpoint, runtime: $0) }
+        self.makeDrivers = { runtime in
+            guard resources.installationAllowed else { return [:] }
+            var result: [AgentKind: any HarnessDriver] = [:]
             for agent in AgentKind.allCases {
-                drivers[agent] = agent.harness(claudeConfig: claudeConfig).makeDriver(home, daemonPort, resources[agent])
+                result[agent] = agent.harness(claudeConfig: claudeConfig).makeDriver(home, endpoint, runtime, resources[agent])
             }
+            return result
         }
-        self.drivers = drivers
+        self.drivers = [:]
     }
 
     public func probe(_ agent: AgentKind) async -> HarnessSnapshot { await probe(agent, reusingCatalogueOf: nil) }
@@ -65,9 +73,18 @@ public actor HarnessService {
                                                                       explanation: "\(agent.displayName) CLI is unavailable.")])
         }
 
+        if drivers.isEmpty, resources.installationAllowed {
+            let resolve = resolveClientRuntime
+            if let runtime = await BackgroundWork.run({ resolve() }) {
+                drivers = makeDrivers(runtime)
+                testClient = makeTestClient(runtime)
+            }
+        }
         var checks = [HarnessCheck(.cli, passed: true, explanation: nil)]
-        let driver = drivers[agent]?.probe()
-            ?? DriverProbe(state: .resourceUnavailable, explanation: resources.unavailableReason ?? "The bundled driver is unavailable.")
+        let installedDriver = drivers[agent]
+        let driver = await BackgroundWork.run { installedDriver?.probe() }
+            ?? DriverProbe(state: .resourceUnavailable, explanation: resources.unavailableReason
+                ?? "AiTerm’s helper client is unavailable. Install Python 3.11 or newer and reopen a complete copy of AiTerm from Applications.")
         let integration = driver.state
         checks.append(HarnessCheck(.integration, passed: integration == .current, explanation: driver.explanation))
 

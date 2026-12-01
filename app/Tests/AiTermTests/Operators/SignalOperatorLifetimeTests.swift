@@ -5,6 +5,41 @@ import Testing
 @testable import AiTermTestSupport
 
 @MainActor @Suite struct SignalOperatorLifetimeTests {
+    @Test(.blocking) func reopeningTheOperatorClearsItsLegacyClientNotice() async throws {
+        var world = SignalWorld()
+        var session = OperatorSession.open(createdAt: world.now, window: nil, conversation: "saved-chat")
+        session.questions = [.init(id: "global", task: nil, text: "Which project?", openedAt: world.now)]
+        world.state.operatorSession = session
+        let saved = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let home = h.folder.appendingPathComponent("home")
+        let resources = HookClientRuntime.fixture.script.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let provider = HookClientRuntimeProvider(resources: resources, findPython: { HookClientRuntime.fixture.python })
+        var shown: OperationIssue?
+        let defaults = ScratchDefaults.make()
+        let agents = AgentIntegrations(harnessHome: home, bundledResourcesURL: resources, locateAgents: { [.claude] },
+                                       rememberedModels: { [:] }, defaults: defaults, clientRuntime: provider,
+                                       upgradeNotice: { names, needsOperator in shown = AgentIntegrations.upgradeIssue(names, operatorNeedsReload: needsOperator) })
+        let prepared = try await BackgroundWork.run {
+            try OperatorLaunch.prepare(session: saved, profile: OperatorServiceFixtures.profile(), runtime: .fixture, home: home)
+        }
+        try Data("synthetic legacy client".utf8).write(to: prepared.folder.appendingPathComponent("mcp.json"))
+        await agents.refreshUpgradeNotice()
+        #expect(shown?.reason?.contains("Operator: close and reopen") == true)
+        var ports = OperatorPorts.live(home: home, git: GitRunner.hermetic(), jiraSettings: { nil }, agents: agents, preferences: defaults)
+        ports.notifications = RecordingNotifications(); ports.pause = .never; ports.network = .none
+        ports.profile = { OperatorServiceFixtures.profile() }; ports.installedVersions = { _ in [:] }
+        ports.operatorVersion = { "2.1.301" }
+        let daemon = RecordingDaemon()
+        let root = SignalOperatorController(workspace: h.workspace, live: LiveSessions(workspace: h.workspace), work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        defer { root.stop() }
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start()
+        try await root.chat.open(); await ports.work.settled()
+        #expect(!daemon.requests("window.createTask").isEmpty)
+        #expect(shown == nil, "the real reopen path must clear the notice without a test-only refresh")
+    }
+
     @Test func aFreshChatNeverReadsQuestionsFromCompletedWorkInItsFirstStatus() async throws {
         var world = SignalWorld(); let signal = world.signal(), done = world.workingTask(signal: signal)
         _ = world.workingTask(signal: signal)

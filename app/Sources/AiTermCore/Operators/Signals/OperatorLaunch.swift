@@ -12,8 +12,8 @@ import Darwin
 /// leaves it Read, Grep, Glob and a Bash that `gate.json`'s PreToolUse hook sends to the daemon's
 /// `/operator/gate` (reads at once, the rest to the Oracle), `--disallowedTools` refuses what no
 /// answer unlocks, `--strict-mcp-config` leaves it no MCP server but AiTerm's, and `--allowedTools`
-/// lets those tools run without a prompt: `Bash` too, so a hook that fails never becomes a prompt in
-/// its window (a hard denial wins over it). The launch adds no folder (`--add-dir`): Claude asks to
+/// lets those tools run without a prompt after the gate allows. The shell hook blocks on failure,
+/// and a hard denial wins over an allowance. The launch adds no folder (`--add-dir`): Claude asks to
 /// trust each added folder it has no saved trust for, and never saves it for the home folder, so a
 /// project there would stop every launch on that question. Read, Grep and Glob are allowed instead,
 /// so the Operator reads any project's files without a prompt.
@@ -32,7 +32,8 @@ public enum OperatorLaunch {
     /// switches and cleans, also through `git -C` and `git -c`, and the other changes to a request on
     /// the host: closing, editing, reviewing, approving and commenting. Workers publish their own branches.
     /// The gate refuses the same from the parsed words (`ShellGate.hardDenial`); these are Claude's
-    /// additional backstop; the HTTP hook blocks when it cannot reach the gate.
+    /// backstop, including when the person explicitly switches the Oracle off. An unreachable
+    /// gate is blocked by the shell hook's failure policy.
     public static let shellDenials = ["Bash(git push:*)", "Bash(gh pr merge:*)", "Bash(glab mr merge:*)", "Bash(gh pr create:*)", "Bash(glab mr create:*)", "Bash(gh pr ready:*)", "Bash(glab mr update:*)", "Bash(git -C * push:*)", "Bash(git * push:*)"] + [
         "Bash(git commit:*)", "Bash(git * commit:*)", "Bash(git reset --hard:*)", "Bash(git checkout:*)", "Bash(git switch:*)",
         "Bash(git clean:*)", "Bash(git -C * checkout:*)", "Bash(git -C * reset:*)", "Bash(git -C * switch:*)", "Bash(git -C * clean:*)",
@@ -46,16 +47,18 @@ public enum OperatorLaunch {
     /// Every option that takes several values (`--disallowedTools`, `--allowedTools`) is
     /// followed by another option, and `--strict-mcp-config`, which takes none, is last: a first message after it is never read
     /// as one more config or tool.
-    public static func launchWords(model: String, effort: String?, folder: URL, resuming conversation: String? = nil) -> [String] {
+    public static func launchWords(model: String, effort: String?, folder: URL, resuming conversation: String? = nil,
+                                   clientFolder: URL? = nil) -> [String] {
         let claude = AgentKind.claude.harness
+        let clientFolder = clientFolder ?? folder
         let head = conversation.map { claude.resumeWords(conversation: $0, model: model, reasoning: effort) }
             ?? claude.launchWords(model: model, reasoning: effort)
         // Claude otherwise reuses the conversation's first system prompt, ignoring a rewritten brief.
         return head
             + (conversation == nil ? [] : ["--system-prompt-snapshot", "off"])
             + ["--append-system-prompt-file", folder.appendingPathComponent(briefFile).path, "--tools", "Read,Grep,Glob,Bash"]
-            + ["--settings", folder.appendingPathComponent(gateFile).path, "--disallowedTools"] + shellDenials
-            + ["--mcp-config", folder.appendingPathComponent(mcpFile).path, "--allowedTools", "mcp__aiterm__*", "Bash",
+            + ["--settings", clientFolder.appendingPathComponent(gateFile).path, "--disallowedTools"] + shellDenials
+            + ["--mcp-config", clientFolder.appendingPathComponent(mcpFile).path, "--allowedTools", "mcp__aiterm__*", "Bash",
                "Read", "Grep", "Glob", "--strict-mcp-config"]
     }
 
@@ -68,33 +71,49 @@ public enum OperatorLaunch {
         (words.map(AgentCommand.shellWord) + (firstMessage ? ["\"$(command cat \(firstMessageFile))\""] : [])).joined(separator: " ")
     }
 
-    /// `mcp.json`: one HTTP server, `aiterm` — so its tools are `mcp__aiterm__*` — at the daemon's
-    /// `/operator` route, with the Operator's bearer token and the `X-AiTerm-Hook` header every route on
-    /// the hook port requires (without it the daemon answers 404).
-    public static func mcpConfig(hookPort: Int, token: String) throws -> String {
-        struct Server: Encodable { var type = "http"; var url: String; var headers: [String: String] }
+    /// One local stdio server with this launch generation's immutable credential reference.
+    public static func mcpConfig(endpoint: HookEndpoint, runtime: HookClientRuntime, tokenFile: URL) throws -> String {
+        struct Server: Encodable { var type = "stdio"; var command: String; var args: [String] }
         struct Config: Encodable { var mcpServers: [String: Server] }
-        let config = Config(mcpServers: ["aiterm": Server(url: "http://127.0.0.1:\(hookPort)/operator",
-                                                          headers: ["Authorization": "Bearer \(token)", "X-AiTerm-Hook": "1"])])
+        let server = Server(command: runtime.python.path,
+                            args: runtime.arguments(mode: "mcp", endpoint: endpoint, route: "/operator", tokenFile: tokenFile))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return String(decoding: try encoder.encode(config), as: UTF8.self)
+        return String(decoding: try encoder.encode(Config(mcpServers: ["aiterm": server])), as: UTF8.self)
     }
 
-    /// `gate.json`, the settings the Operator's launch is given: a PreToolUse hook on `Bash` that posts each
-    /// command to the daemon's `/operator/gate` with the Operator's bearer token and the `X-AiTerm-Hook` header, and
-    /// Claude's own cap on a command's output (`BASH_MAX_OUTPUT_LENGTH`, characters, with Claude's truncation
-    /// note). The hook's timeout, 240 s, outlasts the 200 s the daemon waits for the gate's answer.
-    public static func gateSettings(hookPort: Int, token: String) throws -> String {
-        struct Hook: Encodable { var type = "http"; var url: String; var headers: [String: String]; var onFailure = "block"; var timeout = 240 }
+    /// Keep the gate's decisions, failure blocking and 240 s timeout across the transport change.
+    public static func gateSettings(endpoint: HookEndpoint, runtime: HookClientRuntime, tokenFile: URL) throws -> String {
+        struct Hook: Encodable { var type = "command"; var command: String; var timeout = 240; var onFailure = "block" }
         struct Matcher: Encodable { var matcher = "Bash"; var hooks: [Hook] }
         struct Settings: Encodable { var idleCompaction = false; var env: [String: String]; var hooks: [String: [Matcher]] }
-        let hook = Hook(url: "http://127.0.0.1:\(hookPort)/operator/gate",
-                        headers: ["Authorization": "Bearer \(token)", "X-AiTerm-Hook": "1"])
+        let words = [runtime.python.path] + runtime.arguments(mode: "gate", endpoint: endpoint, route: "/operator/gate", tokenFile: tokenFile)
+        let hook = Hook(command: words.map(AgentCommand.shellWord).joined(separator: " ") + " || exit 1")
         let settings = Settings(env: ["BASH_MAX_OUTPUT_LENGTH": "16000"], hooks: ["PreToolUse": [Matcher(hooks: [hook])]])
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return String(decoding: try encoder.encode(settings), as: UTF8.self)
+    }
+
+    public static func credentialFile(for session: OperatorSession, in folder: URL) -> URL {
+        clientFolder(for: session, in: folder).appendingPathComponent(tokenFile)
+    }
+
+    public static func clientFolder(for session: OperatorSession, in folder: URL) -> URL {
+        folder.appendingPathComponent("credentials/\(session.id.uuidString)/\(session.generation)")
+    }
+
+    /// A valid pre-upgrade authority can still own a running chat whose cached clients use TCP.
+    /// Report it without starting or restarting that chat; prepare clears the legacy files.
+    public static func needsClientReload(home: URL) -> Bool {
+        let root = folder(home: home), manager = FileManager.default
+        guard let authority = try? authority(in: root), let token = existingToken(in: root),
+              authority.generation > 0, hash(token) == authority.tokenHash else { return false }
+        if [mcpFile, gateFile, launchFile].contains(where: { manager.fileExists(atPath: root.appendingPathComponent($0).path) }) {
+            return true
+        }
+        let clients = root.appendingPathComponent("credentials/\(authority.id.uuidString)/\(authority.generation)")
+        return [tokenFile, mcpFile, gateFile].contains { !manager.fileExists(atPath: clients.appendingPathComponent($0).path) }
     }
 
     /// The Operator's token: 32 random bytes as 64 hex digits, from the system's secure generator.
@@ -175,14 +194,14 @@ public enum OperatorLaunch {
     /// task's long first prompt is read from `.aiterm/first-prompt.md`: a terminal still in canonical
     /// mode keeps only 1024 bytes of a line. The file is readable by you alone, as the token is: it runs in your
     /// shell. A launch short enough to type removes an earlier one's file.
-    static func typed(_ line: String, in folder: URL) throws -> String {
-        let file = folder.appendingPathComponent(launchFile)
+    static func typed(_ line: String, in folder: URL, fileName: String = launchFile) throws -> String {
+        let file = folder.appendingPathComponent(fileName)
         guard line.utf8.count > AgentCommand.inlineLimit else {
             try? FileManager.default.removeItem(at: file)
             return line
         }
         try PrivateFile.write(Data(line.utf8), to: file)
-        return "eval \"$(command cat \(launchFile))\""
+        return "eval \"$(command cat \(AgentCommand.shellWord(fileName)))\""
     }
 
     /// A stable role prompt. Mutable signals and tasks belong in run_status.
@@ -322,18 +341,46 @@ public enum OperatorLaunch {
     /// Writes the Operator's brief, MCP config, gate settings and authority to its private folder,
     /// then returns its launch command. The caller closes and revokes the previous generation first.
     public static func prepare(session: OperatorSession, profile: OperatorProfile,
-                               hookPort: Int = AiTermPaths.hookPort, home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                               runtime: HookClientRuntime, endpoint: HookEndpoint? = nil,
+                               home: URL = FileManager.default.homeDirectoryForCurrentUser,
                                claudeConfig: ClaudeConfig = ClaudeConfig(), resuming conversation: String? = nil) throws -> OperatorLaunch.Prepared {
+        guard runtime.isUsable else { throw HarnessServiceError.resourceUnavailable("AiTerm’s Python client is unavailable.") }
+        let endpoint = endpoint ?? HookEndpoint(home: home)
         let folder = folder(home: home), manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         guard try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { throw CocoaError(.fileWriteNoPermission) }
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         try OperatorLaunch.trustRunFolder(folder, home: home, claudeConfig: claudeConfig)
-        let token = try token(for: session, in: folder) ?? OperatorLaunch.makeToken()
+        // The helper shares this lock when retiring credentials or sweeping old snapshots.
+        // A successor's files cannot be removed between prepare and its register RPC.
+        let lock = Darwin.open(folder.appendingPathComponent("authority.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard lock >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { _ = flock(lock, LOCK_UN); _ = Darwin.close(lock) }
+        guard flock(lock, LOCK_EX) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        let credential = credentialFile(for: session, in: folder)
+        let clientFolder = credential.deletingLastPathComponent()
+        let authority = try authority(in: folder)
+        let alreadyBound = authority?.id == session.id && authority?.generation == session.generation
+        // A failed prepare may leave this snapshot before publishing its authority. Reuse that
+        // token under the lock; never replace the credential of an already-bound generation.
+        let unpublished = alreadyBound ? nil : existingToken(in: clientFolder)
+        let token = try token(for: session, in: folder) ?? unpublished ?? OperatorLaunch.makeToken()
+        try manager.createDirectory(at: credential.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                    attributes: [.posixPermissions: 0o700])
+        if manager.fileExists(atPath: credential.path) {
+            guard try Data(contentsOf: credential) == Data(token.utf8) else { throw CocoaError(.fileWriteNoPermission) }
+        } else {
+            try PrivateFile.write(Data(token.utf8), to: credential)
+        }
         try PrivateFile.write(Data(configuredBrief(instructions: profile.instructions).utf8), to: folder.appendingPathComponent(OperatorLaunch.briefFile))
-        try PrivateFile.write(Data(try OperatorLaunch.mcpConfig(hookPort: hookPort, token: token).utf8), to: folder.appendingPathComponent(OperatorLaunch.mcpFile))
+        try PrivateFile.write(Data(try OperatorLaunch.mcpConfig(endpoint: endpoint, runtime: runtime, tokenFile: credential).utf8), to: clientFolder.appendingPathComponent(OperatorLaunch.mcpFile))
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        try PrivateFile.write(Data(try gateSettings(hookPort: hookPort, token: token).utf8), to: folder.appendingPathComponent(OperatorLaunch.gateFile))
+        try PrivateFile.write(Data(try gateSettings(endpoint: endpoint, runtime: runtime, tokenFile: credential).utf8), to: clientFolder.appendingPathComponent(OperatorLaunch.gateFile))
+        // A stale client must never reload a shared file containing a successor's credential path.
+        for name in [mcpFile, gateFile, launchFile] {
+            let legacy = folder.appendingPathComponent(name)
+            if manager.fileExists(atPath: legacy.path) { try manager.removeItem(at: legacy) }
+        }
         // The hash binds the separately atomic files. A daemon reading halfway through a handover
         // never grants the old token the new generation's authority.
         try PrivateFile.write(Data(token.utf8), to: folder.appendingPathComponent(OperatorLaunch.tokenFile))
@@ -342,9 +389,12 @@ public enum OperatorLaunch {
         if conversation == nil {
             try PrivateFile.write(Data(firstMessage.utf8), to: folder.appendingPathComponent(OperatorLaunch.firstMessageFile))
         }
-        let words = OperatorLaunch.launchWords(model: profile.model, effort: profile.reasoning, folder: folder, resuming: conversation)
+        let words = OperatorLaunch.launchWords(model: profile.model, effort: profile.reasoning, folder: folder,
+                                               resuming: conversation, clientFolder: clientFolder)
+        let launch = String(clientFolder.appendingPathComponent(launchFile).path.dropFirst(folder.path.count + 1))
         return OperatorLaunch.Prepared(folder: folder,
-            command: try OperatorLaunch.typed(OperatorLaunch.command(words: words, firstMessage: conversation == nil), in: folder), token: token)
+            command: try OperatorLaunch.typed(OperatorLaunch.command(words: words, firstMessage: conversation == nil),
+                                               in: folder, fileName: launch), token: token)
     }
     private static func hash(_ token: String) -> String { SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined() }
 }

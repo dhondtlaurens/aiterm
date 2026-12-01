@@ -40,6 +40,20 @@ final class TaskTeardown: CheckoutRemovals {
             for id in Set(oldValue.keys).union(left.keys) where oldValue[id] != left[id] { refresh(id) }
         }
     }
+    private struct WindowMember: Equatable {
+        let session: String
+        let window: String
+        let task: String?
+        let project: String?
+        let terminal: String?
+    }
+    private struct OwnershipView: Equatable {
+        let windows: [String]
+        let members: [WindowMember]
+    }
+    /// A deterministic ownership refusal waits for a relevant topology/owner change or retry.
+    /// Transient only: no workspace format changes, and ordinary execution failures still retry.
+    private var refusedCleanup: [UUID: OwnershipView] = [:]
     /// Each row's state, observed row by row.
     private let rows: PerRow<TaskRemoval?>
     /// The tasks on their way out: their state is in progress. A task forgotten by its teardown stays here until the
@@ -101,6 +115,9 @@ final class TaskTeardown: CheckoutRemovals {
     /// What a teardown left goes with its task: through a removed project, a restored backup or a removal. Runs on
     /// every change to the workspace, so it writes only what changed.
     func pruneStates() {
+        if !refusedCleanup.isEmpty {
+            refusedCleanup = refusedCleanup.filter { workspace.state.task(id: $0.key) != nil }
+        }
         guard !left.isEmpty else { return }
         let state = workspace.state
         let kept = left.filter { state.task(id: $0.key) != nil }
@@ -110,6 +127,7 @@ final class TaskTeardown: CheckoutRemovals {
     /// The row's "Not removed" or "Not archived" note for task `id`, if its last teardown stopped. The note is the
     /// banner's twin: when the banner about the task goes, the task is a task again.
     func clearStoppedNote(of id: UUID) {
+        refusedCleanup[id] = nil
         if case .stopped? = left[id] { left[id] = nil }
     }
 
@@ -400,6 +418,10 @@ final class TaskTeardown: CheckoutRemovals {
     func forgetRemovedCheckouts(_ removed: [TaskItem]) {
         // A task still closing whose checkout came back is not closing any more.
         let gone = Set(removed.map(\.id))
+        for id in Array(refusedCleanup.keys) where !gone.contains(id) && work.operation(onTask: id) == nil {
+            refusedCleanup[id] = nil
+            left[id] = nil
+        }
         for (id, state) in left where state == .closing && !gone.contains(id) && work.operation(onTask: id) == nil {
             left[id] = nil
         }
@@ -409,31 +431,39 @@ final class TaskTeardown: CheckoutRemovals {
         }
     }
 
-    /// The closing of a task whose checkout the scan confirmed gone: git's record of the checkout cleared, which its
-    /// lock keeps (best effort; the row goes either way), its windows closed (the row's own and any its tabs were
-    /// dragged into), then its row forgotten. The window keeps its row until it has closed: a failed close leaves the
-    /// row saying "Closing…", and the next pass tries again, rather than flickering back to "Worktree missing" between
-    /// tries. A row with any of those windows waits, saying nothing new, while iTerm2 is away, and while one of them
-    /// holds other work (`holdsOtherWork`).
+    /// Closes the complete target set before clearing a missing checkout's git record and row.
+    /// Ownership conflicts settle with a reason until the targets change or the person retries;
+    /// temporary execution failures keep the existing Closing state and next-pass retry.
     private func close(_ task: TaskItem) {
         let windows = self.windows(of: task)
         if !windows.isEmpty, daemon() == nil { return }
-        // A window holding other work would end that work too: the row stays as it is, its worktree missing, and each
-        // pass leaves it so until that work has left.
-        if holdsOtherWork(windows, own: task.windowId, of: task.id) { return }
+        let view = ownershipView(windows)
+        if refusedCleanup[task.id] == view { return }
+        if holdsOtherWork(windows, of: task.id) {
+            blockCleanup(task, view: view, reason: Self.sharedWindowReason)
+            return
+        }
         guard let token = work.begin(.closing, onTask: task.id) else { return }
+        refusedCleanup[task.id] = nil
         left[task.id] = nil
         let project = workspace.state.project(id: task.projectId)
         Task {
             defer { work.end(token) }
-            if let project { await workflow.forgetDeletedCheckout(of: task, in: project) }
-            for windowId in windows {
-                guard let daemon = daemon(), (try? await daemon.closeWindowIfOpen(windowId)) != nil else {
+            if !windows.isEmpty {
+                do {
+                    guard let daemon = daemon() else { throw TeardownStop.noDaemon }
+                    try await daemon.closeWindowsIfOpen(windows, owner: .task(task.id.uuidString))
+                } catch let error as DaemonError where error.code == .notOwned {
+                    blockCleanup(task, view: view, reason: error.userMessage)
+                    checkouts.dropDiff(for: task.id)
+                    return
+                } catch {
                     left[task.id] = .closing
                     checkouts.dropDiff(for: task.id)
                     return
                 }
             }
+            if let project { await workflow.forgetDeletedCheckout(of: task, in: project) }
             // A newer window must not be forgotten by an old close. The close's own `window.closed` can arrive before
             // its answer and leave the row windowless: still this close's.
             guard let current = workspace.state.task(id: task.id), current.windowId == task.windowId || current.windowId == nil
@@ -442,6 +472,24 @@ final class TaskTeardown: CheckoutRemovals {
             notices.showToast("\(task.kindName) closed because its worktree was removed.")
         }
     }
+
+    private func ownershipView(_ windows: [String]) -> OwnershipView {
+        OwnershipView(windows: windows.sorted(), members: live.sessions.filter { windows.contains($0.windowId) }
+            .sorted { $0.sessionId < $1.sessionId }.map {
+                WindowMember(session: $0.sessionId, window: $0.windowId, task: $0.taskId,
+                             project: $0.projectId, terminal: $0.terminalId)
+            })
+    }
+
+    private func blockCleanup(_ task: TaskItem, view: OwnershipView, reason: String) {
+        notices.report(OperationIssue(title: "Couldn’t close the \(task.kindName.lowercased()).",
+                                      error: ActionUnavailable(reason), subject: task.id))
+        refusedCleanup[task.id] = view
+        left[task.id] = .stopped(note: "Not closed: window holds other work")
+    }
+
+    private static let sharedWindowReason = "One of its tabs shares an iTerm2 window with other work. "
+        + "Move that tab to its own window or close it, then try again."
 
     // -- the shared prepare and run -----------------------------------------------------
     /// The action the questions are worded for.
@@ -558,29 +606,28 @@ final class TaskTeardown: CheckoutRemovals {
     /// worktree. The row drops its window first, so that window's own `window.closed` finds it windowless already; a
     /// row that takes another of them meanwhile holds a window this closes too. A window that will not close is given
     /// back, and nothing is deleted. A task with no window has nothing to close and needs no helper; one with a window
-    /// and no helper to close it stops the teardown, as does a window holding another row's tab, or any tab not the
-    /// task's in a window other than the row's own.
+    /// and no helper stops teardown, as does any target holding unowned tabs or another row's work.
     private func closeWindow(of task: TaskItem) async throws {
         guard let i = workspace.state.tasks.firstIndex(where: { $0.id == task.id }) else { return }
         let windows = self.windows(of: workspace.state.tasks[i])
         guard !windows.isEmpty else { return }
         guard let daemon = daemon() else { throw TeardownStop.noDaemon }
-        guard !holdsOtherWork(windows, own: workspace.state.tasks[i].windowId, of: task.id) else {
-            throw ActionUnavailable("One of its tabs shares an iTerm2 window with other work. "
-                                    + "Move that tab to its own window or close it, then try again.")
+        guard !holdsOtherWork(windows, of: task.id) else {
+            throw ActionUnavailable(Self.sharedWindowReason)
         }
+        let original = workspace.state.tasks[i].windowId
         // Windowless at once, so the window's own `window.closed` finds it so; a snapshot no longer drops a row, so this
         // need not be on disk before the window closes.
         workspace.mutate { $0.tasks[i].windowId = nil }
-        for wid in windows {
-            do { try await daemon.closeWindowIfOpen(wid) }
-            catch {
-                if let j = workspace.state.tasks.firstIndex(where: { $0.id == task.id }), workspace.state.tasks[j].windowId == nil {
-                    workspace.mutate { $0.tasks[j].windowId = wid }
-                }
-                throw TeardownStop.windowStayedOpen(ActionUnavailable("Its iTerm2 window did not close, so nothing was deleted. "
-                                                                      + OperationIssue.reason(of: error)))
+        do { try await daemon.closeWindowsIfOpen(windows, owner: .task(task.id.uuidString)) }
+        catch {
+            if let j = workspace.state.tasks.firstIndex(where: { $0.id == task.id }),
+               workspace.state.tasks[j].windowId == nil
+                || ((error as? DaemonError)?.code == .notOwned && windows.contains(workspace.state.tasks[j].windowId ?? "")) {
+                workspace.mutate { $0.tasks[j].windowId = original }
             }
+            throw TeardownStop.windowStayedOpen(ActionUnavailable("Its iTerm2 window did not close, so nothing was deleted. "
+                                                                  + OperationIssue.reason(of: error)))
         }
     }
 
@@ -592,12 +639,10 @@ final class TaskTeardown: CheckoutRemovals {
     }
 
     /// Whether closing `windows` would close work that is not task `taskId`'s: a window closes with every tab in it, and a
-    /// tab can be dragged between windows. The row's own window (`own`) may hold the person's plain tabs, as it always
-    /// has, but no other row's; any other window holds only the task's.
-    private func holdsOtherWork(_ windows: [String], own: String?, of taskId: UUID) -> Bool {
+    /// tab can be dragged between windows. Plain tabs block closing the row's own window too.
+    private func holdsOtherWork(_ windows: [String], of taskId: UUID) -> Bool {
         live.sessions.contains { tab in
-            guard windows.contains(tab.windowId), tab.taskUUID != taskId else { return false }
-            return tab.windowId != own || tab.taskId != nil || tab.terminalId != nil
+            windows.contains(tab.windowId) && (tab.taskUUID != taskId || tab.terminalId != nil)
         }
     }
 
@@ -628,8 +673,12 @@ final class TaskTeardown: CheckoutRemovals {
 
 extension DaemonCommands {
     /// Closes a window, treating one that is already gone as closed.
-    func closeWindowIfOpen(_ windowId: String) async throws {
-        do { try await close(windowId: windowId) }
+    func closeWindowIfOpen(_ windowId: String, owner: TerminalOwner) async throws {
+        try await closeWindowsIfOpen([windowId], owner: owner)
+    }
+
+    func closeWindowsIfOpen(_ windowIds: [String], owner: TerminalOwner) async throws {
+        do { try await close(windowIds: windowIds, owner: owner) }
         catch let error as DaemonError where error.isNotFound { }
     }
 }

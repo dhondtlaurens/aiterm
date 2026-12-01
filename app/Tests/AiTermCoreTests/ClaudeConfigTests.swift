@@ -53,10 +53,11 @@ import Testing
         let skills = SkillCatalog.discover(agent: .claude, projectPath: home.appendingPathComponent("project").path,
                                            home: home, claudeConfig: config)
         #expect(Set(skills.map(\.name)) == ["user", "command", "local", "plugin:plugin-skill"])
-        let driver = ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/bin/sh", claudeConfig: config)
+        let shim = HookClientRuntime.fixture.hookCommand.deletingLastPathComponent().appendingPathComponent("claude-statusline-shim.sh").path
+        let driver = ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture, claudeConfig: config)
         try driver.install()
-        #expect(ClaudeSettings.statusLineIsInstalled(home: home, shimPath: "/bin/sh", claudeConfig: config))
-        #expect(!ClaudeSettings.statusLineIsInstalled(home: home, shimPath: "/bin/sh"))
+        #expect(ClaudeSettings.statusLineIsInstalled(home: home, shimPath: shim, claudeConfig: config))
+        #expect(!ClaudeSettings.statusLineIsInstalled(home: home, shimPath: shim))
         #expect(try String(contentsOf: home.appendingPathComponent(".claude/settings.json"), encoding: .utf8) == #"{"availableModels":["wrong"]}"#)
         try write("profile/settings.json", "invalid JSON")
         #expect(throws: (any Error).self) { try driver.install() }
@@ -84,7 +85,7 @@ extension ClaudeConfigTests {
         let original = Data(#"{"userSetting":true}"#.utf8)
         try original.write(to: target)
         try FileManager.default.createSymbolicLink(at: settings, withDestinationURL: target)
-        let driver = ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/bin/sh", claudeConfig: ClaudeConfig(directory.path))
+        let driver = ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/bin/sh", runtime: .fixture, claudeConfig: ClaudeConfig(directory.path))
         try driver.install()
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: settings.path) == target.path)
         #expect(try Data(contentsOf: settings.appendingPathExtension("aiterm-backup")) == original)

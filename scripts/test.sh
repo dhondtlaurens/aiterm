@@ -222,6 +222,11 @@ daemon_suite() {
 if (( RUN_DAEMON )); then daemon_suite; fi
 if (( ! RUN_SWIFT )); then exit 0; fi
 
+# Resolve test clients before any test case runs: PATH may name a cwd-sensitive version shim,
+# and fixture construction must never start discovery processes on the main/cooperative actor.
+AITERM_TEST_PYTHON="$("$PYTHON" -I -c 'import sys; assert sys.version_info >= (3, 11); print(sys.executable)')"
+export AITERM_TEST_PYTHON
+
 # In TMPDIR, as the toolchain guard expects: macOS's `mktemp -t` would use the user's temp directory
 # whatever TMPDIR says.
 TEST_LOGS="$(mktemp -d "${TMPDIR:-/tmp}/aiterm-test.XXXXXX")"

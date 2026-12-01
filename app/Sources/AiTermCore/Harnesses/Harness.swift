@@ -53,16 +53,14 @@ public struct Harness: Sendable {
     /// Where the agent keeps skills and commands, globally and in the project, in the order the
     /// CLI reads them: the first of a name wins.
     let skillRoots: @Sendable (_ home: URL, _ project: URL?) -> [SkillRoot]
-    /// The driver, given the daemon's hook port and the bundled resource it installs
+    /// The driver, given the private endpoint, client runtime and bundled resource it installs
     /// (`HarnessResources`); `nil` without one it needs.
-    let makeDriver: @Sendable (_ home: URL, _ daemonPort: Int, _ resource: String?) -> (any HarnessDriver)?
+    let makeDriver: @Sendable (_ home: URL, _ endpoint: HookEndpoint, _ runtime: HookClientRuntime, _ resource: String?) -> (any HarnessDriver)?
 
     /// The CLI’s model and reasoning flag spellings, shared by interactive and headless runs.
     func modelArguments(model: String, reasoning: String?) -> [String] {
         modelArguments(model, reasoning)
     }
-
-    func hookURL(port: Int) -> String { "http://127.0.0.1:\(port)" + hookEndpoint }
 
     /// The launch command's words before its prompt, unquoted (`AgentCommand` quotes them).
     func launchWords(model: String, reasoning: String?) -> [String] {

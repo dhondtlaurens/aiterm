@@ -80,19 +80,21 @@ At the daemon's private shell-gate transport, inability to obtain a valid app de
 timeouts, no app connection, malformed input or replies, and app errors never become an
 unchecked allow. This deliberately tightens transport-failure behavior for the Operator's
 gate so an outstanding referral stays protected even when the app or helper reconnects.
-It does not change the app's explicit unavailable-Oracle decision for an action that has no
-outstanding user referral. Do not lengthen request deadlines to accommodate user input.
+The integrated shell-review policy denies failed or unclear review. Only an explicitly saved
+Oracle-off choice permits an unchecked non-referred action. Do not lengthen request deadlines
+to accommodate user input.
 
-Configure the Operator's HTTP `PreToolUse` hook with `onFailure: "block"` as well, so an
-unreachable helper, a hook timeout, non-success HTTP response, or invalid output blocks the
-tool call before it runs. The official [Claude Code hooks reference](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails)
-documents this field for HTTP hooks from v2.1.295. Require that support for Operator startup;
+Use the per-user private helper client for the Operator's command `PreToolUse` hook, with
+immutable generation credentials and `onFailure: "block"`, so an unreachable or unverified
+helper, a hook timeout, a non-success response or invalid output blocks the tool call. The official [Claude Code hooks reference](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails)
+documents this field for shell hooks from v2.1.295. Require that support for Operator startup;
 an unsupported CLI cannot launch this gate with weaker semantics. Keep the existing hard
 denials as an additional backstop. Verify emitted gate settings and launch compatibility,
 including the helper-unreachable case, independently of the daemon's refusal policy.
 
 Apply the support check in the app's `OperatorChat` launch/adoption path, using
-`OperatorPorts.installedVersions` backed by `AgentVersions`, read off the main actor. An absent,
+`OperatorPorts.installedVersions` and its launch-only `operatorVersion` port backed by the
+same `AgentVersions` reader, read off the main actor. An absent,
 unparseable, or unsupported version refuses launch/adoption with an actionable session issue.
 Give an explicit Operator retry/fresh launch a focused version-reader path that rechecks a
 previously failed read even when the executable's file stamps have not changed. Ordinary
@@ -200,8 +202,9 @@ other work shipping in that release.
 | Referral lifecycle across all three consumers | Agent-written declines, withdrawals, replacement questions, and changed evidence cannot reset a pending user-only decision to the Oracle. | For each consumer, record a decline or withdraw, then retry with a fresh key: no Oracle consult and no effect. Include native decline, question pruning, and authority renewal; only a fresh native decision or the actual end of the bound obligation changes the outcome. |
 | Operator wake, status, and launch hook | A native decision reaches the Operator through a fixed app-owned wake and honest status; the CLI blocks if the helper cannot be reached. | For every consumer, run native decision → wake delivery → global status read → matching retry → exactly one effect. Include taskless shell questions with recorded chat answers, a busy chat, decline, restart/invalidation, dismissal after an acknowledged wake (including declined decisions), emitted `onFailure` settings, and refusal to start an unsupported CLI. |
 
-Existing Oracle-approved flows, plain shell reads, shell hard denials, and the shell gate's
-general unavailable-Oracle policy remain governed by their existing rules. The protection here
+Existing Oracle-approved flows, plain shell reads and shell hard denials retain their rules.
+The integrated gate denies unavailable/unclear review and only treats a saved Oracle-off choice
+as unchecked execution. The protection here
 applies once the action has been referred to the user.
 
 ## Files
@@ -243,7 +246,7 @@ applies once the action has been referred to the user.
   available decisions alive. Add controller/journey tests for the full wake/status/retry cycle.
 - Modify `app/Sources/AiTermCore/Operators/Signals/OperatorLaunch.swift` gate settings,
   launch-support checks, and brief; extend `SignalOperatorLaunchTests.swift` for fail-closed
-  HTTP-hook settings and required CLI support. Retain protocol shapes and the wake-event set.
+  shell-hook settings and required CLI support. Retain protocol shapes and the wake-event set.
 - Modify `app/Sources/AiTerm/Operators/OperatorChat.swift` and the existing keeper/controller
   wiring for actual CLI-version checks, launch-policy evidence, and mandatory renewal of
   pre-upgrade/unknown-policy generations. Use the existing
@@ -413,7 +416,7 @@ proof is recorded below; this challenge concerned the agreed plan.
   `build/snapshots-round4-shell/` is RGB pixel-identical to the previous inspected ordinary
   capture. Native keyboard checks prove Return/Escape/close dismiss safely. The local design
   Components reference mirrors the implemented states; Proposals is empty.
-- Repository gate: `scripts/test.sh` passed on 2026-12-01 with 1,745 daemon tests (one skipped),
-  135 UI tests, 1,466 app tests, 1,596 Core tests and two hosted Signal snapshot checks. The
+- Repository gate: `scripts/test.sh` passed on 2026-12-01 with 1,841 daemon tests (one skipped),
+  135 UI tests, 1,502 app tests, 1,616 Core tests and two hosted Signal snapshot checks. The
   existing known issues remain one in app and three in Core. No new failures were observed.
   No live AiTerm launch, iTerm integration or Operator CLI compatibility probe was run.

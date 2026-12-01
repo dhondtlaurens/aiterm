@@ -100,8 +100,8 @@ class OperatorRoute:
         try:
             payload: dict[str, Any] = {"requestId": request_id, "operatorId": operator_id, "tool": tool, "arguments": arguments,
                                        "generation": generation}
-            await self.broadcast(protocol.OPERATOR_REQUEST, payload)
             async with asyncio.timeout(delivery.OPERATOR_REQUEST_TIMEOUT if timeout is None else timeout):
+                await self.broadcast(protocol.OPERATOR_REQUEST, payload)
                 result = await answer
                 if not self.session_tokens.owns(operator_id, generation):
                     raise ToolError("This Operator session was revoked.")
@@ -115,9 +115,16 @@ class OperatorRoute:
         """The Operator's Claude Code `PreToolUse` hook on its Bash calls (/operator/gate): the command
         goes to the app as `gate_command` -- no MCP tool, so the Operator cannot call it -- and the
         app's allow or deny comes back as Claude's hook JSON, an allow with a rewrite carrying it as
-        `updatedInput`. Waits GATE_TIMEOUT for the app. A missing app, timeout, malformed body or
-        unreadable answer denies the command. Only an explicit app decision can allow it.
-        A missing or revoked token always denies, including revocation while waiting."""
+        `updatedInput`. An unavailable or unreadable check denies this invocation; recovery needs
+        a fresh check. Unexpected failures must also return a real denial rather than an HTTP error.
+        Cancellation still propagates; the installed hook blocks transport failures and timeouts."""
+        try:
+            return await self._gate(method, headers, body)
+        except Exception:
+            log.exception("the Operator shell check failed")
+            return 200, _gate_denied("The shell check failed. Retry this command after AiTerm recovers.")
+
+    async def _gate(self, method: str, headers: dict[str, str], body: bytes) -> tuple[int, str]:
         token = mcp.bearer(headers.get("authorization", ""))
         owner = self.session_tokens.owner_for(token) if token else None
         def revoked() -> bool:
@@ -128,23 +135,27 @@ class OperatorRoute:
         try:
             hook = json.loads(body or b"{}")
         except (ValueError, RecursionError):
-            return 200, _gate_denied("The hook's body was not JSON.")
+            return 200, _gate_denied("The shell check needs a JSON hook body.")
         if not isinstance(hook, dict) or not isinstance(tool_input := hook.get("tool_input"), dict):
-            return 200, _gate_denied("The hook's body was malformed.")
+            return 200, _gate_denied("The shell check needs its exact command and directory.")
         command, directory, description = tool_input.get("command"), hook.get("cwd", ""), tool_input.get("description", "")
-        if not isinstance(command, str) or not isinstance(directory, str) or not isinstance(description, str):
-            return 200, _gate_denied("The hook's body was malformed.")
+        if (not isinstance(command, str) or not command.strip() or not isinstance(directory, str) or not directory.strip()
+                or not isinstance(description, str)):
+            return 200, _gate_denied("The shell check needs its exact command and directory, with a text description if given.")
         try:
             answer = await self.ask_app(operator_id, "gate_command", {"command": command, "directory": directory,
                                                                  "description": description},
                                         timeout=delivery.GATE_TIMEOUT, generation=generation)
         except ToolError as exc:
-            return 200, _gate_denied("This Operator token was revoked." if revoked() else str(exc))
+            return 200, _gate_denied("This Operator token was revoked." if revoked() else
+                                     f"The shell check could not finish: {exc}. Retry this command after AiTerm recovers.")
         if revoked():
             return 200, _gate_denied("This Operator token was revoked.")
+        if not isinstance(answer, dict):
+            return 200, _gate_denied("The app's shell decision was unreadable. Check this command again.")
         decision, reason, rewrite = answer.get("decision"), answer.get("reason"), answer.get("rewrite")
         if decision not in ("allow", "deny") or not isinstance(reason, str) or not (rewrite is None or isinstance(rewrite, str)):
-            return 200, _gate_denied("The app's answer was unreadable.")
+            return 200, _gate_denied("The app's shell decision was unreadable. Check this command again.")
         output: dict[str, Any] = {"hookEventName": "PreToolUse", "permissionDecision": decision,
                                   "permissionDecisionReason": reason}
         if decision == "allow" and rewrite:

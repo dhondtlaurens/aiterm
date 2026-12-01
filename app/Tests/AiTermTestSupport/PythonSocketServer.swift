@@ -4,6 +4,7 @@
 import Testing
 import Foundation
 import Synchronization
+import AiTermCore
 
 /// A Unix-socket server a test writes in Python, for one that must behave differently from one
 /// connection to the next, send events on its own, or hold a socket open while the test looks away:
@@ -26,17 +27,17 @@ final class PythonSocketServer {
     /// What the reader has heard: the line ``listenSays`` prints, and the end of the output.
     private let heard = Mutex((listening: false, ended: false))
 
-    private init(script: String, arguments: [String]) {
+    private init(authenticates: Bool, script: String, arguments: [String]) {
         // Short and in /tmp: a socket path is limited to about a hundred bytes.
         path = "/tmp/at-\(UUID().uuidString.prefix(8)).sock"
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        process.arguments = ["-c", Self.listenSays + script, path] + arguments
+        process.arguments = ["-c", "_test_auth = \(authenticates ? "True" : "False")\n" + Self.listenSays + script, path] + arguments
         process.standardError = FileHandle.nullDevice
         process.standardOutput = output
     }
 
-    static func start(script: String, arguments: [String] = []) async throws -> PythonSocketServer {
-        let server = PythonSocketServer(script: script, arguments: arguments)
+    static func start(authenticates: Bool = false, script: String, arguments: [String] = []) async throws -> PythonSocketServer {
+        let server = PythonSocketServer(authenticates: authenticates, script: script, arguments: arguments)
         try server.process.run()
         server.readUntilListening()
         // Not `process.isRunning`: a script that listened and then ended at once can be gone before
@@ -55,8 +56,23 @@ final class PythonSocketServer {
     /// Run before the script: its sockets print ``listeningLine`` once they listen, which the
     /// script then need not do itself.
     private static let listenSays = """
-import socket as _socket
+import socket as _socket, json as _json
 class _SaysWhenListening(_socket.socket):
+    def accept(self):
+        connection, address = super().accept()
+        if _test_auth:
+            # The fixture's stop() owns this wait, like the script's later request loop. A
+            # loaded test host can pause its main actor between connect and authentication.
+            line = b''
+            while not line.endswith(b'\\n') and len(line) < 4096:
+                chunk = connection.recv(1)
+                if not chunk: raise RuntimeError('missing authentication')
+                line += chunk
+            request = _json.loads(line)
+            assert request['method'] == 'connection.authenticate'
+            assert request['params'] == {'credential': 'a' * 64}
+            connection.sendall((_json.dumps({'id': request['id'], 'result': {}}) + '\\n').encode())
+        return connection, address
     def listen(self, *args):
         super().listen(*args)
         print('\(listeningLine)', flush=True)
@@ -82,6 +98,7 @@ _socket.socket = _SaysWhenListening
     }
 
     var isRunning: Bool { process.isRunning }
+    var authority: DaemonAuthority { DaemonAuthority(pid: process.processIdentifier, credential: String(repeating: "a", count: 64)) }
 
     /// Ends the script and removes its socket. Safe to call twice.
     func stop() {

@@ -5,6 +5,7 @@ import os
 import pytest
 from aitermd.iterm_bridge import ItermBridge
 from aitermd.models import Frame
+from aitermd.iterm_port import TerminalOwner
 
 pytestmark = pytest.mark.skipif(os.environ.get("AITERMD_LIVE") != "1", reason="needs live iTerm2")
 
@@ -52,7 +53,7 @@ async def test_window_roundtrip(tmp_path):
         snap = await _wait_until(_second_session_ready)
         assert len(snap) == 2 and snap[1].cwd == str(tmp_path) and sid in opened
     finally:
-        await bridge.close_window(wid)
+        await bridge.close_windows([wid], TerminalOwner(task_id="live"))
 
 
 async def _append(lst, sid):

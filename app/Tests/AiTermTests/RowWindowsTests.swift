@@ -150,7 +150,9 @@ import Testing
         #expect(server.requests("window.createTask").count == 1)
         // The line it types, or past the inline limit the launch file that line reads.
         let line = try #require(server.requests("window.createTask").first?.params["agentCommand"] as? String)
-        let launch = line.hasPrefix("eval ") ? try String(contentsOf: OperatorLaunch.folder(home: controller.signalController.ports.home)
+        let session = try #require(controller.state.operatorSession)
+        let launch = line.hasPrefix("eval ") ? try String(contentsOf: OperatorLaunch.clientFolder(for: session,
+            in: OperatorLaunch.folder(home: controller.signalController.ports.home))
             .appendingPathComponent(OperatorLaunch.launchFile), encoding: .utf8) : line
         #expect(launch.contains("--resume") && launch.contains("chat-conversation"), "it resumes its conversation: \(launch)")
         #expect(controller.state.operatorSession?.window == "reopened")

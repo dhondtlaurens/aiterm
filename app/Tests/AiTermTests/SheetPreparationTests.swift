@@ -25,7 +25,7 @@ import Testing
         defer { release.signal(); controller.shutdown(); try? FileManager.default.removeItem(at: folder) }
         try controller.workspace.load()
         controller.agents.availableAgents = [.agy]
-        let harness = controller.agents.harnessSettingsModel(service: HarnessService(home: folder, daemonPort: 0, runner: runner,
+        let harness = controller.agents.harnessSettingsModel(service: HarnessService(home: folder, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
             resources: HarnessResources([:], installationAllowed: false, unavailableReason: nil)))
         var world = SignalWorld()
         let signal = world.signal(agents: [.init(agent: .agy, model: "model", reasoning: "high")])
@@ -60,8 +60,10 @@ import Testing
         let home = root.appendingPathComponent("home"), resources = root.appendingPathComponent("resources")
         let shim = resources.appendingPathComponent("hooks/claude-statusline-shim.sh")
         try FileManager.default.createDirectory(at: shim.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try "#!/bin/sh\n".write(to: shim, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shim.path)
+        for name in ["claude-statusline-shim.sh", "hook-transport.sh"] {
+            try FileManager.default.copyItem(at: HookClientRuntime.fixture.hookCommand.deletingLastPathComponent().appendingPathComponent(name),
+                                             to: shim.deletingLastPathComponent().appendingPathComponent(name))
+        }
         let controller = AppController(store: StateStore(url: root.appendingPathComponent("state.json")), preferences: .scratch(),
                                        harnessHome: home, bundledResourcesURL: resources)
 
@@ -112,9 +114,36 @@ import Testing
                                        gitHubSettings: { nil })
         controller.sheets.presentSettings()
         await eventually { controller.sheet != nil }
-        guard case .settings(let saved, let gitLab, _, _, _)? = controller.sheet else { Issue.record("expected the Settings sheet"); return }
-        #expect(saved == jira && gitLab == nil)
+        guard case .settings(let saved, _, _, _)? = controller.sheet else { Issue.record("expected the Settings sheet"); return }
+        #expect(saved.jira.config == jira && saved.gitLab.config == nil)
         #expect(onMain.withLock { $0 } == [false, false])
+    }
+
+    @Test func settingsPreparesUnusableMetadataOffMainWithoutCallingConfiguredClientLoaders() async {
+        let prepared = IntegrationSettingsState(jira: .init(address: "https://jira-b.invalid", email: "person@example.invalid",
+                                                            hasSavedSetup: true, state: .mismatched(CredentialOrigin(URL(string: "https://jira-a.invalid")!)!)))
+        let calls = Mutex<[Bool]>([])
+        let controller = AppController(preferences: .scratch(),
+            jiraSettings: { Issue.record("Settings must use its prepared-state port"); return nil },
+            gitLabSettings: { Issue.record("Settings must use its prepared-state port"); return nil },
+            integrationSettings: { calls.withLock { $0.append(Thread.isMainThread) }; return prepared })
+        defer { controller.shutdown() }
+        controller.sheets.presentSettings()
+        await controller.sheets.preparingSheet?.value
+        guard case .settings(let loaded, _, _, _)? = controller.sheet else { Issue.record("expected Settings"); return }
+        #expect(loaded == prepared)
+        #expect(calls.withLock { $0 } == [false])
+    }
+
+    @Test func emptyPreparedSettingsIgnoreUnrelatedPreferenceValues() {
+        let defaults = ScratchDefaults.make(), store = MemorySecretStore()
+        defaults.set("https://sentinel.invalid", forKey: "jira.site")
+        defaults.set("sentinel@example.invalid", forKey: "jira.email")
+        defaults.set("https://sentinel.invalid", forKey: "gitlab.host")
+        let model = IntegrationSettingsModel(jira: nil, gitLab: nil, store: store, defaults: defaults, prepared: .empty)
+        #expect(model.jira.fields == JiraFields(nil))
+        #expect(model.gitLab.fields == GitLabFields(nil))
+        #expect(!model.jira.canDisconnect && !model.gitLab.canDisconnect)
     }
 
     /// The sidebar's "Fix in Settings" opens Agents at that agent's card.
@@ -123,7 +152,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         controller.sheets.presentSettings(tab: .integrations, agent: .codex)
         await eventually { controller.sheet != nil }
-        guard case .settings(_, _, _, let tab, let agent)? = controller.sheet else { Issue.record("expected the Settings sheet"); return }
+        guard case .settings(_, _, let tab, let agent)? = controller.sheet else { Issue.record("expected the Settings sheet"); return }
         #expect(tab == .agents && agent == .codex)
         let view = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: .preview(),
                                 itermConnection: { .waitingForIterm }, checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
@@ -156,7 +185,7 @@ import Testing
                                        harnessHome: home, bundledResourcesURL: nil)
 
         await controller.agents.probeStatusLine()
-        #expect(try String(contentsOf: AiTermPaths.hookPortURL(home: home), encoding: .utf8) == "\(AiTermPaths.hookPort)\n")
+        #expect(!FileManager.default.fileExists(atPath: support.appendingPathComponent("hook-port").path))
     }
 
     /// A test that builds a controller and never scripts its prompter must fail when the app asks a
