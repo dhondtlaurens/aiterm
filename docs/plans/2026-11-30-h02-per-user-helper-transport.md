@@ -110,6 +110,9 @@ H02 merged. Integration retains H03's private stdin bootstrap alongside the Unix
 and H05's minimum Claude version, failure denials and outer hook failure blocking. The command
 adapter denies transport/trust/response failures; `onFailure: "block"` covers command launch,
 crash and timeout failures under Claude's [documented command-hook contract](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails). Normal explicit-off decisions, gate rewrites, telemetry, MCP
-delivery and reconnect remain unchanged. The earlier implementation's unchecked transport
-fallback was superseded by H05 during this integration. Synthetic integration regressions
-reproduced that fallback before the correction. The combined `scripts/test.sh` gate passes: 1,840 daemon tests (one opt-in skip), 3,214 Swift tests including Signal snapshots, Ruff and mypy (102 modules). The 238 focused daemon and 50 focused Swift integration checks pass, as do the rebuilt bundle resources, pinned dependencies and signature. All checks use isolated fixtures.
+delivery and reconnect remain unchanged. The combined `scripts/test.sh` gate passes: 1,840 daemon tests (one opt-in skip), 3,214 Swift tests including Signal snapshots, Ruff and mypy (102 modules). The 238 focused daemon and 50 focused Swift integration checks pass, as do the rebuilt bundle resources, pinned dependencies and signature. All checks use isolated fixtures.
+
+Before the required Operator relaunch, a legacy chat continues to send command content and its
+bearer to the retired TCP address; every gated shell call there runs without review. The Operator
+guide and both upgrade release notes state this residual exposure and give concrete close-window /
+choose-row activation steps. Protection is claimed only after the current configuration is active.

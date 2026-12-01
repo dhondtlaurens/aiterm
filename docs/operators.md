@@ -392,9 +392,12 @@ The Operator requires Claude Code 2.1.295 or later so its shell hook can block o
 failure, invalid responses and timeouts. An unreadable version refuses the launch and can be retried.
 After upgrading from a version without this protection, **close the Operator chat's iTerm window,
 then choose its Operator row to reopen it**; a later wake can also reopen it. An already-running
-pre-change chat can retain its old hook until this relaunch or normal renewal. Until then, a
-failure to reach the daemon can still bypass that old hook. Updating the settings file alone is
-not proof that an old chat loaded the protection.
+pre-change chat can retain its old TCP hook until this relaunch or normal renewal. The updated
+helper no longer serves that TCP endpoint, so every gated shell call in that old chat runs without
+review until it is relaunched. It also keeps sending command content and its bearer to the retired
+address, where a different local receiver could collect them. Close that window before relying on
+shell review or private helper delivery, then reopen through the Operator row. Updating the
+settings file alone is not proof that an old chat loaded the protection.
 
 The MCP client and shell gate use the per-user private helper socket. Their credential reference
 is immutable for each chat generation. MCP/gate settings and the deferred launch script live beside

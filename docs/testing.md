@@ -208,7 +208,9 @@ second-account operating-system test.
 
 `SignalOperatorLaunchTests` passes the actual generated MCP/gate configurations to the stdlib-only
 `operator_client_probe.py`. That probe checks positive delivery, restart, credential rotation,
-unchecked transport/malformed-answer policy and zero decoy bytes. Authority cleanup tests hold the
+transport/malformed-answer denials and zero decoy bytes. The separate
+`aMissingGateScriptRetainsFailureBlocking` test in `SignalOperatorLaunchTests` verifies the generated
+failure-blocking setting and failed-launch exit status. Authority cleanup tests hold the
 prepare lock and retry retirement across a successor so new credentials cannot be swept or deleted.
 
 The status-line suites run the bundled zsh clients against private scratch-home receivers. Pi's

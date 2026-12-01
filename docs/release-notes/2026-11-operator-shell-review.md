@@ -9,8 +9,11 @@ changes that require upgrade actions. The shipping step chooses the concrete ver
 2. Close the Operator chat's iTerm window.
 3. Choose its Operator row to reopen it. A later wake can also reopen the chat.
 
-A chat left running from an earlier version can retain its old shell hook until it is relaunched
-or normally renewed. Until then, a failure to reach the daemon can still bypass that old hook.
+A chat left running from an earlier version can retain its old TCP shell hook until it is relaunched
+or normally renewed. The updated helper no longer serves that endpoint: every gated shell call in
+that old chat runs without review. The old hook also keeps sending command content and its bearer
+to the retired address, where a different local receiver could collect them. Close the window
+before relying on shell review or private helper delivery, then reopen through the Operator row.
 The new hook blocks connection failures, invalid responses and timeouts. Updating a settings file
 beside an old process does not establish that it loaded the new hook.
 
