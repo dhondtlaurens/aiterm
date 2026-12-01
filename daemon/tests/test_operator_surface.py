@@ -140,13 +140,13 @@ async def test_an_allow_without_a_rewrite_leaves_the_input_alone(app):
     assert await gating == (200, hook_output("allow", "fine"))
 
 
-def assert_unchecked(reply):
+def assert_gate_denied(reply):
     output = reply["hookSpecificOutput"]
-    assert output["hookEventName"] == "PreToolUse" and output["permissionDecision"] == "allow"
-    assert "unchecked" in output["permissionDecisionReason"] and "updatedInput" not in output
+    assert output["hookEventName"] == "PreToolUse" and output["permissionDecision"] == "deny"
+    assert output["permissionDecisionReason"] and "updatedInput" not in output
 
 
-async def test_the_gate_fails_open_when_aiterm_is_closed(make_service):
+async def test_the_gate_denies_when_aiterm_is_closed(make_service):
     svc = make_service()
     await svc.start()
     r, w = await app_connection(svc.rpc.path)
@@ -155,17 +155,38 @@ async def test_the_gate_fails_open_when_aiterm_is_closed(make_service):
     await wait_until(lambda: svc.rpc.client_count == 0)
     status, reply = await operator_post(svc.hooks.port, pre_tool_use(), token=TOKEN, path=GATE)
     assert status == 200
-    assert_unchecked(reply)
+    assert_gate_denied(reply)
+    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    try:
+        await register(r, w, request_id=2)
+        checking = asyncio.create_task(operator_post(svc.hooks.port, pre_tool_use(), token=TOKEN, path=GATE))
+        await answer_gate(r, w, {"decision": "allow", "reason": "A fresh check."}, request_id=3)
+        assert await checking == (200, hook_output("allow", "A fresh check."))
+    finally:
+        w.close()
+        await w.wait_closed()
 
 
-async def test_the_gate_fails_open_on_timeout(app, monkeypatch):
+async def test_an_unexpected_gate_exception_is_a_real_http_denial(app, monkeypatch):
+    svc, r, w = app
+    await register(r, w)
+    async def broken_broadcast(_event, _payload):
+        raise ValueError("synthetic forwarding failure")
+    monkeypatch.setattr(svc.operators, "broadcast", broken_broadcast)
+    status, reply = await operator_post(svc.hooks.port, pre_tool_use(), token=TOKEN, path=GATE)
+    assert status == 200
+    assert_gate_denied(reply)
+    assert not svc.operators._pending
+
+
+async def test_the_gate_denies_on_timeout(app, monkeypatch):
     from aitermd import delivery
     monkeypatch.setattr(delivery, "GATE_TIMEOUT", 0.01)
     svc, r, w = app
     await register(r, w)
     status, reply = await operator_post(svc.hooks.port, pre_tool_use(), token=TOKEN, path=GATE)
     assert status == 200
-    assert_unchecked(reply)
+    assert_gate_denied(reply)
 
 
 async def test_the_gate_denies_a_missing_or_revoked_token(app):
@@ -178,26 +199,31 @@ async def test_the_gate_denies_a_missing_or_revoked_token(app):
 
 
 @pytest.mark.parametrize("body", [[], {"tool_input": "ls"}, {"tool_input": {}}, {"tool_input": {"command": 3}},
-                                  {"tool_input": {"command": "ls"}, "cwd": 4}])
-async def test_the_gate_fails_open_on_a_malformed_body(app, body):
+                                  {"tool_input": {"command": "ls"}, "cwd": 4},
+                                  pre_tool_use(command=""), pre_tool_use(cwd=""), pre_tool_use(description=[])])
+async def test_the_gate_denies_on_a_malformed_body(app, body, monkeypatch):
+    from aitermd import delivery
+    monkeypatch.setattr(delivery, "GATE_TIMEOUT", 0.01)
     svc, r, w = app
     await register(r, w)
     status, reply = await operator_post(svc.hooks.port, body, token=TOKEN, path=GATE)
     assert status == 200
-    assert_unchecked(reply)
+    assert_gate_denied(reply)
 
 
-async def test_the_gate_fails_open_on_an_answer_it_cannot_read(app):
+@pytest.mark.parametrize("answer", [{"decision": "maybe"}, {}, [], {"decision": "allow", "reason": 3},
+                                     {"decision": "allow", "reason": "r", "rewrite": []}])
+async def test_the_gate_denies_on_an_answer_it_cannot_read(app, answer):
     svc, r, w = app
     await register(r, w)
     gating = asyncio.create_task(operator_post(svc.hooks.port, pre_tool_use(), token=TOKEN, path=GATE))
-    await answer_gate(r, w, {"decision": "maybe"})
+    await answer_gate(r, w, answer)
     status, reply = await gating
     assert status == 200
-    assert_unchecked(reply)
+    assert_gate_denied(reply)
 
 
-async def test_the_gate_fails_open_when_the_app_answers_with_an_error(app):
+async def test_the_gate_denies_when_the_app_answers_with_an_error(app):
     svc, r, w = app
     await register(r, w)
     gating = asyncio.create_task(operator_post(svc.hooks.port, pre_tool_use(), token=TOKEN, path=GATE))
@@ -205,7 +231,7 @@ async def test_the_gate_fails_open_when_the_app_answers_with_an_error(app):
     await send(w, 2, "operator.reply", {"requestId": request["requestId"], "result": None, "error": "no such Operator session"})
     status, reply = await gating
     assert status == 200
-    assert_unchecked(reply)
+    assert_gate_denied(reply)
 
 
 async def test_the_operator_cannot_call_the_gate_as_a_tool(app):

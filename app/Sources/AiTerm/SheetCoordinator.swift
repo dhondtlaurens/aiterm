@@ -34,6 +34,7 @@ final class SheetCoordinator {
     private let jiraSettings: @Sendable () -> JiraConfig?
     private let gitLabSettings: @Sendable () -> GitLabConfig?
     private let gitHubSettings: @Sendable () -> GitHubConfig?
+    private let integrationSettings: @Sendable () -> IntegrationSettingsState
     /// What the creation sheets' Create runs.
     private let launcher: TaskLauncher
 
@@ -41,6 +42,7 @@ final class SheetCoordinator {
          jiraSettings: @escaping @Sendable () -> JiraConfig?,
          gitLabSettings: @escaping @Sendable () -> GitLabConfig?,
          gitHubSettings: @escaping @Sendable () -> GitHubConfig?,
+         integrationSettings: @escaping @Sendable () -> IntegrationSettingsState,
          launcher: TaskLauncher, defaults: UserDefaults) {
         self.projects = projects
         self.defaults = defaults
@@ -52,6 +54,7 @@ final class SheetCoordinator {
         self.jiraSettings = jiraSettings
         self.gitLabSettings = gitLabSettings
         self.gitHubSettings = gitHubSettings
+        self.integrationSettings = integrationSettings
         self.launcher = launcher
     }
 
@@ -159,11 +162,11 @@ final class SheetCoordinator {
     func presentSettings(tab: SettingsTab? = nil, agent: AgentKind? = nil) {
         guard canPresentSettings else { return }
         preparingSheet?.cancel()
-        let jira = jiraSettings, gitLab = gitLabSettings, gitHub = gitHubSettings
+        let integrations = integrationSettings, gitHub = gitHubSettings
         preparingSheet = Task {
-            let saved = await BackgroundWork.run { (jira: jira(), gitLab: gitLab(), gitHub: gitHub()) }
+            let saved = await BackgroundWork.run { (integrations: integrations(), gitHub: gitHub()) }
             guard !Task.isCancelled, canPresentSettings else { return }
-            sheet = .settings(jira: saved.jira, gitLab: saved.gitLab, gitHub: saved.gitHub, tab: agent == nil ? tab : .agents, agent: agent)
+            sheet = .settings(integrations: saved.integrations, gitHub: saved.gitHub, tab: agent == nil ? tab : .agents, agent: agent)
         }
     }
 

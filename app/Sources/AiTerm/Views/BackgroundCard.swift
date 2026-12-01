@@ -275,7 +275,7 @@ extension View {
     }
 
     /// A row's trailing mark as the hover target that opens its card: the whole `Size.slot` square, or with no `slot`
-    /// the view as it is laid out, as a task row's helpers, the gap and its slot are one target.
+    /// the view as it is laid out.
     func opensBackgroundCard(slot: CGFloat?) -> some View { modifier(OpensBackgroundCard(slot: slot)) }
 
     /// A task row's signal card: the hover its avatar's disc opens, on the same delays as the background card's, and

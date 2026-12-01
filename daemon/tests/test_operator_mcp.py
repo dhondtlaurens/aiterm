@@ -35,6 +35,95 @@ def route_for(app=None):
     return route
 
 
+GATE_BODY = json.dumps({"tool_input": {"command": "./inspect"}, "cwd": "/work/repo"}).encode()
+
+
+def gate_decision(response):
+    status, body = response
+    output = json.loads(body)["hookSpecificOutput"]
+    assert status == 200 and output["hookEventName"] == "PreToolUse"
+    assert output["permissionDecisionReason"] and "updatedInput" not in output
+    return output["permissionDecision"]
+
+
+@pytest.mark.parametrize("body", [b"not JSON", b"[]", b"{}", b'{"tool_input":{"command":""},"cwd":"/work"}',
+                                  b'{"tool_input":{"command":"./inspect"},"cwd":""}'])
+async def test_invalid_gate_input_denies_without_asking_the_app(body):
+    app = App()
+    route = route_for(app)
+    assert gate_decision(await route.gate("POST", AUTH, body)) == "deny"
+    assert app.events == []
+
+
+async def test_an_unexpected_forwarding_exception_is_a_gate_denial():
+    async def broken_broadcast(_event, _payload):
+        raise ValueError("synthetic encoding failure")
+    route = OperatorRoute(broken_broadcast, lambda: 1)
+    route.session_tokens.register(ID, 1, TOKEN)
+    assert gate_decision(await route.gate("POST", AUTH, GATE_BODY)) == "deny"
+    assert not route._pending
+
+
+async def test_the_gate_deadline_includes_forwarding_the_request(monkeypatch):
+    monkeypatch.setattr(delivery, "GATE_TIMEOUT", 0.02)
+    async def stalled_broadcast(_event, _payload):
+        await asyncio.Event().wait()
+    route = OperatorRoute(stalled_broadcast, lambda: 1)
+    route.session_tokens.register(ID, 1, TOKEN)
+    assert gate_decision(await asyncio.wait_for(route.gate("POST", AUTH, GATE_BODY), 1)) == "deny"
+    assert not route._pending
+
+
+async def test_a_late_gate_approval_cannot_satisfy_a_fresh_pending_request(monkeypatch):
+    monkeypatch.setattr(delivery, "GATE_TIMEOUT", 0.03)
+    app = App()
+    route = route_for(app)
+    assert gate_decision(await route.gate("POST", AUTH, GATE_BODY)) == "deny"
+    old_id = app.events[-1][1]["requestId"]
+    assert not route._pending
+
+    monkeypatch.setattr(delivery, "GATE_TIMEOUT", 2)
+    app.arrived.clear()
+    checking = asyncio.create_task(route.gate("POST", AUTH, GATE_BODY))
+    await asyncio.wait_for(app.arrived.wait(), 2)
+    new_id = app.events[-1][1]["requestId"]
+    assert old_id != new_id
+    await route.reply({"requestId": old_id, "result": {"decision": "allow", "reason": "late"}})
+    assert not checking.done() and new_id in route._pending
+    await route.reply({"requestId": new_id, "result": {"decision": "allow", "reason": "fresh"}})
+    assert gate_decision(await checking) == "allow"
+    assert not route._pending
+
+
+@pytest.mark.parametrize("reply_kind", ["allow", "error", "timeout"])
+async def test_revocation_and_token_replacement_deny_an_inflight_gate(reply_kind, monkeypatch):
+    monkeypatch.setattr(delivery, "GATE_TIMEOUT", 0.03 if reply_kind == "timeout" else 2)
+    app = App()
+    route = route_for(app)
+    checking = asyncio.create_task(route.gate("POST", AUTH, GATE_BODY))
+    await asyncio.wait_for(app.arrived.wait(), 2)
+    request_id = app.events[-1][1]["requestId"]
+    route.session_tokens.revoke(ID, generation=1)
+    route.session_tokens.register(ID, 2, TOKEN)
+    if reply_kind == "allow":
+        await route.reply({"requestId": request_id, "result": {"decision": "allow", "reason": "old"}})
+    elif reply_kind == "error":
+        await route.reply({"requestId": request_id, "error": "unavailable"})
+    assert gate_decision(await checking) == "deny"
+    assert not route._pending
+
+
+async def test_cancelling_a_gate_cleans_up_without_synthesizing_permission():
+    app = App()
+    route = route_for(app)
+    checking = asyncio.create_task(route.gate("POST", AUTH, GATE_BODY))
+    await asyncio.wait_for(app.arrived.wait(), 2)
+    checking.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await checking
+    assert not route._pending
+
+
 def message(method, request_id=1, params=None):
     body = {"jsonrpc": "2.0", "method": method}
     if request_id is not None:

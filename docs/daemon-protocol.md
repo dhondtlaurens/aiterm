@@ -92,8 +92,14 @@ The single Operator's `operator.request` carries the session's `operatorId` and 
 `generation`; the app checks both before acting. The token serves thirteen Signal tools. Task
 actions also carry stage/ownership; the shell gate is a separate private route. A missing/revoked
 token always denies `/operator/gate`, including revocation while waiting for the app. The app also
-returns a real gate denial for stale session/claim data. An unavailable Oracle follows the explicit
-unchecked shell policy; it never counts as agreement to a worker answer or automatic merge.
+returns a real gate denial for stale session/claim data. Failed, timed-out or unclear shell review,
+an absent app, malformed input or an invalid reply defers the command with a real denial. Late
+replies are dropped; recovery requires a fresh check under current authority. Only the person's
+saved explicit Oracle-off choice enables unchecked shell execution, after hard denials and
+pending user questions. Unavailability never counts as agreement to a worker answer or automatic
+merge. New Operator launches require Claude Code 2.1.295 or later and install an HTTP hook with
+failure blocking. Pre-change chats must be relaunched to acquire it: close the Operator's iTerm
+window and choose its row to reopen it. Until then, an old hook can still bypass a daemon outage.
 
 An event the app does not know is a newer daemon's, and is ignored. One it knows but cannot read
 is logged and drops the connection, so the app reconnects to a fresh snapshot rather than keep a

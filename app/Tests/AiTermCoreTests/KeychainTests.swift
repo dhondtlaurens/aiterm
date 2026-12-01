@@ -2,10 +2,42 @@ import Testing
 import Foundation
 import Synchronization
 @testable import AiTermCore
+@testable import AiTermTestSupport
 
 /// Every secret lives in one Keychain item, read once per process, so macOS asks for access once
 /// rather than once per token. The items are a stand-in: a test never touches the real Keychain.
 @Suite struct KeychainTests {
+    @Test func unavailableReadsAreNotMissingSnapshots() {
+        let items = FakeKeychainItems([Keychain.account: #"{"jira.token":"synthetic-legacy"}"#], refusesReads: true)
+        let defaults = ScratchDefaults.make(), keychain = Keychain(items: items)
+        #expect(keychain.read("jira.token") == .unavailable)
+        #expect(ReadOnlyKeychain(items: items).read("jira.token") == .unavailable)
+        #expect(JiraSettings.snapshot(store: keychain, defaults: defaults) == nil)
+        items.refusesReads.withLock { $0 = false }
+        #expect(keychain.read("jira.token") == .value("synthetic-legacy"))
+        #expect(keychain.read("gitlab.token") == .missing)
+    }
+
+    @Test func readOnlyWorkersEnforceProtectedOriginApproval() {
+        let items = FakeKeychainItems(), defaults = ScratchDefaults.make()
+        let config = GitLabConfig(hostURL: URL(string: "https://gitlab-a.invalid")!, token: "synthetic-gitlab-a")
+        #expect(GitLabSettings.save(config, store: Keychain(items: items), defaults: defaults))
+        let reader = ReadOnlyKeychain(items: items)
+        #expect(GitLabSettings.load(store: reader, defaults: defaults) == config)
+        defaults.set("https://gitlab-b.invalid", forKey: "gitlab.host")
+        #expect(GitLabSettings.load(store: reader, defaults: defaults) == nil)
+        defaults.set(config.hostURL.absoluteString, forKey: "gitlab.host")
+        #expect(GitLabSettings.load(store: reader, defaults: defaults) == config)
+        #expect(!reader.set("gitlab.token", nil))
+    }
+
+    @Test func corruptKeychainDataCannotBecomeAnEmptyRollbackSnapshot() {
+        let items = FakeKeychainItems([Keychain.account: "not JSON"])
+        #expect(Keychain(items: items).read("jira.token") == .unavailable)
+        #expect(ReadOnlyKeychain(items: items).read("jira.token") == .unavailable)
+        #expect(!Keychain(items: items).set("jira.token", "replacement"))
+    }
+
     @Test func aWorkerGuardReadsSecretsWithoutWrites() {
         let items = FakeKeychainItems([Keychain.account: #"{"gitlab.token":"g"}"#])
         let store = ReadOnlyKeychain(items: items)

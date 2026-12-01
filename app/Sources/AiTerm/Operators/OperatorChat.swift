@@ -118,6 +118,16 @@ import AiTermCore
 
     private func open(_ session: OperatorSession) async throws -> String {
         guard context.running(), let daemon = daemon() else { throw ActionUnavailable("The helper is unavailable.") }
+        let versions = ports.installedVersions
+        let readVersion: @Sendable () -> String? = ports.operatorVersion ?? { versions([.claude])[.claude] }
+        guard let text = await BackgroundWork.run(readVersion), let version = ReleaseVersion(text) else {
+            throw ActionUnavailable("The Claude Code version could not be read. Retry opening the Operator.")
+        }
+        guard version >= ReleaseVersion(major: 2, minor: 1, patch: 295) else {
+            throw ActionUnavailable("Update Claude Code to 2.1.295 or later to open the Operator with shell review protection.")
+        }
+        guard context.running(), !Task.isCancelled, workspace.state.operatorSession?.id == session.id,
+              workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }
         let home = ports.home, config = ports.claudeConfig, profile = OperatorProfileStore.saved(ports.preferences) ?? context.profile()
         let prepared = try await BackgroundWork.run {
             try OperatorLaunch.prepare(session: session, profile: profile, home: home, claudeConfig: config, resuming: session.conversation)

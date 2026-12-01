@@ -376,9 +376,25 @@ routes worker answers to you and prevents automatic merges. For the Operator's s
 reads run at once; pushes, merges, changes to a request on the host, commits, hard resets, checkouts
 and cleans are refused; every other command goes to the Oracle. Its yes runs the command, a critique
 sends it to a worker, and a call for you becomes a question in the Operator's chat whose answer
-allows it once. When the Oracle is off or cannot answer, the command runs unchecked and the result
-says why.
-A missing or revoked Operator token always refuses the gated call.
+allows it once for that exact command and directory. A failed, timed-out or unclear review defers
+the command: it does not run. Retry the check after the reviewer recovers; a late answer cannot
+authorize another pending command. A question awaiting your answer still blocks after recovery.
+
+Saving **Settings › Operator** while the Oracle toggle shows **Off** chooses unchecked execution for commands
+outside the plain-read list, with an explicit reason. This includes saving a model or standing
+instruction change while leaving that toggle Off, or confirming the unchanged Off setting. Saving
+another Settings tab does not confirm an unchanged default-off choice. A never-saved default with no reviewer installed,
+or unreadable saved settings, does not make that choice: configure a reviewer or explicitly save
+the off setting. Hard denials and unanswered user questions still block with the Oracle off.
+A missing or revoked Operator token always refuses the gated call, including revocation during review.
+
+The Operator requires Claude Code 2.1.295 or later so its HTTP shell hook can block on connection
+failure, invalid responses and timeouts. An unreadable version refuses the launch and can be retried.
+After upgrading from a version without this protection, **close the Operator chat's iTerm window,
+then choose its Operator row to reopen it**; a later wake can also reopen it. An already-running
+pre-change chat can retain its old hook until this relaunch or normal renewal. Until then, a
+failure to reach the daemon can still bypass that old hook. Updating the settings file alone is
+not proof that an old chat loaded the protection.
 
 ## Publishing, done and merging
 

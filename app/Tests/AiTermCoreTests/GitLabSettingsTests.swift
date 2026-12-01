@@ -4,14 +4,35 @@ import Foundation
 @testable import AiTermTestSupport
 
 @Suite struct GitLabSettingsTests {
+    @Test(arguments: ["https://gitlab-b.invalid", "http://gitlab-a.invalid", "https://gitlab-a.invalid:8443"])
+    func preferencesCannotRetargetASavedSecret(destination: String) async throws {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        let original = GitLabConfig(hostURL: URL(string: "https://gitlab-a.invalid")!, token: "synthetic-gitlab-a")
+        let stub = StubSession { _ in (200, Data(#"{"username":"synthetic-person"}"#.utf8)) }
+        #expect(GitLabSettings.save(original, store: store, defaults: defaults))
+        let first = try #require(GitLabSettings.load(store: store, defaults: defaults))
+        _ = try await GitLabClient.testConnection(config: first, session: stub.session)
+        defaults.set(destination, forKey: "gitlab.host")
+        let changed = GitLabSettings.load(store: store, defaults: defaults)
+        #expect(changed == nil)
+        if let changed { _ = try await GitLabClient.testConnection(config: changed, session: stub.session) }
+        defaults.set(original.hostURL.absoluteString, forKey: "gitlab.host")
+        let restored = try #require(GitLabSettings.load(store: store, defaults: defaults))
+        _ = try await GitLabClient.testConnection(config: restored, session: stub.session)
+        #expect(stub.requests.count == 2)
+        #expect(stub.requests.allSatisfy { $0.url?.host == "gitlab-a.invalid" && $0.url?.scheme == "https" && $0.url?.port == nil })
+        #expect(stub.requests.first?.value(forHTTPHeaderField: "PRIVATE-TOKEN") == "synthetic-gitlab-a")
+        #expect(stub.requests.last?.value(forHTTPHeaderField: "PRIVATE-TOKEN") == "synthetic-gitlab-a")
+    }
+
     @Test func credentialsAreTrimmedWhenSavedAndLoaded() {
         let store = MemorySecretStore(), defaults = ScratchDefaults.make()
         let config = GitLabConfig(hostURL: URL(string: "https://stub.invalid")!, token: "  secret\n")
         #expect(GitLabSettings.save(config, store: store, defaults: defaults))
-        #expect(store.get("gitlab.token") == "secret")
+        #expect(IntegrationCredential.decode(store.get("gitlab.token") ?? "")?.token == "secret")
         #expect(GitLabSettings.load(store: store, defaults: defaults)?.token == "secret")
         store.set("gitlab.token", "  legacy\n")
-        #expect(GitLabSettings.load(store: store, defaults: defaults)?.token == "legacy")
+        #expect(GitLabSettings.load(store: store, defaults: defaults) == nil)
         store.set("gitlab.token", " \n")
         #expect(GitLabSettings.load(store: store, defaults: defaults) == nil)
     }
@@ -24,7 +45,7 @@ import Foundation
         #expect(GitLabSettings.load(store: store, defaults: defaults) == cfg)
         #expect(defaults.string(forKey: "gitlab.host") == "https://git.example.net")
         #expect(defaults.string(forKey: "gitlab.token") == nil)
-        #expect(store.get("gitlab.token") == "secret")
+        #expect(IntegrationCredential.decode(store.get("gitlab.token") ?? "")?.token == "secret")
         GitLabSettings.save(nil, store: store, defaults: defaults)
         #expect(GitLabSettings.load(store: store, defaults: defaults) == nil)
         #expect(store.get("gitlab.token") == nil)

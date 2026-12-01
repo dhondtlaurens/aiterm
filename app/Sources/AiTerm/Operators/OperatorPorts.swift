@@ -30,6 +30,9 @@ struct OperatorPorts {
     var installedAgents: @MainActor () -> Set<AgentKind> = { Set(AgentKind.allCases) }
     /// The version each agent CLI installed here reports (`AgentVersions`). Blocking: read through `BackgroundWork`.
     var installedVersions: @Sendable ([AgentKind]) -> [AgentKind: String] = { _ in [:] }
+    /// The Operator's launch-only version check can retry an unavailable read. Nil uses the
+    /// installed-version port (the isolated fixtures' reader); status and worker reads stay cached.
+    var operatorVersion: (@Sendable () -> String?)?
     /// Settings › Operator's current profile (`OperatorProfileStore.load`). Blocking: read
     /// through `BackgroundWork`.
     var profile: @Sendable () -> OperatorProfile = { OperatorProfileStore.load(claudeDefault: OperatorProfileStore.claudeDefault(models: [])) }
@@ -37,6 +40,12 @@ struct OperatorPorts {
     /// (`OperatorProfileStore.lastAgents`), where New Signal reads them and Settings › Agents' defaults, and where the
     /// Oracle's settings are read again during a signal.
     var preferences: UserDefaults = .standard
+
+    /// One reader supplies ordinary cached versions and the launch's retry of an unavailable read.
+    mutating func useVersionReader(_ reader: AgentVersions) {
+        installedVersions = { reader.current($0) }
+        operatorVersion = { reader.current([.claude], retryUnavailable: true)[.claude] }
+    }
 
     /// The app's ports: its home, git and Jira, and what Settings › Agents (`agents`) and the app's `preferences` keep.
     @MainActor static func live(home: URL, git: any GitRunning, jiraSettings: @escaping @Sendable () -> JiraConfig?,
@@ -47,7 +56,7 @@ struct OperatorPorts {
         ports.queryWriter = .live
         ports.network = .live
         ports.pause = .live
-        ports.installedVersions = { AgentVersions.shared.current($0) }
+        ports.useVersionReader(.shared)
         ports.installedAgents = { [weak agents] in agents?.availableAgents ?? [] }
         // Read the Operator's current model, Oracle and standing instructions from its preferences.
         ports.profile = agents.operatorProfile

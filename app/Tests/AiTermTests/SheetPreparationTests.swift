@@ -112,9 +112,36 @@ import Testing
                                        gitHubSettings: { nil })
         controller.sheets.presentSettings()
         await eventually { controller.sheet != nil }
-        guard case .settings(let saved, let gitLab, _, _, _)? = controller.sheet else { Issue.record("expected the Settings sheet"); return }
-        #expect(saved == jira && gitLab == nil)
+        guard case .settings(let saved, _, _, _)? = controller.sheet else { Issue.record("expected the Settings sheet"); return }
+        #expect(saved.jira.config == jira && saved.gitLab.config == nil)
         #expect(onMain.withLock { $0 } == [false, false])
+    }
+
+    @Test func settingsPreparesUnusableMetadataOffMainWithoutCallingConfiguredClientLoaders() async {
+        let prepared = IntegrationSettingsState(jira: .init(address: "https://jira-b.invalid", email: "person@example.invalid",
+                                                            hasSavedSetup: true, state: .mismatched(CredentialOrigin(URL(string: "https://jira-a.invalid")!)!)))
+        let calls = Mutex<[Bool]>([])
+        let controller = AppController(preferences: .scratch(),
+            jiraSettings: { Issue.record("Settings must use its prepared-state port"); return nil },
+            gitLabSettings: { Issue.record("Settings must use its prepared-state port"); return nil },
+            integrationSettings: { calls.withLock { $0.append(Thread.isMainThread) }; return prepared })
+        defer { controller.shutdown() }
+        controller.sheets.presentSettings()
+        await controller.sheets.preparingSheet?.value
+        guard case .settings(let loaded, _, _, _)? = controller.sheet else { Issue.record("expected Settings"); return }
+        #expect(loaded == prepared)
+        #expect(calls.withLock { $0 } == [false])
+    }
+
+    @Test func emptyPreparedSettingsIgnoreUnrelatedPreferenceValues() {
+        let defaults = ScratchDefaults.make(), store = MemorySecretStore()
+        defaults.set("https://sentinel.invalid", forKey: "jira.site")
+        defaults.set("sentinel@example.invalid", forKey: "jira.email")
+        defaults.set("https://sentinel.invalid", forKey: "gitlab.host")
+        let model = IntegrationSettingsModel(jira: nil, gitLab: nil, store: store, defaults: defaults, prepared: .empty)
+        #expect(model.jira.fields == JiraFields(nil))
+        #expect(model.gitLab.fields == GitLabFields(nil))
+        #expect(!model.jira.canDisconnect && !model.gitLab.canDisconnect)
     }
 
     /// The sidebar's "Fix in Settings" opens Agents at that agent's card.
@@ -123,7 +150,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         controller.sheets.presentSettings(tab: .integrations, agent: .codex)
         await eventually { controller.sheet != nil }
-        guard case .settings(_, _, _, let tab, let agent)? = controller.sheet else { Issue.record("expected the Settings sheet"); return }
+        guard case .settings(_, _, let tab, let agent)? = controller.sheet else { Issue.record("expected the Settings sheet"); return }
         #expect(tab == .agents && agent == .codex)
         let view = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: .preview(),
                                 itermConnection: { .waitingForIterm }, checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
