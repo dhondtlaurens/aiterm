@@ -376,19 +376,42 @@ routes worker answers to you and prevents automatic merges. For the Operator's s
 reads run at once; pushes, merges, changes to a request on the host, commits, hard resets, checkouts
 and cleans are refused; every other command goes to the Oracle. Its yes runs the command, a critique
 sends it to a worker, and a call for you becomes a question in the Operator's chat whose answer
-allows it once. When the Oracle is off or cannot answer, the command runs unchecked and the result
-says why.
-A missing or revoked Operator token always refuses the gated call. The MCP client and shell gate
-use the per-user private helper socket. Their credential reference is immutable for each chat
-generation. Its MCP/gate settings and deferred launch script live beside that credential under
-`operators/operator/credentials/<id>/<generation>/`, so even reloading an old file cannot adopt a
-successor's credential. Receiver verification failure sends
-neither a command body nor a credential, while retaining the existing unchecked shell policy.
+allows it once for that exact command and directory. A failed, timed-out or unclear review defers
+the command: it does not run. Retry the check after the reviewer recovers; a late answer cannot
+authorize another pending command. A question awaiting your answer still blocks after recovery.
+
+Saving **Settings › Operator** while the Oracle toggle shows **Off** chooses unchecked execution for commands
+outside the plain-read list, with an explicit reason. This includes saving a model or standing
+instruction change while leaving that toggle Off, or confirming the unchanged Off setting. Saving
+another Settings tab does not confirm an unchanged default-off choice. A never-saved default with no reviewer installed,
+or unreadable saved settings, does not make that choice: configure a reviewer or explicitly save
+the off setting. Hard denials and unanswered user questions still block with the Oracle off.
+A missing or revoked Operator token always refuses the gated call, including revocation during review.
+
+The Operator requires Claude Code 2.1.295 or later so its shell hook can block on connection
+failure, invalid responses and timeouts. An unreadable version refuses the launch and can be retried.
+After upgrading from a version without this protection, **close the Operator chat's iTerm window,
+then choose its Operator row to reopen it**; a later wake can also reopen it. An already-running
+pre-change chat can retain its old hook until this relaunch or normal renewal. Until then, a
+failure to reach the daemon can still bypass that old hook. Updating the settings file alone is
+not proof that an old chat loaded the protection.
+
+The MCP client and shell gate use the per-user private helper socket. Their credential reference
+is immutable for each chat generation. MCP/gate settings and the deferred launch script live beside
+that credential under `operators/operator/credentials/<id>/<generation>/`, so even reloading an old
+file cannot adopt a successor's credential. Receiver verification failure sends neither a command
+body nor a credential and denies the invocation. The command hook retains `onFailure: "block"` for
+launch failures, crashes and timeouts.
 
 ## Publishing, done and merging
 
-The signal prompt can ask a worker to run a skill, obtain a review or publish its work. A tab such
-a skill opens in the background with a key of its own is a helper, as on a task of your own: the task's card shows it as
+The management socket is app-only. External skills cannot use `sessions.list` or `tab.create`;
+the psg 0.16.1 review script falls back to a child process, which creates no reviewer tab or mark.
+Existing keyed tabs still have the helper behavior below, and app-owned Signal worker creation
+continues through its authenticated connection.
+
+The signal prompt can ask a worker to run a skill, obtain a review or publish its work. An existing
+background tab with a workflow key remains a helper, as on a task of your own: the task's card shows it as
 **Background task**, and it holds no worker's turn, wakes no Operator and is not reopened with the
 task. Workers may commit, push their own task branch, open a draft request and perform host actions authorised
 through Operator/Oracle judgment. AiTerm's worker guard, for Claude, Codex and Antigravity, refuses a push that

@@ -4,25 +4,42 @@ The Unix socket joins the Swift app and Python daemon. `DaemonProtocol.swift` an
 `daemon/aitermd/protocol.py` define the names and framing; cross-language wire fixtures prove their
 agreement. The following tables describe the current contract.
 
+Each supervised launch gets private, fresh management authority through an inherited pipe. Before
+sending it, the app verifies the helper's PID and user on the actual connected descriptor. The
+helper checks the connecting app's kernel identity and launch credential in `connection.authenticate`;
+authority belongs to that connection and ends with it. Restarting the helper rotates the credential
+and replaces the app's expected peer. Credentials are absent from arguments, environment, files,
+logs, diagnostics and the saved workspace.
+
+Unauthenticated diagnostic clients may call only `iterm.status` and `usage.get`. Every other method
+requires management authority by default, and only authenticated apps receive events or count as
+an attached app for cookie waits, Operator availability and idle shutdown. A failed authentication
+closes its connection; management calls from diagnostics receive `unauthorized` before dispatch.
+This deliberately removes direct `sessions.list` / `tab.create` access from external skills.
+They must handle denial without reusing the app's credential. The psg 0.16.1 review script falls
+back to a child process; those reviews create no helper tab or reviewer mark. Existing keyed tabs
+and authenticated app-owned Signal operations keep their semantics.
+
 ## Commands the app sends
 
 | Command | What it does |
 |---|---|
+| `connection.authenticate` | the launch credential, checked with the accepted socket's app PID and user before any management bootstrap; a reply on another connection confers no authority |
 | `workspace.snapshot` | the connection's own: asked when the app connects and when it reads iTerm2 afresh, never by code that only wants the tabs. Accepts the app-resolved `claudeConfigDirectory`, applies it before the tick, and echoes it as sent; the bootstrap: protocol version, whether iTerm2 is connected, `itermVersion`, `itermAuthError`, `itermCookieRequest` (a cookie request made before the app attached), every session, usage — written before any later event |
 | `window.createTask` | new window in a worktree, launching the agent command; a retry returns the existing window. Once iTerm2 has made a window it is returned, even if tagging it, typing the command or the tick after fails — that is logged, since an error would make the app open a second one. The new window is found through the same locked refresh as every tick, never one that overlaps a tick's. Only a window whose shell ended at once is answered `iterm_unavailable`. A restored window passes the first remembered conversation's resume command, or none. With `background`, the window is placed and tagged but never activated: iTerm2 makes a brand-new window key and orders it front even unselected, so the window that had keyboard focus is activated again before the command is typed, also when iTerm2 is not the active app (activating a window does not activate iTerm2; switching back then finds your window key). Only that window goes back in front; others the new one covers stay covered. A task the Operator starts and the Operator's chat open behind your work, and the app asks for them only after you pause (`PauseGate`) |
 | `window.createTerminal` | new window in the project folder, no agent. The optional `terminalId` tags it `aiterm_terminal`, which the app adopts the window by; the sessions carry it back as `terminalId` |
 | `window.activate` | bring it forward when its row is clicked |
 | `session.activate` | select one tab in its window and bring that window forward: an Operator's task with several worker tabs, its asking tab on a row's click, or a worker permission prompt's tab |
 | `window.setFrame` | re-snap beside the sidebar |
-| `window.close` | on remove, and before a worktree is deleted. The window is closed once iTerm2 has answered: a failed tick after it is logged, not answered |
-| `tab.create` | a tab in an existing window, tagged like it: in `cwd` when given (a review opened in its task, a conversation resumed in a restored window), else where the active tab is. The optional `tabKey` tags that one tab `aiterm_tab` beside its task's tag, never inherited, and the sessions carry it back as `tabKey`. The app keys an Operator's extra worker tab (`open_tab`) `worker:<key>`; a key without that prefix is a workflow's own background tab, which the app counts as a helper of its task (driven or your own). A request with a `tabKey` already on a tab of its task returns that tab, so a retry runs its command once. With `background`, iTerm2 is asked not to select it: its window is not brought forward and keeps the tab you were on |
+| `window.close` | one `windowId`, or a nonempty distinct `windowIds` set, and an `owner` naming `taskId` or the terminal's `projectId` and `terminalId`. Fresh raw ownership of every affected pane in every live target must match before a single batch close, in one bounded iTerm transaction. Unowned/mixed/foreign targets return `not_owned` without closing any window; gone targets are idempotent. Runtime failure after a validated batch begins may require snapshot reconciliation. A failed tick after a successful close is logged, not answered |
+| `tab.create` | a tab in an existing window, tagged like it: in `cwd` when given (a review opened in its task, a conversation resumed in a restored window), else where the active tab is. The optional `tabKey` tags that one tab `aiterm_tab` beside its task's tag, never inherited, and the sessions carry it back as `tabKey`. The app keys an Operator's extra worker tab (`open_tab`) `worker:<key>`; an existing workflow tab keyed without that prefix remains a helper of its task (driven or your own); external skills cannot call this method through diagnostics. A request with a `tabKey` already on a tab of its task returns that tab, so a retry runs its command once. With `background`, iTerm2 is asked not to select it: its window is not brought forward and keeps the tab you were on |
 | `sessions.list` | the tabs now, after a tick, or the last known ones if the tick fails; no event. What the Operator's chat asks while it opens and closes |
 | `sessions.setTitles` | branch titles for AiTerm tabs, re-sent every couple of seconds; the daemon only applies changes |
 | `sessions.markSeen` | clear a done mark when its row is opened |
 | `interface.setMatchItermBackground` | AiTerm's look for its tabs, never a stored profile: `matchItermBackground` paints them #17181B, the sidebar's ground, and sets their text to the stored profile's font at `interfaceScale`, the factor the sidebar is drawn at (a number from 0.5 to 3, else `bad_params`; 1 when absent, which still resets a tab enlarged with iTerm2's own ⌘+). Each window a font change resized is put back on its frame, in turn with `window.setFrame`. Off restores each tab's profile from before the look, then the stored profile's font. Sent on a change of either and on each connection to iTerm2; tabs that join or leave AiTerm's windows follow on their own |
 | `iterm.provideCookie` | the answer to `iterm.cookieRequested`: a cookie and key, "not running", or why iTerm2 refused. An answer to a request that has timed out or been answered is not accepted |
 | `session.deliver` | types a message into an agent's tab by the delivery adapter's rules: refused unless the CLI passed the delivery check (`delivery-policy.json`) for the major and minor version the tab runs (`verdict_covers`: a pass for 2.1.301 holds for every 2.1.x; Claude's session file, Codex's rollout), its screen reads and no prompt is open; a bracketed paste, 0.4 s, the same checks again, then Enter — anything changed in between, a takeover among it, holds the Enter back and answers `partial`. Over 2000 characters it is left in `<worktree>/.aiterm/messages/<n>.md`, everything checked again, and one fixed line typed. With `wake`, the Operator's wake line: no pass from the delivery check needed, every other check kept, never a message file, a fixed Signal event plus task UUID is accepted without host text; all other text is refused; and refused while you typed in that tab in the last 10 s, or while its input may hold text not yet sent. With `guardInput`, any other text held to those same checks of you (typing in the last 10 s, input that may hold unsent text, no keystroke monitor), with the delivery check's pass still needed and no wake grammar: a project signal's prompt typed into a conversation that is also yours. The reply's `code` names a refusal's reason in one word (`delivery.RefusalCode`) |
-| `session.closeIdle` | closes only the addressed ended CLI under the exact conversation/ownership and input checks, preserving sibling tabs. Used to resume a worker or replace the idle Operator without terminating somebody's active turn |
+| `session.closeIdle` | closes only the addressed ended CLI under the exact conversation/ownership and input checks, plus a fresh raw match to its expected `owner`, preserving sibling tabs. Used to resume a worker or replace the idle Operator without terminating somebody's active turn. A target-owner refusal uses the existing refused/ownership delivery result |
 | `session.inputState` | what a session's input holds, read and never typed into nor noted: `input` is `unsent` while you typed there in the last 10 s, when its screen shows typed text, or, with no input to read on its screen, when keys were seen typed there and not sent; `empty` when the keys seen leave it empty, its screen shows it empty, or it has closed; `unknown` otherwise (an unread screen, or no input to read and its key history unknown). A project signal's Archive waits while a tab of the task may hold your unsent words |
 | `session.setOwnership` | a task's ownership generation, which a takeover increments: a send begun under an older one is refused, and a generation is never lowered. In memory only; the app sets each again after a daemon restart |
 | `operator.register` / `operator.revoke` | carry the session's `operatorId` and `generation` (and, to register, its token); one private `operators/operator/token` and `session.json` bind session identity, generation and token hash, which a restarted daemon reads. A revocation for another session or generation changes nothing, so it cannot revoke a successor. A failed deletion of the token file remains owed on retry |
@@ -75,8 +92,14 @@ The single Operator's `operator.request` carries the session's `operatorId` and 
 `generation`; the app checks both before acting. The token serves thirteen Signal tools. Task
 actions also carry stage/ownership; the shell gate is a separate private route. A missing/revoked
 token always denies `/operator/gate`, including revocation while waiting for the app. The app also
-returns a real gate denial for stale session/claim data. An unavailable Oracle follows the explicit
-unchecked shell policy; it never counts as agreement to a worker answer or automatic merge.
+returns a real gate denial for stale session/claim data. Failed, timed-out or unclear shell review,
+an absent app, malformed input or an invalid reply defers the command with a real denial. Late
+replies are dropped; recovery requires a fresh check under current authority. Only the person's
+saved explicit Oracle-off choice enables unchecked shell execution, after hard denials and
+pending user questions. Unavailability never counts as agreement to a worker answer or automatic
+merge. New Operator launches require Claude Code 2.1.295 or later and install a command hook with
+failure blocking. Pre-change chats must be relaunched to acquire it: close the Operator's iTerm
+window and choose its row to reopen it. Until then, an old hook can still bypass a daemon outage.
 
 An event the app does not know is a newer daemon's, and is ignored. One it knows but cannot read
 is logged and drops the connection, so the app reconnects to a fresh snapshot rather than keep a

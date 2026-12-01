@@ -29,6 +29,7 @@ import Testing
         var ports = OperatorPorts.live(home: home, git: GitRunner.hermetic(), jiraSettings: { nil }, agents: agents, preferences: defaults)
         ports.notifications = RecordingNotifications(); ports.pause = .never; ports.network = .none
         ports.profile = { OperatorServiceFixtures.profile() }; ports.installedVersions = { _ in [:] }
+        ports.operatorVersion = { "2.1.301" }
         let daemon = RecordingDaemon()
         let root = SignalOperatorController(workspace: h.workspace, live: LiveSessions(workspace: h.workspace), work: WorkInFlight(), ports: ports,
             daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)

@@ -203,11 +203,14 @@ def main(argv: list[str] | None = None) -> int:
             result = json.loads(post(args.socket, args.route, sys.stdin.buffer.read(MAX_BYTES + 1), token=token,
                                      timeout=args.timeout))
             output = result.get("hookSpecificOutput") if isinstance(result, dict) else None
-            if not isinstance(output, dict) or output.get("permissionDecision") not in ("allow", "deny"):
+            if (not isinstance(output, dict) or output.get("hookEventName") != "PreToolUse"
+                    or output.get("permissionDecision") not in ("allow", "deny")
+                    or not isinstance(output.get("permissionDecisionReason", ""), str)
+                    or ("updatedInput" in output and not isinstance(output["updatedInput"], dict))):
                 raise ValueError("invalid decision")
             _write(result)
         except (OSError, ValueError, http.client.HTTPException):
-            _write(gate_decision("allow", "AiTerm ran this command unchecked: the helper is unavailable or its answer unreadable"))
+            _write(gate_decision("deny", "The helper is unavailable or its answer unreadable. Retry the command after it recovers."))
         return 0
     if args.mode == "post":
         if missing_token:

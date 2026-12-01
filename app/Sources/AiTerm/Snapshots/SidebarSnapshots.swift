@@ -125,6 +125,7 @@ enum SidebarSnapshots {
             // row with its note — unselected, and selected, where the note yields its amber.
             removal("sidebar-removal.png", selecting: nil),
             removal("sidebar-removal-selected.png", selecting: \.other),
+            removal("sidebar-ownership-refusal.png", selecting: nil, ownershipRefused: true),
             // A project header on the arrow path, selected: open over its rows, and folded with its
             // count chips.
             selectedHeader("sidebar-header-selected.png", collapsed: false),
@@ -349,12 +350,13 @@ enum SidebarSnapshots {
     /// The fixture's tasks mid-removal — two removing, one closing, and one whose removal stopped
     /// because its window did not close — with `selecting` selected, or the PI task. Only the task rows, as the list draws
     /// them: the project's header and terminal have nothing to say about a removal.
-    private static func removal(_ file: String, selecting: KeyPath<Fixture, TaskItem>?) -> Snapshot {
+    private static func removal(_ file: String, selecting: KeyPath<Fixture, TaskItem>?, ownershipRefused: Bool = false) -> Snapshot {
         Snapshot(file) {
             let fixture = Fixture(), controller = fixture.controller()
             controller.teardown.seedSnapshotState(.removing, of: fixture.working.id)
             controller.teardown.seedSnapshotState(.removing, of: fixture.piTask.id)
-            controller.teardown.seedSnapshotState(.closing, of: fixture.codexTask.id)
+            controller.teardown.seedSnapshotState(ownershipRefused ? .stopped(note: "Not closed: window holds other work") : .closing,
+                                                   of: fixture.codexTask.id)
             controller.teardown.seedSnapshotState(.stopped(note: "Not removed: its window did not close"), of: fixture.other.id)
             controller.notices.report(OperationIssue(title: "Couldn’t remove the task.",
                                                      error: ActionUnavailable("Its iTerm2 window did not close, so nothing was deleted."),

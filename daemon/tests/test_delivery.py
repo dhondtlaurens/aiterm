@@ -13,6 +13,7 @@ import pytest
 from aitermd import delivery, screens
 from aitermd.delivery import PASTE_END, PASTE_START, Deliverer, DeliveryResult, load_policy, open_prompt, shows_input_box
 from aitermd.iterm_bridge import ItermUnavailable
+from aitermd.iterm_port import TerminalOwner
 from aitermd.keystrokes import TypingGuard
 from aitermd.models import HARNESS_BY_AGENT, Frame
 from aitermd.sessions import SessionRegistry
@@ -1236,7 +1237,7 @@ async def test_close_idle_worker_preserves_other_tabs_and_types_nothing(rig):
     rig.deliverer.set_ownership(rig.sid, 1)
     window = rig.registry.get(rig.sid).window_id
     other = await rig.iterm.create_tab(window, {"aiterm_task": "t1"})
-    result = await rig.deliverer.close_idle(rig.sid, 1, "old-conversation")
+    result = await rig.deliverer.close_idle(rig.sid, 1, "old-conversation", TerminalOwner(task_id="t1"))
     assert result.result == "delivered"
     assert rig.sid not in rig.iterm.sessions
     assert other in rig.iterm.sessions
@@ -1258,7 +1259,7 @@ async def test_close_idle_worker_refuses_changed_or_person_owned_input(rig, chan
         rig.guard.note_key(rig.sid, rig.clock(), "x")
     else:
         rig.iterm.screens[rig.sid] = CLAUDE_PERMISSION
-    result = await rig.deliverer.close_idle(rig.sid, 1, "old-conversation")
+    result = await rig.deliverer.close_idle(rig.sid, 1, "old-conversation", TerminalOwner(task_id="t1"))
     assert result.result == "refused"
     assert rig.sid in rig.iterm.sessions
     assert rig.iterm.sent == []
@@ -1313,3 +1314,43 @@ async def test_input_state_of_an_unread_screen_is_unknown_and_of_a_closed_sessio
     rig.iterm.screen_error = None
     await rig.iterm.user_closes_session(rig.sid)
     assert await rig.deliverer.input_state(rig.sid) == "empty"
+
+
+@pytest.mark.parametrize('change', ['ownership', 'conversation', 'working', 'typing', 'process'])
+async def test_close_idle_rechecks_takeover_and_worker_state_after_the_owner_read(rig, monkeypatch, change):
+    rig.registry.set_conversation(rig.sid, 'old-conversation')
+    rig.registry.set_state(rig.sid, 'done')
+    rig.deliverer.set_ownership(rig.sid, 1)
+    started, release = asyncio.Event(), asyncio.Event()
+    close = rig.iterm.close_session
+
+    async def held(*args, **kwargs):
+        started.set()
+        await release.wait()
+        return await close(*args, **kwargs)
+
+    monkeypatch.setattr(rig.iterm, 'close_session', held)
+    closing = asyncio.create_task(rig.deliverer.close_idle(rig.sid, 1, 'old-conversation', TerminalOwner(task_id='t1')))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        if change == 'ownership':
+            rig.deliverer.set_ownership(rig.sid, 2)
+        elif change == 'conversation':
+            rig.registry.set_conversation(rig.sid, 'new-conversation')
+        elif change == 'working':
+            rig.registry.set_state(rig.sid, 'working')
+        elif change == 'typing':
+            rig.guard.note_key(rig.sid, rig.clock(), 'x')
+        else:
+            raw = await rig.iterm.snapshot()
+            raw[0].job_pid = (raw[0].job_pid or 0) + 1
+            rig.registry.apply_snapshot(raw)
+        release.set()
+        result = await asyncio.wait_for(closing, 2)
+        assert result.result == 'refused'
+        assert rig.sid in rig.iterm.sessions and rig.iterm.sent == []
+    finally:
+        release.set()
+        if not closing.done():
+            closing.cancel()
+        await asyncio.gather(closing, return_exceptions=True)

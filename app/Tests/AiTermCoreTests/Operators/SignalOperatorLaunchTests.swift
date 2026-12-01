@@ -4,7 +4,7 @@ import Testing
 @testable import AiTermTestSupport
 
 @Suite struct SignalOperatorLaunchTests {
-    @Test(.blocking) func aMissingGateScriptRemainsANonblockingHookError() async throws {
+    @Test(.blocking) func aMissingGateScriptRetainsFailureBlocking() async throws {
         try await BackgroundWork.run {
             let home = try ScratchFolder.make("missing-gate-")
             defer { try? FileManager.default.removeItem(at: home) }
@@ -12,9 +12,11 @@ import Testing
                                             script: home.appendingPathComponent("missing-client.py"))
             let gate = try JSONDecoder().decode(JSONValue.self, from: Data(OperatorLaunch.gateSettings(
                 endpoint: .fixture, runtime: runtime, tokenFile: home.appendingPathComponent("token")).utf8))
+            let hook = gate["hooks"]?["PreToolUse"]?.arrayValue?.first?["hooks"]?.arrayValue?.first
+            #expect(hook?["onFailure"] == "block")
             let command = try #require(gate["hooks"]?["PreToolUse"]?.arrayValue?.first?["hooks"]?.arrayValue?.first?["command"]?.stringValue)
             let result = try ProcessRunner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", command], in: home, timeout: 5)
-            #expect(result.status == 1, "exit 2 would block Bash")
+            #expect(result.status != 0, "onFailure:block must see a failed hook")
             #expect(result.stdout.isEmpty)
         }
     }
@@ -115,6 +117,7 @@ import Testing
             #expect(gate["hooks"]?["PreToolUse"]?.arrayValue?.count == 1)
             let hook = gate["hooks"]?["PreToolUse"]?.arrayValue?.first?["hooks"]?.arrayValue?.first
             #expect(hook?["type"] == "command")
+            #expect(hook?["onFailure"] == "block")
             #expect(hook?["timeout"] == 240)
             #expect(hook?["command"]?.stringValue?.contains(credential.path) == true)
             let config = try JSONDecoder().decode(JSONValue.self, from: mcpBytes)
@@ -164,6 +167,10 @@ import Testing
             try FileManager.default.removeItem(at: file)
             _ = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home, resuming: "c0nv")
             #expect(!FileManager.default.fileExists(atPath: file.path))
+            let gate = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: OperatorLaunch.clientFolder(for: session, in: fresh.folder).appendingPathComponent(OperatorLaunch.gateFile)))
+            let matchers = try #require(gate["hooks"]?["PreToolUse"]?.arrayValue)
+            let hooks = try #require(matchers.first?["hooks"]?.arrayValue)
+            #expect(hooks.first?["onFailure"] == "block")
         }
     }
 

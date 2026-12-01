@@ -12,8 +12,8 @@ import Darwin
 /// leaves it Read, Grep, Glob and a Bash that `gate.json`'s PreToolUse hook sends to the daemon's
 /// `/operator/gate` (reads at once, the rest to the Oracle), `--disallowedTools` refuses what no
 /// answer unlocks, `--strict-mcp-config` leaves it no MCP server but AiTerm's, and `--allowedTools`
-/// lets those tools run without a prompt: `Bash` too, so a hook that fails never becomes a prompt in
-/// its window (a hard denial wins over it). The launch adds no folder (`--add-dir`): Claude asks to
+/// lets those tools run without a prompt after the gate allows. The shell hook blocks on failure,
+/// and a hard denial wins over an allowance. The launch adds no folder (`--add-dir`): Claude asks to
 /// trust each added folder it has no saved trust for, and never saves it for the home folder, so a
 /// project there would stop every launch on that question. Read, Grep and Glob are allowed instead,
 /// so the Operator reads any project's files without a prompt.
@@ -27,7 +27,8 @@ public enum OperatorLaunch {
     /// switches and cleans, also through `git -C` and `git -c`, and the other changes to a request on
     /// the host: closing, editing, reviewing, approving and commenting. Workers publish their own branches.
     /// The gate refuses the same from the parsed words (`ShellGate.hardDenial`); these are Claude's
-    /// backstop, for a command that reaches no gate because AiTerm isn't there.
+    /// backstop, including when the person explicitly switches the Oracle off. An unreachable
+    /// gate is blocked by the shell hook's failure policy.
     public static let shellDenials = ["Bash(git push:*)", "Bash(gh pr merge:*)", "Bash(glab mr merge:*)", "Bash(gh pr create:*)", "Bash(glab mr create:*)", "Bash(gh pr ready:*)", "Bash(glab mr update:*)", "Bash(git -C * push:*)", "Bash(git * push:*)"] + [
         "Bash(git commit:*)", "Bash(git * commit:*)", "Bash(git reset --hard:*)", "Bash(git checkout:*)", "Bash(git switch:*)",
         "Bash(git clean:*)", "Bash(git -C * checkout:*)", "Bash(git -C * reset:*)", "Bash(git -C * switch:*)", "Bash(git -C * clean:*)",
@@ -76,9 +77,9 @@ public enum OperatorLaunch {
         return String(decoding: try encoder.encode(Config(mcpServers: ["aiterm": server])), as: UTF8.self)
     }
 
-    /// Keep the gate's existing decisions and 240 s timeout; only its receiver transport changes.
+    /// Keep the gate's decisions, failure blocking and 240 s timeout across the transport change.
     public static func gateSettings(endpoint: HookEndpoint, runtime: HookClientRuntime, tokenFile: URL) throws -> String {
-        struct Hook: Encodable { var type = "command"; var command: String; var timeout = 240 }
+        struct Hook: Encodable { var type = "command"; var command: String; var timeout = 240; var onFailure = "block" }
         struct Matcher: Encodable { var matcher = "Bash"; var hooks: [Hook] }
         struct Settings: Encodable { var idleCompaction = false; var env: [String: String]; var hooks: [String: [Matcher]] }
         let words = [runtime.python.path] + runtime.arguments(mode: "gate", endpoint: endpoint, route: "/operator/gate", tokenFile: tokenFile)

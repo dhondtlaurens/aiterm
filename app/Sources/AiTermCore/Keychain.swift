@@ -4,9 +4,20 @@ import Synchronization
 
 public protocol SecretStore {
     func get(_ key: String) -> String?
+    func read(_ key: String) -> SecretRead
     /// `false` when the secret could not be stored, so a caller can say so instead of silently
     /// losing the token.
     @discardableResult func set(_ key: String, _ value: String?) -> Bool
+}
+
+public enum SecretRead: Equatable, Sendable {
+    case value(String), missing, unavailable
+    public var string: String? { if case .value(let value) = self { value } else { nil } }
+}
+
+extension SecretStore {
+    /// In-memory stores and simple adapters have no read refusal. Keychain adapters override this.
+    public func read(_ key: String) -> SecretRead { get(key).map(SecretRead.value) ?? .missing }
 }
 
 public final class MemorySecretStore: SecretStore {
@@ -80,7 +91,14 @@ public final class Keychain: SecretStore, Sendable {
     init(items: any KeychainItems) { self.items = items }
 
     public func get(_ key: String) -> String? {
-        secrets.withLock { load(&$0)?[key] }
+        read(key).string
+    }
+
+    public func read(_ key: String) -> SecretRead {
+        secrets.withLock { cached in
+            guard let values = load(&cached) else { return .unavailable }
+            return values[key].map(SecretRead.value) ?? .missing
+        }
     }
 
     @discardableResult
@@ -124,10 +142,15 @@ public struct ReadOnlyKeychain: SecretStore, Sendable {
     }
     init(items: any KeychainItems) { self.items = items }
     public func get(_ key: String) -> String? {
+        read(key).string
+    }
+    public func read(_ key: String) -> SecretRead {
         switch items.read(Keychain.account) {
-        case .found(let bytes): return (try? JSONDecoder().decode([String: String].self, from: bytes))?[key]
-        case .missing: return nil
-        case .refused: return nil
+        case .found(let bytes):
+            guard let values = try? JSONDecoder().decode([String: String].self, from: bytes) else { return .unavailable }
+            return values[key].map(SecretRead.value) ?? .missing
+        case .missing: return .missing
+        case .refused: return .unavailable
         }
     }
     @discardableResult public func set(_ key: String, _ value: String?) -> Bool { false }

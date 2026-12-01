@@ -189,9 +189,10 @@ async def test_operator_clients_keep_their_generation_and_never_send_to_tcp(endp
 
     try:
         assert (await call(1))["result"] == {}
-        assert await gate() == "allow"  # unchanged unchecked policy when no app is attached
+        assert await gate() == "deny"  # H05 denies when no app is attached
         await server.stop()
         assert "error" in await call(2)
+        assert await gate() == "deny"  # outage cannot bypass H05 through the new adapter
         await server.start()
         assert (await call(3))["result"] == {}
         tokens.register(ID, 2, OTHER)

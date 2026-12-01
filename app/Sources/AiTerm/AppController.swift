@@ -219,6 +219,7 @@ final class AppController {
         helper.onAttach { [weak signalController] in signalController?.daemonAttached() }
         sheets = SheetCoordinator(projects: projects, workspace: workspace, checkouts: checkouts, agents: agents, git: git, harnessHome: harnessHome,
                                   jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
+                                  integrationSettings: ports.integrationSettings,
                                   launcher: launcher, defaults: preferences.defaults)
         projects.presentAdd = { [weak sheets] path in
             guard let sheets else { return }
@@ -600,7 +601,8 @@ extension AppController {
         let ports = AppPorts(store: store, nativeSkills: nativeSkills, harnessHome: harnessHome, claudeConfig: claudeConfig, bundledResourcesURL: bundledResourcesURL,
                              locateAgents: locateAgents, findPython: { PythonLocator.find() },
                              jiraSettings: { JiraSettings.load() }, gitLabSettings: { GitLabSettings.load() },
-                             gitHubSettings: { GitHubSettings.load() }, prompter: ModalPrompter(), setBadge: setBadge,
+                             gitHubSettings: { GitHubSettings.load() }, integrationSettings: { IntegrationSettingsState.load() },
+                             prompter: ModalPrompter(), setBadge: setBadge,
                              activateIterm: activateIterm, launchIterm: launchIterm, itermRunning: itermRunning,
                              backpackPorts: backpackPorts, backpackSecrets: Keychain.shared,
                              openLocationSettings: {

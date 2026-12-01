@@ -19,9 +19,23 @@ from aitermd.agents.codex import CodexSessionFiles
 from aitermd.connection import ItermSupervisor
 from aitermd.hooks_server import HookServer
 from aitermd.rpc_server import RpcServer
+from aitermd.rpc_auth import AUTHENTICATE, LaunchAuthority
 from aitermd.service import Service
 from aitermd.test_activity import TestActivityReader
 from tests.fake_iterm import FakeIterm
+
+TEST_AUTHORITY = LaunchAuthority(os.getpid(), "a" * 64)
+
+
+async def app_connection(path):
+    """An explicit app handshake on a disposable test socket; ordinary clients use asyncio directly."""
+    reader, writer = await asyncio.open_unix_connection(path)
+    writer.write((json.dumps({"id": 0, "method": AUTHENTICATE,
+                            "params": {"credential": TEST_AUTHORITY.credential}}) + "\n").encode())
+    await writer.drain()
+    reply = json.loads(await asyncio.wait_for(reader.readline(), 2))
+    assert reply == {"id": 0, "result": {}}, reply
+    return reader, writer
 
 
 class LiveRecordsGuard:
@@ -127,7 +141,7 @@ async def make_service(tmp_path, sock_dir):
 
     def make(*, supervisor=None, **overrides) -> Service:
         iterm = overrides.pop("iterm", None) or FakeIterm()
-        rpc = overrides.pop("rpc", None) or RpcServer(os.path.join(sock_dir, f"s{len(built)}.sock"))
+        rpc = overrides.pop("rpc", None) or RpcServer(os.path.join(sock_dir, f"s{len(built)}.sock"), authority=TEST_AUTHORITY)
         if supervisor is None or isinstance(supervisor, dict):
             options = {"launch_iterm": LaunchRecorder(), **(supervisor or {})}
             supervisor = ItermSupervisor(iterm, rpc.broadcast, lambda: rpc.client_count, **options)

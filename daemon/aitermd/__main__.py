@@ -31,7 +31,7 @@ log = logging.getLogger("aitermd")
 class IdleWatchdog:
     """Calls `on_idle` once no client has been attached for `idle_exit_seconds`, or never when
     that is 0. The countdown starts at launch, so a daemon whose app died before it could connect
-    is reaped too; any connection resets it."""
+    is reaped too; an authenticated app connection resets it."""
 
     def __init__(self, client_count: Callable[[], int], idle_exit_seconds: float, on_idle: Callable[[], None],
                  check_seconds: float = IDLE_CHECK_SECONDS, monotonic: Callable[[], float] = time.monotonic):
@@ -64,6 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="quit after this long with no client attached (0 disables)")
     run.add_argument("--cookies-from-app", action="store_true",
                      help="ask the attached app for each iTerm2 API cookie instead of running osascript")
+    run.add_argument("--management-from-stdin", action="store_true",
+                     help="read private app launch authority from an inherited pipe")
     ctl = sub.add_parser("ctl", help="send one request to a running daemon")
     ctl.add_argument("method")
     ctl.add_argument("params", nargs="?", default="null")
@@ -99,7 +101,9 @@ async def run_daemon(ns: argparse.Namespace, *, test_records: Path | None = None
     # The idle watchdog signals this: an app that died without a graceful quit never sends
     # SIGTERM, and the watchdog is the only way the daemon learns it is no longer needed.
     stop = asyncio.Event()
-    iterm, rpc = ItermBridge(), RpcServer(ns.socket)
+    from .rpc_auth import read_bootstrap
+    authority = read_bootstrap() if ns.management_from_stdin else None
+    iterm, rpc = ItermBridge(), RpcServer(ns.socket, authority=authority)
     supervisor = ItermSupervisor(iterm, rpc.broadcast, lambda: rpc.client_count, cookies_from_app=ns.cookies_from_app)
     svc = Service(iterm=iterm, rpc=rpc, hooks=HookServer(socket_path=ns.hook_socket),
                   claude_files=ClaudeSessionFiles(), codex_files=CodexSessionFiles(),

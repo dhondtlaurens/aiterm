@@ -6,6 +6,7 @@ import json
 import pytest
 
 from aitermd.models import Frame
+from tests.conftest import app_connection
 from tests.conftest import FRAME, call, send, task_tab, wait_until
 from tests.fake_iterm import FakeIterm
 
@@ -15,7 +16,7 @@ async def stack(make_service):
     """A started service with an app attached, as test_service's."""
     svc = make_service()
     await svc.start()
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     yield svc, svc.iterm, svc.claude_files, r, w
     w.close()
 

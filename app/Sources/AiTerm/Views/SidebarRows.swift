@@ -285,16 +285,15 @@ struct TaskRowView: View {
             } mark: {
                 // The status mark's spinner: the row's agents went with its window. An ended driven task's is the
                 // check, a paused one's the pause sign. Known work opens the same card on hover. The agents of the
-                // task's helper tabs (a psg review's reviewers) stand `Space.tight` before it, and resting on them,
-                // the gap or the mark opens the card alike.
+                // task's helper tabs (a psg review's reviewers) stand `Space.tight` before it. Only the status
+                // mark's slot opens the card.
                 HStack(spacing: scale(Space.tight)) {
                     if !row.helperAvatars.marks.isEmpty {
                         AvatarGroupView(group: row.helperAvatars, markSize: Size.vendorMark, alignment: .trailing)
                     }
                     TaskRowMarkView(mark: mark, size: SidebarRowLayout.trailingGlyph(scale))
-                        .frame(width: SidebarRowLayout.trailingSlot(scale), height: SidebarRowLayout.trailingSlot(scale))
+                        .opensBackgroundCard(slot: SidebarRowLayout.trailingSlot(scale))
                 }
-                .opensBackgroundCard(slot: nil)
             }
             .backgroundCard(jobs, source: .task(row.id), activate: activate, commands: commands)
             .signalCard(signalCard, source: .task(row.id), activate: activate, commands: commands)

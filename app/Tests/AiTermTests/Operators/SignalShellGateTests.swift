@@ -5,6 +5,102 @@ import Testing
 @testable import AiTermTestSupport
 
 @Suite @MainActor struct SignalShellGateTests {
+    @Test func malformedShellArgumentsDenyWithoutConsultingOrAskingThePerson() async throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        var consulted = 0
+        let gate = SignalShellGate(workspace: h.workspace, folder: h.folder, now: { world.now }, validate: { _ in },
+                                   consult: { _ in consulted += 1; return .unavailable(.off) })
+        let inputs: [[String: JSONValue]] = [[:], ["command": .null, "directory": "/work"],
+            ["command": "", "directory": "/work"], ["command": " \n", "directory": "/work"],
+            ["command": "./inspect", "directory": ""], ["command": "./inspect", "directory": " "],
+            ["command": "./inspect", "directory": []]]
+        for arguments in inputs {
+            let request = OperatorRequest(requestId: UUID().uuidString, operatorId: world.state.operatorSession!.id.uuidString,
+                                          tool: "gate_command", arguments: .object(arguments), generation: 1)
+            #expect(await gate.respond(request)["decision"] == "deny")
+        }
+        #expect(consulted == 0 && h.workspace.state.operatorSession?.questions.isEmpty == true)
+    }
+
+    @Test(arguments: [OracleRunner.Verdict.unanswered("The Oracle timed out."), .unanswered("The reviewer could not start."),
+                      .critique(""), .critique("Hard to say.")])
+    func anUnavailableReviewDefersUntilAFreshCheckAgrees(answer: OracleRunner.Verdict) async throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }) { _ in answer }
+        let gate = SignalShellGate(workspace: h.workspace, folder: h.folder, now: { world.now }, validate: { _ in },
+                                   consult: { await oracle.consult.consult($0, binding: .none) })
+        let request = request(h, command: "./inspect")
+        let deferred = await gate.respond(request)
+        #expect(deferred["decision"] == "deny" && deferred["rewrite"] == .null)
+        #expect(h.workspace.state.operatorSession?.questions.isEmpty == true)
+        #expect(h.workspace.state.operatorSession?.oracleRounds.isEmpty == true)
+        oracle.answer = { _ in .critique("YES") }
+        #expect(deferred["decision"] == "deny", "Recovery cannot change the earlier decision.")
+        #expect(await gate.respond(self.request(h, command: "./inspect"))["decision"] == "allow")
+        #expect(oracle.prompts.count == 2)
+    }
+
+    @Test func verifiedReadsAndHardDenialsNeverNeedAnAvailableReviewer() async throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        var consulted = 0
+        let gate = SignalShellGate(workspace: h.workspace, folder: h.folder, now: { world.now }, validate: { _ in },
+                                   consult: { _ in consulted += 1; return .unavailable(.failed("Offline")) })
+        #expect(await gate.respond(request(h, command: "cat README.md"))["decision"] == "allow")
+        let masked = await gate.respond(request(h, command: "env"))
+        #expect(masked["decision"] == "allow" && masked["rewrite"]?.stringValue?.isEmpty == false)
+        var consent = OperatorSession.Question(id: "push", task: nil, text: "Run?", openedAt: world.now)
+        consent.gate = GateRequest(command: "git push origin HEAD", directory: h.folder.path)
+        consent.resolvedAt = world.now; consent.answer = "allow"
+        h.workspace.mutate { $0.operatorSession?.questions.append(consent) }
+        #expect(await gate.respond(request(h, command: "git push origin HEAD"))["decision"] == "deny")
+        #expect(h.workspace.state.operatorSession?.questions[0].gateConsumedAt == nil && consulted == 0)
+    }
+
+    @Test func aPendingQuestionBlocksThroughReviewerLossOffAndRecovery() async throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        var outcome = OracleConsult.Outcome.person("The person decides."), consulted = 0
+        let gate = SignalShellGate(workspace: h.workspace, folder: h.folder, now: { world.now }, validate: { _ in },
+                                   consult: { _ in consulted += 1; return outcome })
+        let request = request(h, command: "./inspect")
+        #expect(await gate.respond(request)["decision"] == "deny")
+        let pending = try #require(h.workspace.state.operatorSession?.questions.first)
+        for unavailable in [OracleConsult.Outcome.unavailable(.failed("Offline")), .unavailable(.unclear("No verdict")),
+                            .unavailable(.off), .agreed("YES", round: 1)] {
+            outcome = unavailable
+            #expect(await gate.respond(request)["decision"] == "deny")
+            #expect(h.workspace.state.operatorSession?.questions == [pending] && consulted == 1)
+        }
+        let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
+        let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult,
+                                    ports: .init(question: { _, _ in nil }, deliver: { _, _, _ in }))
+        try rounds.resolveQuestion(key: pending.id, answer: "allow")
+        outcome = .unavailable(.failed("Offline"))
+        #expect(await gate.respond(self.request(h, command: "./inspect", directory: h.folder.path + "/other"))["decision"] == "deny")
+        #expect(h.workspace.state.operatorSession?.questions[0].gateConsumedAt == nil)
+        #expect(await gate.respond(request)["decision"] == "allow")
+        #expect(await gate.respond(request)["decision"] == "deny")
+    }
+
+    @Test(arguments: [OracleConsult.Outcome.agreed("YES", round: 1), .unavailable(.off), .person("Ask"),
+                      .unavailable(.failed("Offline")), .retry])
+    func authorityLostDuringReviewAlwaysDenies(outcome: OracleConsult.Outcome) async throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let entered = TestLatch(), release = TestLatch()
+        var current = true
+        let gate = SignalShellGate(workspace: h.workspace, folder: h.folder, now: { world.now }, validate: { _ in
+            if !current { throw ActionUnavailable("The session changed.") }
+        }, consult: { _ in entered.signal(); await release.wait(); return outcome })
+        let request = request(h, command: "./inspect")
+        let checking = Task { await gate.respond(request) }
+        await entered.wait(); current = false; release.signal()
+        #expect(await checking.value["decision"] == "deny")
+        #expect(h.workspace.state.operatorSession?.questions.isEmpty == true)
+    }
     @Test func hardLimitsHoldWithOracleOffAndStaleAuthorityAlwaysReturnsADenial() async throws {
         var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
         let h = try SignalHarness(world); defer { h.cleanUp() }
@@ -71,8 +167,8 @@ import Testing
         try rounds.resolveQuestion(key: questions[1].id, answer: "allow")
         #expect(await gate.respond(request)["decision"] == "allow")
     }
-    private func request(_ h: SignalHarness, command: String) -> OperatorRequest {
+    private func request(_ h: SignalHarness, command: String, directory: String? = nil) -> OperatorRequest {
         OperatorRequest(requestId: UUID().uuidString, operatorId: h.workspace.state.operatorSession!.id.uuidString,
-                        tool: "gate_command", arguments: ["command": .string(command), "directory": .string(h.folder.path)], generation: 1)
+                        tool: "gate_command", arguments: ["command": .string(command), "directory": .string(directory ?? h.folder.path)], generation: 1)
     }
 }

@@ -10,7 +10,7 @@ import time
 import pytest
 
 from aitermd.__main__ import EXIT_ALREADY_RUNNING, IDLE_EXIT_SECONDS, IdleWatchdog, build_parser, ctl_request, main
-from tests.conftest import wait_until
+from tests.conftest import wait_until, app_connection, TEST_AUTHORITY
 
 
 def test_parser_defaults(tmp_path, monkeypatch):
@@ -182,19 +182,20 @@ async def test_run_daemon_quits_once_its_last_app_has_left(monkeypatch, tmp_path
     """The watchdog in run_daemon reads the RPC server's own client count: it holds off while an
     app is attached and ends the daemon once it has gone. iTerm2 is a FakeIterm, HOME a tmp dir."""
     import aitermd.__main__ as entry
-    from aitermd import iterm_bridge
+    from aitermd import iterm_bridge, rpc_auth
     from tests.fake_iterm import FakeIterm
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(iterm_bridge, "ItermBridge", FakeIterm)
     monkeypatch.setattr(entry, "IDLE_CHECK_SECONDS", 0.02)
+    monkeypatch.setattr(rpc_auth, "read_bootstrap", lambda: TEST_AUTHORITY)
     sock = os.path.join(sock_dir, "d.sock")
     ns = build_parser().parse_args(["run", "--socket", sock, "--hook-socket", os.path.join(sock_dir, "private/hooks.sock"),
-                                   "--idle-exit-seconds", "0.2"])
+                                   "--idle-exit-seconds", "0.2", "--management-from-stdin"])
     daemon = asyncio.create_task(entry.run_daemon(ns, test_records=tmp_path / "test-runs"))
     try:
         await wait_until(lambda: os.path.exists(sock))
-        r, w = await asyncio.open_unix_connection(sock)
+        r, w = await app_connection(sock)
         await asyncio.sleep(0.5)  # well past the idle timeout, with the app attached
         assert not daemon.done()
         w.close()

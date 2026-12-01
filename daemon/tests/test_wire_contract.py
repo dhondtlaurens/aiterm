@@ -26,7 +26,7 @@ from typing import Any, get_args
 from aitermd import delivery, protocol, service
 from uuid import UUID
 from aitermd.models import AgentKind, State, StoppedOn
-from tests.conftest import FRAME, operator_post
+from tests.conftest import FRAME, operator_post, TEST_AUTHORITY
 from aitermd.iterm_bridge import ItermUnavailable
 from tests.fake_iterm import FakeIterm
 
@@ -123,8 +123,11 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
                        delivery_policy=lambda: {"claude": ("auto", "2.1.301")})
     await svc.start()
     app = App(*await asyncio.open_unix_connection(svc.rpc.path))
+    await app.send(json.dumps({"id": 0, "method": "connection.authenticate",
+                               "params": {"credential": TEST_AUTHORITY.credential}}))
+    authentication = await app.first(0, lambda message: message.get("id") == 0)
     events: dict[str, dict[str, Any]] = {}
-    replies: dict[str, dict[str, Any]] = {}
+    replies: dict[str, dict[str, Any]] = {"connection.authenticate": authentication}
     errors: dict[str, dict[str, Any]] = {}
     try:
         # Refused. The first cookie request went out before the app attached, so it learns of it
@@ -238,7 +241,12 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
         replies["workspace.snapshot"] = await app.call("workspace.snapshot")
 
         mark = app.mark()
-        replies["window.close"] = await app.call("window.close", {"windowId": terminal_window})
+        # The original stream fixture predates row-terminal tags. Set the current ownership
+        # constraint immediately before the close without rewriting any existing stream golden.
+        for sid in iterm.windows[terminal_window]["sessions"]:
+            await iterm.set_session_tags(sid, {"aiterm_terminal": "wire-terminal"})
+        replies["window.close"] = await app.call("window.close", {
+            "windowId": terminal_window, "owner": {"projectId": PROJECT_ID, "terminalId": "wire-terminal"}})
         events[protocol.SESSION_CLOSED] = await app.event(protocol.SESSION_CLOSED, mark)
         events[protocol.WINDOW_CLOSED] = await app.event(protocol.WINDOW_CLOSED, mark)
 
@@ -268,10 +276,16 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
 
         # Additive signal-stage handover: the same checked delivery envelope, no sibling closes.
         replies["session.closeIdle"] = await app.call("session.closeIdle", {
-            "sessionId": worker, "ownership": 1, "conversation": "c-wire"})
+            "sessionId": worker, "ownership": 1, "conversation": "c-wire", "owner": {"taskId": TASK_ID}})
         # Additive: what the worker's input holds, read without typing, before a project signal's Archive closes it.
         replies["session.inputState"] = await app.call("session.inputState", {"sessionId": worker})
 
+        mark = app.mark()
+        await app.send(json.dumps({"id": -1, "method": "window.close", "params": {
+            "windowId": task_window, "owner": {"taskId": OTHER_TASK_ID}}}))
+        errors[protocol.NOT_OWNED] = await app.first(mark, lambda message: message.get("id") == -1)
+        from aitermd.__main__ import ctl_request
+        errors[protocol.UNAUTHORIZED] = await ctl_request(svc.rpc.path, "window.close", {})
         mark = app.mark()
         await iterm.disconnect()
         events[protocol.ITERM_DISCONNECTED] = await app.event(protocol.ITERM_DISCONNECTED, mark)

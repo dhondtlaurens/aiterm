@@ -20,7 +20,7 @@ def prove(config):
     endpoint = Path(config["endpoint"])
     first, second = [item["mcpServers"]["aiterm"] for item in config["mcp"]]
     gates = [item["hooks"]["PreToolUse"][0]["hooks"][0] for item in config["gate"]]
-    assert all(item["type"] == "command" and item["timeout"] == 240 for item in gates)
+    assert all(item["type"] == "command" and item["timeout"] == 240 and item.get("onFailure") == "block" for item in gates)
 
     def credential(item):
         return Path(item["args"][item["args"].index("--token-file") + 1])
@@ -43,7 +43,7 @@ def prove(config):
                                                 "updatedInput": {"command": "echo synthetic-checked"}}}
             else:
                 result = {"jsonrpc": "2.0", "id": body["id"], **({"result": {}} if authorized else {"error": {"code": -32000}})}
-            data = b"unreadable" if malformed else json.dumps(result).encode()
+            data = b"unreadable" if malformed is True else json.dumps(malformed if isinstance(malformed, dict) else result).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -105,11 +105,18 @@ def prove(config):
                 raise
         try:
             assert "error" in call(child, 2)
-            assert "unchecked" in gate()["permissionDecisionReason"]
+            assert gate()["permissionDecision"] == "deny"
             with serving(private_server()):
                 assert call(child, 3)["result"] == {}
                 malformed = True
-                assert "unchecked" in gate()["permissionDecisionReason"]
+                assert gate()["permissionDecision"] == "deny"
+                for invalid in [
+                    {"permissionDecision": "allow"},
+                    {"hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": 3},
+                    {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": []},
+                ]:
+                    malformed = {"hookSpecificOutput": invalid}
+                    assert gate()["permissionDecision"] == "deny"
                 malformed = False
                 current = new_token
                 assert "error" in call(child, 4)
@@ -125,7 +132,7 @@ def prove(config):
                 credential(first).unlink()
                 assert gate()["permissionDecision"] == "deny"
                 endpoint.parent.chmod(0o755)
-                assert "unchecked" in gate(1)["permissionDecisionReason"]
+                assert gate(1)["permissionDecision"] == "deny"
                 endpoint.parent.chmod(0o700)
                 assert len(received) == before
             assert [body["id"] for path, _, body in received if path == "/operator"] == [1, 3, 4, 5]

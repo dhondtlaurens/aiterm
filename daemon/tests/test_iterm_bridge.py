@@ -16,6 +16,7 @@ from typing import TypeVar
 
 import iterm2
 import pytest
+from aitermd.iterm_port import TargetNotOwned, TerminalOwner
 import websockets
 from websockets.datastructures import Headers
 from websockets.http11 import Response
@@ -414,11 +415,9 @@ async def test_commands_on_a_known_window_or_session_do_not_fetch_the_hierarchy_
     await bridge.send_text("s1", "ls\n")
     await bridge.set_session_tags("s1", {"aiterm_task": "t"})
     await bridge.set_aiterm_look(["s1"], False)
-    await bridge.close_window("w2")
 
     assert tree.fetches == 1
     assert [call for call, _ in tree.windows["w1"].calls] == ["activate", "frame"]
-    assert tree.windows["w2"].calls[-1] == ("close", True)
     assert tree.sessions["s1"].calls == [("text", "ls\n"), ("variable", ("user.aiterm_task", "t"))]
 
 
@@ -1927,3 +1926,199 @@ async def test_one_screen_read_gives_its_text_and_its_typed_view(monkeypatch):
     assert typed[arrow].rstrip() == "❯", "the placeholder is blanked"
     assert typed[arrow - 1] == screen[arrow - 1].string, "the rule above it is not faint, and is kept"
     assert await bridge.typed_screen("gone") is None
+
+
+@pytest.fixture
+def closing_sdk(monkeypatch):
+    """Real SDK hierarchy decoding, with only transaction/list/variable/close I/O faked."""
+    state = types.SimpleNamespace(active=False, calls=[], tags={'s1': 'task', 's2': 'task'},
+                                  layouts={'w1': {'split': ['s1']}, 'w2': {'split': ['s2']}}, fail=None)
+    bridge = ItermBridge()
+    bridge._conn = object()
+
+    class Transaction:
+        def __init__(self, _connection):
+            pass
+
+        async def __aenter__(self):
+            assert not state.active
+            state.active = True
+            state.calls.append(('begin',))
+
+        async def __aexit__(self, *_args):
+            state.calls.append(('end',))
+            state.active = False
+
+    async def forbidden(*_args, **_kwargs):
+        raise AssertionError('App setup/refresh must not run inside ownership validation')
+
+    async def listed(_connection):
+        assert state.active
+        state.calls.append(('list',))
+        result = iterm2.api_pb2.ServerOriginatedMessage()
+        for wid, layout in state.layouts.items():
+            window = result.list_sessions_response.windows.add(window_id=wid)
+            tab = window.tabs.add(tab_id=wid)
+            for sid in layout.get('split', []):
+                tab.root.links.add().session.unique_identifier = sid
+            for sid in layout.get('floating', []):
+                tab.floating_panes.add().session.unique_identifier = sid
+            for sid in layout.get('minimized', []):
+                tab.minimized_sessions.add(unique_identifier=sid)
+        return result
+
+    async def variables(_connection, sid, _sets, gets):
+        assert state.active
+        state.calls.append(('read', sid))
+        if state.fail is not None:
+            raise state.fail
+        values = {'commandLine': '-zsh', 'jobPid': 123, 'autoName': sid, 'path': '/synthetic',
+                  'user.aiterm_task': state.tags.get(sid), 'user.aiterm_project': None,
+                  'user.aiterm_terminal': None, 'user.aiterm_tab': None, 'user.aiterm_codex_thread': None}
+        result = iterm2.api_pb2.ServerOriginatedMessage()
+        result.variable_response.status = iterm2.api_pb2.VariableResponse.Status.Value('OK')
+        result.variable_response.values.extend(json.dumps(values[key]) for key in gets)
+        return result
+
+    async def close(_connection, *, windows=None, sessions=None, force=False):
+        assert state.active and force
+        state.calls.append(('close', windows, sessions))
+        result = iterm2.api_pb2.ServerOriginatedMessage()
+        result.close_response.statuses.extend([iterm2.api_pb2.CloseResponse.Status.Value('OK')] * len(windows or sessions))
+        return result
+
+    monkeypatch.setattr(iterm2, 'Transaction', Transaction)
+    monkeypatch.setattr(iterm2.rpc, 'async_list_sessions', listed)
+    monkeypatch.setattr(iterm2.rpc, 'async_variable', variables)
+    monkeypatch.setattr(iterm2.rpc, 'async_close', close)
+    monkeypatch.setattr(bridge, '_app', forbidden)
+    return bridge, state
+
+
+@pytest.mark.parametrize('placement', ['split', 'floating', 'minimized'])
+@pytest.mark.parametrize('tag', [None, 'another-task'])
+async def test_a_bad_later_window_prevents_every_close_in_the_batch(closing_sdk, placement, tag):
+    bridge, state = closing_sdk
+    state.layouts['w2'] = {'split': ['s2'], placement: ['s2', 'foreign'] if placement == 'split' else ['foreign']}
+    state.tags['foreign'] = tag
+    with pytest.raises(TargetNotOwned):
+        await bridge.close_windows(['w1', 'w2'], TerminalOwner(task_id='task'))
+    assert not any(call[0] == 'close' for call in state.calls)
+    assert state.calls[0] == ('begin',) and state.calls[-1] == ('end',)
+    assert not state.active
+
+
+async def test_owned_windows_are_validated_together_then_closed_once(closing_sdk):
+    bridge, state = closing_sdk
+    await bridge.close_windows(['w1', 'already-gone', 'w2'], TerminalOwner(task_id='task'))
+    assert state.calls == [('begin',), ('list',), ('read', 's1'), ('read', 's2'),
+                           ('close', ['w1', 'w2'], None), ('end',)]
+    state.calls.clear()
+    await bridge.close_windows(['already-gone'], TerminalOwner(task_id='task'))
+    assert state.calls == [('begin',), ('list',), ('end',)]
+
+
+async def test_close_idle_session_preserves_unowned_siblings(closing_sdk):
+    bridge, state = closing_sdk
+    state.layouts['w1']['split'].append('plain')
+    state.tags['plain'] = None
+    await bridge.close_session('s1', TerminalOwner(task_id='task'), lambda: None)
+    assert ('close', None, ['s1']) in state.calls
+    assert ('read', 'plain') not in state.calls
+    state.calls.clear()
+    with pytest.raises(TargetNotOwned):
+        await bridge.close_session('plain', TerminalOwner(task_id='task'), lambda: None)
+    assert not any(call[0] == 'close' for call in state.calls)
+
+
+async def test_unreadable_ownership_refuses_and_releases_the_transaction(closing_sdk):
+    bridge, state = closing_sdk
+    state.fail = ItermUnavailable('synthetic read failure')
+    with pytest.raises(ItermUnavailable):
+        await bridge.close_windows(['w1'], TerminalOwner(task_id='task'))
+    assert not state.active and not bridge._mutation_lock.locked()
+    assert not any(call[0] == 'close' for call in state.calls)
+    state.fail = None
+    await bridge.close_windows(['w1'], TerminalOwner(task_id='task'))
+    assert ('close', ['w1'], None) in state.calls
+
+
+async def test_a_read_timeout_cannot_hang_in_transaction_cleanup(closing_sdk, monkeypatch):
+    bridge, state = closing_sdk
+    monkeypatch.setattr('aitermd.iterm_bridge.ITERM_CALL_SECONDS', 0.01)
+    transaction = iterm2.Transaction
+
+    class StuckExit(transaction):
+        async def __aexit__(self, *_args):
+            await asyncio.Event().wait()
+
+    async def stuck_read(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    dropped = []
+
+    async def close_connection(conn):
+        dropped.append(conn)
+        state.active = False
+
+    monkeypatch.setattr(iterm2, 'Transaction', StuckExit)
+    monkeypatch.setattr(iterm2.rpc, 'async_variable', stuck_read)
+    monkeypatch.setattr('aitermd.iterm_bridge._close', close_connection)
+    with pytest.raises(ItermUnavailable):
+        await asyncio.wait_for(bridge.close_windows(['w1'], TerminalOwner(task_id='task')), 0.5)
+    assert dropped and not bridge._mutation_lock.locked() and not bridge._refresh_lock.locked()
+    assert not any(call[0] == 'close' for call in state.calls)
+
+
+async def test_another_bridge_mutation_cannot_enter_the_validation_close_gap(closing_sdk, monkeypatch):
+    bridge, state = closing_sdk
+    checked, release = asyncio.Event(), asyncio.Event()
+    read = iterm2.rpc.async_variable
+
+    async def held_read(*args, **kwargs):
+        answer = await read(*args, **kwargs)
+        checked.set()
+        await release.wait()
+        return answer
+
+    handle = _Handle()
+
+    async def write_tag(name, value):
+        state.calls.append(('tagWrite', name, value))
+
+    handle.async_set_variable = write_tag
+    tree = _Tree(sessions=['s1'])
+    tree.sessions['s1'] = handle
+    bridge._tree = tree
+    monkeypatch.setattr(iterm2.rpc, 'async_variable', held_read)
+    closing = asyncio.create_task(bridge.close_windows(['w1'], TerminalOwner(task_id='task')))
+    mutating = None
+    try:
+        await asyncio.wait_for(checked.wait(), 2)
+        mutating = asyncio.create_task(bridge.set_session_tags('s1', {'aiterm_task': 'another-task'}))
+        await asyncio.sleep(0)  # let the competing public mutation reach its gate
+        assert not any(call[0] == 'tagWrite' for call in state.calls)
+        release.set()
+        await asyncio.wait_for(closing, 2)
+        await asyncio.wait_for(mutating, 2)
+        kinds = [call[0] for call in state.calls]
+        assert kinds.index('close') < kinds.index('end') < kinds.index('tagWrite')
+    finally:
+        release.set()
+        for task in (closing, mutating):
+            if task is not None and not task.done():
+                task.cancel()
+        await asyncio.gather(*(task for task in (closing, mutating) if task is not None), return_exceptions=True)
+
+
+async def test_delivery_state_is_revalidated_after_owner_reads_before_the_sdk_close(closing_sdk):
+    bridge, state = closing_sdk
+
+    def changed():
+        state.calls.append(('deliveryRefused',))
+        raise RuntimeError('synthetic worker changed')
+
+    with pytest.raises(RuntimeError, match='synthetic worker changed'):
+        await bridge.close_session('s1', TerminalOwner(task_id='task'), changed)
+    assert state.calls == [('begin',), ('list',), ('read', 's1'), ('deliveryRefused',), ('end',)]
+    assert not bridge._mutation_lock.locked() and not bridge._refresh_lock.locked()
