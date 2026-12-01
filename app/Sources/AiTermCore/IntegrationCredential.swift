@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The origin authorized with a credential, using the transport's DNS and default-port rules.
@@ -64,10 +65,73 @@ struct IntegrationCredential: Codable {
               record.version == 1, !record.token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return record
     }
+
+    /// The token of a value saved before origins were bound: not a record, not record-shaped, not blank.
+    static func legacyToken(_ raw: String) -> String? {
+        let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard decode(raw) == nil, !token.isEmpty, !token.hasPrefix("{") else { return nil }
+        return token
+    }
+}
+
+/// Identifies the exact stored bytes of a token-only value without carrying the token.
+public struct SavedKeyFingerprint: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    private let digest: Data
+
+    public init(_ raw: String) { digest = Data(SHA256.hash(data: Data(raw.utf8))) }
+
+    public var description: String { "SavedKeyFingerprint(redacted)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .struct) }
+}
+
+/// A token-only key the person confirmed for one displayed origin. Its description never includes the token.
+public struct ApprovedSavedKey: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public let origin: CredentialOrigin
+    public let fingerprint: SavedKeyFingerprint
+    public let token: String
+
+    /// Confirmation succeeds only while the store still holds the exact token-only bytes the card was opened with.
+    public static func approve(_ read: SecretRead, fingerprint: SavedKeyFingerprint, origin: CredentialOrigin) -> SavedKeyCheck {
+        switch read {
+        case .unavailable: return .unavailable
+        case .missing: return .changed
+        case .value(let raw):
+            guard SavedKeyFingerprint(raw) == fingerprint, let token = IntegrationCredential.legacyToken(raw) else { return .changed }
+            return .current(Self(origin: origin, fingerprint: fingerprint, token: token))
+        }
+    }
+
+    /// Before use: the same legacy bytes, or the protected record a Save of this approval wrote.
+    public func check(_ read: SecretRead) -> SavedKeyCheck {
+        switch read {
+        case .unavailable: .unavailable
+        case .missing: .changed
+        case .value(let raw): isHeld(by: raw) ? .current(self) : .changed
+        }
+    }
+
+    func isHeld(by raw: String?) -> Bool {
+        guard let raw else { return false }
+        if let record = IntegrationCredential.decode(raw) {
+            return record.origin == origin && record.token.trimmingCharacters(in: .whitespacesAndNewlines) == token
+        }
+        return SavedKeyFingerprint(raw) == fingerprint && IntegrationCredential.legacyToken(raw) == token
+    }
+
+    public var description: String { "ApprovedSavedKey(origin: \(origin), token: redacted)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: ["origin": origin], displayStyle: .struct) }
+}
+
+public enum SavedKeyCheck: Equatable, Sendable {
+    case current(ApprovedSavedKey), changed, unavailable
 }
 
 public enum IntegrationCredentialState: Equatable, Sendable {
-    case missing, legacy, invalid, unavailable, ready
+    case missing, invalid, unavailable, ready
+    /// A token-only value saved before origins were bound; reusable only after confirmation.
+    case legacy(SavedKeyFingerprint)
     case mismatched(CredentialOrigin)
 }
 
@@ -97,7 +161,7 @@ public struct IntegrationSetup<Config: Equatable & Sendable>: Equatable, Sendabl
         case .missing: return result(.missing)
         case .value(let raw):
             guard let record = IntegrationCredential.decode(raw) else {
-                return result(raw.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") ? .invalid : .legacy)
+                return result(IntegrationCredential.legacyToken(raw) == nil ? .invalid : .legacy(SavedKeyFingerprint(raw)))
             }
             guard let address, let url = URL(string: address), CredentialOrigin(url) != nil else { return result(.invalid) }
             guard record.origin.matches(url) else { return result(.mismatched(record.origin)) }
@@ -129,8 +193,9 @@ public struct IntegrationSettingsSnapshot {
     private let preferences: [String: Any]
     private let preferenceKeys: [String]
 
-    init?(key: String, preferenceKeys: [String], store: any SecretStore, defaults: UserDefaults) {
-        switch store.read(key) {
+    /// `current` reads past the Keychain's in-memory copy, for a Save that must see outside changes.
+    init?(key: String, preferenceKeys: [String], store: any SecretStore, defaults: UserDefaults, current: Bool = false) {
+        switch current ? store.readCurrent(key) : store.read(key) {
         case .unavailable: return nil
         case .missing: secret = nil
         case .value(let value): secret = value
@@ -138,6 +203,9 @@ public struct IntegrationSettingsSnapshot {
         self.key = key; self.preferenceKeys = preferenceKeys
         preferences = preferenceKeys.reduce(into: [:]) { $0[$1] = defaults.object(forKey: $1) }
     }
+
+    /// Save rechecks a confirmed key against the very read its undo will restore.
+    public func holds(_ key: ApprovedSavedKey) -> Bool { key.isHeld(by: secret) }
 
     public func restore(store: any SecretStore, defaults: UserDefaults) -> Bool {
         guard store.set(key, secret) else { return false }

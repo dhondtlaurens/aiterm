@@ -101,6 +101,8 @@ struct SettingsView: View {
          initialTab: SettingsTab? = nil,
          initialAgent: AgentKind? = nil,
          testRecord: ServiceTestRecord = .shared,
+         // Asks before a saved key is reused; without one, as in previews and snapshots, nothing is approved.
+         prompter: (any Prompter)? = nil,
          backpack: BackpackController = .inert(),
          operatorSettings: OperatorSettingsModel? = nil) {
         // An agent's card is on Agents, whatever tab is asked for with it.
@@ -114,6 +116,7 @@ struct SettingsView: View {
         _operatorSettings = State(initialValue: operatorSettings)
         _integrations = State(initialValue: IntegrationSettingsModel(jira: jiraConfig, gitLab: gitLabConfig, gitHub: gitHubConfig,
                                                                      prepared: preparedIntegrations,
+                                                                     prompter: prompter,
                                                                      record: testRecord))
         self.itermConnection = itermConnection
         self.checkIterm = checkIterm
@@ -210,20 +213,30 @@ struct SettingsView: View {
                 ServiceCard(title: "Jira", service: .jira, connection: integrations.jira) { fields in
                     FormField("Site URL") { Input(placeholder: "https://yourcompany.atlassian.net", text: fields.site) }
                     HStack(alignment: .top, spacing: Space.gap) {
-                        FormField("Email") { Input(placeholder: "you@company.com", text: fields.email) }
-                            .frame(maxWidth: .infinity)
-                        FormField("API token") { Input(placeholder: "Atlassian API token", text: fields.token, secure: true) }
-                            .frame(maxWidth: .infinity)
+                        FormField("Email") { savedKeyButton(integrations.jira, ghost: true) } content: {
+                            Input(placeholder: "you@company.com", text: fields.email)
+                        }
+                        .frame(maxWidth: .infinity)
+                        FormField("API token") { savedKeyButton(integrations.jira) } content: {
+                            Input(placeholder: "Atlassian API token", text: fields.token, secure: true)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
+                    savedKeyHelp(fields.wrappedValue)
                     if !fields.wrappedValue.token.isEmpty { HelpText("Save stores your token in Keychain.") }
                 }
                 ServiceCard(title: "GitLab", service: .gitlab, connection: integrations.gitLab) { fields in
                     HStack(alignment: .top, spacing: Space.gap) {
-                        FormField("Host URL") { Input(placeholder: "https://gitlab.com", text: fields.host) }
-                            .frame(maxWidth: .infinity)
-                        FormField("Access token") { Input(placeholder: "Personal access token", text: fields.token, secure: true) }
-                            .frame(maxWidth: .infinity)
+                        FormField("Host URL") { savedKeyButton(integrations.gitLab, ghost: true) } content: {
+                            Input(placeholder: "https://gitlab.com", text: fields.host)
+                        }
+                        .frame(maxWidth: .infinity)
+                        FormField("Access token") { savedKeyButton(integrations.gitLab) } content: {
+                            Input(placeholder: "Personal access token", text: fields.token, secure: true)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
+                    savedKeyHelp(fields.wrappedValue)
                     HelpText("Reading merge requests and issues needs read_api. An operator that opens or merges merge requests needs api.")
                     if !fields.wrappedValue.token.isEmpty { HelpText("Save stores your token in Keychain.") }
                 }
@@ -235,6 +248,30 @@ struct SettingsView: View {
                     if !fields.wrappedValue.token.isEmpty { HelpText("Save stores your token in Keychain.") }
                 }
             }
+        }
+    }
+
+    /// Offered on the token's label row for a key saved before origins were bound. The native
+    /// question it opens names the server; nothing is sent or stored before it is answered. The
+    /// `ghost` copy, hidden, gives the field beside it a label row as tall, so both labels and fields line up.
+    @ViewBuilder
+    private func savedKeyButton<Fields: ServiceFields>(_ connection: ServiceConnection<Fields>, ghost: Bool = false) -> some View {
+        if connection.canUseSavedKey {
+            if ghost {
+                Button("Use Saved Key…") {}.buttonStyle(.push(.secondary)).controlSize(.small)
+                    .hidden().accessibilityHidden(true)
+            } else {
+                Button("Use Saved Key…") { Task { await connection.useSavedKey() } }
+                    .buttonStyle(.push(.secondary)).controlSize(.small)
+            }
+        }
+    }
+
+    /// Says which server an approved saved key is for; the key itself is never shown.
+    @ViewBuilder
+    private func savedKeyHelp<Fields: ServiceFields>(_ fields: Fields) -> some View {
+        if fields.usesSavedKey, let key = fields.savedKey {
+            HelpText("Uses the saved key for \(key.origin). Save stores it approved for that server.")
         }
     }
 

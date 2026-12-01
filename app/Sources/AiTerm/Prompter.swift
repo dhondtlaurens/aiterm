@@ -42,6 +42,17 @@ extension AlertPrompt {
                            checkboxHelp: offersBranch ? task.branch : nil, defaultDeletes: true)
     }
 
+    static let useSavedKeyButton = "Use Saved Key"
+
+    /// The question before a key saved without an approved server is sent anywhere. It names the
+    /// exact origin and never the key. Cancel answers ↩ and ⎋, so only a click on Use Saved Key approves.
+    static func useSavedKey(service: String, origin: CredentialOrigin) -> AlertPrompt {
+        AlertPrompt(message: "Use saved key for this server?",
+                    detail: "AiTerm will send your saved \(service) key to \(origin) and approve it for that server only. "
+                        + "If this isn’t your \(service) server, cancel and enter a new key.",
+                    buttons: ["Cancel", useSavedKeyButton], escape: 0)
+    }
+
     /// Whether the remove alert offers a "Delete local branch" checkbox. A review's branch is the merge request's,
     /// which the host deletes on merge, so it never does.
     ///

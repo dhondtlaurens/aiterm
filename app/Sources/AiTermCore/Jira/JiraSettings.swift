@@ -29,8 +29,8 @@ public enum JiraSettings {
         return true
     }
 
-    public static func snapshot(store: any SecretStore, defaults: UserDefaults) -> IntegrationSettingsSnapshot? {
-        IntegrationSettingsSnapshot(key: "jira.token", preferenceKeys: ["jira.site", "jira.email"], store: store, defaults: defaults)
+    public static func snapshot(store: any SecretStore, defaults: UserDefaults, current: Bool = false) -> IntegrationSettingsSnapshot? {
+        IntegrationSettingsSnapshot(key: "jira.token", preferenceKeys: ["jira.site", "jira.email"], store: store, defaults: defaults, current: current)
     }
 
     @discardableResult
