@@ -65,4 +65,72 @@ import Testing
         #expect(IntegrationCredential.decode("not JSON") == nil)
         #expect(IntegrationCredential.encoded(token: " \n", url: URL(string: "https://a.invalid")!) == nil)
     }
+
+    private static let origin = CredentialOrigin(URL(string: "https://a.invalid")!)!
+
+    @Test func aLegacyValueIsIdentifiedByItsExactBytesWithoutItsToken() throws {
+        let raw = "  synthetic-legacy-token\n"
+        let fingerprint = SavedKeyFingerprint(raw)
+        #expect(fingerprint == SavedKeyFingerprint(raw))
+        #expect(fingerprint != SavedKeyFingerprint("synthetic-legacy-token"), "whitespace is part of the stored bytes")
+        #expect(fingerprint != SavedKeyFingerprint("synthetic-other-token"))
+        var dumped = ""
+        dump(fingerprint, to: &dumped)
+        for text in [String(describing: fingerprint), String(reflecting: fingerprint), dumped] {
+            #expect(!text.contains("synthetic"))
+        }
+    }
+
+    @Test func confirmationApprovesOnlyTheSameTokenOnlyBytes() throws {
+        let raw = "  synthetic-legacy-token\n", fingerprint = SavedKeyFingerprint(raw)
+        guard case .current(let key) = ApprovedSavedKey.approve(.value(raw), fingerprint: fingerprint, origin: Self.origin) else {
+            Issue.record("the same bytes approve"); return
+        }
+        #expect(key.token == "synthetic-legacy-token")
+        #expect(key.origin == Self.origin)
+        let record = try #require(IntegrationCredential.encoded(token: "synthetic-legacy-token", url: URL(string: "https://a.invalid")!))
+        for changed in ["synthetic-legacy-token", "synthetic-other-token", record, "{}", " \n"] {
+            #expect(ApprovedSavedKey.approve(.value(changed), fingerprint: SavedKeyFingerprint(raw), origin: Self.origin) == .changed)
+        }
+        // A record-shaped or blank value never becomes a legacy key, even with its own fingerprint.
+        for unusable in [record, "{}", " \n"] {
+            #expect(ApprovedSavedKey.approve(.value(unusable), fingerprint: SavedKeyFingerprint(unusable), origin: Self.origin) == .changed)
+        }
+        #expect(ApprovedSavedKey.approve(.missing, fingerprint: fingerprint, origin: Self.origin) == .changed)
+        #expect(ApprovedSavedKey.approve(.unavailable, fingerprint: fingerprint, origin: Self.origin) == .unavailable)
+    }
+
+    @Test func anApprovalStaysCurrentOnlyForItsBytesOrTheRecordItsSaveWrote() throws {
+        let raw = "synthetic-legacy-token"
+        guard case .current(let key) = ApprovedSavedKey.approve(.value(raw), fingerprint: SavedKeyFingerprint(raw), origin: Self.origin) else {
+            Issue.record("the same bytes approve"); return
+        }
+        #expect(key.check(.value(raw)) == .current(key))
+        let saved = try #require(IntegrationCredential.encoded(token: raw, url: URL(string: "https://A.invalid:443/path")!))
+        #expect(key.check(.value(saved)) == .current(key), "Save of this approval keeps it current")
+        let elsewhere = try #require(IntegrationCredential.encoded(token: raw, url: URL(string: "https://b.invalid")!))
+        let rotated = try #require(IntegrationCredential.encoded(token: "synthetic-rotated", url: URL(string: "https://a.invalid")!))
+        for changed in [elsewhere, rotated, "synthetic-other-token", " synthetic-legacy-token"] {
+            #expect(key.check(.value(changed)) == .changed)
+        }
+        #expect(key.check(.missing) == .changed)
+        #expect(key.check(.unavailable) == .unavailable)
+        var dumped = ""
+        dump(key, to: &dumped)
+        for text in [String(describing: key), String(reflecting: key), dumped, String(describing: SavedKeyCheck.current(key))] {
+            #expect(!text.contains(raw))
+        }
+    }
+
+    @Test func settingsStateCarriesALegacyFingerprintAndNeverItsToken() {
+        let store = MemorySecretStore()
+        let read = { IntegrationSetup<String>.read(key: "k", address: "https://a.invalid", store: store) { _, token in token } }
+        store.set("k", "  synthetic-legacy-token\n")
+        #expect(read().state == .legacy(SavedKeyFingerprint("  synthetic-legacy-token\n")))
+        #expect(read().config == nil)
+        store.set("k", " \n")
+        #expect(read().state == .invalid, "a blank value is not a reusable key")
+        store.set("k", "{\"version\":2}")
+        #expect(read().state == .invalid)
+    }
 }

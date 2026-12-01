@@ -14,6 +14,23 @@ protocol ServiceFields: Equatable {
     var hasInput: Bool { get }
     /// The fields for `config`; for `nil`, as a card with nothing saved opens.
     init(_ config: Config?)
+    /// The origin the URL field names; `nil` for an invalid URL or a fixed-origin service.
+    var origin: CredentialOrigin? { get }
+    /// A saved key the person confirmed for `origin`. Manual entry and origin changes clear it.
+    var savedKey: ApprovedSavedKey? { get set }
+    /// Nothing typed in the credential field, so a confirmed saved key may stand in for it.
+    var awaitsCredential: Bool { get }
+}
+
+extension ServiceFields {
+    var origin: CredentialOrigin? { nil }
+    var savedKey: ApprovedSavedKey? { get { nil } set {} }
+    var awaitsCredential: Bool { false }
+    /// The confirmed key stands in only while nothing is typed and the field still names its origin.
+    var usesSavedKey: Bool {
+        guard awaitsCredential, let savedKey, let origin else { return false }
+        return savedKey.origin == origin
+    }
 }
 
 /// What the URL field starts on, so the person types only the host.
@@ -29,9 +46,13 @@ private func typed(_ values: [String]) -> Bool {
 
 struct JiraFields: ServiceFields {
     var site: String {
-        didSet { if fieldOrigin(site) != fieldOrigin(oldValue) { token = "" } }
+        didSet { if fieldOrigin(site) != fieldOrigin(oldValue) { token = ""; savedKey = nil } }
     }
-    var email: String, token: String
+    var email: String
+    var token: String {
+        didSet { if !token.isEmpty { savedKey = nil } }
+    }
+    var savedKey: ApprovedSavedKey?
 
     init(_ config: JiraConfig?) {
         site = config?.siteURL.absoluteString ?? urlPrefix
@@ -39,25 +60,40 @@ struct JiraFields: ServiceFields {
         token = config?.token ?? ""
     }
 
-    var config: JiraConfig? { URL(string: site).flatMap { CredentialOrigin($0) == nil ? nil : JiraConfig(siteURL: $0, email: email, token: token) } }
-    var isConfigured: Bool { config != nil && typed([email]) && typed([token]) }
-    var hasInput: Bool { typed([site == urlPrefix ? "" : site, email, token]) }
+    var origin: CredentialOrigin? { fieldOrigin(site) }
+    var awaitsCredential: Bool { token.isEmpty }
+    var config: JiraConfig? {
+        URL(string: site).flatMap {
+            CredentialOrigin($0) == nil ? nil : JiraConfig(siteURL: $0, email: email, token: usesSavedKey ? savedKey?.token ?? "" : token)
+        }
+    }
+    var isConfigured: Bool { config != nil && typed([email]) && (typed([token]) || usesSavedKey) }
+    var hasInput: Bool { typed([site == urlPrefix ? "" : site, email, token]) || savedKey != nil }
 }
 
 struct GitLabFields: ServiceFields {
     var host: String {
-        didSet { if fieldOrigin(host) != fieldOrigin(oldValue) { token = "" } }
+        didSet { if fieldOrigin(host) != fieldOrigin(oldValue) { token = ""; savedKey = nil } }
     }
-    var token: String
+    var token: String {
+        didSet { if !token.isEmpty { savedKey = nil } }
+    }
+    var savedKey: ApprovedSavedKey?
 
     init(_ config: GitLabConfig?) {
         host = config?.hostURL.absoluteString ?? urlPrefix
         token = config?.token ?? ""
     }
 
-    var config: GitLabConfig? { URL(string: host).flatMap { CredentialOrigin($0) == nil ? nil : GitLabConfig(hostURL: $0, token: token) } }
-    var isConfigured: Bool { config != nil && typed([token]) }
-    var hasInput: Bool { typed([host == urlPrefix ? "" : host, token]) }
+    var origin: CredentialOrigin? { fieldOrigin(host) }
+    var awaitsCredential: Bool { token.isEmpty }
+    var config: GitLabConfig? {
+        URL(string: host).flatMap {
+            CredentialOrigin($0) == nil ? nil : GitLabConfig(hostURL: $0, token: usesSavedKey ? savedKey?.token ?? "" : token)
+        }
+    }
+    var isConfigured: Bool { config != nil && (typed([token]) || usesSavedKey) }
+    var hasInput: Bool { typed([host == urlPrefix ? "" : host, token]) || savedKey != nil }
 }
 
 /// GitHub is github.com only: the token is the whole connection, so there is no URL to get wrong.
@@ -115,6 +151,16 @@ final class ServiceConnection<Fields: ServiceFields> {
     private let beforeTest: @Sendable () async -> Void
     /// Explains unusable opening credentials; edits hide it and a successful Save clears it.
     private var openingNotice: String?
+    /// The token-only key this card opened with, until a Save replaces it or it is found changed.
+    private(set) var legacyKey: SavedKeyFingerprint?
+    /// The confirmation alert is up; the card offers no second one meanwhile.
+    private(set) var confirmingSavedKey = false
+    /// Reads this card's stored secret off the main actor; `nil` for a service with no saved-key reuse.
+    @ObservationIgnored private let readSavedKey: (@MainActor () async -> SecretRead)?
+    /// The native question naming `origin`; `true` only for an explicit Use Saved Key.
+    @ObservationIgnored private let confirmSavedKey: @MainActor (CredentialOrigin) async -> Bool
+    static var savedKeyChanged: String { "The saved key changed. Enter a credential for this origin" }
+    static var savedKeyUnreadable: String { "Couldn’t read the saved key from the Keychain" }
     /// The opening or last-saved fields, including metadata that cannot yield a configured client.
     private var initialFields: Fields
     @ObservationIgnored private var revision = 0
@@ -122,13 +168,18 @@ final class ServiceConnection<Fields: ServiceFields> {
     @ObservationIgnored private var testing: Task<Void, Never>?
 
     init(fields: Fields, isSaved: Bool, invalidURL: String, requiredCredentials: String,
-         openingNotice: String? = nil, retestDelay: Duration,
+         openingNotice: String? = nil, legacyKey: SavedKeyFingerprint? = nil,
+         readSavedKey: (@MainActor () async -> SecretRead)? = nil,
+         confirmSavedKey: @escaping @MainActor (CredentialOrigin) async -> Bool = { _ in false },
+         retestDelay: Duration,
          waitToRetest: @escaping @Sendable (Duration) async throws -> Void,
          beforeTest: @escaping @Sendable () async -> Void,
          connect: @escaping @Sendable (Fields.Config) async throws -> String) {
         self.fields = fields; initialFields = fields; self.isSaved = isSaved
         self.invalidURL = invalidURL; self.requiredCredentials = requiredCredentials
-        self.openingNotice = openingNotice; self.retestDelay = retestDelay
+        self.openingNotice = openingNotice; self.legacyKey = legacyKey
+        self.readSavedKey = readSavedKey; self.confirmSavedKey = confirmSavedKey
+        self.retestDelay = retestDelay
         self.waitToRetest = waitToRetest; self.beforeTest = beforeTest; self.connect = connect
     }
 
@@ -151,7 +202,53 @@ final class ServiceConnection<Fields: ServiceFields> {
 
     /// Establishes a new baseline only after every service write has succeeded.
     func saved(hasSetup: Bool) {
-        initialFields = fields; isSaved = hasSetup; disconnecting = false; openingNotice = nil
+        initialFields = fields; isSaved = hasSetup; disconnecting = false; openingNotice = nil; legacyKey = nil
+    }
+
+    /// Offered for a token-only key saved before origins were bound, while the card names a valid
+    /// origin and nothing is typed in its credential field.
+    var canUseSavedKey: Bool {
+        legacyKey != nil && readSavedKey != nil && !disconnecting && !confirmingSavedKey
+            && fields.origin != nil && fields.awaitsCredential && fields.savedKey == nil
+    }
+
+    /// Asks before the saved key may leave the Keychain, naming the origin shown now. The answer
+    /// counts only when neither the fields nor the stored bytes changed while it was asked and read:
+    /// the revision is checked after the read, just before the approval is installed.
+    @discardableResult
+    func useSavedKey() async -> Bool {
+        guard canUseSavedKey, let fingerprint = legacyKey, let origin = fields.origin, let readSavedKey else { return false }
+        let asked = revision
+        confirmingSavedKey = true
+        defer { confirmingSavedKey = false }
+        guard await confirmSavedKey(origin) else { return false }
+        let check = ApprovedSavedKey.approve(await readSavedKey(), fingerprint: fingerprint, origin: origin)
+        guard revision == asked, fields.origin == origin, fields.awaitsCredential, fields.savedKey == nil,
+              !disconnecting else { return false }
+        switch check {
+        case .current(let key):
+            fields.savedKey = key
+            return true
+        case .changed:
+            legacyKey = nil
+            test = .failed(Self.savedKeyChanged)
+        case .unavailable:
+            test = .failed(Self.savedKeyUnreadable)
+        }
+        return false
+    }
+
+    /// Rechecks a confirmed key in the Keychain before a request carries it. A change drops the
+    /// approval, which also cancels the test that asked.
+    private func savedKeyIsCurrent(_ key: ApprovedSavedKey, revision current: Int) async -> Bool {
+        guard let readSavedKey else { return false }
+        let check = key.check(await readSavedKey())
+        guard !Task.isCancelled, revision == current, fields.savedKey == key else { return false }
+        if check == .current(key) { return true }
+        fields.savedKey = nil
+        if check == .changed { legacyKey = nil }
+        test = .failed(check == .changed ? Self.savedKeyChanged : Self.savedKeyUnreadable)
+        return false
     }
 
     /// Recheck authority after queued work wakes; the client receives one immutable configuration.
@@ -166,6 +263,9 @@ final class ServiceConnection<Fields: ServiceFields> {
             await beforeTest()
             guard !Task.isCancelled, let self, self.revision == current,
                   self.fields.isConfigured, self.fields.config == config else { return }
+            if self.fields.usesSavedKey, let key = self.fields.savedKey {
+                guard await self.savedKeyIsCurrent(key, revision: current) else { return }
+            }
             let outcome: ConnectionTest
             do { outcome = .connected(try await connect(config)) }
             catch { outcome = .failed(error.localizedDescription) }
@@ -219,6 +319,9 @@ final class IntegrationSettingsModel {
     /// stands in for them.
     init(jira: JiraConfig?, gitLab: GitLabConfig?, gitHub: GitHubConfig? = nil, store: SecretStore = Keychain.shared, defaults: UserDefaults = .standard,
          prepared: IntegrationSettingsState = .empty,
+         // Without a prompter, as in previews and snapshots, every saved-key question is declined.
+         prompter: (any Prompter)? = nil,
+         readSecret: (@MainActor (String) async -> SecretRead)? = nil,
          record: ServiceTestRecord = ServiceTestRecord(), retestDelay: Duration = .seconds(1),
          waitToRetest: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          beforeTest: @escaping @Sendable () async -> Void = {},
@@ -231,13 +334,28 @@ final class IntegrationSettingsModel {
             jiraFields.email = prepared.jira.email ?? ""
         }
         if gitLab == nil { gitLabFields.host = prepared.gitLab.address ?? urlPrefix }
+        let read = readSecret ?? Self.reader(for: store)
+        func confirm(_ service: String) -> @MainActor (CredentialOrigin) async -> Bool {
+            { origin in
+                guard let prompter else { return false }
+                let prompt = AlertPrompt.useSavedKey(service: service, origin: origin)
+                let answer = await prompter.ask(prompt)
+                return prompt.buttons.indices.contains(answer.button) && prompt.buttons[answer.button] == AlertPrompt.useSavedKeyButton
+            }
+        }
         self.jira = ServiceConnection(fields: jiraFields, isSaved: jira != nil || prepared.jira.hasSavedSetup,
                                       invalidURL: "Enter a valid Jira site URL", requiredCredentials: "Enter Jira email and an API token for this origin",
-                                      openingNotice: Self.notice(prepared.jira.state), retestDelay: retestDelay,
+                                      openingNotice: Self.notice(prepared.jira.state),
+                                      legacyKey: jira == nil ? Self.legacyKey(prepared.jira.state) : nil,
+                                      readSavedKey: { await read("jira.token") }, confirmSavedKey: confirm("Jira"),
+                                      retestDelay: retestDelay,
                                       waitToRetest: waitToRetest, beforeTest: beforeTest, connect: testJira)
         self.gitLab = ServiceConnection(fields: gitLabFields, isSaved: gitLab != nil || prepared.gitLab.hasSavedSetup,
                                         invalidURL: "Enter a valid GitLab host URL", requiredCredentials: "Enter a GitLab access token for this origin",
-                                        openingNotice: Self.notice(prepared.gitLab.state), retestDelay: retestDelay,
+                                        openingNotice: Self.notice(prepared.gitLab.state),
+                                        legacyKey: gitLab == nil ? Self.legacyKey(prepared.gitLab.state) : nil,
+                                        readSavedKey: { await read("gitlab.token") }, confirmSavedKey: confirm("GitLab"),
+                                        retestDelay: retestDelay,
                                         waitToRetest: waitToRetest, beforeTest: beforeTest, connect: testGitLab)
         self.gitHub = ServiceConnection(fields: GitHubFields(gitHub), isSaved: gitHub != nil, invalidURL: "Enter a GitHub access token",
                                         requiredCredentials: "Enter a GitHub access token", retestDelay: retestDelay,
@@ -261,10 +379,24 @@ final class IntegrationSettingsModel {
     private static func notice(_ state: IntegrationCredentialState) -> String? {
         switch state {
         case .mismatched(let origin): "Saved credential is approved for \(origin). Enter a credential for this origin."
-        case .legacy, .invalid: "Re-enter your credential for this origin."
+        case .legacy: "Saved key needs approval for this server"
+        case .invalid: "Re-enter your credential for this origin."
         case .unavailable: "Couldn’t read saved credentials from the Keychain."
         case .ready, .missing: nil
         }
+    }
+
+    private static func legacyKey(_ state: IntegrationCredentialState) -> SavedKeyFingerprint? {
+        if case .legacy(let fingerprint) = state { fingerprint } else { nil }
+    }
+
+    /// Reads past the Keychain's in-memory copy, so a key changed outside the app counts as
+    /// changed. The Keychain is read off the main actor; an in-memory test store is read in place.
+    private static func reader(for store: SecretStore) -> @MainActor (String) async -> SecretRead {
+        if let keychain = store as? Keychain {
+            return { key in await BackgroundWork.run { keychain.readCurrent(key) } }
+        }
+        return { key in store.readCurrent(key) }
     }
 
     /// A result is only true for the moment it was taken, so every opening tests each saved service
@@ -298,7 +430,8 @@ final class IntegrationSettingsModel {
     private func pending<Fields: ServiceFields>(
         _ card: ServiceConnection<Fields>, service: String, saved: ReferenceWritableKeyPath<IntegrationSettingsModel, Fields.Config?>,
         failed: ReferenceWritableKeyPath<ServiceTestRecord, Bool>,
-        write: @escaping (Fields.Config?) -> Bool, snapshot: (() -> (() -> Bool)?)? = nil,
+        write: @escaping (Fields.Config?) -> Bool, snapshot: (() -> IntegrationSettingsSnapshot?)? = nil,
+        restore: ((IntegrationSettingsSnapshot) -> Bool)? = nil,
         saveFailure: String, removeFailure: String
     ) throws(InvalidCard) -> PendingWrite? {
         let before = self[keyPath: saved]
@@ -316,11 +449,15 @@ final class IntegrationSettingsModel {
             config = nil; failure = removeFailure
         }
         let undo: () -> Bool
-        if let snapshot {
-            guard let restore = snapshot() else {
+        if let snapshot, let restore {
+            guard let persisted = snapshot() else {
                 throw InvalidCard(message: "Couldn’t read the saved \(service) credentials from the Keychain")
             }
-            undo = restore
+            // A confirmed key is checked against the same read the undo restores, before any write.
+            if card.fields.usesSavedKey, let key = card.fields.savedKey, !persisted.holds(key) {
+                throw InvalidCard(message: "The saved \(service) key changed. Enter a credential for this origin")
+            }
+            undo = { restore(persisted) }
         } else { undo = { write(before) } }
         let testFailed = config != nil && card.test?.failed == true
         return PendingWrite(service: service, write: { write(config) }, undo: undo,
@@ -342,18 +479,14 @@ final class IntegrationSettingsModel {
             writes = [
                 try pending(jira, service: "Jira", saved: \.savedJira, failed: \.jiraFailed,
                             write: { JiraSettings.save($0, store: self.store, defaults: self.defaults) },
-                            snapshot: {
-                                guard let before = JiraSettings.snapshot(store: self.store, defaults: self.defaults) else { return nil }
-                                return { JiraSettings.restore(before, store: self.store, defaults: self.defaults) }
-                            },
+                            snapshot: { JiraSettings.snapshot(store: self.store, defaults: self.defaults, current: self.jira.fields.usesSavedKey) },
+                            restore: { JiraSettings.restore($0, store: self.store, defaults: self.defaults) },
                             saveFailure: "Couldn’t save the API token to the Keychain",
                             removeFailure: "Couldn’t remove the API token from the Keychain"),
                 try pending(gitLab, service: "GitLab", saved: \.savedGitLab, failed: \.gitLabFailed,
                             write: { GitLabSettings.save($0, store: self.store, defaults: self.defaults) },
-                            snapshot: {
-                                guard let before = GitLabSettings.snapshot(store: self.store, defaults: self.defaults) else { return nil }
-                                return { GitLabSettings.restore(before, store: self.store, defaults: self.defaults) }
-                            },
+                            snapshot: { GitLabSettings.snapshot(store: self.store, defaults: self.defaults, current: self.gitLab.fields.usesSavedKey) },
+                            restore: { GitLabSettings.restore($0, store: self.store, defaults: self.defaults) },
                             saveFailure: "Couldn’t save the GitLab token to the Keychain",
                             removeFailure: "Couldn’t remove the GitLab token from the Keychain"),
                 try pending(gitHub, service: "GitHub", saved: \.savedGitHub, failed: \.gitHubFailed,

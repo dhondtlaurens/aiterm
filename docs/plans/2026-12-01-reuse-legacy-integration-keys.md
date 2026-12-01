@@ -1,8 +1,8 @@
 # Reuse saved Jira and GitLab keys after the 3.0.0 upgrade
 
-Status: approach agreed on 2026-12-01; one adversarial review round completed and triaged. No
-tracker key. Sensitive audit evidence stays in the private audit report; this plan uses only
-synthetic hosts and tokens.
+Status: approach agreed and implemented on 2026-12-01; one plan review round triaged; affected
+gate green. No tracker key. Sensitive audit evidence stays in the private audit report; this plan
+uses only synthetic hosts and tokens.
 
 ## Context
 
@@ -85,6 +85,12 @@ accessory of the token field. Option B is a secondary button beside Disconnect i
 actions. Both use existing components and tokens. After implementation the skill removes the
 proposal and syncs the shipped reference. A snapshot fixture shows the chosen button.
 
+The maintainer reviewed the proposal in the local page (not published) and chose Option A on
+2026-12-01. The neighbouring Email/Host URL field carries a hidden copy of the button in its own
+label row, so both labels and fields stay aligned while the button shows. The legacy status line
+reads "Saved key needs approval for this server", short enough not to be cut. The Settings card is
+not drawn on the reference page, so removing the proposal left the page unchanged.
+
 ## Affected components, protection and regression checks
 
 | Component | Expected protection | Regression check |
@@ -102,8 +108,8 @@ proposal and syncs the shipped reference. A snapshot fixture shows the chosen bu
 - **Modify** `app/Sources/AiTermCore/IntegrationCredential.swift`: fingerprint type,
   `.legacy(SavedKeyFingerprint)` and the legacy-key verifier.
 - **Modify** `app/Sources/AiTermCore/Jira/JiraSettings.swift` and
-  `app/Sources/AiTermCore/GitLab/GitLabSettings.swift`: only if the verifier needs a per-service
-  entry point (same keys `jira.token`/`gitlab.token`).
+  `app/Sources/AiTermCore/GitLab/GitLabSettings.swift`: `snapshot(current:)`, so a saved-key
+  card's Save checks the Keychain item as it is now (see Keychain below); keys are unchanged.
 - **Modify** `app/Sources/AiTerm/IntegrationSettingsModel.swift`: `ApprovedSavedKey` in the fields,
   the offer and confirm flow, the pre-dispatch and pre-save rechecks, and injected `Prompter` and
   off-main secret-read ports.
@@ -111,11 +117,17 @@ proposal and syncs the shipped reference. A snapshot fixture shows the chosen bu
   factory.
 - **Modify** `app/Sources/AiTerm/Views/SettingsView.swift`: the chosen button, and a prompter
   parameter that defaults to declining.
-- **Modify** `docs/design/design-system.html`, only through the `design-system` skill: the
-  Proposals entry before the Swift change, then removal and reference sync after it.
+- `docs/design/design-system.html`, only through the `design-system` skill: the Proposals entry was
+  drawn locally before the Swift change and removed after it; the net file is unchanged.
 - **Modify** `app/Sources/AiTerm/Views/SidebarView.swift`: pass the app's prompter.
 - **Modify** `app/Sources/AiTerm/Snapshots/SettingsSnapshots.swift`: a synthetic legacy fixture
   with the offer.
+- **Modify** `app/Sources/AiTermCore/Keychain.swift` (added in change review): `SecretStore`
+  gains `readCurrent`, which the app's Keychain answers by reading the item again past its
+  in-memory copy. Saved-key confirmation, the pre-test recheck and a saved-key card's Save snapshot
+  (`snapshot(current:)` in Jira/GitLabSettings) use it; every other read keeps the cache.
+- **Modify** `app/Tests/AiTermCoreTests/KeychainTests.swift`: the cached copy goes stale while
+  current reads, snapshots and checks see a change, deletion or refusal.
 - **Modify** `app/Tests/AiTermCoreTests/IntegrationCredentialTests.swift`,
   `JiraSettingsTests.swift` and `GitLabSettingsTests.swift`: fingerprint, verifier and prepared
   state.
@@ -158,16 +170,16 @@ Sensitive audit evidence stays in the private report.
 
 ## To-dos
 
-- [ ] Core: fingerprint, `.legacy` payload and verifier with tests; existing consumers compile and
+- [x] Core: fingerprint, `.legacy` payload and verifier with tests; existing consumers compile and
       behave as before.
-- [ ] Settings model: approval in the fields, offer, prompt and confirm rechecks, and pre-dispatch
+- [x] Settings model: approval in the fields, offer, prompt and confirm rechecks, and pre-dispatch
       verification; Jira journey tests (opening, confirm, cancel, origin/credential invalidation).
-- [ ] Save: pre-save recheck, v1 rewrite and rollback; GitLab journey tests and failed-save cases.
-- [ ] Design: publish the button options on the Proposals tab and wait for the maintainer's
+- [x] Save: pre-save recheck, v1 rewrite and rollback; GitLab journey tests and failed-save cases.
+- [x] Design: publish the button options on the Proposals tab and wait for the maintainer's
       choice (model and tests can proceed meanwhile).
-- [ ] View: the chosen button, prompter wiring and snapshot fixture; snapshot comparison; remove
+- [x] View: the chosen button, prompter wiring and snapshot fixture; snapshot comparison; remove
       the proposal and sync the reference.
-- [ ] Docs: configuration guide, architecture line and release note (reuse vs. rotation); record
+- [x] Docs: configuration guide, architecture line and release note (reuse vs. rotation); record
       scrubbed proof in this plan; affected gate green.
 
 Release level is decided at ship. The change removes a required upgrade action and adds
@@ -182,3 +194,41 @@ approval is installed. A held-read regression covers an edit away from the origi
 Second, the new button is a visible change, so a Proposals step with two options now precedes
 any SettingsView change, as the AiTermUI README requires. No finding remains open and no reviewer
 failed. Review artifacts stay outside the repository; the reviewer ran read-only and ran no tests.
+
+## Implementation proof
+
+- The new journey tests exercise behaviour that did not exist before (a confirmation path and its
+  API), so on the original code they cannot compile rather than fail; the protections they keep
+  (opening sends nothing, mismatch and legacy values yield no client) were already green there.
+- Focused suites: 87 tests passed (one existing known issue) across the credential, Jira, GitLab,
+  Keychain, Settings model and sheet-preparation suites. They cover opening without sending or
+  asking; confirmation reusing the identical key only for origin A through test, Save, reload and
+  a reopened card; Cancel, ⎋, ↩ and no prompter; origin edits after, during and away-and-back
+  during the alert; an edit while the confirming read is held; a changed Keychain value during
+  the alert, before a test and before Save; manual entry and Disconnect replacing the approval;
+  refused writes with rollback and retry; and no offer for ready, mismatched or malformed records.
+  Alert text, statuses and the new types' descriptions and dumps never contain a key.
+- Snapshots: all 131 existing images are byte-identical before and after; the new
+  `settings-credential-legacy.png` was inspected: Use Saved Key… on each token's label row,
+  aligned labels and fields, the full status line, Disconnect present, synthetic hosts only.
+- Affected gate (`scripts/test.sh`) passed on the final tree after the change-review fixes: 3,274
+  tests across the core, app and UI targets, four existing known issues. One earlier run under high
+  load failed only `LockedSidebarTests`' window-focus checks, which this change does not touch;
+  that suite passed alone and the following gate runs were green. No live integration, real
+  Keychain item or app launch was used; the maintainer's live check is to open Settings with a
+  pre-3.0.0 key and choose Use Saved Key….
+- A retained full-suite proof or a plain `scripts/test.sh all` is still required before merging.
+
+## Change review
+
+Codex (gpt-6.1-sol, xhigh), round 1: one Important finding, fixed. `Keychain.shared` answers every
+read after the first from memory, so a key changed or deleted outside the app (Keychain Access, say)
+while Settings is open would still confirm, test and save. Saved-key confirmation, the pre-test
+recheck and the saved-key Save snapshot now read the item as it is now. A regression with a store
+that caches as the Keychain does fails on all six stage/change combinations without the fix and
+passes with it; a core test covers the Keychain's own current read, including a refused one.
+
+Round 2 settled the cache finding and raised two Minor findings, both fixed: the Files list now
+names `snapshot(current:)` in JiraSettings/GitLabSettings, and a test helper's doc comment is back
+above the class it describes. No finding remains open and no reviewer failed; the reviewer ran
+read-only and did not run tests. Review artifacts stay outside the repository.

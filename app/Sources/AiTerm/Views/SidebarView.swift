@@ -421,6 +421,7 @@ struct SidebarSheet: View {
                                  setInterfaceSize: { controller.tiling.setInterfaceSize($0) },
                                  initialTab: tab,
                                  initialAgent: agent,
+                                 prompter: controller.prompter,
                                  backpack: controller.backpack)
                 case .backpack(let model): BackpackSheet(model: model)
                 case .archive(let model): ArchiveSheet(model: model)

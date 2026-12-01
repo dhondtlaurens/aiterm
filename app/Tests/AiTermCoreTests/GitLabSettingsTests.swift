@@ -25,6 +25,17 @@ import Foundation
         #expect(stub.requests.last?.value(forHTTPHeaderField: "PRIVATE-TOKEN") == "synthetic-gitlab-a")
     }
 
+    @Test func aLegacyTokenLoadsAsAFingerprintForSettingsAndNothingForClients() {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        defaults.set("https://a.invalid", forKey: "gitlab.host")
+        store.set("gitlab.token", "synthetic-legacy")
+        let setup = GitLabSettings.loadForSettings(store: store, defaults: defaults)
+        #expect(setup.state == .legacy(SavedKeyFingerprint("synthetic-legacy")))
+        #expect(setup.config == nil && setup.hasSavedSetup)
+        #expect(GitLabSettings.load(store: store, defaults: defaults) == nil)
+        #expect(store.get("gitlab.token") == "synthetic-legacy", "reading is inert")
+    }
+
     @Test func credentialsAreTrimmedWhenSavedAndLoaded() {
         let store = MemorySecretStore(), defaults = ScratchDefaults.make()
         let config = GitLabConfig(hostURL: URL(string: "https://stub.invalid")!, token: "  secret\n")

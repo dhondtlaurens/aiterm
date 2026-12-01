@@ -104,8 +104,13 @@ any of those clears the token field. Check the URL, then enter a credential for 
 automatic testing or Save can use it. Case changes and an explicit default port (HTTPS 443 or HTTP
 80) keep the same origin.
 
-Existing connections saved without an approved origin require credential entry again. Their URL
-and email stay visible and **Disconnect**, then **Save**, removes the old setup without reconnecting.
+A key saved by a build before 3.0.0 has no approved origin, so AiTerm neither sends it nor trusts
+the saved URL on its own. Its URL and email stay visible with an empty token field. Choose **Use
+Saved Key…** on the token's label row to reuse it: the alert names the exact origin that will
+receive it, and only **Use Saved Key** approves it for that origin (Return, Escape and Cancel
+change nothing). Changing the origin or the stored key afterwards cancels the approval, and
+**Save** stores the key approved for that origin. To rotate instead, create a new token at the
+service and enter it. **Disconnect**, then **Save**, removes the old setup without reconnecting.
 If preferences point at another origin, the card names the saved credential's approved origin and
 leaves its token empty. An untouched setup needing credentials does not block saving other Settings;
 Cancel preserves the saved setup.
