@@ -4,7 +4,7 @@ from collections.abc import Awaitable
 from typing import Any, TypeVar
 
 from . import protocol
-from .iterm_port import ItermPort, ItermUnavailable
+from .iterm_port import ItermPort, ItermUnavailable, TargetNotOwned, TerminalOwner
 from .iterm_port import SessionNotFound
 from .models import Frame
 from .rpc_server import RpcError
@@ -43,6 +43,26 @@ def require_iterm(iterm: ItermPort) -> None:
         raise RpcError(protocol.ITERM_UNAVAILABLE, "iTerm2 is not connected")
 
 
+def owner_param(p: Any) -> TerminalOwner:
+    owner = param(p, "owner", dict)
+    if set(owner) == {"taskId"} and isinstance(owner["taskId"], str) and owner["taskId"]:
+        return TerminalOwner(task_id=owner["taskId"])
+    if (set(owner) == {"projectId", "terminalId"}
+            and all(isinstance(value, str) and value for value in owner.values())):
+        return TerminalOwner(project_id=owner["projectId"], terminal_id=owner["terminalId"])
+    raise RpcError(protocol.BAD_PARAMS, "owner must name one task or one project terminal")
+
+
+def window_ids_param(p: Any) -> list[str]:
+    one, many = optional_param(p, "windowId", str), optional_param(p, "windowIds", list)
+    if one is not None and "windowIds" not in p and one:
+        return [one]
+    if ("windowId" not in p and many and all(isinstance(value, str) and value for value in many)
+            and len(set(many)) == len(many)):
+        return many
+    raise RpcError(protocol.BAD_PARAMS, "name windowId or a nonempty distinct windowIds list")
+
+
 async def guard(coro: Awaitable[T]) -> T:
     """An iTerm2 call's result, with an unknown window or session answered as `not_found` and a
     lost connection as `iterm_unavailable`."""
@@ -50,5 +70,7 @@ async def guard(coro: Awaitable[T]) -> T:
         return await coro
     except SessionNotFound as exc:
         raise RpcError(protocol.NOT_FOUND, f"no such window or session: {exc.args[0]}") from exc
+    except TargetNotOwned as exc:
+        raise RpcError(protocol.NOT_OWNED, str(exc)) from exc
     except ItermUnavailable as exc:
         raise RpcError(protocol.ITERM_UNAVAILABLE, str(exc)) from exc

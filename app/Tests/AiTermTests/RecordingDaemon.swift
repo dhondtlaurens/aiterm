@@ -106,7 +106,13 @@ final class RecordingDaemon: DaemonCommands {
         try await answer("window.setFrame", ["windowId": windowId, "frame": Self.frame(frame)])
     }
 
-    func close(windowId: String) async throws { try await answer("window.close", ["windowId": windowId]) }
+    func close(windowIds: [String], owner: TerminalOwner) async throws {
+        guard !windowIds.isEmpty else { return }
+        var params: [String: Any] = ["owner": owner.parameters]
+        if windowIds.count == 1 { params["windowId"] = windowIds[0] }
+        else { params["windowIds"] = windowIds }
+        try await answer("window.close", params)
+    }
 
     func setSessionTitles(_ titles: [SessionTitle]) async throws -> Int {
         try await answer("sessions.setTitles", ["titles": titles.map { ["sessionId": $0.sessionId, "title": $0.title] }])
@@ -132,8 +138,8 @@ final class RecordingDaemon: DaemonCommands {
         return first
     }
 
-    func closeIdle(sessionId: String, ownership: Int, conversation: String) async throws -> Delivery {
-        try await answer("session.closeIdle", ["sessionId": sessionId, "ownership": ownership, "conversation": conversation])
+    func closeIdle(sessionId: String, ownership: Int, conversation: String, owner: TerminalOwner) async throws -> Delivery {
+        try await answer("session.closeIdle", ["sessionId": sessionId, "ownership": ownership, "conversation": conversation, "owner": owner.parameters])
         guard let first = idleClosures.first else { return Delivery(result: .delivered, reason: nil) }
         if idleClosures.count > 1 { idleClosures.removeFirst() }
         return first

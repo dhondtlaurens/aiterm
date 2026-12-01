@@ -596,7 +596,7 @@ final class TaskLauncher {
         let opened = try await daemon.createTaskWindow(taskId: task.id.uuidString, cwd: task.worktreePath, title: task.branch,
                                                        agentCommand: command, frame: tiling.taskFrame(), background: background)
         guard let i = state.tasks.firstIndex(where: { $0.id == task.id }) else {
-            try? await daemon.closeWindowIfOpen(opened.id)
+            try? await daemon.closeWindowIfOpen(opened.id, owner: .task(task.id.uuidString))
             return nil
         }
         workspace.mutate { state in

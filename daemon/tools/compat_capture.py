@@ -39,6 +39,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,6 +48,7 @@ from typing import Any
 from aitermd.delivery import ESC, open_prompt, shows_update_offer
 from aitermd.hooks_server import HookServer
 from aitermd.iterm_bridge import ItermBridge
+from aitermd.iterm_port import TerminalOwner
 from aitermd.models import MESSAGING_CHECKED, AgentKind, Frame, classify_agent
 
 from tools.delivery_check import (Live, answer_trust, idle, identity, parse_version, read_json, scratch_claude_config, scratch_codex_home,
@@ -449,6 +451,7 @@ class Session:
     agent: AgentKind
     sid: str
     window: str
+    owner: str
     # Each distinct screen title the tab showed, and each distinct session file Claude wrote.
     titles: list[str] = field(default_factory=list)
     session_files: dict[str, str] = field(default_factory=dict)
@@ -574,8 +577,10 @@ async def open_session(live: Live, listener: Listener, agent: AgentKind, folder:
     """Starts `command` in a new window in `folder`, and answers what the CLI asks first: an update
     offer (declined with Esc, as the daemon declines one), its folder trust, and Codex's review of
     hooks it has not seen (its default, trust them)."""
-    window, sid = await live.bridge.create_window(str(folder), f"compat capture · {agent}", {}, Frame(120, 80, 1100, 760))
-    session = Session(live, listener, agent, sid, window, claude_sessions=claude_sessions)
+    owner = "compat-capture-" + str(uuid.uuid4())
+    window, sid = await live.bridge.create_window(str(folder), f"compat capture · {agent}", {"aiterm_task": owner},
+                                                  Frame(120, 80, 1100, 760))
+    session = Session(live, listener, agent, sid, window, owner, claude_sessions=claude_sessions)
     # A CLI that never gets ready is closed here: its caller only closes a session it was handed.
     try:
         await asyncio.sleep(1)
@@ -631,7 +636,7 @@ async def close(session: Session) -> None:
     with contextlib.suppress(Exception):
         await session.live.bridge.send_text(session.sid, "\x03\x03")
         await asyncio.sleep(1.5)
-        await session.live.bridge.close_window(session.window)
+        await session.live.bridge.close_windows([session.window], TerminalOwner(task_id=session.owner))
 
 
 def read_text(path: Path) -> str | None:

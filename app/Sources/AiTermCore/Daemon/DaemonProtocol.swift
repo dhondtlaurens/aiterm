@@ -15,6 +15,7 @@ public enum DaemonProtocol {
 
 /// A request the daemon answers.
 public enum DaemonMethod: String, CaseIterable, Sendable {
+    case connectionAuthenticate = "connection.authenticate"
     /// Also this client's liveness check (`DaemonClient.livenessCheck`).
     case itermStatus = "iterm.status"
     case itermProvideCookie = "iterm.provideCookie"
@@ -78,6 +79,8 @@ extension DaemonError {
         public var description: String { rawValue }
 
         // The daemon's.
+        public static let unauthorized: Code = "unauthorized"
+        public static let notOwned: Code = "not_owned"
         /// A request's parameters are missing or of the wrong type.
         public static let badParams: Code = "bad_params"
         /// The thing a request named — a window, session or task — is already gone.
@@ -91,7 +94,7 @@ extension DaemonError {
         /// The daemon has no handler for this request name.
         public static let unknownMethod: Code = "unknown_method"
         /// Every code the daemon answers with.
-        public static let daemonCodes: [Code] = [.badParams, .notFound, .itermUnavailable, .protocol, .internal, .unknownMethod]
+        public static let daemonCodes: [Code] = [.badParams, .notFound, .itermUnavailable, .protocol, .internal, .unknownMethod, .unauthorized, .notOwned]
 
         // This client's own.
         /// The workspace snapshot's guard: a helper whose protocol version this app cannot speak.

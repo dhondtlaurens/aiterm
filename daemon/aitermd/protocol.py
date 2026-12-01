@@ -12,7 +12,7 @@ VERSION = 1
 # The longest request line the server reads, and the longest line the app reads from it.
 MAX_FRAME_BYTES = 1 << 20
 
-# The events the daemon broadcasts to every attached client.
+# The events the daemon broadcasts to authenticated app connections.
 ITERM_CONNECTED = "iterm.connected"
 ITERM_DISCONNECTED = "iterm.disconnected"
 ITERM_AUTH_FAILED = "iterm.auth_failed"
@@ -36,7 +36,9 @@ ITERM_UNAVAILABLE = "iterm_unavailable"
 PROTOCOL = "protocol"
 INTERNAL = "internal"
 UNKNOWN_METHOD = "unknown_method"
-ERROR_CODES = (BAD_PARAMS, NOT_FOUND, ITERM_UNAVAILABLE, PROTOCOL, INTERNAL, UNKNOWN_METHOD)
+UNAUTHORIZED = "unauthorized"
+NOT_OWNED = "not_owned"
+ERROR_CODES = (BAD_PARAMS, NOT_FOUND, ITERM_UNAVAILABLE, PROTOCOL, INTERNAL, UNKNOWN_METHOD, UNAUTHORIZED, NOT_OWNED)
 
 
 class ProtocolError(ValueError):

@@ -1,3 +1,4 @@
+from tests.conftest import app_connection
 # daemon/tests/test_service.py
 import asyncio
 import gc
@@ -35,7 +36,7 @@ async def stack(make_service):
     files, and the app's end of the RPC socket."""
     svc = make_service()
     await svc.start()
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     yield svc, svc.iterm, svc.claude_files, r, w
     w.close()
 
@@ -174,7 +175,7 @@ async def adopted_claude(make_service, tmp_path):
 
     # Exercise the RPC and its tick without a competing poll between the hooks in these tests.
     await svc.rpc.start()
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
 
     async def listed():
         [row] = (await call(r, w, "sessions.list"))["result"]
@@ -506,14 +507,17 @@ async def test_a_tab_created_before_its_tick_fails_is_still_returned(stack):
     assert res["result"]["sessionId"] in it.sessions
 
 
-async def test_a_closed_window_is_answered_ok_when_the_tick_after_fails(stack, caplog):
+async def test_a_closed_window_is_answered_ok_when_the_tick_after_fails(stack, caplog, monkeypatch):
     """The window is gone whatever the tick after finds; the app removing a task must not read a
     failure into it."""
     svc, it, files, r, w = stack
-    wid = (await call(r, w, "window.createTerminal", {"projectId": "p1", "cwd": "/repo", "frame": FRAME}))["result"]["windowId"]
-    it.snapshot_error = ItermUnavailable("iTerm2 did not answer within 10s")
+    wid = (await call(r, w, "window.createTerminal", {
+        "projectId": "p1", "terminalId": "terminal", "cwd": "/repo", "frame": FRAME}))["result"]["windowId"]
+    async def failed_tick():
+        raise ItermUnavailable("iTerm2 did not answer within 10s")
+    monkeypatch.setattr(svc, "tick", failed_tick)
     with caplog.at_level("ERROR", logger="aitermd.service"):
-        res = await call(r, w, "window.close", {"windowId": wid}, id_=2)
+        res = await call(r, w, "window.close", {"windowId": wid, "owner": {"projectId": "p1", "terminalId": "terminal"}}, id_=2)
     assert res["result"] == {} and wid not in it.windows
     assert "tick after closing a window failed" in caplog.text
 
@@ -1268,7 +1272,7 @@ async def test_codex_usage_is_read_from_the_rollout_file_on_tick(tmp_path, make_
                                                          plan="self_serve_business_prolite")])
     svc = make_service(codex_files=CodexSessionFiles(root))
     await svc.start()
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     await svc.tick()
     assert (await call(r, w, "usage.get"))["result"]["codex"] == {
         "fiveHour": None, "sevenDay": {"usedPercent": 52, "resetsAt": 1790582049},
@@ -1766,7 +1770,7 @@ async def test_a_prompt_you_type_into_a_worker_is_yours_until_its_turn_ends(make
     svc = make_service(monotonic=lambda: now[0])
     await svc.start()
     it, files = svc.iterm, svc.claude_files
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     try:
         wid = (await call(r, w, "window.createTask", {"taskId": "t1", "cwd": "/wt", "title": "x", "frame": FRAME}))["result"]["windowId"]
         sid = it.windows[wid]["sessions"][0]
@@ -1904,7 +1908,7 @@ async def test_the_snapshot_carries_why_iterm2_refused_the_daemon(make_service):
 
     svc = make_service(iterm=it, supervisor={"reconnect_sleep": no_wait})
     await svc.start()
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     assert (await call(r, w, "iterm.status"))["result"] == {"connected": False, "version": None, "authError": REFUSED}
     refusing = (await call(r, w, "workspace.snapshot", id_=2))["result"]
     assert refusing["connected"] is False and refusing["itermAuthError"] == REFUSED and refusing["itermVersion"] is None
@@ -1916,7 +1920,7 @@ async def test_a_cookie_request_made_before_the_app_attached_is_in_the_snapshot_
     svc = make_service(supervisor={"cookies_from_app": True, "apply_cookie": lambda cookie, key: used.append((cookie, key))})
     await svc.start()
     await wait_until(lambda: svc.supervisor._cookie_request is not None)
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     snapshot = (await call(r, w, "workspace.snapshot"))["result"]
     assert snapshot["itermCookieRequest"] == 1
     answer = await call(r, w, "iterm.provideCookie", {"requestId": 1, "cookie": "c00kie", "key": "k3y"}, id_=2)
@@ -2098,7 +2102,7 @@ async def test_an_agent_that_exits_leaves_the_row_idle_even_with_an_unseen_done(
     # docs/status-model.md: the tick that finds the tab back at its shell ends whatever its turn was.
     svc = make_service()
     await svc.start()
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     try:
         sid = await _pi_tab_working_in(svc, r, w, "/wt")
         await svc.hook_router.handle_hook("/hook/pi", {"hook_event_name": "agent_settled", "session_id": "p-1", "cwd": "/wt",
@@ -2541,7 +2545,7 @@ async def test_windows_iterm2_lost_while_away_are_announced_after_it_reconnects_
     svc = make_service(supervisor={"reconnect_sleep": no_wait})
     await svc.start()
     it = svc.iterm
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     wid = (await call(r, w, "window.createTask", {"taskId": "t1", "cwd": "/wt", "title": "x", "frame": FRAME}))["result"]["windowId"]
     await drain_events(r)
 

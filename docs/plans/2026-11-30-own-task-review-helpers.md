@@ -1,5 +1,11 @@
 # Review tabs on your own tasks show as background work
 
+> Superseded transport assumption: [H03](2026-11-30-h03-authenticated-daemon-management.md)
+> makes `sessions.list` and `tab.create` app-only. External skills can no longer create helper tabs
+> directly over the socket. The psg 0.16.1 review script falls back to a child process, without a
+> reviewer tab or mark. Existing keyed tabs retain their helper semantics, and app-owned Signal
+> operations remain available. Historical direct-socket proof below describes the earlier boundary.
+
 ## Goal
 
 The psg `adversarial-review` script opens each reviewer in a background tab of the current task

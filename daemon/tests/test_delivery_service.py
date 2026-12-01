@@ -9,6 +9,7 @@ import pytest
 from aitermd import delivery, screens
 from aitermd.delivery import PASTE_END, PASTE_START
 
+from tests.conftest import app_connection
 from tests.conftest import FRAME, call as rpc_call
 from tests.test_delivery import CLAUDE_MODEL, CLAUDE_EFFORT, CLAUDE_EFFORT_LAST
 from tests.builders import codex_versioned, write_rollout
@@ -64,7 +65,7 @@ async def claude(make_service, monkeypatch, tmp_path):
     policy = {"claude": ("auto", "2.1.301")}
     svc = make_service(delivery_policy=lambda: policy, monotonic=lambda: 500.0)
     await svc.start()
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     ids = iter(range(1, 1000))
 
     async def call(method, params=None):

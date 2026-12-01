@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "unauthorized",
+    "message": "Authenticated app connection required"
+  },
+  "id": 1
+}

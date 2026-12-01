@@ -1,5 +1,22 @@
 import Foundation
 
+/// A constraint on a destructive operation, independent of the window/session number it names.
+public enum TerminalOwner: Encodable, Sendable {
+    case task(String)
+    case terminal(projectId: String, terminalId: String)
+
+    public var parameters: [String: String] {
+        switch self {
+        case .task(let id): ["taskId": id]
+        case .terminal(let project, let terminal): ["projectId": project, "terminalId": terminal]
+        }
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(parameters)
+    }
+}
+
 /// The requests the app makes of a connected daemon, apart from the connection's snapshots and
 /// cookie answers. `DaemonClient` sends them over the socket; the app's tests record them instead.
 public protocol DaemonCommands: Sendable {
@@ -18,7 +35,7 @@ public protocol DaemonCommands: Sendable {
     /// `activate(windowId:)` would leave as its window last showed it.
     func activate(sessionId: String) async throws
     func setFrame(windowId: String, frame: Frame) async throws
-    func close(windowId: String) async throws
+    func close(windowIds: [String], owner: TerminalOwner) async throws
     @discardableResult func setSessionTitles(_ titles: [SessionTitle]) async throws -> Int
     func markSeen(taskId: String) async throws -> Int
     /// Applies the look preference to every terminal window AiTerm manages: the sidebar's background,
@@ -29,7 +46,7 @@ public protocol DaemonCommands: Sendable {
     /// same checks of the person (typing, unsent input, no keystroke monitor), the delivery check's pass still needed:
     /// a project signal's prompt typed into a conversation that is also the person's.
     func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, worktree: String?) async throws -> Delivery
-    func closeIdle(sessionId: String, ownership: Int, conversation: String) async throws -> Delivery
+    func closeIdle(sessionId: String, ownership: Int, conversation: String, owner: TerminalOwner) async throws -> Delivery
     /// What the session's input holds, read and never typed into: a project signal's Archive waits while it may hold
     /// the person's unsent words.
     func inputState(sessionId: String) async throws -> InputState
@@ -42,6 +59,10 @@ public protocol DaemonCommands: Sendable {
 }
 
 public extension DaemonCommands {
+    func close(windowId: String, owner: TerminalOwner) async throws {
+        try await close(windowIds: [windowId], owner: owner)
+    }
+
     /// An unguarded delivery, as every caller but a project signal's makes it.
     func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, worktree: String?) async throws -> Delivery {
         try await deliver(sessionId: sessionId, text: text, ownership: ownership, wake: wake, guardInput: false, worktree: worktree)

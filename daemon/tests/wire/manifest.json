@@ -23,7 +23,9 @@
     "internal",
     "iterm_unavailable",
     "not_found",
+    "not_owned",
     "protocol",
+    "unauthorized",
     "unknown_method"
   ],
   "events": [
@@ -45,7 +47,9 @@
       "internal": "error.internal.json",
       "iterm_unavailable": "error.iterm_unavailable.json",
       "not_found": "error.not_found.json",
+      "not_owned": "error.not_owned.json",
       "protocol": "error.protocol.json",
+      "unauthorized": "error.unauthorized.json",
       "unknown_method": "error.unknown_method.json"
     },
     "events": {
@@ -62,6 +66,9 @@
       "window.closed": "event.window.closed.json"
     },
     "replies": {
+      "connection.authenticate": [
+        "reply.connection.authenticate.json"
+      ],
       "delivery.policy": [
         "reply.delivery.policy.json"
       ],
@@ -138,6 +145,7 @@
   },
   "maxFrameBytes": 1048576,
   "methods": [
+    "connection.authenticate",
     "delivery.policy",
     "interface.setMatchItermBackground",
     "iterm.provideCookie",

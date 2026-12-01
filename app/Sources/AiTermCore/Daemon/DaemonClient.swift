@@ -96,7 +96,7 @@ public final class DaemonClient: Sendable {
         self.state = Mutex(State(events: stream.continuation))
     }
 
-    public func connect() throws {
+    public func connect(expectedPeerPID: Int32? = nil) throws {
         let firstUse = state.withLock { state in
             let first = !state.used
             state.used = true
@@ -124,6 +124,10 @@ public final class DaemonClient: Sendable {
             else { errno = ready == 0 ? ETIMEDOUT : (error == 0 ? errno : error) }
         }
         guard rc == 0 else { let e = errno; Darwin.close(s); throw DaemonError(code: .connect, message: String(cString: strerror(e))) }
+        if let expectedPeerPID, !SocketProbe.peerMatches(fd: s, pid: expectedPeerPID) {
+            Darwin.close(s)
+            throw DaemonError(code: .unauthorized, message: "The socket peer is not the supervised helper")
+        }
         _ = fcntl(s, F_SETFL, flags)
         let generation: Int? = state.withLock { state in
             guard state.events != nil else { return nil }
@@ -545,7 +549,12 @@ public final class DaemonClient: Sendable {
     public func activate(windowId: String) async throws { _ = try await request(.windowActivate, params: WindowParams(windowId: windowId, frame: nil), as: Empty.self) }
     public func activate(sessionId: String) async throws { _ = try await request(.sessionActivate, params: SessionParams(sessionId: sessionId), as: Empty.self) }
     public func setFrame(windowId: String, frame: Frame) async throws { _ = try await request(.windowSetFrame, params: WindowParams(windowId: windowId, frame: frame), as: Empty.self) }
-    public func close(windowId: String) async throws { _ = try await request(.windowClose, params: WindowParams(windowId: windowId, frame: nil), as: Empty.self) }
+    public func close(windowIds: [String], owner: TerminalOwner) async throws {
+        guard !windowIds.isEmpty else { return }
+        struct Params: Encodable { let windowId: String?; let windowIds: [String]?; let owner: TerminalOwner }
+        _ = try await request(.windowClose, params: Params(windowId: windowIds.count == 1 ? windowIds[0] : nil,
+            windowIds: windowIds.count == 1 ? nil : windowIds, owner: owner), as: Empty.self)
+    }
     @discardableResult public func setSessionTitles(_ titles: [SessionTitle]) async throws -> Int {
         try await request(.sessionsSetTitles, params: SessionTitlesParams(titles: titles), as: ChangedResult.self).changed
     }
@@ -565,9 +574,10 @@ public final class DaemonClient: Sendable {
         try await request(.sessionDeliver, params: DeliverParams(sessionId: sessionId, text: text, ownership: ownership, wake: wake,
                                                                  guardInput: guardInput ? true : nil, worktree: worktree), as: Delivery.self)
     }
-    public func closeIdle(sessionId: String, ownership: Int, conversation: String) async throws -> Delivery {
-        struct Params: Encodable { var sessionId: String; var ownership: Int; var conversation: String }
-        return try await request(.sessionCloseIdle, params: Params(sessionId: sessionId, ownership: ownership, conversation: conversation), as: Delivery.self)
+    public func closeIdle(sessionId: String, ownership: Int, conversation: String, owner: TerminalOwner) async throws -> Delivery {
+        struct Params: Encodable { var sessionId: String; var ownership: Int; var conversation: String; var owner: TerminalOwner }
+        return try await request(.sessionCloseIdle, params: Params(sessionId: sessionId, ownership: ownership, conversation: conversation,
+                                                                 owner: owner), as: Delivery.self)
     }
     public func inputState(sessionId: String) async throws -> InputState {
         try await request(.sessionInputState, params: SessionParams(sessionId: sessionId), as: InputStateResult.self).input

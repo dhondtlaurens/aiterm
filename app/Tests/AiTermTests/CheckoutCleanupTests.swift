@@ -5,6 +5,46 @@ import Testing
 @testable import AiTermTestSupport
 
 @MainActor @Suite(.blocking) struct CheckoutCleanupControllerTests {
+    @Test func anOwnershipRefusalDoesNotPruneTheMissingCheckoutsGitRecord() async throws {
+        let fixture = try await TaskFixture(windowOpen: true, pollInterval: .seconds(3600))
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        controller.helper.setDaemonClient(RecordingDaemon(failing: ["window.close": .notOwned]))
+        try FileManager.default.removeItem(atPath: fixture.task.worktreePath)
+        let before = try fixture.git.run(["worktree", "list", "--porcelain"], in: fixture.repo.path)
+        await controller.checkouts.refresh().value
+        await eventually { controller.work.operation(onTask: fixture.task.id) == nil }
+        let after = try fixture.git.run(["worktree", "list", "--porcelain"], in: fixture.repo.path)
+        #expect(after == before)
+        #expect(controller.state.task(id: fixture.task.id)?.windowId == "alive")
+        #expect(controller.teardown.state(of: fixture.task.id) == .stopped(note: "Not closed: window holds other work"))
+    }
+
+    @Test(arguments: [false, true])
+    func ownershipRefusalSettlesUntilTheTargetsChange(visibleToApp: Bool) async throws {
+        let fixture = try await TaskFixture(windowOpen: true, pollInterval: .seconds(3600))
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        let server = RecordingDaemon(failing: visibleToApp ? [:] : ["window.close": .notOwned])
+        controller.helper.setDaemonClient(server)
+        let own = SessionInfo.stub("own", window: "alive", task: fixture.task)
+        controller.live.sessions = visibleToApp ? [own, .make("plain", window: "alive")] : [own]
+        try fixture.git.run(["worktree", "remove", fixture.task.worktreePath], in: fixture.repo.path)
+        for _ in 0..<3 {
+            await controller.checkouts.refresh().value
+            await eventually { controller.work.operation(onTask: fixture.task.id) == nil }
+        }
+        #expect(server.requests("window.close").count == (visibleToApp ? 0 : 1))
+        #expect(controller.state.task(id: fixture.task.id)?.windowId == "alive")
+        #expect(controller.teardown.state(of: fixture.task.id) == .stopped(note: "Not closed: window holds other work"))
+        #expect(controller.issue?.reason?.contains("other work") == true)
+        server.failing = [:]
+        controller.live.sessions = [.stub("changed", window: "alive", task: fixture.task)]
+        await controller.checkouts.refresh().value
+        await eventually { controller.work.operation(onTask: fixture.task.id) == nil }
+        #expect(controller.state.tasks.isEmpty)
+    }
+
     /// Remove asks before deleting a folder git no longer lists: it may hold files AiTerm did not
     /// make. Keep, the default and ⎋, keeps it and the task.
     @Test(arguments: ["Keep", "Delete Folder", "↩", "⎋"])
@@ -355,7 +395,7 @@ import Testing
     }
 
     /// Another row's tab dragged into the window: closing it would end that row's work, so each pass leaves the row
-    /// as it is, its worktree missing, with nothing closed, cleared or said. Once that tab has left, the next pass
+    /// with its windows intact and a clear blocked reason. Once that tab has left, the next pass
     /// closes it as ever.
     @Test func aRemovedTaskWhoseWindowHoldsAnotherRowsTabWaitsForThatTabToLeave() async throws {
         let fixture = try await TaskFixture(windowOpen: true)
@@ -373,7 +413,8 @@ import Testing
             await controller.checkouts.refresh().value
             // A close the pass began would be over by now.
             await eventually(describing: "no closing under way") { controller.work.operation(onTask: fixture.task.id) == nil }
-            #expect(controller.teardown.leaving.isEmpty && controller.teardown.state(of: fixture.task.id) == nil)
+            #expect(controller.teardown.leaving.isEmpty)
+            #expect(controller.teardown.state(of: fixture.task.id) == .stopped(note: "Not closed: window holds other work"))
             #expect(controller.checkouts.missingCheckouts.contains(fixture.task.id))
             #expect(controller.state.tasks == [fixture.task])
             #expect(server.closedWindowIds.isEmpty)
@@ -539,7 +580,12 @@ import Testing
 
 extension RecordingDaemon {
     /// The windows the controller asked to close, in order.
-    var closedWindowIds: [String] { requests("window.close").compactMap { $0.params["windowId"] as? String } }
+    var closedWindowIds: [String] {
+        requests("window.close").flatMap { request in
+            if let id = request.params["windowId"] as? String { return [id] }
+            return request.params["windowIds"] as? [String] ?? []
+        }
+    }
 }
 
 /// What a task row shows while it is being removed, and once the removal stops: the row says it is

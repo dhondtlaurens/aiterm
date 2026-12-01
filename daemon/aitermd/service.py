@@ -23,7 +23,7 @@ from .operator_mcp import OperatorRoute
 from .operator_session import OperatorSessionTokens
 from .publisher import Publisher
 from .resolver import SessionResolver
-from .rpc_params import frame_param, guard, optional_param, param, require_iterm
+from .rpc_params import frame_param, guard, optional_param, param, require_iterm, owner_param, window_ids_param
 from .rpc_server import RpcError, RpcServer
 from .models import HARNESS_BY_AGENT, AgentKind, RawSession, SessionInfo
 from .sessions import SessionRegistry, SnapshotDiff
@@ -195,9 +195,9 @@ class Service:
         return {}
 
     async def _h_close(self, p: Any) -> dict[str, Any]:
-        window_id = param(p, "windowId", str)
+        window_ids, owner = window_ids_param(p), owner_param(p)
         require_iterm(self.iterm)
-        await guard(self.iterm.close_window(window_id))
+        await guard(self.iterm.close_windows(window_ids, owner))
         try:
             await self.tick()
         except Exception:  # the window is closed either way; the next tick sees it
@@ -229,7 +229,7 @@ class Service:
 
     async def _h_close_idle(self, p: Any) -> dict[str, Any]:
         result = await self.deliverer.close_idle(param(p, "sessionId", str), param(p, "ownership", int),
-                                                 param(p, "conversation", str))
+                                                 param(p, "conversation", str), owner_param(p))
         return result.to_json()
 
     async def _h_input_state(self, p: Any) -> dict[str, Any]:

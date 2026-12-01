@@ -5,7 +5,7 @@ import itertools
 from collections.abc import Awaitable, Callable
 
 from aitermd.iterm_port import ItermAuthFailed, ItermNotRunning, ItermPort, ItermUnavailable, KeystrokeCallback, TypedScreen
-from aitermd.iterm_port import SessionNotFound
+from aitermd.iterm_port import SessionNotFound, TargetNotOwned, TerminalOwner
 from aitermd.models import Frame, RawSession
 
 
@@ -135,8 +135,28 @@ class FakeIterm:
         for sid in closed:
             await self._announce_closed(sid)
 
-    async def close_session(self, session_id: str) -> None:
+    async def close_windows(self, window_ids: list[str], owner: TerminalOwner) -> None:
+        if self.snapshot_error is not None:
+            raise self.snapshot_error
+        live = [wid for wid in window_ids if wid in self.windows]
+        for wid in live:
+            sessions = self.windows[wid]["sessions"]
+            if not sessions or any(not owner.matches(self.sessions[sid].user_vars) for sid in sessions):
+                raise TargetNotOwned("The window contains unowned or other work. Move it to its own window or close it first.")
+        # A fake batch, like the transaction: every member is removed before notifications run.
+        closed = [sid for wid in live for sid in self.windows.pop(wid)["sessions"]]
+        for sid in closed:
+            self.sessions.pop(sid, None)
+        for sid in closed:
+            await self._announce_closed(sid)
+
+    async def close_session(self, session_id: str, owner: TerminalOwner, revalidate: Callable[[], None]) -> None:
         session = self._session(session_id)
+        if self.snapshot_error is not None:
+            raise self.snapshot_error
+        if not owner.matches(session.user_vars):
+            raise TargetNotOwned("The session no longer belongs to the expected worker.")
+        revalidate()
         window = self._window(session.window_id)
         window["sessions"].remove(session_id)
         self.sessions.pop(session_id)

@@ -40,6 +40,7 @@ import sys
 import tempfile
 import time
 import tomllib
+import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -48,6 +49,7 @@ from typing import Any, cast
 
 from aitermd.delivery import ESC, PASTE_END, PASTE_START, POLICY_PATH, Deliverer, Verdict, open_prompt, shows_input_box, shows_update_offer
 from aitermd.iterm_bridge import ItermBridge, ItermPort, ItermUnavailable
+from aitermd.iterm_port import TerminalOwner
 from aitermd.keystrokes import TypingGuard
 from aitermd.models import HARNESS_BY_AGENT, MESSAGING_CHECKED, AgentKind, Frame, classify_agent
 from aitermd.process_agents import read_processes
@@ -745,7 +747,9 @@ async def check_agent(live: Live, agent: AgentKind, folder: Path) -> dict[str, S
     work = folder / "work"
     work.mkdir(parents=True)
     command = agent_command(agent, folder)
-    window, sid = await live.bridge.create_window(str(work), f"delivery check · {agent}", {}, Frame(120, 80, 1100, 760))
+    owner = "delivery-check-" + str(uuid.uuid4())
+    window, sid = await live.bridge.create_window(str(work), f"delivery check · {agent}", {"aiterm_task": owner},
+                                                  Frame(120, 80, 1100, 760))
     results: dict[str, ScenarioResult] = {}
     current = "startupPaste"
 
@@ -797,13 +801,15 @@ async def check_agent(live: Live, agent: AgentKind, folder: Path) -> dict[str, S
         note(current, ScenarioResult(False, f"the check stopped with an error: {error!r}"))
     finally:
         with contextlib.suppress(Exception):
-            await live.bridge.close_window(window)
+            await live.bridge.close_windows([window], TerminalOwner(task_id=owner))
     return not_run(results)
 
 
 async def keystrokes_pass_through(live: Live) -> ScenarioResult:
     """You type into a shell's tab: the monitor must see the keys, and the shell must still get them."""
-    window, sid = await live.bridge.create_window(str(Path.home()), "delivery check · keys", {}, Frame(160, 120, 900, 500))
+    owner = "delivery-keys-" + str(uuid.uuid4())
+    window, sid = await live.bridge.create_window(str(Path.home()), "delivery check · keys", {"aiterm_task": owner},
+                                                  Frame(160, 120, 900, 500))
     try:
         await asyncio.sleep(1)
         await live.bridge.send_text(sid, ' read -r line && echo "GOT:$line"\n')
@@ -811,7 +817,7 @@ async def keystrokes_pass_through(live: Live) -> ScenarioResult:
         echoed = await live.wait_for(sid, shows("GOT:aiterm"), 10)
         seen = live.keys[sid]
     finally:
-        await live.bridge.close_window(window)
+        await live.bridge.close_windows([window], TerminalOwner(task_id=owner))
     detail = f"the shell got the keys: {echoed}; the monitor saw {seen} keys"
     if not echoed or seen < len("aiterm"):
         return await live.failure(sid, None, "shell echo marker 'GOT:aiterm' and at least 6 monitored keys", detail)
@@ -843,7 +849,8 @@ async def background_window(live: Live, *, front: Callable[[], str] = front_app,
         interval = min(0.5, remaining)
         await sleep(interval)
         remaining -= interval
-    window, sid = await live.bridge.create_window(str(Path.home()), "delivery check · background", {},
+    owner = "delivery-background-" + str(uuid.uuid4())
+    window, sid = await live.bridge.create_window(str(Path.home()), "delivery check · background", {"aiterm_task": owner},
                                                   Frame(200, 160, 700, 400), background=True)
     try:
         await sleep(2)
@@ -853,7 +860,7 @@ async def background_window(live: Live, *, front: Callable[[], str] = front_app,
             return await live.failure(sid, None, expected, f"front app before {before}, after {after}")
         return ScenarioResult(True, f"front app before {before}, after {after}")
     finally:
-        await live.bridge.close_window(window)
+        await live.bridge.close_windows([window], TerminalOwner(task_id=owner))
 
 
 async def run(agents: tuple[AgentKind, ...], skip_iterm: bool, write: bool, policy_path: Path) -> int:

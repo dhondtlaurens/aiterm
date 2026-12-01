@@ -3,8 +3,26 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from typing import NamedTuple, Protocol
+from dataclasses import dataclass
 
-from .models import Frame, RawSession
+from .models import Frame, RawSession, TASK_TAG, PROJECT_TAG, TERMINAL_TAG
+
+
+class TargetNotOwned(Exception):
+    """The complete destructive target did not match the caller's expected row owner."""
+
+
+@dataclass(frozen=True)
+class TerminalOwner:
+    task_id: str | None = None
+    project_id: str | None = None
+    terminal_id: str | None = None
+
+    def matches(self, tags: dict[str, str]) -> bool:
+        if self.task_id:
+            return (tags.get(TASK_TAG) == self.task_id and not tags.get(PROJECT_TAG) and not tags.get(TERMINAL_TAG))
+        return bool(self.project_id and self.terminal_id and not tags.get(TASK_TAG)
+                    and tags.get(PROJECT_TAG) == self.project_id and tags.get(TERMINAL_TAG) == self.terminal_id)
 
 
 class SessionNotFound(KeyError):
@@ -55,8 +73,8 @@ class ItermPort(Protocol):
     async def activate_window(self, window_id: str) -> None: ...
     async def activate_session(self, session_id: str) -> None: ...
     async def set_frame(self, window_id: str, frame: Frame) -> None: ...
-    async def close_window(self, window_id: str) -> None: ...
-    async def close_session(self, session_id: str) -> None: ...
+    async def close_windows(self, window_ids: list[str], owner: TerminalOwner) -> None: ...
+    async def close_session(self, session_id: str, owner: TerminalOwner, revalidate: Callable[[], None]) -> None: ...
     async def send_text(self, session_id: str, text: str) -> None: ...
     async def set_session_tags(self, session_id: str, tags: dict[str, str]) -> None: ...
     async def set_session_titles(self, titles: dict[str, str]) -> list[str]: ...
