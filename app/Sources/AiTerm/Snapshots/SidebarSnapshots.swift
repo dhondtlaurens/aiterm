@@ -367,7 +367,7 @@ enum SidebarSnapshots {
     }
 
     /// Five reviews under the fixture's project — one whose merge request never had a thread, one
-    /// approved with 2 of 5 resolved (no check yet), one approved with all 6 (its mark checked), one
+    /// approved with 2 of 5 resolved (an orange check), one approved with all 6 (a green check), one
     /// merged (the inline merge glyph, its count gone), and a GitHub pull request merged and selected — each
     /// window open, so no caption stands under them. The badge without its number is
     /// `ReviewThreadsBadgeTests`'.

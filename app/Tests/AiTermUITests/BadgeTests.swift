@@ -195,11 +195,44 @@ struct BadgeTests {
     /// when a ticket is done or a request is approved.
     @Test func aBadgeWithACornerMarkIsTheSameChipAsOneWithout() {
         for scale in InterfaceScale.all {
-            let threads = Badge.Suffix(icon: .symbol("bubble.left"), text: "4/4")
-            #expect(Self.size(Badge("!81", icon: .brand(Palette.gitlab), suffix: threads, corner: .finished, style: .quiet), scale)
-                    == Self.size(Badge("!81", icon: .brand(Palette.gitlab), suffix: threads, style: .quiet), scale), "at ×\(scale.factor)")
-            #expect(Self.size(Badge(icon: .brand(Palette.jira), corner: .finished, style: .quiet), scale)
-                    == Self.size(Badge(icon: .brand(Palette.jira), style: .quiet), scale), "at ×\(scale.factor)")
+            let threads = Badge.Suffix(icon: .symbol("bubble.left"), text: "2/5")
+            for corner in [SettledMark.Kind.finished, .attention] {
+                #expect(Self.size(Badge("!81", icon: .brand(Palette.gitlab), suffix: threads, corner: corner, style: .quiet), scale)
+                        == Self.size(Badge("!81", icon: .brand(Palette.gitlab), suffix: threads, style: .quiet), scale), "at ×\(scale.factor)")
+                #expect(Self.size(Badge(icon: .brand(Palette.gitlab), corner: corner, style: .quiet), scale)
+                        == Self.size(Badge(icon: .brand(Palette.gitlab), style: .quiet), scale), "at ×\(scale.factor)")
+            }
+        }
+    }
+
+    @Test(arguments: InterfaceScale.all)
+    func anAttentionCornerStaysOrangeInEitherMarkInk(scale: InterfaceScale) throws {
+        for ink in [Badge.MarkInk.label, .own] {
+            for surface in [Surface.sidebar, .selected] {
+                let badge = Badge("!81", icon: .brand(Palette.gitlab), corner: .attention, style: .quiet, markInk: ink)
+                let host = NSHostingView(rootView: badge.padding(Space.tight).surface(surface).interfaceScale(scale))
+                host.appearance = NSAppearance(named: .darkAqua)
+                host.frame = CGRect(origin: .zero, size: host.fittingSize)
+                host.layoutSubtreeIfNeeded()
+                let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                var expected: NSColor?
+                host.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    expected = NSColor(Palette.amber).usingColorSpace(.sRGB)
+                }
+                let orange = try #require(expected)
+                var orangePixels = 0
+                for x in 0..<bitmap.pixelsWide {
+                    for y in 0..<bitmap.pixelsHigh {
+                        if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.95,
+                           abs(color.redComponent - orange.redComponent) + abs(color.greenComponent - orange.greenComponent)
+                            + abs(color.blueComponent - orange.blueComponent) < 0.08 {
+                            orangePixels += 1
+                        }
+                    }
+                }
+                #expect(orangePixels > 0, "at ×\(scale.factor), \(ink), \(surface)")
+            }
         }
     }
 

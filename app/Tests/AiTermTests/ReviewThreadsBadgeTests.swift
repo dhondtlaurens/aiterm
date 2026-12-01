@@ -5,7 +5,7 @@ import AiTermUI
 @testable import AiTerm
 
 /// What a merge request's badge says about its review: `2/5` behind a bubble once it has a thread, the
-/// same bubble when all are resolved, the green check once approved with none open, the joined branches and no
+/// same bubble when all are resolved, an orange approval check with threads open and green with none, the joined branches and no
 /// bubble once merged, and nothing it does not know.
 @Suite struct ReviewThreadsBadgeTests {
     private let mr = MergeRequestRef(iid: 87, title: "Add diff setting", url: "https://gitlab.example.com/web/shop/-/merge_requests/87")
@@ -91,23 +91,31 @@ import AiTermUI
     }
 
     /// Merged wins over approved: the approval is history once it merged.
-    @Test func aMergedRequestThatWasApprovedIsMerged() {
-        let link = badge(ReviewThreads(resolved: 3, total: 3, merged: true, approved: true))
+    @Test(arguments: [0, 2, 5]) func aMergedRequestThatWasApprovedIsMerged(resolved: Int) {
+        let link = badge(ReviewThreads(resolved: resolved, total: 5, merged: true, approved: true))
         #expect(link?.isMerged == true)
         #expect(link?.corner == nil)
         #expect(link?.hoverChip == "Merged")
         #expect(link?.help == "Merged · Add diff setting")
     }
 
-    /// Approved with threads still open: no corner yet, so nothing raised on hover, though VoiceOver says it is
-    /// approved.
-    @Test func anApprovedRequestWithThreadsOpenSaysSoWithoutTheCheck() {
-        let link = badge(ReviewThreads(resolved: 2, total: 5, approved: true))
-        #expect(link?.corner == nil)
-        #expect(link?.hoverChip == nil)
-        #expect(link?.threads?.text == "2/5")
-        #expect(link?.help == "Approved · Add diff setting · 2 of 5 threads resolved")
-        #expect(link?.accessibilityLabel == "!87, 2 of 5 threads resolved, approved")
+    /// Approval is visible before every thread is resolved, on either host and without a printed number.
+    @Test(arguments: [true, false], [true, false])
+    func anApprovedRequestWithThreadsOpenWearsAnAttentionCheck(gitHub: Bool, number: Bool) {
+        let request = gitHub
+            ? MergeRequestRef(iid: 87, title: mr.title, url: "https://github.com/acme/shop/pull/87") : mr
+        for resolved in [0, 2] {
+            let link = TaskRowBadges(row: row(mr: request), details: BadgeDetails(mergeRequest: number),
+                                     threads: ReviewThreads(resolved: resolved, total: 5, approved: true)).mergeRequest
+            #expect(link?.corner == .attention)
+            #expect(link?.hoverChip == "Approved")
+            #expect(link?.threads?.text == "\(resolved)/5")
+            #expect(link?.url == request.url)
+            let title = number ? request.title : "\(request.reference) · \(request.title)"
+            #expect(link?.help == "Approved · \(title) · \(resolved) of 5 threads resolved")
+            let spoken = number ? request.reference : title
+            #expect(link?.accessibilityLabel == "\(spoken), \(resolved) of 5 threads resolved, approved")
+        }
     }
 
     /// Approved with every thread resolved: ready, and the mark wears the green check.
@@ -129,6 +137,7 @@ import AiTermUI
 
     @Test func anOpenUnapprovedRequestHasNoCorner() {
         #expect(badge(ReviewThreads(resolved: 5, total: 5))?.corner == nil)
+        #expect(badge(ReviewThreads(resolved: 2, total: 5))?.corner == nil)
         #expect(badge(nil)?.corner == nil)
         #expect(badge(ReviewThreads(resolved: 5, total: 5))?.hoverChip == nil)
         #expect(badge(nil)?.hoverChip == nil)

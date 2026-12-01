@@ -200,6 +200,32 @@ import AiTermUI
         #expect(narrow.badges[0].hoverChip == nil)
     }
 
+    @Test(arguments: [true, false], [true, false])
+    func anApprovedRequestWithOpenThreadsChecksTheSharedMark(issueNumber: Bool, requestNumber: Bool) throws {
+        let values = TaskRowBadges(row: row(ticket: "#53", gitLabIssue: true, mr: 29),
+                                   details: BadgeDetails(jiraTicket: issueNumber, mergeRequest: requestNumber),
+                                   threads: ReviewThreads(resolved: 2, total: 5, approved: true))
+        var issue = QuietBadgeValue(try #require(values.ticket), ticket: true, markInk: .label)
+        var request = QuietBadgeValue(try #require(values.mergeRequest), ticket: false, markInk: .label)
+        var opened: [String] = []
+        issue.action = { opened.append("issue") }
+        request.action = { opened.append("request") }
+        let line = QuietBadgeLine.parts(ticket: issue, request: request, sharesMark: true)
+        #expect(line.badges.count == (issueNumber || requestNumber ? 2 : 1))
+        #expect(line.badges.compactMap(\.corner).count == 1)
+        #expect(line.badges.first?.corner == .attention)
+        #expect(line.badges.compactMap(\.hoverChip) == ["Approved"])
+        #expect(line.badges.last?.suffix?.text == "2/5")
+        #expect(line.badges.last?.accessibilityLabel?.contains("2 of 5 threads resolved, approved") == true)
+        for badge in line.badges { badge.action?() }
+        #expect(opened == (issueNumber || requestNumber ? ["issue", "request"] : ["request"]))
+
+        let narrow = QuietBadgeLine.parts(ticket: issue, request: nil, sharesMark: true)
+        #expect(narrow.badges.count == 1)
+        #expect(narrow.badges.first?.corner == nil)
+        #expect(narrow.badges.first?.hoverChip == nil)
+    }
+
     /// The shared mark wears the request's corner. With the issue's number shown and the request's off, a request
     /// with nothing left of its own to draw (merged, so no bubble; approved without a thread) is one badge, the
     /// issue's, whose tooltip and VoiceOver still name the request and say what became of it.
