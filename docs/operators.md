@@ -382,8 +382,13 @@ A missing or revoked Operator token always refuses the gated call.
 
 ## Publishing, done and merging
 
-The signal prompt can ask a worker to run a skill, obtain a review or publish its work. A tab such
-a skill opens in the background with a key of its own is a helper, as on a task of your own: the task's card shows it as
+The management socket is app-only. External skills cannot use `sessions.list` or `tab.create`;
+the psg 0.16.1 review script falls back to a child process, which creates no reviewer tab or mark.
+Existing keyed tabs still have the helper behavior below, and app-owned Signal worker creation
+continues through its authenticated connection.
+
+The signal prompt can ask a worker to run a skill, obtain a review or publish its work. An existing
+background tab with a workflow key remains a helper, as on a task of your own: the task's card shows it as
 **Background task**, and it holds no worker's turn, wakes no Operator and is not reopened with the
 task. Workers may commit, push their own task branch, open a draft request and perform host actions authorised
 through Operator/Oracle judgment. AiTerm's worker guard, for Claude, Codex and Antigravity, refuses a push that

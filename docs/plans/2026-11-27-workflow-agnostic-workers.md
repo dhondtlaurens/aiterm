@@ -1,5 +1,11 @@
 # Workflow-agnostic Operator workers
 
+> Superseded transport assumption: [H03](2026-11-30-h03-authenticated-daemon-management.md)
+> makes `sessions.list` and `tab.create` app-only. External skills can no longer create helper tabs
+> directly over the socket. The psg 0.16.1 review script falls back to a child process, without a
+> reviewer tab or mark. Existing keyed tabs retain their helper semantics, and app-owned Signal
+> operations remain available. Historical direct-socket proof below describes the earlier boundary.
+
 > Revised by `2026-11-30-post-2-3-cleanup.md`: the worker question policy stays; tab roles, staged commands and the helper session ID were replaced by a `worker:` tab-key namespace and an app-side helper test.
 
 ## Goal

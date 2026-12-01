@@ -194,7 +194,7 @@ import AiTermCore
             conversation = previous.agent.agentKind == task.agent ? old : nil
             try await daemon.setOwnership(sessionId: previous.sessionId, ownership: task.signalTask?.ownership ?? 0)
             _ = try require(task)
-            let closed = try await daemon.closeIdle(sessionId: previous.sessionId, ownership: task.signalTask?.ownership ?? 0, conversation: old)
+            let closed = try await daemon.closeIdle(sessionId: previous.sessionId, ownership: task.signalTask?.ownership ?? 0, conversation: old, owner: .task(task.id.uuidString))
             guard closed.result == .delivered else { throw ActionUnavailable(closed.reason ?? "The worker could not close safely.") }
             _ = try require(task)
         }

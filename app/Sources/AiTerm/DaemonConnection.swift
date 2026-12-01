@@ -6,6 +6,8 @@ import AiTermCore
 @MainActor
 final class DaemonConnection {
     private let socketPath: String
+    private let authority: DaemonAuthority
+    private let isCurrent: @Sendable () -> Bool
     private let claudeConfigDirectory: String?
     private let onClient: @MainActor (DaemonClient?) -> Void
     private let onStatus: @MainActor (ItermConnection) -> Void
@@ -18,13 +20,17 @@ final class DaemonConnection {
     private let steadyAfter: Duration
     private var lifetime: Task<Void, Never>?
     private var client: DaemonClient?
+    var helperPID: Int32 { authority.pid }
 
-    init(socketPath: String, claudeConfigDirectory: String? = nil, onClient: @escaping @MainActor (DaemonClient?) -> Void,
+    init(socketPath: String, authority: DaemonAuthority, isCurrent: @escaping @Sendable () -> Bool = { true },
+         claudeConfigDirectory: String? = nil, onClient: @escaping @MainActor (DaemonClient?) -> Void,
          onStatus: @escaping @MainActor (ItermConnection) -> Void, onEvent: @escaping @MainActor (DaemonEvent) -> Void,
          backoff: @escaping @Sendable (_ attempt: Int) -> TimeInterval = { Backoff.delay(attempt: $0) },
          steadyAfter: Duration = .seconds(5),
          requestCookie: @escaping () async -> ItermCookieAnswer = ItermCookie.request) {
         self.socketPath = socketPath
+        self.authority = authority
+        self.isCurrent = isCurrent
         self.claudeConfigDirectory = claudeConfigDirectory
         self.onClient = onClient
         self.onStatus = onStatus
@@ -65,9 +71,21 @@ final class DaemonConnection {
             client = connection
             var attached: ContinuousClock.Instant?
             do {
-                try await BackgroundWork.run { try connection.connect() }
+                let authority = self.authority
+                let isCurrent = self.isCurrent
+                try await BackgroundWork.run {
+                    guard isCurrent() else { throw DaemonError(code: .unauthorized, message: "Helper launch ended") }
+                    try connection.connect(expectedPeerPID: authority.pid)
+                    guard isCurrent() else {
+                        connection.disconnect()
+                        throw DaemonError(code: .unauthorized, message: "Helper launch changed while connecting")
+                    }
+                }
+                let _: DaemonClient.Empty = try await connection.request(.connectionAuthenticate,
+                    params: ["credential": authority.credential], as: DaemonClient.Empty.self)
                 let snapshot = try await connection.snapshot(claudeConfigDirectory: claudeConfigDirectory)
                 try Task.checkCancellation()
+                guard isCurrent() else { throw DaemonError(code: .unauthorized, message: "Helper launch ended before attachment") }
                 onClient(connection)
                 onStatus(ItermConnection.forSnapshot(snapshot))
                 attached = .now
@@ -79,6 +97,7 @@ final class DaemonConnection {
                     let requestCookie = self.requestCookie
                     Task {
                         let answer = await requestCookie()
+                        guard self.client === connection else { return }
                         switch answer {
                         case .notRunning: onStatus(.itermNotRunning)
                         case .granted: onStatus(.waitingForIterm)

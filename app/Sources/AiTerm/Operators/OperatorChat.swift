@@ -154,7 +154,7 @@ import AiTermCore
         guard live.sessions.filter({ $0.windowId == window }).count == 1, let conversation = tab.conversationId,
               tab.state.turnEnded else { throw SignalOperatorCloseDeferred("The Operator's window is not safely idle.") }
         try await daemon.setOwnership(sessionId: tab.sessionId, ownership: session.generation)
-        let result = try await daemon.closeIdle(sessionId: tab.sessionId, ownership: session.generation, conversation: conversation)
+        let result = try await daemon.closeIdle(sessionId: tab.sessionId, ownership: session.generation, conversation: conversation, owner: .task(session.id.uuidString))
         // These codes prove no close was attempted. iTerm refusal/timeouts, a missing session,
         // unknown codes and old helpers without a code remain ambiguous and keep the chat closing.
         let beforeClose: [DeliveryCode] = [.typing, .unsentInput, .keysUnwatched, .screenUnread, .prompt, .unrecognisedScreen, .unsupported, .notChecked]

@@ -38,6 +38,7 @@ final class MessagingChecks {
     @ObservationIgnored var opener: Opener?
     /// The windows Run check opened that are still open, and whose check each runs.
     @ObservationIgnored private(set) var windows: [String: AgentKind] = [:]
+    @ObservationIgnored private var windowOwners: [String: String] = [:]
     @ObservationIgnored private let watcher: DeliveryCheckWatch
     @ObservationIgnored private let readVersions: @Sendable ([AgentKind]) -> [AgentKind: String]
     @ObservationIgnored private let interval: Duration
@@ -124,17 +125,20 @@ final class MessagingChecks {
         started[agent] = nil
         for (window, checked) in windows where checked == agent {
             windows[window] = nil
+            guard let owner = windowOwners.removeValue(forKey: window) else { continue }
             await Log.daemon.attempt("Closing the last delivery check window of \(agent.rawValue)") {
-                try await daemon.close(windowId: window)
+                try await daemon.close(windowId: window, owner: .task(owner))
             }
         }
         let command = DeliveryCheck.command(agent: agent, file: file ?? .missing, python: runtime.python, daemonDir: runtime.daemonDir)
         do {
             // A tag of its own, which no row takes: the window is the check's alone.
-            let window = try await daemon.createTaskWindow(taskId: "delivery-check-\(agent.rawValue)-\(UUID().uuidString)",
+            let owner = "delivery-check-\(agent.rawValue)-\(UUID().uuidString)"
+            let window = try await daemon.createTaskWindow(taskId: owner,
                                                            cwd: runtime.daemonDir.path, title: "Delivery check · \(agent.displayName)",
                                                            agentCommand: command, frame: opener.frame(), background: false).id
             windows[window] = agent
+            windowOwners[window] = owner
             started[agent] = file ?? .missing
             opener.activateIterm()
             await Log.daemon.attempt("Bringing the delivery check window forward") { try await daemon.activate(windowId: window) }
@@ -146,6 +150,7 @@ final class MessagingChecks {
     /// The helper's word that an iTerm2 window closed: one Run check opened reads the file again.
     func windowClosed(_ window: String) {
         guard let agent = windows.removeValue(forKey: window) else { return }
+        windowOwners[window] = nil
         started[agent] = nil
         Task { await refresh(force: true) }
     }

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
-from .iterm_port import ItermPort, ItermUnavailable
+from .iterm_port import ItermPort, ItermUnavailable, TargetNotOwned, TerminalOwner
 from .iterm_port import SessionNotFound
 from .models import HARNESS_BY_AGENT, AgentKind, SessionInfo, support_dir
 from .offload import run_detached
@@ -195,6 +195,12 @@ class Refusal:
     reason: str
 
 
+class _CloseRefused(Exception):
+    def __init__(self, refusal: Refusal):
+        super().__init__(refusal.reason)
+        self.refusal = refusal
+
+
 @dataclass(frozen=True, slots=True)
 class DeliveryResult:
     """`delivered`: pasted and entered. `partial`: pasted, and the Enter held back -- the text waits
@@ -299,7 +305,7 @@ class Deliverer:
                     return "unsent" if held else "empty"
             return "unsent" if self.typing.typed_unsent(session_id) else "unknown"
 
-    async def close_idle(self, session_id: str, ownership: int, conversation: str) -> DeliveryResult:
+    async def close_idle(self, session_id: str, ownership: int, conversation: str, owner: TerminalOwner) -> DeliveryResult:
         """Replace only an ended CLI, under the same ownership/input checks as a wake.
 
         Closing one session preserves the task's other tabs. A conversation must be named so a
@@ -314,8 +320,25 @@ class Deliverer:
                 return _refused(Refusal("replaced", "another conversation now runs in the session"))
             if session.state not in ("idle", "done"):
                 return _refused(Refusal("prompt", "the worker has not ended its turn"))
+
+            def revalidate() -> None:
+                # Ownership reads add an await before the effect. Recheck only held state here:
+                # no screen read, polling or app round trip may run inside the iTerm transaction.
+                current = self._ready(session_id, ownership, True, True, process=session)
+                if isinstance(current, Refusal):
+                    raise _CloseRefused(current)
+                latest, _policy = current
+                if latest.conversation_id != conversation:
+                    raise _CloseRefused(Refusal("replaced", "another conversation now runs in the session"))
+                if latest.state not in ("idle", "done"):
+                    raise _CloseRefused(Refusal("prompt", "the worker has not ended its turn"))
+
             try:
-                await self.iterm.close_session(session_id)
+                await self.iterm.close_session(session_id, owner, revalidate)
+            except _CloseRefused as exc:
+                return _refused(exc.refusal)
+            except TargetNotOwned as exc:
+                return _refused(Refusal("ownership", str(exc)))
             except (SessionNotFound, ItermUnavailable) as exc:
                 return _refused(Refusal("itermRefused", str(exc)))
             return DeliveryResult("delivered")

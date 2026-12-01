@@ -86,6 +86,11 @@ open concurrently. An extra tab's daemon key is `worker:<key>` (`WorkerTab.daemo
 task keyed without that prefix is a helper (`TaskItem.isHelper`), on a driven task and on one of your
 own alike: every worker reader leaves it out, it leaves its row's status and avatars alone, and the
 card shows it as "Background task".
+Creation over RPC belongs to the authenticated app. External skills cannot call `sessions.list`
+or `tab.create` through the diagnostic socket. The psg 0.16.1 review script falls back to a child
+process when this path is unavailable or refused; that fallback creates no reviewer tab or mark.
+Existing keyed tabs retain the helper behavior above, and app-owned Signal workers retain their
+management operations.
 
 `RowWindows` clears a row's window when iTerm2 says it is gone, adopts tagged windows through the
 pure `AppState.windowPlan(sessions:)`, and opens a chosen row's window through the opener for its
@@ -192,6 +197,20 @@ The app-resolved Claude configuration directory travels in `workspace.snapshot` 
 bootstrap compatibility check. A snapshot is a barrier before later events; overflow, malformed
 frames or an unreadable known event disconnect and bootstrap again. The app talks only to a helper
 it started: one a crash left holding the socket is ended, and the app starts its own.
+The connected descriptor's kernel peer identity must match the supervised child before the app
+sends its private launch credential. The helper also checks the app's peer identity; successful
+authentication grants management only to that socket. Diagnostics have only status and usage
+queries, receive no management broadcasts, and do not keep an abandoned helper alive.
+
+Destructive targets carry an expected task or terminal owner. The bridge checks fresh raw tags for
+the complete target set inside a bounded iTerm transaction before issuing one batch close; inherited
+registry ownership cannot authorize closing unowned siblings. A single target-owner refusal closes
+none of the windows. The app preserves the original row/window and checkout and reports recovery;
+automatic missing-checkout cleanup waits for changed targets or an explicit retry. Existing
+conversation/generation/input guards still govern a single idle-session close. Session tags remain
+association metadata rather than a new authentication credential.
+Window associations are rebuilt from currently tagged sessions on each snapshot, so moving a
+tagged visitor away also removes its inherited association from its former window.
 [Protocol reference](daemon-protocol.md) and
 [daemon development](../daemon/README.md).
 

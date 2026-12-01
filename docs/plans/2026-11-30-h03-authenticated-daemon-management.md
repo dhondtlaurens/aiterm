@@ -22,8 +22,8 @@ separate listener probe is readiness evidence; it does not authenticate a subseq
 Keep the current worktree and `feat/h03` branch. The prompt is the work brief; this project has no
 tracker and does not use PRs.
 
-After the first challenge, the user chose to preserve unowned tabs: a task's own window is no
-exception to the close guard. Remove/Archive must refuse a whole-window close while any affected
+Preserve unowned tabs: a task's own window is no exception to the close guard.
+Remove/Archive must refuse a whole-window close while any affected
 tab or pane is unowned or belongs to another row, with a clear reason and a retry after the person
 moves or closes that work. Fully owned windows and single owned-session closes still work.
 
@@ -67,6 +67,12 @@ moves or closes that work. Fully owned windows and single owned-session closes s
 - Preserve successful diagnostic response shapes and `ctl` error/exit behavior. Explain that `ctl`
   is diagnostic; do not provide an option that reads or reuses the app's management credential.
   A standalone helper without launch authority remains diagnostic-only.
+- External skills lose direct `sessions.list` / `tab.create` access under this deliberate grant.
+  There is no workflow exception or credential-sharing mechanism. The psg 0.16.1 review script
+  catches an unavailable/refused tab path and runs its reviewer as a child process instead; these
+  runs create no reviewer tabs or marks. Existing keyed tabs retain their helper semantics, and
+  app-owned Signal worker operations retain management access. Update the older helper plans with
+  a supersession note rather than leaving their direct-socket instructions apparently current.
 
 ### Check the real target before a destructive terminal effect
 
@@ -109,6 +115,9 @@ moves or closes that work. Fully owned windows and single owned-session closes s
   the task-own-window exemption in `holdsOtherWork`; the app's available session information may
   reject early, but only the helper's fresh raw check authorizes the close. Observation/adoption
   through `windowPlan` remains allowed and does not grant permission to close unowned siblings.
+  Window-level inherited associations must follow the currently tagged sessions in each snapshot.
+  Once the tagged visitor leaves, clear its task/project/terminal association from the former
+  window: do not keep that unrelated window in a teardown set or give new tabs a departed owner.
   If the app clears the association while awaiting the batch, an ownership refusal restores the
   original association, not the last attempted target; do not overwrite a successor lifecycle.
   Test both a plain tab joining a task window and a tagged tab moving into a plain window, including
@@ -128,8 +137,10 @@ moves or closes that work. Fully owned windows and single owned-session closes s
   before entering it. Within the transaction use only list-sessions, raw variable reads and the
   explicit-ID force-close RPC; do not call `_app()`, construct an App, request broadcast domains,
   use tmux RPCs or wait for notifications. Serialize this boundary against overlapping bridge work;
-  do not hold it over polling, process-table resolution, publication, delivery delays or application
-  callbacks. A validation/transaction/read failure refuses the close. A target already gone retains
+  do not hold it over polling, process-table resolution, publication, delivery delays or awaited
+  application callbacks. A single-session close runs one synchronous pure delivery-state recheck
+  after its ownership read, immediately before the effect. A validation/transaction/read failure
+  refuses the close. A target already gone retains
   the existing not-found/idempotent-close behavior. The SDK fake must reject setup/forbidden calls
   inside a transaction, and verify that exit/cleanup also occurs after a refusal or timeout.
 - For `session.closeIdle`, establish fresh ownership of that session, then retain the existing
@@ -161,6 +172,7 @@ need a separately agreed migration/restoration policy.
 
 | Action and affected component | Expected protection / purpose | Regression check |
 | --- | --- | --- |
+| Modify `daemon/aitermd/sessions.py` and `daemon/tests/test_rpc_auth.py` | Rebuild inherited associations from current raw ownership anchors, so recovery after a tab leaves is real. | A tagged task visiting a plain window then returning no longer includes that window in teardown; a terminal visitor leaving a task window clears its inherited terminal/project, and later Cmd+T receives only the current owner. Owned close then succeeds and the unrelated window survives. |
 | Modify `app/Sources/AiTermCore/Daemon/DaemonSupervisor.swift` | Fresh per-child launch authority delivered through a private pipe; restart/stop owns its lifetime. | Supervised disposable child receives bootstrap privately; relaunch changes authority; malformed bootstrap and shutdown clean up. |
 | Modify `app/Sources/AiTerm/HelperLink.swift` and `DaemonConnection.swift` | Propagate current child identity, authenticate before snapshot/attach, replace stale retry lifetimes on restart. | Wrong helper never attaches or receives a snapshot/cookie; same-child reconnect and new-child restart both recover. |
 | Modify `app/Sources/AiTermCore/Daemon/DaemonClient.swift` and `SocketProbe.swift`; add a small peer-identity helper here if needed | Validate the peer on the descriptor carrying management traffic; bounded authentication before requests/events. | Real disposable socket accepts the expected child and rejects a different child at the same path; no pre-authentication management bytes. |
@@ -170,12 +182,14 @@ need a separately agreed migration/restoration policy.
 | Modify `app/Sources/AiTermCore/Daemon/DaemonCommands.swift`, `DaemonTypes.swift`, `app/Sources/AiTerm/TaskTeardown.swift` and `TerminalActions.swift`; update destructive callers in `TaskLauncher.swift`, `MessagingChecks.swift`, `Operators/OperatorChat.swift` and `Operators/SignalWorkerIO.swift` | Pass the expected row owner; turn ownership denial into an actionable refusal before any row/checkout deletion; settle automatic cleanup safely. | An unowned tab blocks Remove, Archive and Remove Terminal, preserves the row/window/files, and explains recovery; wrong-row/reused IDs cannot close another row's window; missing-checkout cleanup does not loop or stay at Closing. |
 | Review `app/Sources/AiTermCore/Daemon/AppState+WindowPlan.swift` without changing observation/adoption | A row's adopted window is not a destructive authority grant. | A tagged tab dragged into a plain window can still be observed/focused, but its unowned siblings prevent teardown even after adoption. |
 | Modify `app/Sources/AiTermCore/Daemon/DaemonProtocol.swift`, `daemon/aitermd/protocol.py` and `daemon/tests/test_wire_contract.py` | Name deliberate transport authentication/errors in both languages; retain existing successful management payloads. | Python/Swift wire parity, authentication failures and unchanged existing Signal contracts. |
-| Modify `app/Tests/AiTermCoreTests/DaemonClientTests.swift`, `DaemonSupervisorTests.swift`, `app/Tests/AiTermTests/DaemonConnectionTests.swift`, `HelperLinkTests.swift` and `app/Tests/AiTermTestSupport/PythonSocketServer.swift` | Exercise production Swift wiring against real local sockets and disposable processes. | FD-bound identity, private bootstrap, reconnect, restart, cancellation and credential-free failure reporting. |
-| Modify `daemon/tests/test_rpc_server.py`, `test_main.py`, `test_service.py`, `test_iterm_bridge.py`, `test_delivery_service.py`, `test_operator_surface.py`, `test_terminal_look.py`, `conftest.py` and `fake_iterm.py`; create `daemon/tests/test_rpc_auth.py` | Authenticated fixtures plus explicit untrusted clients; realistic current ownership and transaction ordering. | Behavioral denial and success matrix below, without an unrestricted test-only server mode; existing raw-socket management fixtures explicitly authenticate. |
+| Modify `app/Tests/AiTermCoreTests/DaemonClientTests.swift`, `DaemonSupervisorTests.swift`, `app/Tests/AiTermTests/DaemonConnectionTests.swift` and `app/Tests/AiTermTestSupport/PythonSocketServer.swift`; run existing `HelperLinkTests.swift` | Exercise production Swift wiring against real local sockets and disposable processes. | FD-bound identity, private bootstrap, reconnect, restart, cancellation and credential-free failure reporting. |
+| Modify `daemon/tests/test_rpc_server.py`, `test_main.py`, `test_service.py`, `test_iterm_bridge.py`, `test_delivery.py`, `test_delivery_service.py`, `test_operator_surface.py`, `test_terminal_look.py`, `conftest.py` and `fake_iterm.py`; create `daemon/tests/test_rpc_auth.py` | Authenticated fixtures plus explicit untrusted clients; realistic current ownership and transaction ordering. | Behavioral denial and success matrix below, without an unrestricted test-only server mode; existing raw-socket management fixtures explicitly authenticate. |
+| Modify `daemon/tools/delivery_check.py`, `compat_capture.py` and `daemon/tests/integration/test_live_iterm.py` | Keep optional direct-SDK tools compatible with the guarded close interface, using an explicit owner on the windows they create. | Fake delivery-tool tests still clean up only their own windows; live checks remain opt-in and are not run for H03. |
 | Modify `app/Tests/AiTermCoreTests/WireContractTests.swift` | Keep its exhaustive method/error handling aligned with the deliberate transport addition. | New authentication frames decode while existing successful replies and Signal contracts retain their shapes. |
-| Modify `app/Tests/AiTermTests/RemoveTaskTests.swift`, `ArchiveTests.swift`, `CheckoutCleanupTests.swift`, `RowWindowsTests.swift`, `RecordingDaemon.swift` and `app/Tests/AiTermCoreTests/DaemonTypesTests.swift`; create `app/Tests/AiTermTests/TerminalOwnershipTests.swift` for otherwise uncovered owner/refusal journeys | State the deliberate plain-tab policy change and exercise its app-level effects with an explicitly refusing daemon. | Existing plain-tab-close expectations become preservation/refusal checks; multi-window teardowns issue one batch; fully owned task/terminal operations still work; UI reasons and automatic-cleanup state are verified beside existing retry tests. |
+| Modify `app/Sources/AiTerm/Snapshots/SidebarSnapshots.swift` | Reuse the removal fixture to draw the new settled ownership-refusal copy without changing UI components or tokens. | Inspect the existing removal snapshot before/after and the additional ownership-refusal snapshot. |
+| Modify `app/Tests/AiTermTests/RemoveTaskTests.swift`, `CheckoutCleanupTests.swift` and `RecordingDaemon.swift`; create `app/Tests/AiTermTests/TerminalOwnershipTests.swift` for otherwise uncovered owner/refusal journeys; run existing `ArchiveTests.swift`, `RowWindowsTests.swift` and `app/Tests/AiTermCoreTests/DaemonTypesTests.swift` | State the deliberate plain-tab policy change and exercise its app-level effects with an explicitly refusing daemon. | Existing plain-tab-close expectations become preservation/refusal checks; multi-window teardowns issue one batch; fully owned task/terminal operations still work; UI reasons and automatic-cleanup state are verified beside existing retry tests. |
 | Review request consumers in `app/Tests/AiTermTests/ControllerRaceTests.swift`, `HarnessMessagingTests.swift` and `Operators/SignalJourneyTests.swift` | Singleton closes retain `windowId`; batch recording does not weaken existing race or Signal assertions. | Existing singleton assertions stay unchanged; any multi-window assertion changes only its explicit request shape/count, with the original behavioral guarantee retained. No Signal golden changes. |
-| Modify `docs/daemon-protocol.md`, `docs/architecture.md`, `docs/windows.md` and `daemon/README.md` | Document launch/connection authority, diagnostic grants and the user-approved unowned-tab protection. | Documentation matches production registration and tested behavior; contains no sensitive audit evidence. |
+| Modify `docs/daemon-protocol.md`, `docs/architecture.md`, `docs/operators.md`, `docs/windows.md` and `daemon/README.md`; add supersession notes to the workflow-agnostic-workers, own-task-review-helpers and reviewer-marks-on-the-row plans | Document launch/connection authority, diagnostic grants, external workflow compatibility impact and the unowned-tab protection. | Documentation matches production registration and tested behavior; direct external `tab.create` is explicitly unavailable, the installed psg fallback is identified, and no sensitive audit evidence is included. |
 
 Any wire fixture changes are limited to deliberately added authentication/target-refusal error
 coverage and its manifest. Destructive request parameters deliberately gain the expected owner;
@@ -260,23 +274,23 @@ installed-app launch.
 
 ## To-dos
 
-- [ ] Pin the app's management descriptor to the current supervised child and replace stale
+- [x] Pin the app's management descriptor to the current supervised child and replace stale
   connection lifetimes on restart; prove wrong-peer refusal before a snapshot or cookie is sent,
   plus normal same-child reconnect. This slice changes no terminal-target policy.
-- [ ] Deliver private per-child bootstrap and authenticate each management connection on both
+- [x] Deliver private per-child bootstrap and authenticate each management connection on both
   sides; enforce the diagnostic allowlist before privileged dispatch from the first enforcing
   slice. Prove successful authenticated bootstrap and rejected ordinary/stale clients together.
-- [ ] Isolate the authenticated app's event and availability lifetime: management-only broadcasts,
+- [x] Isolate the authenticated app's event and availability lifetime: management-only broadcasts,
   app counting, idle cleanup, cookie and Operator forwarding. Prove diagnostic requests remain
   useful without impersonating an attached app.
-- [ ] Prove terminal ownership through the adapter: fresh raw owner checks and transactional
+- [x] Prove terminal ownership through the adapter: fresh raw owner checks and transactional
   destructive calls constrained to the expected row owner, complete-set validation before any
   batch window close, unrelated/mixed/moved-window refusal and successful owned window/session
   lifecycle operations with existing delivery safeguards.
-- [ ] Reconcile app teardown with the unowned-tab policy: actionable typed refusal, retained
+- [x] Reconcile app teardown with the unowned-tab policy: actionable typed refusal, retained
   row/window/files, no own-window exception, and automatic-cleanup recovery without repeated closes
   or a stuck Closing state. Prove ordinary owned Remove/Archive/Remove Terminal still succeed.
-- [ ] Complete Signal/wire and lifecycle regressions, document the tested boundary, run the gate
+- [x] Complete Signal/wire and lifecycle regressions, document the tested boundary, run the gate
   and record only sanitized proof summaries publicly; retain sensitive evidence privately.
 
 ## Plan review
@@ -297,4 +311,44 @@ The user selected Claude (claude-opus-5-5, high) for the independent read-only c
   applied: exact singleton/batch request parameters and test consumers, plus the same explicit
   blocked reason/recovery for an app-side early ownership check. No Critical or Important finding
   remains. The ownership-association trust limitation is the one listed Minor; its scope is stated
-  above. No reviewer failed. Implementation has not started.
+  above. No reviewer failed. Implementation began after the user's explicit approval.
+
+## Implementation proof
+
+- `scripts/test.sh` exited 0 on the implementation: 1,788 Python tests passed, one opt-in live
+  iTerm test skipped; strict mypy passed for 98 source files and ruff passed. Swift passed 135 UI,
+  1,437 app, 1,594 Core and two Signal snapshot tests. The guard self-tests' expected known issues
+  were reported; there were no unexpected failures.
+- A separate same-user process used real synthetic target IDs and well-formed mutations against
+  the production service. Every management method returned `unauthorized`; fake windows, frames,
+  sessions, text, titles, configuration and ownership generations stayed unchanged. Status and
+  usage still answered, without management events or app-availability credit.
+- Native disposable-socket checks rejected a substituted listener before sending any bytes,
+  snapshot or cookie. The private-pipe child check confirmed no credential in arguments or the
+  environment, and fresh authority on relaunch. Reconnect and expired-launch checks passed.
+- Fresh SDK hierarchy checks covered split, floating and minimized foreign panes. A refused later
+  window left the earlier owned window open; the safe complete set subsequently closed in one
+  batch, leaving an unrelated window intact. Owned-session close preserved plain siblings.
+  Read failure, transaction timeout/cleanup and overlapping mutation checks passed. Takeover,
+  conversation change, resumed work, typing and process replacement during ownership reads all
+  prevented idle-session close using the existing delivery refusal codes.
+- App tests retained the original row/window and checkout on Remove/Archive and terminal-owner
+  refusal. Missing-checkout refusal preserved git bookkeeping, settled with an actionable reason,
+  avoided repeated close attempts and recovered after a relevant target change.
+- Fake-service/disposable-socket checks also moved a task visitor back from a plain window and a
+  terminal visitor back from a task window. Their former windows lost the inherited associations;
+  owned teardown then succeeded while unrelated work survived, and a later Cmd+T inherited only
+  the current task owner. Both regressions failed before rebuilding the association maps.
+- The installed psg 0.16.1 review fallback was checked in isolation with a synthetic denied
+  transport. It selected a child-process review without accessing a live socket. Direct external
+  helper-tab creation and the marks those tabs would produce are deliberately unavailable.
+- The socket fixture's authentication wait belongs to its stopped child process, as its later
+  request loop does; it has no separate three-second host-scheduling deadline. Production
+  authentication deadlines remain in place. The older-helper check passed alone and in the gate.
+- The existing removal fixture was pixel-identical before/after in RGB. The added ownership-refusal
+  fixture was generated and visually inspected. Existing wire event/reply fixtures and Signal
+  prompt, tool and saved-format goldens were not regenerated; only deliberate transport/error
+  fixtures and the manifest were added.
+- All runtime proofs used fake iTerm2 and disposable test state, sockets and processes. The
+  installed app, real terminal sessions and live agent checks were not run. Task-owned processes
+  stopped after verification. Sensitive assessment evidence remains outside this public plan.

@@ -6,6 +6,7 @@ import asyncio
 import pytest
 
 from aitermd.models import FULL_SUPPORT
+from tests.conftest import app_connection
 from tests.conftest import operator_post, read_until, send, wait_until
 
 TOKEN = "f" * 64
@@ -16,7 +17,7 @@ async def app(make_service):
     """A started service with an app attached: the service and the app's end of the socket."""
     svc = make_service()
     await svc.start()
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     yield svc, r, w
     w.close()
 
@@ -76,7 +77,7 @@ async def test_a_revoked_run_is_shut_out(app):
 async def test_with_the_app_gone_the_operator_is_told_aiterm_isnt_open(make_service):
     svc = make_service()
     await svc.start()
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     await register(r, w)
     w.close()
     await wait_until(lambda: svc.rpc.client_count == 0)
@@ -148,7 +149,7 @@ def assert_unchecked(reply):
 async def test_the_gate_fails_open_when_aiterm_is_closed(make_service):
     svc = make_service()
     await svc.start()
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     await register(r, w)
     w.close()
     await wait_until(lambda: svc.rpc.client_count == 0)

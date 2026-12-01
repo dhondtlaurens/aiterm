@@ -160,7 +160,7 @@ import Testing
         try await controller.teardown.remove(task, consent: .ask)
 
         #expect(adopted == "other", "the row took its other window while the first closed")
-        #expect(server.requests("window.close").map { $0.params["windowId"] as? String } == ["alive", "other"])
+        #expect(server.requests("window.close").map { $0.params["windowIds"] as? [String] } == [["alive", "other"]])
         #expect(controller.state.tasks.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: task.worktreePath))
         #expect(controller.toastState.toast?.message == "Task removed.")
@@ -207,8 +207,7 @@ import Testing
     }
 
     /// The other way round: a tab of a terminal's dragged into the task's own window stops Remove too. A plain tab
-    /// of the person's there does not (`aTaskWithTabsInTwoWindowsHasBothClosedAndItsRowAndWorktreeGo` and the
-    /// rest close the row's own window with whatever it holds).
+    /// of the person's there also stops Remove; raw ownership is rechecked by the helper.
     @Test func anotherRowsTabInTheTasksOwnWindowStopsRemoveBeforeAnythingCloses() async throws {
         let (fixture, server, task) = try await removing(answering: "Remove")
         defer { fixture.controller.shutdown(); fixture.cleanUp() }

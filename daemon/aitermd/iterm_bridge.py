@@ -10,7 +10,7 @@ import os
 import plistlib
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable
-from typing import Any, ParamSpec, TypeVar
+from typing import Any, ParamSpec, TypeVar, cast
 
 import iterm2
 from websockets.legacy.exceptions import InvalidStatusCode
@@ -19,7 +19,7 @@ from .iterm_port import (ItermApiIncompatible as ItermApiIncompatible, ItermAuth
                          ItermNotRunning as ItermNotRunning, ItermPort as ItermPort,
                          ItermUnavailable as ItermUnavailable, KeystrokeCallback, TypedScreen as TypedScreen)
 from .screens import screen_string as screen_string, typed_line as typed_line
-from .iterm_port import SessionNotFound
+from .iterm_port import SessionNotFound, TargetNotOwned, TerminalOwner
 from .models import CODEX_THREAD_TAG, PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG, TITLE_TAG, Frame, RawSession
 from .offload import run_detached
 from .process_agents import resolve_agents
@@ -165,6 +165,16 @@ def _bounded(method: Callable[P, Awaitable[T]]) -> Callable[P, Coroutine[Any, An
     async def bounded(*args: P.args, **kwargs: P.kwargs) -> T:
         return await _call(method(*args, **kwargs))
     return bounded
+
+
+def _mutating(method: Callable[P, Awaitable[T]]) -> Callable[P, Coroutine[Any, Any, T]]:
+    """Keep another task's mutation out of an ownership-check/close transaction."""
+    @functools.wraps(method)
+    async def serialized(*args: P.args, **kwargs: P.kwargs) -> T:
+        bridge = cast(ItermBridge, args[0])
+        async with bridge._mutation():
+            return await method(*args, **kwargs)
+    return serialized
 
 
 def _fail_pending_requests(conn: iterm2.Connection) -> None:
@@ -329,6 +339,8 @@ class ItermBridge:
         self._disc_cbs: list[Callable[[], Awaitable[None]]] = []
         self._watch_task: asyncio.Task | None = None
         self._refresh_lock = asyncio.Lock()
+        self._mutation_lock = asyncio.Lock()
+        self._mutation_owner: asyncio.Task[Any] | None = None
         # The hierarchy as `_app` last fetched it, so a command that needs one window or session by
         # id looks there first. It is as fresh as the bridge's last refresh: a new or terminated
         # session prompts one, the service's poll makes one every two seconds, and `_found` makes
@@ -338,6 +350,48 @@ class ItermBridge:
         # sessions, not a user-owned iTerm2 profile; holding the full pre-change profile is what
         # lets turning it off restore the terminal's own colours and font.
         self._background_restore_profiles: dict[str, iterm2.profile.Profile] = {}
+
+    @contextlib.asynccontextmanager
+    async def _mutation(self) -> AsyncIterator[None]:
+        task = asyncio.current_task()
+        if self._mutation_owner is task:
+            yield
+            return
+        await _call(self._mutation_lock.acquire())
+        self._mutation_owner = task
+        try:
+            yield
+        finally:
+            self._mutation_owner = None
+            self._mutation_lock.release()
+
+    @contextlib.asynccontextmanager
+    async def _ownership_transaction(self, conn: iterm2.Connection) -> AsyncIterator[None]:
+        transaction = iterm2.Transaction(conn)
+
+        async def abandon() -> None:
+            # 2.30 clears this only after end_transaction answers. An uncertain transaction
+            # requires a closed connection; it must not poison the next connection's setup.
+            with contextlib.suppress(AttributeError):
+                if iterm2.transaction.gCURRENT_TRANSACTION is transaction:
+                    iterm2.transaction.gCURRENT_TRANSACTION = None
+            await _close(conn)
+
+        try:
+            await transaction.__aenter__()
+        except BaseException:
+            await abandon()
+            raise
+        try:
+            yield
+        finally:
+            try:
+                # The body's timeout may already have fired. Cleanup needs a deadline of its
+                # own, or cancellation could wait forever for iTerm2's end-transaction reply.
+                await _call(transaction.__aexit__(None, None, None))
+            except BaseException:
+                await abandon()
+                raise
 
     # -- connection -------------------------------------------------------
     async def connect(self) -> str | None:
@@ -557,6 +611,7 @@ class ItermBridge:
     # Making a window or tab and setting it up are bounded separately. Once iTerm2 has made it, its
     # ids are returned whatever the setup meets: an error would make the app retry, and a retry
     # opens a second one.
+    @_mutating
     async def create_window(self, cwd: str, title: str, tags: dict[str, str], frame: Frame,
                             background: bool = False) -> tuple[str, str]:
         # The focus as the last refresh read it: the daemon ticks just before it creates a task window.
@@ -608,6 +663,7 @@ class ItermBridge:
             log.info("Window %s opened in the background; ordering window %s back in front of it", win.window_id, previous)
             await back.async_activate()
 
+    @_mutating
     async def create_tab(self, window_id: str, tags: dict[str, str], cwd: str | None = None,
                          background: bool = False) -> str:
         session = await _call(self._new_tab(window_id, cwd, background))
@@ -646,36 +702,97 @@ class ItermBridge:
             raise ItermUnavailable(f"iTerm2 created a {'window' if window_id is None else 'tab'} that closed at once")
         return win, session
 
+    @_mutating
     @_bounded
     async def activate_window(self, window_id: str) -> None:
         await (await self._window(window_id)).async_activate()
 
+    @_mutating
     @_bounded
     async def activate_session(self, session_id: str) -> None:
         """One tab brought forward: selected in its window, and that window ordered front with the keyboard.
         A task's worker tab among several, which `activate_window` alone would leave as its window last showed."""
         await (await self._session(session_id)).async_activate(select_tab=True, order_window_front=True)
 
+    @_mutating
     @_bounded
     async def set_frame(self, window_id: str, frame: Frame) -> None:
         await (await self._window(window_id)).async_set_frame(_iterm_frame(frame))
 
+    @_mutating
     @_bounded
-    async def close_window(self, window_id: str) -> None:
-        await (await self._window(window_id)).async_close(force=True)
+    async def close_windows(self, window_ids: list[str], owner: TerminalOwner) -> None:
+        conn = self._require()
+        # Decode a fresh hierarchy with the SDK's pure protobuf-to-window constructor. No App
+        # setup, notifications or broadcast-domain queries may start in this transaction.
+        async with self._refresh_lock, self._ownership_transaction(conn):
+            windows = await self._owned_hierarchy(conn)
+            live = [wid for wid in window_ids if wid in windows]
+            for wid in live:
+                sessions = windows[wid]
+                if not sessions:
+                    raise TargetNotOwned("The window has no verifiable AiTerm owner.")
+                for session in sessions:
+                    await self._require_owner(session, owner)
+            if live:
+                await self._close_ids(conn, windows=live)
 
+    @_mutating
     @_bounded
-    async def close_session(self, session_id: str) -> None:
-        await (await self._session(session_id)).async_close(force=True)
+    async def close_session(self, session_id: str, owner: TerminalOwner, revalidate: Callable[[], None]) -> None:
+        conn = self._require()
+        async with self._refresh_lock, self._ownership_transaction(conn):
+            windows = await self._owned_hierarchy(conn)
+            session = next((s for sessions in windows.values() for s in sessions if s.session_id == session_id), None)
+            if session is None:
+                raise SessionNotFound(session_id)
+            await self._require_owner(session, owner)
+            revalidate()
+            await self._close_ids(conn, sessions=[session_id])
 
+    @staticmethod
+    async def _owned_hierarchy(conn: iterm2.Connection) -> dict[str, list[iterm2.Session]]:
+        response = await iterm2.rpc.async_list_sessions(conn)
+        windows: dict[str, list[iterm2.Session]] = {}
+        for proto in response.list_sessions_response.windows:
+            window = iterm2.Window.create_from_proto(conn, proto)
+            if window is None:
+                raise ItermUnavailable("Could not read the destructive target's current hierarchy")
+            windows[window.window_id] = [s for tab in window.tabs for s in tab.all_sessions]
+        return windows
+
+    async def _require_owner(self, session: iterm2.Session, owner: TerminalOwner) -> None:
+        try:
+            values = await self._read_variables(session)
+            if len(values) != len(VARIABLES):
+                raise ValueError("incomplete ownership read")
+            tags = {key: value for key, value in zip((TASK_TAG, PROJECT_TAG, TERMINAL_TAG), values[4:7], strict=True) if value}
+        except (iterm2.rpc.RPCException, ValueError, TypeError) as exc:
+            raise ItermUnavailable("Could not verify the terminal's current owner") from exc
+        if not owner.matches(tags):
+            raise TargetNotOwned("The window contains unowned or other work. Move it to its own window or close it first.")
+
+    @staticmethod
+    async def _close_ids(conn: iterm2.Connection, *, windows: list[str] | None = None,
+                         sessions: list[str] | None = None) -> None:
+        response = await iterm2.rpc.async_close(conn, windows=windows, sessions=sessions, force=True)
+        statuses = response.close_response.statuses
+        if len(statuses) != len(windows or sessions or []):
+            raise ItermUnavailable("iTerm2 did not confirm every requested close")
+        if any(iterm2.api_pb2.CloseResponse.Status.Name(status) not in ("OK", "NOT_FOUND") for status in statuses):
+            raise ItermUnavailable("iTerm2 could not close every owned target")
+
+    @_mutating
     @_bounded
     async def send_text(self, session_id: str, text: str) -> None:
         await (await self._session(session_id)).async_send_text(text)
 
+    @_mutating
     @_bounded
     async def set_session_tags(self, session_id: str, tags: dict[str, str]) -> None:
         await self._tag(await self._session(session_id), tags)
 
+    @_mutating
     @_bounded
     async def set_session_titles(self, titles: dict[str, str]) -> list[str]:
         """Give tabs a literal title without disturbing the session's process title, and say which
@@ -695,6 +812,7 @@ class ItermBridge:
             applied.append(session_id)
         return applied
 
+    @_mutating
     @_bounded
     async def set_aiterm_look(self, session_ids: list[str], enabled: bool, scale: float = 1) -> None:
         """Give the supplied AiTerm sessions the sidebar's look, or restore their own.
