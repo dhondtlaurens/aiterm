@@ -8,6 +8,75 @@ import Testing
 /// What AgentIntegrations hears from, and tells, the workspace it serves.
 @MainActor
 struct AgentIntegrationsTests {
+    @Test func aLegacyOperatorIsNamedUntilItsClientFilesAreRegenerated() async throws {
+        let home = try ScratchFolder.make("operator-upgrade-notice-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let resource = HookClientRuntime.fixture.script.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let provider = HookClientRuntimeProvider(resources: resource, findPython: { HookClientRuntime.fixture.python })
+        var notices: [OperationIssue?] = []
+        let agents = AgentIntegrations(harnessHome: home, bundledResourcesURL: resource, locateAgents: { [] },
+                                       rememberedModels: { [:] }, defaults: ScratchDefaults.make(), clientRuntime: provider,
+                                       upgradeNotice: { names, needsOperator in notices.append(AgentIntegrations.upgradeIssue(names, operatorNeedsReload: needsOperator)) })
+        let session = OperatorSession(createdAt: Date())
+        let prepared = try await BackgroundWork.run {
+            try OperatorLaunch.prepare(session: session, profile: OperatorProfile(model: "sonnet", reasoning: "high", instructions: ""),
+                                       runtime: .fixture, home: home)
+        }
+        try Data("synthetic legacy client".utf8).write(to: prepared.folder.appendingPathComponent("mcp.json"))
+        await agents.refreshUpgradeNotice()
+        let issue = try #require(notices.last ?? nil)
+        #expect(issue.reason?.contains("Operator: close and reopen") == true)
+        #expect(issue.reason?.contains("Repair in Settings") == false)
+        _ = try await BackgroundWork.run {
+            try OperatorLaunch.prepare(session: session, profile: OperatorProfile(model: "sonnet", reasoning: "high", instructions: ""),
+                                       runtime: .fixture, home: home)
+        }
+        await agents.refreshUpgradeNotice()
+        #expect(notices.last == .some(nil))
+    }
+
+    @Test func aRemovedCLIDoesNotGetARepairPromptForItsLeftoverConfiguration() async throws {
+        let home = try ScratchFolder.make("removed-cli-upgrade-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let resource = HookClientRuntime.fixture.script.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let provider = HookClientRuntimeProvider(resources: resource, findPython: { HookClientRuntime.fixture.python })
+        let file = home.appendingPathComponent(".codex/config.toml")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("[mcp_servers.aiterm_hooks]\nurl = \"http://127.0.0.1:12345/mcp\"\n".utf8).write(to: file)
+        var notices: [[AgentKind]] = []
+        let agents = AgentIntegrations(harnessHome: home, bundledResourcesURL: resource, locateAgents: { [.claude] },
+                                       rememberedModels: { [:] }, defaults: ScratchDefaults.make(), clientRuntime: provider,
+                                       upgradeNotice: { names, _ in notices.append(names) })
+        agents.availableAgents = [.claude]
+        await agents.refreshUpgradeNotice()
+        #expect(notices.last == [])
+    }
+
+    @Test func launchReportsOwnedLegacyHooksAndClearsAfterRepair() async throws {
+        let home = try ScratchFolder.make("upgrade-notice-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let resource = HookClientRuntime.fixture.script.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let provider = HookClientRuntimeProvider(resources: resource, findPython: { HookClientRuntime.fixture.python })
+        var notices: [[AgentKind]] = []
+        let agents = AgentIntegrations(harnessHome: home, bundledResourcesURL: resource, locateAgents: { [.claude] },
+                                       rememberedModels: { [:] }, defaults: ScratchDefaults.make(),
+                                       clientRuntime: provider, upgradeNotice: { names, _ in notices.append(names) })
+        await agents.refreshUpgradeNotice()
+        #expect(notices.last == [])
+        let settings = home.appendingPathComponent(".claude/settings.json")
+        try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"hooks":{"Stop":[{"hooks":[{"_aiterm":true,"type":"http","url":"http://127.0.0.1:12345/hook/claude"}]}]}}"#.utf8)
+            .write(to: settings)
+        await agents.refreshUpgradeNotice()
+        #expect(notices.last == [.claude])
+        let shim = resource.appendingPathComponent("hooks/claude-statusline-shim.sh").path
+        try ClaudeDriver(home: home, endpoint: HookEndpoint(home: home), shimPath: shim, runtime: .fixture).install()
+        await agents.refreshUpgradeNotice()
+        #expect(notices.last == [])
+        #expect(AgentIntegrations.upgradeIssue([.claude])?.reason?.contains("Repair in Settings") == true)
+        #expect(AgentIntegrations.upgradeIssue([]) == nil)
+    }
+
     private func controller() throws -> (AppController, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let controller = AppController(store: StateStore(url: root.appendingPathComponent("state.json")), preferences: .scratch(),
@@ -57,18 +126,16 @@ struct AgentIntegrationsTests {
         #expect(settings.rememberedModels() == [.codex: "gpt-5.6"])
     }
 
-    /// The shims read the hook port from a file only a driver's Install writes, so launch writes it
-    /// too: an app updated over an install from before they read it would otherwise post to nothing
-    /// until someone pressed Repair.
-    @Test func theLaunchProbeRecordsTheShimsPort() async throws {
+    /// Launch probes do not restore the retired TCP discovery record.
+    @Test func theLaunchProbeDoesNotPublishANetworkReceiver() async throws {
         let (controller, root) = try controller()
         defer { try? FileManager.default.removeItem(at: root) }
         let home = root.appendingPathComponent("home")
-        #expect(!ShimPort.isRecorded(AiTermPaths.hookPort, home: home))
+        #expect(!FileManager.default.fileExists(atPath: AiTermPaths.supportDirectory(home: home).appendingPathComponent("hook-port").path))
 
         await controller.agents.probeStatusLine()
 
-        #expect(ShimPort.isRecorded(AiTermPaths.hookPort, home: home))
+        #expect(!FileManager.default.fileExists(atPath: AiTermPaths.supportDirectory(home: home).appendingPathComponent("hook-port").path))
     }
 
     /// Settings' Install of Claude's driver reaches the footer: the model tells the integrations, which
@@ -79,8 +146,10 @@ struct AgentIntegrationsTests {
         let home = root.appendingPathComponent("home"), resources = root.appendingPathComponent("resources")
         let shim = resources.appendingPathComponent("hooks/claude-statusline-shim.sh")
         try FileManager.default.createDirectory(at: shim.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try "#!/bin/sh\n".write(to: shim, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shim.path)
+        for name in ["claude-statusline-shim.sh", "hook-transport.sh"] {
+            try FileManager.default.copyItem(at: HookClientRuntime.fixture.hookCommand.deletingLastPathComponent().appendingPathComponent(name),
+                                             to: shim.deletingLastPathComponent().appendingPathComponent(name))
+        }
         let controller = AppController(store: StateStore(url: root.appendingPathComponent("state.json")), preferences: .scratch(),
                                        harnessHome: home, bundledResourcesURL: resources)
         func claudeNote() -> String? {
@@ -185,8 +254,10 @@ extension AgentIntegrationsTests {
         let hooks = resources.appendingPathComponent("hooks")
         try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)
         let shim = hooks.appendingPathComponent("claude-statusline-shim.sh")
-        try Data("#!/bin/sh\n".utf8).write(to: shim)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shim.path)
+        for name in ["claude-statusline-shim.sh", "hook-transport.sh"] {
+            try FileManager.default.copyItem(at: HookClientRuntime.fixture.hookCommand.deletingLastPathComponent().appendingPathComponent(name),
+                                             to: hooks.appendingPathComponent(name))
+        }
         let directory = root.appendingPathComponent("Claude Profile")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try JSONSerialization.data(withJSONObject: ["statusLine": ["type": "command", "command": shim.path]])

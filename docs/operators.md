@@ -378,7 +378,12 @@ and cleans are refused; every other command goes to the Oracle. Its yes runs the
 sends it to a worker, and a call for you becomes a question in the Operator's chat whose answer
 allows it once. When the Oracle is off or cannot answer, the command runs unchecked and the result
 says why.
-A missing or revoked Operator token always refuses the gated call.
+A missing or revoked Operator token always refuses the gated call. The MCP client and shell gate
+use the per-user private helper socket. Their credential reference is immutable for each chat
+generation. Its MCP/gate settings and deferred launch script live beside that credential under
+`operators/operator/credentials/<id>/<generation>/`, so even reloading an old file cannot adopt a
+successor's credential. Receiver verification failure sends
+neither a command body nor a credential, while retaining the existing unchecked shell policy.
 
 ## Publishing, done and merging
 
@@ -512,7 +517,7 @@ tasks you took over are ordinary tasks, not the Operator's. Questions from compl
 stages stop asking for attention.
 
 Once no work remains, AiTerm waits for tools, deliveries and Oracle jobs, then closes the chat before
-revoking its token. A refused close leaves the current chat and its tools usable. A new match during
+revoking its token and removing its private generation credential snapshot. A refused close leaves the current chat and its tools usable. A new match during
 closure survives and starts in a fresh generation. While work remains, about 150,000 current context
 tokens trigger renewal at a safe boundary, carrying current status and recent journals. Age alone
 does not restart the chat. A wake can combine updates

@@ -46,7 +46,7 @@ import Testing
                 ProcessOutput(status: 0, stdout: "provider model context max-out thinking images\nopenai model-x 128k 16k yes no\n",
                               stderr: "", timedOut: false)
             }, forgetLocations: { locator.forget() })
-            let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+            let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                          resources: HarnessResources([:], installationAllowed: false, unavailableReason: "Not in a test."))
             async let opening = withTaskGroup(of: (AgentKind, Bool).self) { group in
                 for agent in AgentKind.allCases { group.addTask { (agent, await service.probe(agent).health != .unavailable) } }

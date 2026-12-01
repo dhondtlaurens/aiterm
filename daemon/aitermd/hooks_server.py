@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from pathlib import Path
+import socket
 from http.client import responses
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
@@ -10,6 +12,7 @@ from typing import Any, Protocol
 from . import mcp
 from .agents import HOOK_PARSERS, STATUSLINE_PARSERS
 from .models import ITERM_SESSION_FIELD
+from .hook_client import prepare_endpoint
 
 log = logging.getLogger(__name__)
 ROUTES = {*HOOK_PARSERS, *STATUSLINE_PARSERS, "/mcp"}
@@ -42,8 +45,10 @@ class _HeadTooLarge(Exception):
 
 class HookServer:
     def __init__(self, on_post: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
-                 host: str = "127.0.0.1", port: int = 47821, read_timeout: float = READ_TIMEOUT_SECONDS):
-        self.host, self.port, self.on_post = host, port, on_post
+                 *, socket_path: Path, read_timeout: float = READ_TIMEOUT_SECONDS):
+        self.on_post = on_post
+        self.socket_path = socket_path
+        self._socket_identity: tuple[int, int] | None = None
         self.read_timeout = read_timeout
         self._server: asyncio.AbstractServer | None = None
         self._connections: dict[asyncio.Task[None], asyncio.StreamWriter] = {}
@@ -53,8 +58,18 @@ class HookServer:
 
     async def start(self) -> None:
         self._stopping = False
-        self._server = await asyncio.start_server(self._accept, self.host, self.port)
-        self.port = self._server.sockets[0].getsockname()[1]
+        prepare_endpoint(self.socket_path)
+        listener = socket.socket(socket.AF_UNIX)
+        try:
+            listener.bind(str(self.socket_path))
+            self.socket_path.chmod(0o600)
+            info = self.socket_path.lstat()
+            self._socket_identity = (info.st_dev, info.st_ino)
+            self._server = await asyncio.start_unix_server(self._accept, sock=listener)
+        except BaseException:
+            listener.close()
+            self._unlink_owned_socket()
+            raise
 
     async def stop(self) -> None:
         self._stopping = True
@@ -74,6 +89,17 @@ class HookServer:
         await asyncio.gather(*pending, return_exceptions=True)
         if self._server:
             await self._server.wait_closed()
+        self._unlink_owned_socket()
+
+    def _unlink_owned_socket(self) -> None:
+        if self.socket_path is not None and self._socket_identity is not None:
+            try:
+                info = self.socket_path.lstat()
+                if (info.st_dev, info.st_ino) == self._socket_identity:
+                    self.socket_path.unlink()
+            except FileNotFoundError:
+                pass
+        self._socket_identity = None
 
     def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         # Register synchronously, before a stop can run between acceptance and task startup.

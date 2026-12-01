@@ -4,33 +4,147 @@ import Testing
 @testable import AiTermTestSupport
 
 @Suite struct SignalOperatorLaunchTests {
+    @Test(.blocking) func aMissingGateScriptRemainsANonblockingHookError() async throws {
+        try await BackgroundWork.run {
+            let home = try ScratchFolder.make("missing-gate-")
+            defer { try? FileManager.default.removeItem(at: home) }
+            let runtime = HookClientRuntime(python: HookClientRuntime.fixture.python,
+                                            script: home.appendingPathComponent("missing-client.py"))
+            let gate = try JSONDecoder().decode(JSONValue.self, from: Data(OperatorLaunch.gateSettings(
+                endpoint: .fixture, runtime: runtime, tokenFile: home.appendingPathComponent("token")).utf8))
+            let command = try #require(gate["hooks"]?["PreToolUse"]?.arrayValue?.first?["hooks"]?.arrayValue?.first?["command"]?.stringValue)
+            let result = try ProcessRunner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", command], in: home, timeout: 5)
+            #expect(result.status == 1, "exit 2 would block Bash")
+            #expect(result.stdout.isEmpty)
+        }
+    }
+
+    @Test(.blocking) func anInterruptedPrepareCanReuseItsUnpublishedCredential() async throws {
+        try await BackgroundWork.run {
+            let home = try ScratchFolder.make("prepare-retry-")
+            defer { try? FileManager.default.removeItem(at: home) }
+            let session = OperatorSession(createdAt: Date())
+            let folder = OperatorLaunch.folder(home: home)
+            let obstruction = folder.appendingPathComponent("brief.md")
+            try FileManager.default.createDirectory(at: obstruction, withIntermediateDirectories: true)
+            let profile = OperatorProfile(model: "sonnet", reasoning: "high", instructions: "")
+            #expect(throws: (any Error).self) {
+                try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home)
+            }
+            let credential = OperatorLaunch.credentialFile(for: session, in: folder)
+            let unpublished = try String(contentsOf: credential, encoding: .utf8)
+            try FileManager.default.removeItem(at: obstruction)
+            let prepared = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home)
+            #expect(prepared.token == unpublished)
+            #expect(try String(contentsOf: credential, encoding: .utf8) == unpublished)
+        }
+    }
+
+    @Test(.blocking, arguments: ["/missing/python", "/bin/false"])
+    func anUnavailableClientFailsBeforePublishingOperatorFiles(python: String) async throws {
+        try await BackgroundWork.run {
+            let home = try ScratchFolder.make("operator-unavailable-")
+            defer { try? FileManager.default.removeItem(at: home) }
+            let runtime = HookClientRuntime(python: URL(fileURLWithPath: python), script: HookClientRuntime.fixture.script)
+            #expect(throws: HarnessServiceError.self) {
+                try OperatorLaunch.prepare(session: OperatorSession(createdAt: Date()),
+                                           profile: OperatorProfile(model: "sonnet", reasoning: "high", instructions: ""),
+                                           runtime: runtime, home: home)
+            }
+            #expect(!FileManager.default.fileExists(atPath: OperatorLaunch.folder(home: home).path))
+        }
+    }
+
+    @Test(.blocking) func generatedClientsKeepCredentialsPrivateAcrossRestartAndRotation() async throws {
+        try await BackgroundWork.run {
+            let home = try ScratchFolder.make("operator-proof-")
+            let socketRoot = URL(fileURLWithPath: "/tmp/hp-" + UUID().uuidString.prefix(8))
+            defer {
+                try? FileManager.default.removeItem(at: home)
+                try? FileManager.default.removeItem(at: socketRoot)
+            }
+            try FileManager.default.createDirectory(at: socketRoot, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let endpoint = HookEndpoint(socketPath: socketRoot.appendingPathComponent("private/hooks.sock").path)
+            var session = OperatorSession(createdAt: Date(timeIntervalSince1970: 1_800_000_000))
+            let profile = OperatorProfile(model: "sonnet", reasoning: "high", instructions: "")
+            var mcp: [JSONValue] = [], gate: [JSONValue] = []
+            for _ in 1...2 {
+                let prepared = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture,
+                                                          endpoint: endpoint, home: home)
+                let clients = OperatorLaunch.clientFolder(for: session, in: prepared.folder)
+                mcp.append(try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: clients.appendingPathComponent("mcp.json"))))
+                gate.append(try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: clients.appendingPathComponent("gate.json"))))
+                session.generation += 1
+            }
+            let input: JSONValue = ["endpoint": .string(endpoint.socketPath), "mcp": .array(mcp), "gate": .array(gate)]
+            let daemon = HookClientRuntime.fixture.script.deletingLastPathComponent().deletingLastPathComponent()
+            let config = home.appendingPathComponent("probe.json")
+            try PrivateFile.write(JSONEncoder().encode(input), to: config)
+            let result = try ProcessRunner.run(HookClientRuntime.fixture.python,
+                                               ["-I", daemon.appendingPathComponent("tests/operator_client_probe.py").path, config.path],
+                                               in: home, timeout: 30)
+            #expect(result.status == 0 && result.stdout == "private receiver proof passed\n", "\(result.stderr)")
+        }
+    }
+
     @Test(.blocking) func onePrivateFolderReusesOnlyTheCurrentGenerationsTokenAndDisablesIdleCompaction() async throws {
         try await BackgroundWork.run {
             let home = try ScratchFolder.make("aiterm-signal-launch-")
             defer { try? FileManager.default.removeItem(at: home) }
             var session = OperatorSession(createdAt: Date(timeIntervalSince1970: 1_800_000_000))
             let profile = OperatorProfile(model: "sonnet", reasoning: "high", instructions: "Use the repository's own checks.")
-            let first = try OperatorLaunch.prepare(session: session, profile: profile, home: home)
-            let same = try OperatorLaunch.prepare(session: session, profile: profile, home: home)
+            let first = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home)
+            let same = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home)
             #expect(first.folder == OperatorLaunch.folder(home: home))
             #expect(first.token == same.token)
             #expect(first.folder.lastPathComponent == "operator")
-            let gateBytes = try Data(contentsOf: first.folder.appendingPathComponent("gate.json"))
-            let expectedGate = #"{"env":{"BASH_MAX_OUTPUT_LENGTH":"16000"},"hooks":{"PreToolUse":[{"hooks":[{"headers":{"Authorization":"Bearer \#(first.token)","X-AiTerm-Hook":"1"},"timeout":240,"type":"http","url":"http://127.0.0.1:\#(AiTermPaths.hookPort)/operator/gate"}],"matcher":"Bash"}]},"idleCompaction":false}"#
-            #expect(gateBytes == Data(expectedGate.utf8))
+            let credential = OperatorLaunch.credentialFile(for: session, in: first.folder)
+            let clients = credential.deletingLastPathComponent()
+            let gateBytes = try Data(contentsOf: clients.appendingPathComponent("gate.json"))
+            let mcpBytes = try Data(contentsOf: clients.appendingPathComponent("mcp.json"))
+            let launchBytes = try Data(contentsOf: clients.appendingPathComponent("launch.sh"))
+            let launchText = String(decoding: launchBytes, as: UTF8.self)
+            #expect(launchText.contains(AgentCommand.shellWord(clients.appendingPathComponent("gate.json").path)))
+            #expect(launchText.contains(AgentCommand.shellWord(clients.appendingPathComponent("mcp.json").path)))
+            let gateText = String(decoding: gateBytes, as: UTF8.self)
+            #expect(!gateText.contains(first.token))
+            #expect(try String(contentsOf: credential, encoding: .utf8) == first.token)
             let gate = try JSONDecoder().decode(JSONValue.self, from: gateBytes)
             #expect(gate["idleCompaction"] == false)
             #expect(gate["hooks"]?["PreToolUse"]?.arrayValue?.count == 1)
+            let hook = gate["hooks"]?["PreToolUse"]?.arrayValue?.first?["hooks"]?.arrayValue?.first
+            #expect(hook?["type"] == "command")
+            #expect(hook?["timeout"] == 240)
+            #expect(hook?["command"]?.stringValue?.contains(credential.path) == true)
+            let config = try JSONDecoder().decode(JSONValue.self, from: mcpBytes)
+            #expect(config["mcpServers"]?["aiterm"]?["type"] == "stdio")
+            let args = config["mcpServers"]?["aiterm"]?["args"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            #expect(args.contains(credential.path) && args.contains(HookEndpoint(home: home).socketPath))
             let brief = try String(contentsOf: first.folder.appendingPathComponent("brief.md"), encoding: .utf8)
             #expect(brief.hasSuffix("Use the repository's own checks.\n"))
-            for name in ["token", "session.json", "mcp.json", "gate.json"] {
-                let mode = try FileManager.default.attributesOfItem(atPath: first.folder.appendingPathComponent(name).path)[.posixPermissions] as? Int
+            for file in [first.folder.appendingPathComponent("token"), first.folder.appendingPathComponent("session.json"),
+                         credential, clients.appendingPathComponent("mcp.json"), clients.appendingPathComponent("gate.json"),
+                         clients.appendingPathComponent("launch.sh")] {
+                let mode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
                 #expect(mode == 0o600)
             }
+            for name in ["mcp.json", "gate.json", "launch.sh"] {
+                try PrivateFile.write(Data("synthetic legacy sender".utf8), to: first.folder.appendingPathComponent(name))
+            }
             session.generation += 1
-            let fresh = try OperatorLaunch.prepare(session: session, profile: profile, home: home)
+            let fresh = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home)
             #expect(fresh.folder == first.folder && fresh.token != first.token)
             #expect(try OperatorLaunch.authority(in: first.folder)?.generation == 2)
+            #expect(try String(contentsOf: credential, encoding: .utf8) == first.token)
+            #expect(OperatorLaunch.credentialFile(for: session, in: fresh.folder) != credential)
+            #expect(try Data(contentsOf: clients.appendingPathComponent("mcp.json")) == mcpBytes)
+            #expect(try Data(contentsOf: clients.appendingPathComponent("gate.json")) == gateBytes)
+            #expect(try Data(contentsOf: clients.appendingPathComponent("launch.sh")) == launchBytes)
+            #expect(first.command != fresh.command, "even a delayed eval captures its generation's launch file")
+            for name in ["mcp.json", "gate.json", "launch.sh"] {
+                #expect(!FileManager.default.fileExists(atPath: first.folder.appendingPathComponent(name).path))
+            }
         }
     }
 
@@ -42,13 +156,13 @@ import Testing
             defer { try? FileManager.default.removeItem(at: home) }
             let session = OperatorSession(createdAt: Date(timeIntervalSince1970: 1_800_000_000))
             let profile = OperatorProfile(model: "sonnet", reasoning: "high", instructions: "")
-            let fresh = try OperatorLaunch.prepare(session: session, profile: profile, home: home)
+            let fresh = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home)
             let file = fresh.folder.appendingPathComponent(OperatorLaunch.firstMessageFile)
             let message = try String(contentsOf: file, encoding: .utf8)
             #expect(message == "AiTerm opened this chat. Call run_status to read the current signals, tasks and questions.")
             #expect(!message.contains("{") && !message.contains("\n"))
             try FileManager.default.removeItem(at: file)
-            _ = try OperatorLaunch.prepare(session: session, profile: profile, home: home, resuming: "c0nv")
+            _ = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home, resuming: "c0nv")
             #expect(!FileManager.default.fileExists(atPath: file.path))
         }
     }
@@ -71,9 +185,10 @@ import Testing
             let home = try ScratchFolder.make("aiterm-signal-launch-")
             defer { try? FileManager.default.removeItem(at: home) }
             let session = OperatorSession(createdAt: Date(timeIntervalSince1970: 1_800_000_000))
-            let prepared = try OperatorLaunch.prepare(session: session, profile: OperatorProfile(model: "sonnet", reasoning: "high", instructions: ""),
+            let prepared = try OperatorLaunch.prepare(session: session, profile: OperatorProfile(model: "sonnet", reasoning: "high", instructions: ""), runtime: .fixture,
                                                       home: home)
-            let line = (try? String(contentsOf: prepared.folder.appendingPathComponent(OperatorLaunch.launchFile), encoding: .utf8)) ?? prepared.command
+            let line = (try? String(contentsOf: OperatorLaunch.clientFolder(for: session, in: prepared.folder)
+                .appendingPathComponent(OperatorLaunch.launchFile), encoding: .utf8)) ?? prepared.command
             #expect(!line.contains("--add-dir"))
             #expect(line.contains("--allowedTools 'mcp__aiterm__*' Bash Read Grep Glob --strict-mcp-config"))
         }

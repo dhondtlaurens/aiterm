@@ -190,8 +190,20 @@ under their repositories. Installing agent drivers writes integration files in t
 configuration directories with backups. Service credentials and the hotspot password live in the
 Keychain.
 
-The helper listens on `127.0.0.1:47821` for hook telemetry. The
-[data ownership reference](architecture.md#what-aiterm-writes-and-where) lists the files and local
+Agent hooks and the Operator connect to the per-user private socket
+`~/Library/Application Support/AiTerm/helper/hooks.sock`. The helper and clients verify its private
+filesystem namespace before sending prompts or credentials. An unavailable or unsafe socket never
+causes a fallback to a network receiver.
+
+After upgrading from a build with TCP hooks, choose **Repair** for the affected entries in
+**Settings › Agents**, then reload their configuration or restart/resume the agent sessions. AiTerm
+shows a launch notice for outdated owned integrations and keeps foreign settings and backups.
+Already-running sessions can retain their old configuration until reloaded; updating the file alone
+does not protect those cached clients. AiTerm does not restart them or discard their work.
+Close and reopen the Operator chat window once as well, so AiTerm regenerates its MCP and gate
+configuration with generation-specific private client files.
+
+The [data ownership reference](architecture.md#what-aiterm-writes-and-where) lists the files and local
 transports AiTerm uses. Agent requests use the selected provider's services and configuration.
 
 While signals can start work, Backpack Mode cannot stop merely because agent turns ended. Pause the

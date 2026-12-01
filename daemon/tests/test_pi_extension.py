@@ -7,14 +7,14 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
 
 HERE = Path(__file__).resolve().parent
 EXTENSION = HERE.parents[1] / "hooks" / "pi-aiterm-status.ts"
-PLACEHOLDER = "__AITERM_HOOK_PORT__"  # PiDriver.portPlaceholder
-PORT = 50123  # not the app's own, so a literal left in the file shows
+PLACEHOLDER = "__AITERM_HOOK_SOCKET__"
 NODE = shutil.which("node")
 
 
@@ -30,11 +30,13 @@ pytestmark = pytest.mark.skipif(not NODE or not _strips_types(NODE), reason="nee
 
 @pytest.fixture(scope="module")
 def phases(tmp_path_factory):
-    # What PiDriver installs: the bundled file with the daemon's port in place of the placeholder.
+    # What PiDriver installs: the bundled file with its private socket in place of the placeholder.
     installed = tmp_path_factory.mktemp("pi") / "aiterm-status.ts"
-    installed.write_text(EXTENSION.read_text().replace(PLACEHOLDER, str(PORT)))
-    out = subprocess.run([NODE, str(HERE / "pi_extension_driver.mjs"), str(installed)],
-                         capture_output=True, text=True, timeout=20, check=True)
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="pi") as root:
+        endpoint = str(Path(root) / "private/hooks.sock")
+        installed.write_text(EXTENSION.read_text().replace(PLACEHOLDER, json.dumps(endpoint)))
+        out = subprocess.run([NODE, str(HERE / "pi_extension_driver.mjs"), str(installed), endpoint],
+                             capture_output=True, text=True, timeout=25, check=True)
     return json.loads(out.stdout)
 
 
@@ -80,12 +82,19 @@ def test_a_stale_context_is_dropped_rather_than_thrown(phases):
     assert phases["stale"] == []
 
 
-def test_every_report_goes_to_the_port_the_driver_wrote(phases):
-    urls = {post["_url"] for phase in ("startup", "turn_end", "stream") for post in phases[phase]}
-    assert urls == {f"http://127.0.0.1:{PORT}/hook/pi"}
+def test_every_report_goes_to_the_private_receiver(phases):
+    paths = {post["_path"] for phase in ("startup", "turn_end", "stream") for post in phases[phase]}
+    assert paths == {"/hook/pi"}
 
 
-def test_the_bundled_extension_names_the_port_only_as_the_placeholder():
+def test_a_loaded_extension_reconnects_and_refuses_unsafe_receivers(phases):
+    assert _events(phases["restarted"]) == [("agent_start", "root", None)]
+    assert _events(phases["restored"]) == [("agent_start", "root", None)]
+    for name in ("missing", "unsafe_directory", "unsafe_socket", "unsafe_link", "stolen"):
+        assert phases[name] == []
+
+
+def test_the_bundled_extension_names_the_socket_only_as_the_placeholder():
     assert EXTENSION.read_text().count(PLACEHOLDER) == 1
     assert "47821" not in EXTENSION.read_text()
 

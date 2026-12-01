@@ -4,6 +4,9 @@ import json
 import os
 import sys
 import tempfile
+from pathlib import Path
+import socketserver
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -115,7 +118,7 @@ def sock_dir():
 @pytest.fixture
 async def make_service(tmp_path, sock_dir):
     """Builds Services, unstarted, and stops every one after the test. Each gets a FakeIterm, its
-    own RPC socket, a hook server on a free port, Claude session files under tmp_path, a clock
+    own RPC socket, a hook server on a private scratch socket, Claude session files under tmp_path, a clock
     stopped at 1000, unless overridden: any Service argument can be, and `supervisor` can also be a
     dict of ItermSupervisor arguments, built over that service's iTerm2 and RPC server. A supervisor
     the factory builds opens iTerm2 through a LaunchRecorder, unless told otherwise. Operator run tokens
@@ -128,7 +131,8 @@ async def make_service(tmp_path, sock_dir):
         if supervisor is None or isinstance(supervisor, dict):
             options = {"launch_iterm": LaunchRecorder(), **(supervisor or {})}
             supervisor = ItermSupervisor(iterm, rpc.broadcast, lambda: rpc.client_count, **options)
-        arguments = {"hooks": HookServer(on_post=None, port=0), "claude_files": ClaudeSessionFiles(tmp_path / "claude-sessions"),
+        arguments = {"hooks": HookServer(on_post=None, socket_path=Path(sock_dir) / f"h{len(built)}/hooks.sock"),
+                     "claude_files": ClaudeSessionFiles(tmp_path / "claude-sessions"),
                      "clock": lambda: 1000, "codex_files": CodexSessionFiles(tmp_path / "codex-sessions"),
                      "operator_folder": tmp_path / "operator-runs", **overrides}
         arguments.setdefault("test_activity", TestActivityReader(tmp_path / "test-runs", clock=arguments["clock"]))
@@ -168,13 +172,42 @@ def daemon():
     thread.join()
 
 
+@pytest.fixture
+def private_daemon(sock_dir):
+    """The real shell clients' fixed per-home private endpoint, never the installed helper."""
+    home = Path(sock_dir)
+    support = home / "Library/Application Support/AiTerm"
+    runtime = support / "helper"
+    runtime.mkdir(mode=0o700, parents=True)
+    path = runtime / "hooks.sock"
+    server = socketserver.UnixStreamServer(str(path), _Collector)
+    path.chmod(0o600)
+    server.home, server.socket_path, server.received = home, path, []
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
 def posted_before_a_last_post(server):
     """What the `daemon` fixture's `server` recorded before one more POST, the test's own, was
     answered: every POST made before that one. The server takes one connection at a time, in the
     order they were made, so a post started earlier has been read and recorded by the time this
     one is answered. A test that shows nothing was posted asks this instead of waiting out a window
     that a loaded machine could overrun, and that cost half a second a test."""
-    connection = HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+    if hasattr(server, "socket_path"):
+        if not server.socket_path.exists():
+            return list(server.received)
+        connection = HTTPConnection("localhost", timeout=10)
+        connection.sock = socket.socket(socket.AF_UNIX)
+        connection.sock.settimeout(10)
+        connection.sock.connect(str(server.socket_path))
+    else:
+        connection = HTTPConnection("127.0.0.1", server.server_port, timeout=10)
     try:
         connection.request("POST", "/last", body=b"{}", headers={"Content-Type": "application/json"})
         connection.getresponse().read()
@@ -188,7 +221,7 @@ def posted_before_a_last_post(server):
 async def http_request(port, path, body, *, token=None, method="POST", hook=True, iterm_session_id=None):
     """One request to the daemon's /operator route, sent as the operator's Claude sends it: the
     status, and the body as JSON -- as text when it is not JSON, None when there is none."""
-    r, w = await asyncio.open_connection("127.0.0.1", port)
+    r, w = await asyncio.open_unix_connection(str(port))
     data = json.dumps(body).encode() if body is not None else b""
     head = f"{method} {path} HTTP/1.1\r\nHost: x\r\n"
     if hook:

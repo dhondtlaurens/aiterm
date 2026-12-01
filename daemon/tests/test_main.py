@@ -16,7 +16,7 @@ from tests.conftest import wait_until
 def test_parser_defaults(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     ns = build_parser().parse_args(["run"])
-    assert ns.command == "run" and ns.hook_port == 47821
+    assert ns.command == "run" and ns.hook_socket == tmp_path / "Library/Application Support/AiTerm/helper/hooks.sock"
     assert ns.socket == str(tmp_path / "Library/Application Support/AiTerm/aitermd.sock")
     assert ns.idle_exit_seconds == IDLE_EXIT_SECONDS
     assert build_parser().parse_args(["run", "--idle-exit-seconds", "0"]).idle_exit_seconds == 0
@@ -54,7 +54,8 @@ def test_run_exits_with_already_running_status_without_touching_iterm2(capsys, s
     srv_sock.bind(sock_path)
     srv_sock.listen(1)
     try:
-        result = main(["run", "--socket", sock_path, "--hook-port", "0"], test_records=tmp_path / "test-runs")
+        result = main(["run", "--socket", sock_path, "--hook-socket", os.path.join(sock_dir, "private/hooks.sock")],
+                      test_records=tmp_path / "test-runs")
         # A status of its own, not the generic 1: it is what lets the supervisor tell
         # "another daemon owns the socket" (adopt it) from "the daemon crashed"
         # (restart it). Sharing 1 made the app restart-loop forever against an orphan.
@@ -66,18 +67,23 @@ def test_run_exits_with_already_running_status_without_touching_iterm2(capsys, s
         srv_sock.close()
 
 
-def test_run_reports_a_hook_port_in_use_cleanly(capsys, sock_dir, tmp_path):
-    blocker = socket.socket()
-    blocker.bind(("127.0.0.1", 0))
+def test_run_reports_a_hook_socket_in_use_cleanly(capsys, sock_dir, tmp_path):
+    from pathlib import Path
+    from aitermd.hook_client import prepare_endpoint
+    path = Path(sock_dir) / "private/hooks.sock"
+    prepare_endpoint(path)
+    blocker = socket.socket(socket.AF_UNIX)
+    blocker.bind(str(path))
+    path.chmod(0o600)
     blocker.listen(1)
     try:
         sock_path = os.path.join(sock_dir, "s.sock")
-        result = main(["run", "--socket", sock_path, "--hook-port", str(blocker.getsockname()[1])],
-                      test_records=tmp_path / "test-runs")
+        result = main(["run", "--socket", sock_path, "--hook-socket", str(path)], test_records=tmp_path / "test-runs")
         assert result == 1
         err = capsys.readouterr().err
         assert "Traceback" not in err and "could not start" in err
         assert not os.path.exists(sock_path)
+        assert path.exists()
     finally:
         blocker.close()
 
@@ -183,7 +189,8 @@ async def test_run_daemon_quits_once_its_last_app_has_left(monkeypatch, tmp_path
     monkeypatch.setattr(iterm_bridge, "ItermBridge", FakeIterm)
     monkeypatch.setattr(entry, "IDLE_CHECK_SECONDS", 0.02)
     sock = os.path.join(sock_dir, "d.sock")
-    ns = build_parser().parse_args(["run", "--socket", sock, "--hook-port", "0", "--idle-exit-seconds", "0.2"])
+    ns = build_parser().parse_args(["run", "--socket", sock, "--hook-socket", os.path.join(sock_dir, "private/hooks.sock"),
+                                   "--idle-exit-seconds", "0.2"])
     daemon = asyncio.create_task(entry.run_daemon(ns, test_records=tmp_path / "test-runs"))
     try:
         await wait_until(lambda: os.path.exists(sock))

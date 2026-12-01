@@ -99,6 +99,12 @@ enum SidebarSnapshots {
             },
             // Every banner the sidebar can raise: the three Notices, then the grey connecting line.
             // Their text shares one leading edge.
+            Snapshot("sidebar-hook-upgrade.png") {
+                IssueBanner(issue: AgentIntegrations.upgradeIssue([.claude, .codex, .agy, .pi], operatorNeedsReload: true)!,
+                            perform: { _ in }, dismiss: {})
+                    .frame(width: Size.sidebarWidth + 20)
+                    .background(Palette.sidebar)
+            },
             Snapshot("sidebar-banners.png") {
                 VStack(spacing: 0) {
                     SidebarBanner {

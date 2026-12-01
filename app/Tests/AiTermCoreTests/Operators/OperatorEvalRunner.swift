@@ -39,15 +39,22 @@ enum OperatorEvalRunner {
             return Outcome(scenario: job.scenario.name, brief: job.brief.name, number: job.number, failures: failures)
         }
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let socketRoot = URL(fileURLWithPath: "/tmp/aiterm-eval-" + UUID().uuidString)
+            try FileManager.default.createDirectory(at: socketRoot, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            defer { try? FileManager.default.removeItem(at: socketRoot) }
+            let endpoint = HookEndpoint(socketPath: socketRoot.appendingPathComponent("private/stub.sock").path)
             let replies = folder.appendingPathComponent("replies.json"), log = folder.appendingPathComponent("calls.jsonl")
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             try encoder.encode(job.scenario.replies).write(to: replies)
-            let (stub, port) = try startStub(tools: job.brief.tools, replies: replies, log: log, in: folder)
+            let stub = try startStub(tools: job.brief.tools, replies: replies, log: log, endpoint: endpoint, in: folder)
             defer { stub.terminate(); stub.waitUntilExit() }
             let mcp = folder.appendingPathComponent(OperatorLaunch.mcpFile)
-            try Data(OperatorLaunch.mcpConfig(hookPort: port, token: OperatorLaunch.makeToken()).utf8).write(to: mcp)
+            let credential = folder.appendingPathComponent("eval-token")
+            try PrivateFile.write(Data(OperatorLaunch.makeToken().utf8), to: credential)
+            let runtime = HookClientRuntime(python: python, script: daemon.appendingPathComponent("aitermd/hook_client.py"))
+            try Data(OperatorLaunch.mcpConfig(endpoint: endpoint, runtime: runtime, tokenFile: credential).utf8).write(to: mcp)
             let arguments = words + ["-p", "--append-system-prompt-file", job.brief.brief.path, "--tools", "Read,Grep,Glob",
                                      "--mcp-config", mcp.path, "--allowedTools", "mcp__aiterm__*", "--max-turns", String(maxTurns),
                                      "--output-format", job.stream ? "stream-json" : "json", "--no-session-persistence",
@@ -94,11 +101,11 @@ enum OperatorEvalRunner {
         return (answer, chat.isEmpty ? answer?["result"]?.stringValue ?? "" : chat)
     }
 
-    /// The stub MCP server, from the daemon's venv, and the port its first line names.
-    static func startStub(tools: URL, replies: URL, log: URL, in folder: URL) throws -> (Process, Int) {
+    /// The stub MCP server, from the daemon's venv, and the socket its first line names.
+    static func startStub(tools: URL, replies: URL, log: URL, endpoint: HookEndpoint, in folder: URL) throws -> Process {
         let stub = Process()
         stub.executableURL = python
-        stub.arguments = ["-m", "tools.operator_stub", "--tools", tools.path, "--replies", replies.path, "--log", log.path]
+        stub.arguments = ["-m", "tools.operator_stub", "--tools", tools.path, "--replies", replies.path, "--log", log.path, "--socket", endpoint.socketPath]
         stub.currentDirectoryURL = daemon
         stub.environment = ProcessRunner.inheritedEnvironment.filter { $0.key != "PYTHONPATH" }
         stub.standardInput = FileHandle.nullDevice
@@ -113,12 +120,12 @@ enum OperatorEvalRunner {
             if chunk.isEmpty { break }
             line.append(chunk)
         }
-        let words = String(decoding: line, as: UTF8.self).split(whereSeparator: \.isWhitespace)
-        guard words.count >= 2, words[0] == "port", let port = Int(words[1]) else {
+        guard String(decoding: line, as: UTF8.self).trimmingCharacters(in: .newlines) == "socket " + endpoint.socketPath else {
             stub.terminate()
-            throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "the stub named no port; see stub.stderr"])
+            stub.waitUntilExit()
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "the stub named no socket; see stub.stderr"])
         }
-        return (stub, port)
+        return stub
     }
 
     /// The calls the stub logged, in order.

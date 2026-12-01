@@ -46,6 +46,19 @@ public enum PythonLocator {
         return result.stdout.contains("True")
     }
 
+    /// Version-manager shims select by cwd. Capture the interpreter they actually ran before a
+    /// client is launched from a different project. Keep venv paths rather than stripping them.
+    static func resolvedExecutable(_ candidate: URL) -> URL? {
+        struct Probe: Decodable { let executable: String; let supported: Bool }
+        let query = "import json, sys; print(json.dumps({'executable': sys.executable, 'supported': sys.version_info >= (3, 11)}))"
+        guard candidate.path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: candidate.path),
+              let result = try? ProcessRunner.run(candidate, ["-I", "-c", query], timeout: 10), result.status == 0,
+              let probe = try? JSONDecoder().decode(Probe.self, from: Data(result.stdout.utf8)),
+              probe.supported, probe.executable.hasPrefix("/"),
+              FileManager.default.isExecutableFile(atPath: probe.executable) else { return nil }
+        return URL(fileURLWithPath: probe.executable)
+    }
+
     /// The first candidate that passes `validate`, from what the shared login shell said — the one
     /// the launch's agent probe also asks, so finding Python costs no shell of its own.
     public static func find(locator: LoginShellLocator = .shared, validate: (URL) -> Bool = isSupported) -> URL? {

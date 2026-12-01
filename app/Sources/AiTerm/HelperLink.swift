@@ -98,7 +98,7 @@ final class HelperLink {
             }
             let daemonDir = resources.appendingPathComponent("daemon"), link = self
             runtime = Runtime(python: python, daemonDir: daemonDir)
-            supervisor = DaemonSupervisor(python: python, daemonDir: daemonDir, socketPath: socketPath) { [weak link] status in
+            supervisor = DaemonSupervisor(python: python, daemonDir: daemonDir, socketPath: socketPath, hookEndpoint: HookEndpoint(home: home)) { [weak link] status in
                 Task { @MainActor in link?.supervisorChanged(status) }
             }
             supervisor?.start()

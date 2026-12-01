@@ -23,11 +23,8 @@ PAYLOAD = {
 
 
 @pytest.fixture
-def home(tmp_path, daemon):
-    support = tmp_path / "Library" / "Application Support" / "AiTerm"
-    support.mkdir(parents=True)
-    (support / "hook-port").write_text(f"{daemon.server_port}\n")
-    return tmp_path
+def home(private_daemon):
+    return private_daemon.home
 
 
 def environment(home):
@@ -56,21 +53,21 @@ def run_shim_to_the_end(home):
     return subprocess.CompletedProcess(shim.args, shim.returncode, stdout, stderr)
 
 
-def forwarded(daemon, timeout=3.0):
+def forwarded(private_daemon, timeout=3.0):
     """The POST is fired into the background so the status line is never held up; wait for it."""
     deadline = time.time() + timeout
-    while time.time() < deadline and not daemon.received:
+    while time.time() < deadline and not private_daemon.received:
         time.sleep(0.02)
-    return daemon.received
+    return private_daemon.received
 
 
 def support_of(home):
     return home / "Library" / "Application Support" / "AiTerm"
 
 
-def test_forwards_the_payload_to_the_daemon(home, daemon):
+def test_forwards_the_payload_to_the_daemon(home, private_daemon):
     run_shim(home)
-    received = forwarded(daemon)
+    received = forwarded(private_daemon)
     assert len(received) == 1
     path, headers, body = received[0]
     assert path == "/statusline"
@@ -78,15 +75,15 @@ def test_forwards_the_payload_to_the_daemon(home, daemon):
     assert body["rate_limits"]["five_hour"]["used_percentage"] == 23.4
 
 
-def test_without_a_custom_statusline_is_silent_and_still_forwards(home, daemon):
+def test_without_a_custom_statusline_is_silent_and_still_forwards(home, private_daemon):
     result = run_shim(home)
     assert result.returncode == 0
     assert result.stdout == ""
     assert result.stderr == ""
-    assert forwarded(daemon)
+    assert forwarded(private_daemon)
 
 
-def test_preserves_custom_statusline_and_forwards_the_same_payload(home, daemon):
+def test_preserves_custom_statusline_and_forwards_the_same_payload(home, private_daemon):
     original = home / "mine.sh"
     original.write_text("#!/bin/sh\ncat > \"$HOME/original-input.json\"\necho 'my own status line'\n")
     original.chmod(0o755)
@@ -95,45 +92,68 @@ def test_preserves_custom_statusline_and_forwards_the_same_payload(home, daemon)
     assert result.returncode == 0
     assert result.stdout.strip() == "my own status line"
     assert json.loads((home / "original-input.json").read_text()) == PAYLOAD
-    assert forwarded(daemon)[0][2] == PAYLOAD
+    assert forwarded(private_daemon)[0][2] == PAYLOAD
 
 
-def test_posts_to_whatever_port_the_file_names_and_to_no_other(home, daemon):
+def test_posts_to_whatever_port_the_file_names_and_to_no_other(home, private_daemon):
     # The file is the only place the shim learns the port: one with no port in it posts nowhere,
     # and still shows the user's own status line.
-    (support_of(home) / "hook-port").unlink()
+    private_daemon.socket_path.unlink()
     original = home / "mine.sh"
     original.write_text("#!/bin/sh\ncat >/dev/null\necho 'my own status line'\n")
     original.chmod(0o755)
     (support_of(home) / "statusline-original.cmd").write_text(str(original))
     result = run_shim_to_the_end(home)
     assert (result.returncode, result.stdout.strip(), result.stderr) == (0, "my own status line", "")
-    assert posted_before_a_last_post(daemon) == []
+    assert posted_before_a_last_post(private_daemon) == []
 
 
-def test_an_unreadable_port_file_is_silent(home, daemon):
-    (support_of(home) / "hook-port").chmod(0o000)
+def test_an_unreadable_port_file_is_silent(home, private_daemon):
+    private_daemon.socket_path.chmod(0o666)
     result = run_shim_to_the_end(home)
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
-    assert posted_before_a_last_post(daemon) == []
+    assert posted_before_a_last_post(private_daemon) == []
 
 
-def test_runs_the_original_command_through_sh_without_reading_zshenv(home, daemon):
+def test_runs_the_original_command_through_sh_without_reading_zshenv(home, private_daemon):
     # `#!/bin/zsh -f` and `sh -c`: the user's ~/.zshenv is never sourced on a tick, by the shim or
     # by the command it runs.
     (home / ".zshenv").write_text("echo zshenv-ran >&2\n")
     (support_of(home) / "statusline-original.cmd").write_text("cat >/dev/null; printf 'mine'")
     result = run_shim(home)
     assert (result.stdout, result.stderr) == ("mine", "")
-    assert forwarded(daemon)
+    assert forwarded(private_daemon)
 
 
-@pytest.mark.parametrize("written", ["1@127.0.0.1:{port}", "{port}/elsewhere?", "{port}0", "0", "abc", " {port}"])
-def test_a_port_file_that_is_not_a_port_posts_nothing_and_still_runs_the_original(home, daemon, written):
-    # Only 1-65535 in digits is a port: anything else in the file would put a host, a path or a
-    # query into the URL curl is given.
-    (support_of(home) / "hook-port").write_text(written.format(port=daemon.server_port) + "\n")
+def test_unreadable_original_is_silent_and_still_delivers(home, private_daemon):
+    original = support_of(home) / "statusline-original.cmd"
+    original.write_text("echo should-not-run")
+    original.chmod(0o000)
+    result = run_shim(home)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+    assert forwarded(private_daemon)
+
+
+@pytest.mark.parametrize("part", ["root", "runtime", "socket"])
+def test_symlinked_trust_boundary_sends_nothing(home, private_daemon, part):
+    path = {"root": support_of(home), "runtime": private_daemon.socket_path.parent,
+            "socket": private_daemon.socket_path}[part]
+    moved = path.with_name(path.name + "-original")
+    path.rename(moved)
+    path.symlink_to(moved)
+    try:
+        result = run_shim_to_the_end(home)
+        assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+        assert private_daemon.received == []
+    finally:
+        path.unlink()
+        moved.rename(path)
+
+
+@pytest.mark.parametrize("mode", [0o755, 0o777])
+def test_unsafe_runtime_posts_nothing_and_still_runs_the_original(home, private_daemon, mode):
+    private_daemon.socket_path.parent.chmod(mode)
     (support_of(home) / "statusline-original.cmd").write_text("cat >/dev/null; printf 'mine'")
     result = run_shim_to_the_end(home)
-    assert (result.returncode, result.stdout, result.stderr) == (0, "mine", "")
-    assert posted_before_a_last_post(daemon) == []
+    assert (result.returncode, result.stdout.strip(), result.stderr) == (0, "mine", "")
+    assert posted_before_a_last_post(private_daemon) == []

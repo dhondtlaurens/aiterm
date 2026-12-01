@@ -9,15 +9,12 @@ enum CodexHookConfig {
     static let begin = "# >>> aiterm hooks >>>", end = "# <<< aiterm hooks <<<"
 
     /// The canonical driver tables, with markers for humans reading the file.
-    static func block(hookURL: String) -> String {
+    static func block(endpoint: HookEndpoint, runtime: HookClientRuntime) -> String {
         var block = begin + "\n"
-        // Codex starts command hooks in the session cwd. A merge workflow can remove that cwd
-        // before Stop fires, making curl fail to spawn with ENOENT. Keep the final lifecycle event
-        // on a persistent MCP connection instead; the other events remain lightweight async posts.
         block += "[mcp_servers.aiterm_hooks]\n"
-        block += "url = \"\(hookURL)/mcp\"\nenabled = true\nrequired = false\nenabled_tools = [\"post_codex_hook\"]\n\n"
-        block += "[mcp_servers.aiterm_hooks.http_headers]\nX-AiTerm-Hook = \"1\"\n\n"
-        block += "[mcp_servers.aiterm_hooks.env_http_headers]\nX-AiTerm-iTerm-Session = \"ITERM_SESSION_ID\"\n\n"
+        block += "command = \(json(runtime.python.path))\n"
+        block += "args = \(json(runtime.arguments(mode: "mcp", endpoint: endpoint, route: "/mcp")))\n"
+        block += "env_vars = [\"ITERM_SESSION_ID\"]\nenabled = true\nrequired = false\nenabled_tools = [\"post_codex_hook\"]\n\n"
         for event in events {
             block += "[[hooks.\(event)]]\nmatcher = \"\"\n[[hooks.\(event).hooks]]\n"
             if event == "Stop" {
@@ -25,10 +22,29 @@ enum CodexHookConfig {
                 block += "input = { session_id = \"${session_id}\", cwd = \"${cwd}\", hook_event_name = \"${hook_event_name}\", model = \"${model}\", turn_id = \"${turn_id}\", stop_hook_active = \"${stop_hook_active}\", last_assistant_message = \"${last_assistant_message}\" }\n"
                 block += "timeout = 5\n\n"
             } else {
-                block += "type = \"command\"\ncommand = 'curl -s -m 2 -X POST -H \"Content-Type: application/json\" -H \"X-AiTerm-Hook: 1\" -H \"X-AiTerm-iTerm-Session: $ITERM_SESSION_ID\" -H \"Expect:\" --data-binary @- \(hookURL)/hook/codex'\ntimeout = 5\nasync = true\n\n"
+                block += "type = \"command\"\ncommand = \(json(runtime.postCommand(endpoint: endpoint, route: "/hook/codex")))\ntimeout = 5\nasync = true\n\n"
             }
         }
         return block + end
+    }
+
+    private static func json<T: Encodable>(_ value: T) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
+        return String(decoding: try! encoder.encode(value), as: UTF8.self)
+    }
+
+    static func installedRuntime(in text: String) -> HookClientRuntime? {
+        guard let table = TOMLStatements.tables(text).first(where: { $0.path == ["mcp_servers", "aiterm_hooks"] }) else { return nil }
+        func value<T: Decodable>(_ key: String, as type: T.Type) -> T? {
+            guard let code = table.statements.first(where: { $0.keyPath == [key] })?.code,
+                  let equals = code.firstIndex(of: "=") else { return nil }
+            return try? JSONDecoder().decode(type, from: Data(code[code.index(after: equals)...].utf8))
+        }
+        guard let python = value("command", as: String.self), let args = value("args", as: [String].self),
+              args.count > 1, args[0] == "-I" else { return nil }
+        let runtime = HookClientRuntime(python: URL(fileURLWithPath: python), script: URL(fileURLWithPath: args[1]))
+        return runtime.isUsable ? runtime : nil
     }
 
     /// The file holds something of AiTerm's to repair: a marker, or AiTerm's MCP server table.
@@ -74,15 +90,15 @@ enum CodexHookConfig {
     /// In place: when the file has exactly one begin and one end marker, begin first, and every
     /// statement between them belongs to an AiTerm table or is blank, the text from the start of
     /// the begin marker's line to the end of the end marker's text is replaced by
-    /// `block(hookURL:)`. Nothing outside that range changes.
+    /// `block(endpoint:runtime:)`. Nothing outside that range changes.
     ///
     /// Rebuild, otherwise: every marker statement is dropped; every AiTerm table is dropped except
     /// its standalone comments (a comment after an AiTerm table may document the next table); every
     /// other table is kept with its exact text, its last line ended in the file's own line ending; then the block is
     /// appended after a blank line.
-    static func merge(_ toml: String?, hookURL: String, tables: [TOMLStatements.Table]? = nil) -> String {
+    static func merge(_ toml: String?, endpoint: HookEndpoint, runtime: HookClientRuntime, tables: [TOMLStatements.Table]? = nil) -> String {
         let parsed = tables ?? TOMLStatements.tables(toml ?? "")
-        let block = Self.block(hookURL: hookURL)
+        let block = Self.block(endpoint: endpoint, runtime: runtime)
         var inSpan = false
         let aiTerm = parsed.map { table in
             let startsInSpan = inSpan && table.statements.first?.header != nil

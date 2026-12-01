@@ -42,6 +42,26 @@ def test_restart_rotation_and_revoke_never_restore_an_old_token(tmp_path):
     assert OperatorSessionTokens(tmp_path).owner_for(OTHER) == (ID, 2)
 
 
+def test_retired_snapshots_are_swept_but_the_current_credential_survives_restart(tmp_path):
+    write_session(tmp_path, generation=2, token=OTHER)
+    for generation, token in ((1, TOKEN), (2, OTHER)):
+        folder = tmp_path / "credentials" / ID / str(generation)
+        folder.mkdir(parents=True, mode=0o700)
+        folder.parent.chmod(0o700)
+        folder.parent.parent.chmod(0o700)
+        (folder / "token").write_text(token)
+        (folder / "token").chmod(0o600)
+    tokens = OperatorSessionTokens(tmp_path)
+    assert not (tmp_path / "credentials" / ID / "1").exists()
+    credential = tmp_path / "credentials" / ID / "2" / "token"
+    assert credential.read_text() == OTHER
+    tokens.revoke(ID, 1)
+    assert credential.exists()
+    tokens.revoke(ID, 2)
+    assert not credential.exists()
+    assert OperatorSessionTokens(tmp_path).owner_for(OTHER) is None
+
+
 @pytest.mark.parametrize("fault", ["public-token", "public-manifest", "mismatch", "symlink", "public-folder"])
 def test_incomplete_or_public_authority_is_not_loaded(tmp_path, fault):
     write_session(tmp_path)
@@ -147,6 +167,70 @@ def test_a_failed_revoke_retries_its_file_deletion_before_reporting_success(tmp_
     tokens.revoke(ID, generation=1)
     assert not (tmp_path / "token").exists()
     assert OperatorSessionTokens(tmp_path).owner_for(TOKEN) is None
+
+
+def test_snapshot_cleanup_retry_cannot_delete_a_successors_authority(tmp_path, monkeypatch):
+    import shutil
+    write_session(tmp_path)
+    old = tmp_path / "credentials" / ID / "1"
+    old.mkdir(parents=True, mode=0o700)
+    (old / "token").write_text(TOKEN)
+    tokens = OperatorSessionTokens(tmp_path)
+    remove, fail = shutil.rmtree, True
+
+    def delete(path, *args, **kwargs):
+        if fail and path == old:
+            raise OSError("temporarily unavailable")
+        return remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", delete)
+    with pytest.raises(OSError):
+        tokens.revoke(ID, 1)
+    write_session(tmp_path, generation=2, token=OTHER)
+    tokens.register(ID, 2, OTHER)
+    fail = False
+    tokens.revoke(ID, 1)
+    assert not old.exists()
+    assert (tmp_path / "token").read_text() == OTHER
+    assert OperatorSessionTokens(tmp_path).owner_for(OTHER) == (ID, 2)
+
+
+def test_late_revoke_during_prepare_preserves_the_new_files(tmp_path):
+    write_session(tmp_path)
+    tokens = OperatorSessionTokens(tmp_path)
+    write_session(tmp_path, generation=2, token=OTHER)
+    # prepare publishes files before its register RPC reaches this helper.
+    tokens.revoke(ID, 1)
+    assert (tmp_path / "token").read_text() == OTHER
+    assert OperatorSessionTokens(tmp_path).owner_for(OTHER) == (ID, 2)
+
+
+def test_startup_does_not_sweep_a_prepares_in_progress_snapshot(tmp_path):
+    from aitermd.operator_session import authority_lock
+    write_session(tmp_path)
+    candidate = tmp_path / "credentials" / ID / "2"
+    candidate.mkdir(parents=True, mode=0o700)
+    candidate.parent.chmod(0o700)
+    candidate.parent.parent.chmod(0o700)
+    (candidate / "token").write_text(OTHER)
+    with authority_lock(tmp_path):
+        assert OperatorSessionTokens(tmp_path).owner_for(TOKEN) is None
+        assert candidate.exists()
+        write_session(tmp_path, generation=2, token=OTHER)
+    assert OperatorSessionTokens(tmp_path).owner_for(OTHER) == (ID, 2)
+    assert candidate.exists()
+
+
+def test_startup_sweeps_snapshots_when_no_authority_remains(tmp_path):
+    write_session(tmp_path)
+    old = tmp_path / "credentials" / ID / "1"
+    old.mkdir(parents=True, mode=0o700)
+    old.parent.chmod(0o700)
+    old.parent.parent.chmod(0o700)
+    (old / "token").write_text(TOKEN)
+    (tmp_path / "token").unlink()
+    assert OperatorSessionTokens(tmp_path).owner_for(TOKEN) is None
+    assert not old.exists()
 
 
 async def test_per_run_registration_is_retired():

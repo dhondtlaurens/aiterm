@@ -4,20 +4,18 @@ import Foundation
 /// tool's. It is AiTerm's when its first line carries the schema marker.
 struct PiDriver: HarnessDriver {
     static let path = ".pi/agent/extensions/aiterm-status.ts"
-    static let schemaVersion = 7
+    static let schemaVersion = 8
     private static let markerPrefix = "// AiTerm PI extension schema: "
-    /// Where the bundled extension names the hook port, which Install fills in: a copy of the file
-    /// in PI's home cannot read the app's constant, and one that named another port than the
-    /// daemon's would post to nothing.
-    static let portPlaceholder = "__AITERM_HOOK_PORT__"
+    /// Replaced with the per-user socket path encoded as one JSON string literal.
+    static let socketPlaceholder = "__AITERM_HOOK_SOCKET__"
 
     let home: URL
-    let daemonPort: Int
-    /// The bundled extension, with `portPlaceholder` where its port goes.
+    let endpoint: HookEndpoint
+    /// The bundled extension, with `socketPlaceholder` where its socket path goes.
     let source: String
 
     /// What Install writes, and a current file matches exactly.
-    private var installed: String { source.replacingOccurrences(of: Self.portPlaceholder, with: String(daemonPort)) }
+    private var installed: String { source.replacingOccurrences(of: Self.socketPlaceholder, with: String(decoding: try! JSONEncoder().encode(endpoint.socketPath), as: UTF8.self)) }
 
     var file: UserConfigFile { UserConfigFile(home: home, Self.path) }
 
@@ -36,18 +34,16 @@ struct PiDriver: HarnessDriver {
         let file = self.file
         return file.readText().probe(file) { text in
             var state = Self.state(of: text, expected: installed)
-            // Written by Install for a daemon on another port: out of date, as an older schema is,
-            // and mended by a Repair that writes this one's.
-            if state == .invalidOwned, isInstalled(forSomePort: text) { state = .outdated }
+            // Another installed endpoint is outdated, rather than a corrupted owned source.
+            if state == .invalidOwned, isInstalled(forSomeEndpoint: text) { state = .outdated }
             return state == .foreign ? .foreign(file) : DriverProbe(state)
         }
     }
 
-    /// Whether `text` is what Install writes, with some port's digits where `source` has its
-    /// placeholder.
-    private func isInstalled(forSomePort text: String) -> Bool {
-        let pattern = #"\A"# + source.components(separatedBy: Self.portPlaceholder)
-            .map(NSRegularExpression.escapedPattern(for:)).joined(separator: "[0-9]{1,5}") + #"\z"#
+    /// Whether this is the owned source with a different JSON-encoded endpoint.
+    private func isInstalled(forSomeEndpoint text: String) -> Bool {
+        let pattern = #"\A"# + source.components(separatedBy: Self.socketPlaceholder)
+            .map(NSRegularExpression.escapedPattern(for:)).joined(separator: #""(?:[^"\\]|\\.)*""#) + #"\z"#
         // Every part of `source` is escaped, so the pattern always compiles.
         guard let expression = try? NSRegularExpression(pattern: pattern) else { return false }
         return expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil

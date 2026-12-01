@@ -88,7 +88,7 @@ extension OperatorPorts {
     @MainActor static func scratch(notifications: RecordingNotifications = RecordingNotifications(),
                                    git: any GitRunning = GitRunner.hermetic()) -> OperatorPorts {
         let home = ScratchFolder.path("aiterm-operators-")
-        var ports = OperatorPorts(home: home, git: git, notifications: notifications)
+        var ports = OperatorPorts(home: home, clientRuntime: { .fixture }, git: git, notifications: notifications)
         // The installed workers in the scratch workspace.
         ports.installedAgents = { [.claude, .codex] }
         // The versions the recording daemon's delivery check vouches for, never this Mac's `--version`.

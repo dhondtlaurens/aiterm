@@ -157,6 +157,16 @@ public struct HarnessResources: Equatable, Sendable {
 
     public subscript(agent: AgentKind) -> String? { resources[agent] }
 
+    /// Only previously owned integrations need upgrade guidance; missing/foreign drivers stay untouched.
+    public func requiringRepair(home: URL, runtime: HookClientRuntime, claudeConfig: ClaudeConfig) -> [AgentKind] {
+        guard installationAllowed else { return [] }
+        return AgentKind.allCases.filter { agent in
+            guard let driver = agent.harness(claudeConfig: claudeConfig)
+                .makeDriver(home, HookEndpoint(home: home), runtime, self[agent]) else { return false }
+            return [.outdated, .invalidOwned].contains(driver.probe().state)
+        }
+    }
+
     /// The resources of `agents` — every agent's, unless a caller needs only some: the PI
     /// extension's is a file read, where a script's is a look at its permissions.
     public static func bundled(resourceURL: URL? = Bundle.main.resourceURL,

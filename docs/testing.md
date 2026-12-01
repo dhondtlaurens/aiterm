@@ -142,7 +142,7 @@ Each new capture, headless and delivery session uses an absolute launcher for th
 which verifies its version again before starting. Existing sessions keep running.
 
 `daemon/tools/compat_capture.py` drives each CLI live on its cheapest model, in a scratch config with
-AiTerm's driver installed from `compat/drivers/` and pointed at a listener of its own: nothing reaches
+AiTerm's driver installed from `compat/drivers/` and pointed at a private Unix listener of its own: nothing reaches
 the running app, and nothing lands in the person's own CLI config or AiTerm's support folder. It
 saves what the CLI sent and wrote into `daemon/tests/fixtures/compat/<agent>/` in place of the last
 capture, once scrubbed of the home folder, user name, scratch folder and every account detail; a
@@ -196,3 +196,22 @@ difference a regression. Native WindowServer captures require screen
 recording permission; a fallback capture does not establish VoiceOver behavior or multi-display
 placement. `scripts/run-dev.sh` deliberately replaces the live app/helper and is a separate manual
 switch.
+
+## Private helper receiver checks
+
+`test_hook_client.py` exercises the real persistent stdio/gate client against isolated Unix
+receivers with synthetic credentials and prompts. It covers helper restart, a removed working
+directory, old-generation clients, unsafe endpoints and socket cleanup ownership. A TCP decoy and
+hostile proxy settings must receive no private request bytes, while the intended receiver records
+the expected positive deliveries. Ownership-policy injection is labelled as such; it is not a real
+second-account operating-system test.
+
+`SignalOperatorLaunchTests` passes the actual generated MCP/gate configurations to the stdlib-only
+`operator_client_probe.py`. That probe checks positive delivery, restart, credential rotation,
+unchecked transport/malformed-answer policy and zero decoy bytes. Authority cleanup tests hold the
+prepare lock and retry retirement across a successor so new credentials cannot be swept or deleted.
+
+The status-line suites run the bundled zsh clients against private scratch-home receivers. Pi's
+fake event source sends over real Node Unix HTTP and checks order, acknowledgement and nonblocking
+callbacks. Compatibility templates are deliberately changed when the installed transport changes;
+raw vendor captures and the Signal contract goldens are not regenerated for this work.

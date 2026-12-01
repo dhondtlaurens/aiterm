@@ -7,15 +7,32 @@ let posts = [];
 let stalled = false;
 // How long the fake daemon takes to answer each post, by event: a slow one must not be overtaken.
 let delays = {};
-globalThis.fetch = async (url, init) => {
-	const body = JSON.parse(init.body);
-	// Recorded as the daemon reads it: a post on a slow connection arrives late.
-	if (delays[body.hook_event_name]) await new Promise((resolve) => setTimeout(resolve, delays[body.hook_event_name]));
-	posts.push({ ...body, _url: url });
-	// A daemon that accepts the connection and never answers.
-	if (stalled) await new Promise(() => {});
-	return { json: async () => ({}) };
-};
+const { createServer } = await import("node:http");
+const { mkdirSync, chmodSync, renameSync, symlinkSync, unlinkSync } = await import("node:fs");
+const { dirname } = await import("node:path");
+const socketPath = process.argv[3];
+mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
+const server = createServer(async (req, res) => {
+    let input = "";
+    for await (const chunk of req) input += chunk;
+    const body = JSON.parse(input);
+    if (delays[body.hook_event_name]) await new Promise((resolve) => setTimeout(resolve, delays[body.hook_event_name]));
+    posts.push({ ...body, _path: req.url, _headers: req.headers });
+    if (stalled) return;
+    res.end(JSON.stringify({ ok: true, testId: body._aiterm_test_id }));
+});
+await new Promise((resolve) => server.listen(socketPath, resolve));
+chmodSync(socketPath, 0o600);
+const stolen = [];
+const decoy = createServer(async (req, res) => {
+    let input = "";
+    for await (const chunk of req) input += chunk;
+    stolen.push({ headers: req.headers, input });
+    res.end("{}");
+});
+await new Promise((resolve) => decoy.listen(0, "127.0.0.1", resolve));
+process.env.HTTP_PROXY = `http://127.0.0.1:${decoy.address().port}`;
+process.env.ALL_PROXY = process.env.HTTP_PROXY;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 const bus = new EventEmitter();
@@ -50,8 +67,10 @@ const phases = {};
 async function phase(name, steps) {
 	posts = [];
 	await steps();
-	await settled();
-	phases[name] = posts;
+    process.env.AITERM_INTEGRATION_TEST = "barrier";
+    await root("session_start", context("__barrier__", true), { reason: "startup" });
+    delete process.env.AITERM_INTEGRATION_TEST;
+    phases[name] = posts.filter((post) => post.session_id !== "__barrier__");
 	posts = [];
 }
 
@@ -102,6 +121,25 @@ await phase("stale", async () => {
 	await root("agent_settled", staleCtx);
 });
 
+await new Promise((resolve) => server.close(resolve));
+await phase("missing", async () => { await root("agent_start", rootCtx); });
+await new Promise((resolve) => server.listen(socketPath, resolve));
+chmodSync(socketPath, 0o600);
+await phase("restarted", async () => { await root("agent_start", rootCtx); });
+chmodSync(dirname(socketPath), 0o755);
+await phase("unsafe_directory", async () => { await root("agent_start", rootCtx); });
+chmodSync(dirname(socketPath), 0o700);
+chmodSync(socketPath, 0o666);
+await phase("unsafe_socket", async () => { await root("agent_start", rootCtx); });
+chmodSync(socketPath, 0o600);
+renameSync(socketPath, socketPath + ".elsewhere");
+symlinkSync(socketPath + ".elsewhere", socketPath);
+await phase("unsafe_link", async () => { await root("agent_start", rootCtx); });
+unlinkSync(socketPath);
+renameSync(socketPath + ".elsewhere", socketPath);
+await phase("restored", async () => { await root("agent_start", rootCtx); });
+phases.stolen = stolen;
+
 // What a handler hands back to PI, which may wait on it: nothing, unless the driver test asked for
 // the acknowledgement. Raced against a timer so a handler that does return the stalled post fails
 // rather than hangs.
@@ -129,3 +167,7 @@ delete process.env.AITERM_INTEGRATION_TEST;
 stalled = false;
 
 process.stdout.write(JSON.stringify(phases));
+
+server.closeAllConnections();
+await new Promise((resolve) => server.close(resolve));
+await new Promise((resolve) => decoy.close(resolve));

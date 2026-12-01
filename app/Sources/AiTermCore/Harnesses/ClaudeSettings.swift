@@ -1,7 +1,7 @@
 import Foundation
 
-/// What AiTerm merges into Claude Code's `settings.json` — HTTP hooks for its lifecycle events (a
-/// curl command for `SessionStart`, `commandEvents`) and the status-line shim — and how it recognises
+/// What AiTerm merges into Claude Code's `settings.json` — private-socket command hooks and
+/// the status-line shim — and how it recognises
 /// its own entries there. `ClaudeDriver` reads and
 /// writes the file; launch asks only whether Claude Code still runs the usage shim.
 public enum ClaudeSettings {
@@ -24,6 +24,7 @@ public enum ClaudeSettings {
             return url.hasPrefix(endpoint) && url.hasSuffix(Harness.claude.hookEndpoint)
         case "command":
             guard let command = hook["command"] as? String else { return false }
+            if command.contains("aiterm-hook.sh' "), command.contains("'/hook/claude'") { return true }
             return command.hasPrefix("curl ") && command.contains("-H '\(header): 1'")
                 && command.contains(" " + endpoint) && command.hasSuffix(Harness.claude.hookEndpoint)
         default: return false
@@ -33,24 +34,12 @@ public enum ClaudeSettings {
         (entry["hooks"] as? [[String: Any]])?.contains(where: isOurHook) == true
     }
 
-    /// Events Claude Code runs only as a command hook: it never posts an http hook for them (2.1.323,
-    /// found by the compatibility check, `scripts/compat-check.sh`). AiTerm's posts its stdin with curl
-    /// to the same endpoint, as Codex's command hooks do, async and capped at two seconds, so it never
-    /// holds a session's start up.
-    static let commandEvents: Set<String> = ["SessionStart"]
-
-    private static func hook(_ event: String, hookURL: String) -> [String: Any] {
-        guard commandEvents.contains(event) else {
-            return ["type": "http", "url": hookURL, "headers": [header: "1"],
-                    "timeout": 3, "async": true, marker: true]
-        }
-        let command = "curl -s -m 2 -X POST -H 'Content-Type: application/json' -H '\(header): 1' -H 'Expect:' --data-binary @- "
-            + hookURL
-        return ["type": "command", "command": command, "timeout": 3, "async": true, marker: true]
+    private static func hook(_ event: String, hookCommand: String) -> [String: Any] {
+        ["type": "command", "command": hookCommand, "timeout": 3, "async": true, marker: true]
     }
 
-    private static func entry(_ event: String, hookURL: String) -> [String: Any] {
-        ["matcher": "", "hooks": [hook(event, hookURL: hookURL)]]
+    private static func entry(_ event: String, hookCommand: String) -> [String: Any] {
+        ["matcher": "", "hooks": [hook(event, hookCommand: hookCommand)]]
     }
 
     /// Our shim, recognised by filename as well as by exact path: a moved app bundle
@@ -105,7 +94,7 @@ public enum ClaudeSettings {
     }
 
     /// Throws `Unmergeable` for a file it must not rewrite.
-    static func merge(_ json: Data?, hookURL: String, shimPath: String) throws -> (Data, originalStatusLine: [String: Any]?) {
+    static func merge(_ json: Data?, hookCommand: String, shimPath: String) throws -> (Data, originalStatusLine: [String: Any]?) {
         var obj = try mergeable(json)
         var hooks = obj["hooks"] as? [String: Any] ?? [:]
         for event in events {
@@ -117,7 +106,7 @@ public enum ClaudeSettings {
                 }
                 // Replace our first occurrence in place; keep foreign hooks and their matcher.
                 if !inserted {
-                    entries.append(entry(event, hookURL: hookURL))
+                    entries.append(entry(event, hookCommand: hookCommand))
                     inserted = true
                 }
                 let foreign = installed.filter { !isOurHook($0) }
@@ -125,7 +114,7 @@ public enum ClaudeSettings {
                     var kept = existing; kept["hooks"] = foreign; entries.append(kept)
                 }
             }
-            if !inserted { entries.append(entry(event, hookURL: hookURL)) }
+            if !inserted { entries.append(entry(event, hookCommand: hookCommand)) }
             hooks[event] = entries
         }
         // An event AiTerm no longer manages, `PostModelSwitch` from an older build, keeps only its foreign hooks.
@@ -175,7 +164,7 @@ public enum ClaudeSettings {
     /// deleted with its worktree and an app dragged to the Trash all leave the filename matching
     /// and the feed dead, and the footer has to say so rather than report health.
     static func statusLineIsInstalled(_ json: Data?, shimPath: String,
-                                      isRunnable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> Bool {
+                                      isRunnable: (String) -> Bool = HookClientRuntime.currentStatusLine) -> Bool {
         guard let json, let obj = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
               let command = statusLineCommand(obj) else { return false }
         return isOurShim(command, shimPath: shimPath) && isRunnable(command)
@@ -195,19 +184,18 @@ public enum ClaudeSettings {
     /// and a card that called that same line outdated would contradict it — and, with another
     /// AiTerm build such as a worktree's running beside this one, offer a Repair each would undo
     /// for the other.
-    static func isInstalled(_ settings: [String: Any], daemonPort: Int, shimPath: String,
-                            isRunnable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> Bool {
+    static func isInstalled(_ settings: [String: Any], hookCommand: String, shimPath: String,
+                            isRunnable: (String) -> Bool = HookClientRuntime.currentStatusLine) -> Bool {
         guard let hooks = settings["hooks"] as? [String: Any],
               let command = statusLineCommand(settings),
               command == shimPath || (isOurShim(command, shimPath: shimPath) && isRunnable(command)) else { return false }
-        let hookURL = Harness.claude.hookURL(port: daemonPort)
-        return events.allSatisfy { event in
+                return events.allSatisfy { event in
             let ownedEntries = (hooks[event] as? [[String: Any]] ?? []).filter(holdsOurHook)
             guard ownedEntries.count == 1, let entry = ownedEntries.first,
                   entry["matcher"] as? String == "" else { return false }
             let owned = (entry["hooks"] as? [[String: Any]] ?? []).filter(isOurHook)
             guard owned.count == 1, let hook = owned.first else { return false }
-            return (hook as NSDictionary) == (Self.hook(event, hookURL: hookURL) as NSDictionary)
+            return (hook as NSDictionary) == (Self.hook(event, hookCommand: hookCommand) as NSDictionary)
         }
     }
 

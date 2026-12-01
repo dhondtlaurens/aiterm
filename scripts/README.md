@@ -37,7 +37,7 @@ scripts/run-dev.sh
 
 This builds a DEV app, normally quits the current AiTerm and opens the new bundle; a helper a
 crash left behind is ended by the new app, which starts its own. Installed/development copies share
-their identifier, workspace, socket and hook port. This is a live switch; do not use it while
+their identifier, workspace and per-user RPC/hook sockets. This is a live switch; do not use it while
 another run must remain undisturbed. A stable signing identity preserves automation/Keychain grants
 across rebuilds.
 

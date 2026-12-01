@@ -111,6 +111,27 @@ struct NoticesTests {
         #expect(rows.withdrawn.isEmpty, "answered, not withdrawn")
     }
 
+    @Test func aResolvedUpgradeNoticeDoesNotReturnAfterAQuestion() {
+        let notices = notices(Rows())
+        let upgrade = OperationIssue(title: "Repair agent integrations.")
+        notices.report(question)
+        notices.report(upgrade)
+        notices.dropIssue(titled: upgrade.title)
+        #expect(notices.issue == question)
+        notices.clearIssue()
+        #expect(notices.issue == nil)
+
+        notices.report(question)
+        notices.report(upgrade, background: true)
+        notices.dropIssue(titled: upgrade.title)
+        notices.clearIssue()
+        #expect(notices.issue == nil)
+
+        notices.report(upgrade)
+        notices.dropIssue(titled: upgrade.title)
+        #expect(notices.issue == nil)
+    }
+
     /// A failing source's banner, as the controller raises it: Open Signals and Settings….
     private func sourceFails(_ signal: UUID, _ name: String = "Reviews for me") -> OperationIssue {
         .signalRead(signal: signal, name: name, source: "GitLab", reason: "Timed out.", retry: "AiTerm tries again at 14:05.")

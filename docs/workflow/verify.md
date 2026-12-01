@@ -11,8 +11,8 @@ first `scripts/test.sh` that tests the daemon creates `daemon/.venv` with the `d
 ## Run
 
 Agents never run the app. `scripts/run-dev.sh` quits the maintainer's installed AiTerm and opens
-the development build in its place; the two share `state.json`, the helper's socket and the hook
-port `127.0.0.1:47821`, so two never run at once. A live check belongs to the maintainer: say what
+the development build in its place; the two share `state.json` and the helper's per-user RPC/hook sockets, so two never
+run at once. A live check belongs to the maintainer: say what
 to look at, and leave the switch to them.
 
 Building without launching is fine: `scripts/make-app.sh` writes `build/AiTerm.app`, and

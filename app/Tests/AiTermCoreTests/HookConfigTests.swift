@@ -1,8 +1,9 @@
 import Testing
 import Foundation
+@testable import AiTermTestSupport
 @testable import AiTermCore
 
-@Suite struct HookConfigTests {
+@Suite(.blocking) struct HookConfigTests {
     let emdashSettings = """
     {"statusLine": {"type": "command", "command": "/Users/me/.claude/statusline/statusline.py", "padding": 1},
      "hooks": {"Stop": [{"matcher": "", "hooks": [{"type": "command", "command": "/Users/me/.emdash/hook.sh", "_emdash": true}]}]},
@@ -10,8 +11,8 @@ import Foundation
     """
 
     @Test func testClaudeMergeKeepsForeignEntriesWrapsStatusLineAndIsIdempotent() throws {
-        let url = "http://127.0.0.1:47821/hook/claude"
-        let (once, original) = try ClaudeSettings.merge(Data(emdashSettings.utf8), hookURL: url, shimPath: "/Applications/AiTerm.app/shim.sh")
+        let url = HookClientRuntime.fixture.postCommand(endpoint: .fixture, route: "/hook/claude")
+        let (once, original) = try ClaudeSettings.merge(Data(emdashSettings.utf8), hookCommand: url, shimPath: "/Applications/AiTerm.app/shim.sh")
         let obj = try JSONSerialization.jsonObject(with: once) as! [String: Any]
         let hooks = obj["hooks"] as! [String: [[String: Any]]]
         #expect(hooks["Stop"]!.count == 2, "Emdash entry kept, ours added")
@@ -20,13 +21,14 @@ import Foundation
         #expect(hooks.values.allSatisfy { $0.allSatisfy { entry in
             (entry["hooks"] as! [[String: Any]]).allSatisfy { $0["_aiterm"] == nil || $0["async"] as? Bool == true }
         } }, "every AiTerm hook is telemetry, so none may hold the agent up")
-        #expect(((hooks["Notification"]![0]["hooks"] as! [[String: Any]])[0]["url"] as? String) == url)
-        #expect((((hooks["Notification"]![0]["hooks"] as! [[String: Any]])[0]["headers"] as! [String: String])["X-AiTerm-Hook"]) == "1")
+        let notification = (hooks["Notification"]![0]["hooks"] as! [[String: Any]])[0]
+        #expect(notification["command"] as? String == url)
+        #expect(notification["type"] as? String == "command")
         #expect((obj["statusLine"] as! [String: Any])["command"] as? String == "/Applications/AiTerm.app/shim.sh")
         #expect((obj["statusLine"] as! [String: Any])["padding"] as? Int == 1)
         #expect(original?["command"] as? String == "/Users/me/.claude/statusline/statusline.py")
         #expect(obj["model"] as? String == "opus")
-        let (twice, originalAgain) = try ClaudeSettings.merge(once, hookURL: url, shimPath: "/Applications/AiTerm.app/shim.sh")
+        let (twice, originalAgain) = try ClaudeSettings.merge(once, hookCommand: url, shimPath: "/Applications/AiTerm.app/shim.sh")
         #expect(try JSONSerialization.jsonObject(with: twice) as! NSDictionary == obj as NSDictionary)
         #expect(originalAgain == nil, "shim already installed: nothing to save")
     }
@@ -35,7 +37,7 @@ import Foundation
     /// object: every event AiTerm manages, and no original status line to keep.
     @Test(arguments: [nil, Data()] as [Data?])
     func testClaudeMergeFromNoOrEmptySettingsStartsEmpty(_ settings: Data?) throws {
-        let (data, original) = try ClaudeSettings.merge(settings, hookURL: "u", shimPath: "s")
+        let (data, original) = try ClaudeSettings.merge(settings, hookCommand: "u", shimPath: "s")
         let obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         #expect((obj["hooks"] as! [String: Any]).count == 8)
         #expect(ClaudeSettings.events.count == 8)
@@ -49,50 +51,39 @@ import Foundation
         try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(#"{"statusLine":{"type":"command","command":"my-statusline"}}"#.utf8).write(to: settings)
         let shim = "/Applications/AiTerm.app/claude-statusline-shim.sh"
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: shim).install()
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).install()
         let command = AiTermPaths.statusLineOriginalURL(home: home)
         #expect(try String(contentsOf: command, encoding: .utf8) == "my-statusline", "the shim reads the command as plain text")
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: shim).install()
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).install()
         #expect(try String(contentsOf: command, encoding: .utf8) == "my-statusline")
         try Data("{}".utf8).write(to: settings)
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: shim).install()
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).install()
         #expect(!FileManager.default.fileExists(atPath: command.path))
         #expect(ClaudeSettings.statusLineIsInstalled(try Data(contentsOf: settings), shimPath: shim, isRunnable: { _ in true }))
     }
 
-    /// Install records the port the shim posts to; a missing or different port requires Repair.
-    @Test func installRecordsTheShimsPort() throws {
+    @Test(arguments: ["/missing/python", "/bin/false"]) func anUnusableClientRuntimeCannotInstallHooks(python: String) throws {
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
-        let shim = "/Applications/AiTerm.app/claude-statusline-shim.sh"
-        let driver = ClaudeDriver(home: home, daemonPort: 50123, shimPath: shim)
-        try driver.install()
-        #expect(try String(contentsOf: AiTermPaths.hookPortURL(home: home), encoding: .utf8) == "50123\n")
-        #expect(driver.state == .current)
-
-        try FileManager.default.removeItem(at: AiTermPaths.hookPortURL(home: home))
-        #expect(driver.state == .outdated, "the shim has no port to post to: Repair writes it")
-        try Data("47821\n".utf8).write(to: AiTermPaths.hookPortURL(home: home))
-        #expect(driver.state == .outdated, "another port than the hooks' own")
-        try driver.install()
-        #expect(driver.state == .current)
+        let runtime = HookClientRuntime(python: URL(fileURLWithPath: python), script: HookClientRuntime.fixture.script)
+        let driver = ClaudeDriver(home: home, endpoint: .fixture, shimPath: "s", runtime: runtime)
+        #expect(throws: HarnessServiceError.self) { try driver.install() }
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/settings.json").path))
     }
 
-    /// Claude Code runs a `SessionStart` command hook but never posts a `SessionStart` http hook
-    /// (2.1.323, found by the compatibility check): AiTerm's is a command that posts its stdin with
-    /// curl to the same endpoint, as Codex's hooks do, and every other event stays http.
-    @Test func claudesSessionStartIsACurlCommandAndEveryOtherEventStaysHTTP() throws {
-        let url = "http://127.0.0.1:47821/hook/claude"
-        let (data, _) = try ClaudeSettings.merge(nil, hookURL: url, shimPath: "s")
+    /// Every telemetry event now uses the same protected command transport.
+    @Test func claudesEventsUsePrivateSocketCommands() throws {
+        let url = HookClientRuntime.fixture.postCommand(endpoint: .fixture, route: "/hook/claude")
+        let (data, _) = try ClaudeSettings.merge(nil, hookCommand: url, shimPath: "s")
         let hooks = (try JSONSerialization.jsonObject(with: data) as! [String: Any])["hooks"] as! [String: [[String: Any]]]
         let start = try #require((hooks["SessionStart"]?.first?["hooks"] as? [[String: Any]])?.first)
         #expect(start["type"] as? String == "command")
         let command = try #require(start["command"] as? String)
-        #expect(command.hasPrefix("curl ") && command.hasSuffix(" --data-binary @- \(url)"))
-        #expect(command.contains("-H 'X-AiTerm-Hook: 1'") && command.contains("-m 2"))
+        #expect(command == url)
+        #expect(command.contains(HookEndpoint.fixture.socketPath))
         #expect(start["async"] as? Bool == true && start["_aiterm"] as? Bool == true)
         for (event, entries) in hooks where event != "SessionStart" {
             let hook = try #require((entries.first?["hooks"] as? [[String: Any]])?.first)
-            #expect(hook["type"] as? String == "http" && hook["url"] as? String == url, "\(event)")
+            #expect(hook["type"] as? String == "command" && hook["command"] as? String == url, "\(event)")
         }
     }
 
@@ -101,7 +92,7 @@ import Foundation
     @Test func anHTTPSessionStartFromBeforeIsRepairedIntoTheCommand() throws {
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let settings = home.appendingPathComponent(".claude/settings.json")
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: "s").install()
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "s", runtime: .fixture).install()
         var obj = try JSONSerialization.jsonObject(with: Data(contentsOf: settings)) as! [String: Any]
         var hooks = obj["hooks"] as! [String: [[String: Any]]]
         let old: [String: Any] = ["_aiterm": true, "type": "http", "url": "http://127.0.0.1:47821/hook/claude",
@@ -110,13 +101,13 @@ import Foundation
         hooks["SessionStart"] = [["matcher": "", "hooks": [old]], ["matcher": "", "hooks": [foreign]]]
         obj["hooks"] = hooks
         try JSONSerialization.data(withJSONObject: obj).write(to: settings)
-        #expect(ClaudeDriver(home: home, daemonPort: 47821, shimPath: "s").state == .outdated)
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: "s").install()
+        #expect(ClaudeDriver(home: home, endpoint: .fixture, shimPath: "s", runtime: .fixture).state == .outdated)
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "s", runtime: .fixture).install()
         let repaired = try JSONSerialization.jsonObject(with: Data(contentsOf: settings)) as! [String: Any]
         let starts = ((repaired["hooks"] as! [String: [[String: Any]]])["SessionStart"]!).flatMap { $0["hooks"] as! [[String: Any]] }
         #expect(starts.filter { $0["_aiterm"] as? Bool == true }.map { $0["type"] as? String } == ["command"])
         #expect(starts.contains { $0["command"] as? String == "emdash-start" })
-        #expect(ClaudeDriver(home: home, daemonPort: 47821, shimPath: "s").state == .current)
+        #expect(ClaudeDriver(home: home, endpoint: .fixture, shimPath: "s", runtime: .fixture).state == .current)
     }
 
     /// A tool that re-saves `settings.json` through its own schema drops the `_aiterm` marker, and an http hook's
@@ -140,7 +131,7 @@ import Foundation
             "Notification": entries(lookalikeURL, 1),
         ]
         try JSONSerialization.data(withJSONObject: ["hooks": hooks]).write(to: settings)
-        let driver = ClaudeDriver(home: home, daemonPort: 47821, shimPath: "s")
+        let driver = ClaudeDriver(home: home, endpoint: .fixture, shimPath: "s", runtime: .fixture)
         #expect(driver.state == .outdated, "the stripped copies are AiTerm's, so the hooks are outdated, not missing")
 
         try driver.install()
@@ -159,23 +150,23 @@ import Foundation
 
     @Test func testCodexMergeAppendsOnceAndReplacesOwnBlock() {
         let base = "model = \"gpt-5.6\"\n\n[[hooks.SessionStart]]\nmatcher = \"^startup$\"\n[[hooks.SessionStart.hooks]]\ntype = \"command\"\ncommand = 'python3 ~/.codex/hooks/emdash.py'\n"
-        let once = CodexHookConfig.merge(base, hookURL: "http://127.0.0.1:47821")
+        let once = CodexHookConfig.merge(base, endpoint: .fixture, runtime: .fixture)
         #expect(once.hasPrefix(base))
         #expect(once.components(separatedBy: "# >>> aiterm hooks >>>").count == 2)
         #expect(once.contains("[[hooks.PermissionRequest]]") && once.contains("/hook/codex"))
         #expect(once.contains("[[hooks.SubagentStart]]") && once.contains("[[hooks.SubagentStop]]"))
-        #expect(once.contains("X-AiTerm-Hook: 1") && once.contains("Expect:"))
-        #expect(once.contains("X-AiTerm-iTerm-Session: $ITERM_SESSION_ID"))
+        #expect(once.contains(HookClientRuntime.fixture.hookCommand.path))
+        #expect(once.contains("env_vars = [\"ITERM_SESSION_ID\"]"))
         #expect(once.contains("[mcp_servers.aiterm_hooks]"))
-        #expect(once.contains("url = \"http://127.0.0.1:47821/mcp\""))
-        #expect(once.contains("X-AiTerm-iTerm-Session = \"ITERM_SESSION_ID\""))
+        #expect(once.contains(HookEndpoint.fixture.socketPath) && once.contains("\"/mcp\""))
+        #expect(once.contains("command = ") && once.contains("args = "))
         let stop = once.components(separatedBy: "[[hooks.Stop]]")[1]
         #expect(stop.contains("type = \"mcp_tool\""))
         #expect(stop.contains("tool = \"post_codex_hook\""))
         #expect(stop.contains("hook_event_name = \"${hook_event_name}\""))
-        let twice = CodexHookConfig.merge(once, hookURL: "http://127.0.0.1:9999")
+        let twice = CodexHookConfig.merge(once, endpoint: HookEndpoint(socketPath: "/tmp/alternate-9999/helper/hooks.sock"), runtime: .fixture)
         #expect(twice.components(separatedBy: "# >>> aiterm hooks >>>").count == 2)
-        #expect(twice.contains(":9999/hook/codex") && twice.contains(":9999/mcp") && !twice.contains(":47821"))
+        #expect(twice.contains("/tmp/alternate-9999/helper/hooks.sock") && !twice.contains(HookEndpoint.fixture.socketPath))
         #expect(twice.contains("emdash.py"))
     }
 
@@ -183,7 +174,7 @@ import Foundation
     @Test func claudeRepairReplacesStaleAndDuplicateHooksButKeepsMixedForeignHooks() throws {
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let settings = home.appendingPathComponent(".claude/settings.json")
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: "s").install()
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "s", runtime: .fixture).install()
         var obj = try JSONSerialization.jsonObject(with: Data(contentsOf: settings)) as! [String: Any]
         var hooks = obj["hooks"] as! [String: [[String: Any]]]
         let current = hooks["Stop"]![0]
@@ -192,17 +183,17 @@ import Foundation
         hooks["Stop"] = [current, ["matcher": "Bash", "hooks": [stale, foreign]], current]
         obj["hooks"] = hooks
         try JSONSerialization.data(withJSONObject: obj).write(to: settings)
-        #expect(ClaudeDriver(home: home, daemonPort: 47821, shimPath: "s").state != .current)
-        try ClaudeDriver(home: home, daemonPort: 9999, shimPath: "s").install()
+        #expect(ClaudeDriver(home: home, endpoint: .fixture, shimPath: "s", runtime: .fixture).state != .current)
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "s", runtime: .fixture).install()
         let repaired = try JSONSerialization.jsonObject(with: Data(contentsOf: settings)) as! [String: Any]
         let stops = (repaired["hooks"] as! [String: [[String: Any]]])["Stop"]!
         let owned = stops.flatMap { $0["hooks"] as! [[String: Any]] }.filter { $0["_aiterm"] as? Bool == true }
         #expect(owned.count == 1)
-        #expect(owned.first?["url"] as? String == "http://127.0.0.1:9999/hook/claude")
+        #expect(owned.first?["command"] as? String == HookClientRuntime.fixture.postCommand(endpoint: .fixture, route: "/hook/claude"))
         #expect(owned.first?["async"] as? Bool == true)
         let mixed = try #require(stops.first { $0["matcher"] as? String == "Bash" })
         #expect((mixed["hooks"] as! [[String: Any]]) as NSArray == [foreign] as NSArray)
-        #expect(ClaudeDriver(home: home, daemonPort: 9999, shimPath: "s").state == .current)
+        #expect(ClaudeDriver(home: home, endpoint: .fixture, shimPath: "s", runtime: .fixture).state == .current)
     }
 
     /// Codex writes its approval records before the file's trailing comment, AiTerm's end marker.
@@ -222,26 +213,26 @@ import Foundation
         # <<< aiterm hooks <<<
         """
         let record = "[hooks.state.\"config:session_start:0:1\"]\ntrusted_hash = \"sha256:keep-me\"\n"
-        let result = CodexHookConfig.merge(input, hookURL: "http://127.0.0.1:47821")
+        let result = CodexHookConfig.merge(input, endpoint: .fixture, runtime: .fixture)
         #expect(result.contains(record))
-        #expect(result.hasSuffix(record + "\n" + CodexHookConfig.block(hookURL: "http://127.0.0.1:47821") + "\n"))
+        #expect(result.hasSuffix(record + "\n" + CodexHookConfig.block(endpoint: .fixture, runtime: .fixture) + "\n"))
         #expect(result.components(separatedBy: "[[hooks.Stop]]").count - 1 == 1)
-        #expect(CodexHookConfig.merge(result, hookURL: "http://127.0.0.1:47821") == result)
+        #expect(CodexHookConfig.merge(result, endpoint: .fixture, runtime: .fixture) == result)
     }
 
     @Test func codexRepairRemovesDuplicateBlocksAndHooksWithMissingMarkers() throws {
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let config = home.appendingPathComponent(".codex/config.toml")
-        let block = CodexHookConfig.merge(nil, hookURL: "http://127.0.0.1:47821")
+        let block = CodexHookConfig.merge(nil, endpoint: .fixture, runtime: .fixture)
         for input in [block + block, block.replacingOccurrences(of: CodexHookConfig.end, with: "")] {
             try input.write(to: config, atomically: true, encoding: .utf8)
-            #expect(CodexDriver(home: home, daemonPort: 47821).state != .current)
-            try CodexDriver(home: home, daemonPort: 47821).install()
+            #expect(CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).state != .current)
+            try CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).install()
             let result = try String(contentsOf: config, encoding: .utf8)
             #expect(result.components(separatedBy: "[[hooks.SessionStart]]").count - 1 == 1)
             #expect(result.components(separatedBy: "[[hooks.Stop]]").count - 1 == 1)
             #expect(result.components(separatedBy: "[mcp_servers.aiterm_hooks]").count - 1 == 1)
-            #expect(CodexDriver(home: home, daemonPort: 47821).state == .current)
+            #expect(CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).state == .current)
         }
     }
 
@@ -263,19 +254,19 @@ import Foundation
         [profiles.keep]
         model = "keep-me"
         """ + "\n"
-        let result = CodexHookConfig.merge(foreign, hookURL: "http://127.0.0.1:47821")
+        let result = CodexHookConfig.merge(foreign, endpoint: .fixture, runtime: .fixture)
         #expect(result.hasPrefix(foreign))
-        #expect(CodexHookConfig.merge(result, hookURL: "http://127.0.0.1:47821") == result)
+        #expect(CodexHookConfig.merge(result, endpoint: .fixture, runtime: .fixture) == result)
     }
 
     @Test func codexRepairAcceptsCRLFAndMultilineStringsEndingInQuotes() {
-        let block = CodexHookConfig.merge(nil, hookURL: "http://127.0.0.1:1")
+        let block = CodexHookConfig.merge(nil, endpoint: HookEndpoint(socketPath: "/tmp/alternate-1/helper/hooks.sock"), runtime: .fixture)
         for input in [block.replacingOccurrences(of: "\n", with: "\r\n"),
                       "description = \"\"\"hello\"\"\"\"\n" + block] {
-            let result = CodexHookConfig.merge(input, hookURL: "http://127.0.0.1:47821")
+            let result = CodexHookConfig.merge(input, endpoint: .fixture, runtime: .fixture)
             #expect(!result.contains(":1/mcp"))
             #expect(result.components(separatedBy: "[[hooks.Stop]]").count - 1 == 1)
-            #expect(CodexHookConfig.merge(result, hookURL: "http://127.0.0.1:47821") == result)
+            #expect(CodexHookConfig.merge(result, endpoint: .fixture, runtime: .fixture) == result)
         }
     }
 
@@ -285,47 +276,47 @@ import Foundation
                       ("a = 1\r\nb = 2", "a = 1\r\nb = 2\r\n"),
                       ("a = 1\nb = 2", "a = 1\nb = 2\n")])
     func aRebuildKeepsTheFilesOwnLineEndingOnItsLastLine(input: String, kept: String) {
-        let block = CodexHookConfig.block(hookURL: "http://127.0.0.1:47821")
-        #expect(CodexHookConfig.merge(input, hookURL: "http://127.0.0.1:47821") == kept + "\n" + block + "\n")
+        let block = CodexHookConfig.block(endpoint: .fixture, runtime: .fixture)
+        #expect(CodexHookConfig.merge(input, endpoint: .fixture, runtime: .fixture) == kept + "\n" + block + "\n")
     }
 
     /// Codex adds a table at the end of the file, before its trailing comment, which is AiTerm's end
     /// marker: a server added with `codex mcp add` lands between the markers and is the person's.
     @Test func aServerAddedBetweenTheMarkersIsKeptAndTheBlockIsStillReplacedOnce() {
         let server = "[mcp_servers.other]\nurl = \"http://127.0.0.1:1/other\"\n"
-        let installed = CodexHookConfig.merge("model = \"gpt-5.6\"\n", hookURL: "http://127.0.0.1:1")
+        let installed = CodexHookConfig.merge("model = \"gpt-5.6\"\n", endpoint: HookEndpoint(socketPath: "/tmp/alternate-1/helper/hooks.sock"), runtime: .fixture)
         let input = installed.replacingOccurrences(of: CodexHookConfig.end, with: server + CodexHookConfig.end)
-        let result = CodexHookConfig.merge(input, hookURL: "http://127.0.0.1:47821")
+        let result = CodexHookConfig.merge(input, endpoint: .fixture, runtime: .fixture)
         #expect(result.contains(server))
         #expect(result.components(separatedBy: CodexHookConfig.begin).count - 1 == 1)
         #expect(result.components(separatedBy: "[mcp_servers.aiterm_hooks]").count - 1 == 1)
         #expect(result.components(separatedBy: "[[hooks.Stop]]").count - 1 == 1)
         #expect(!result.contains(":1/mcp"))
-        #expect(CodexHookConfig.merge(result, hookURL: "http://127.0.0.1:47821") == result)
+        #expect(CodexHookConfig.merge(result, endpoint: .fixture, runtime: .fixture) == result)
     }
 
     @Test func aStaleBlockIsReplacedInPlace() throws {
-        let current = CodexHookConfig.block(hookURL: "http://127.0.0.1:1")
+        let current = CodexHookConfig.block(endpoint: HookEndpoint(socketPath: "/tmp/alternate-1/helper/hooks.sock"), runtime: .fixture)
         let start = try #require(current.range(of: "[[hooks.SubagentStart]]")).lowerBound
         let next = try #require(current.range(of: "[[hooks.SubagentStop]]")).lowerBound
         var stale = current
         stale.removeSubrange(start..<next)
         let before = "model = \"gpt-5.6\"\n\n", after = "\n[profiles.fast]\nmodel = \"gpt-5.6-mini\"\n"
-        let result = CodexHookConfig.merge(before + stale + after, hookURL: "http://127.0.0.1:47821")
-        #expect(result == before + CodexHookConfig.block(hookURL: "http://127.0.0.1:47821") + after)
+        let result = CodexHookConfig.merge(before + stale + after, endpoint: .fixture, runtime: .fixture)
+        #expect(result == before + CodexHookConfig.block(endpoint: .fixture, runtime: .fixture) + after)
     }
 
     // MARK: - An unreadable/non-object settings.json must never be silently replaced
 
     @Test func testClaudeMergeThrowsOnUnparsableSettingsInsteadOfReplacingIt() {
         let malformedError = #expect(throws: (any Error).self) {
-            _ = try ClaudeSettings.merge(Data("{nope".utf8), hookURL: "u", shimPath: "s")
+            _ = try ClaudeSettings.merge(Data("{nope".utf8), hookCommand: "u", shimPath: "s")
         }
         #expect(malformedError as? ClaudeSettings.Unmergeable == ClaudeSettings.Unmergeable(reason: "is not a JSON object"),
                 "malformed JSON must raise a typed error, not fall back to an empty object")
 
         let nonObjectError = #expect(throws: (any Error).self) {
-            _ = try ClaudeSettings.merge(Data("[]".utf8), hookURL: "u", shimPath: "s")
+            _ = try ClaudeSettings.merge(Data("[]".utf8), hookCommand: "u", shimPath: "s")
         }
         #expect(nonObjectError as? ClaudeSettings.Unmergeable == ClaudeSettings.Unmergeable(reason: "is not a JSON object"),
                 "a JSON array is not a settings object and must raise a typed error")
@@ -338,7 +329,7 @@ import Foundation
         {"statusLine": {"type": "command", "command": "/old/AIterm.app/Contents/Resources/claude-statusline-shim.sh", "padding": 2}}
         """
         let newShimPath = "/new/AiTerm.app/Contents/Resources/claude-statusline-shim.sh"
-        let (data, original) = try ClaudeSettings.merge(Data(settingsWithOldShimPath.utf8), hookURL: "http://127.0.0.1:47821/hook/claude", shimPath: newShimPath)
+        let (data, original) = try ClaudeSettings.merge(Data(settingsWithOldShimPath.utf8), hookCommand: HookClientRuntime.fixture.postCommand(endpoint: .fixture, route: "/hook/claude"), shimPath: newShimPath)
         let obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         #expect((obj["statusLine"] as! [String: Any])["command"] as? String == newShimPath, "the moved bundle's shim path must be repointed to the new location")
         #expect((obj["statusLine"] as! [String: Any])["padding"] as? Int == 2, "padding from the old shim entry is preserved")
@@ -349,7 +340,7 @@ import Foundation
 
     @Test func testCodexMergeHandlesEndMarkerBeforeBeginWithoutCrashingAndKeepsUserContent() {
         let corrupted = "keep-me = true\n" + CodexHookConfig.end + "\n" + CodexHookConfig.begin + "\n" + "trailing-line = true\n"
-        let merged = CodexHookConfig.merge(corrupted, hookURL: "http://127.0.0.1:47821")
+        let merged = CodexHookConfig.merge(corrupted, endpoint: .fixture, runtime: .fixture)
         #expect(merged.contains("keep-me = true"), "non-marker user content before the markers must survive")
         #expect(merged.contains("trailing-line = true"), "non-marker user content after the markers must survive")
         #expect(merged.components(separatedBy: CodexHookConfig.begin).count == 2, "exactly one well-formed block, not two")
@@ -359,7 +350,7 @@ import Foundation
 
     @Test func testCodexMergeStripsOrphanBeginMarkerAndKeepsUserContent() {
         let corrupted = "keep-me = true\n" + CodexHookConfig.begin + "\n" + "trailing-line = true\n"
-        let merged = CodexHookConfig.merge(corrupted, hookURL: "http://127.0.0.1:47821")
+        let merged = CodexHookConfig.merge(corrupted, endpoint: .fixture, runtime: .fixture)
         #expect(merged.contains("keep-me = true"), "non-marker user content before the orphan marker must survive")
         #expect(merged.contains("trailing-line = true"), "non-marker user content after the orphan marker must survive")
         #expect(merged.components(separatedBy: CodexHookConfig.begin).count == 2, "exactly one well-formed block, not two")
@@ -387,7 +378,7 @@ import Foundation
         }
 
         #expect(throws: (any Error).self) {
-            try ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/Applications/AiTerm.app/shim.sh").install()
+            try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/Applications/AiTerm.app/shim.sh", runtime: .fixture).install()
         }
 
         let saved = try String(contentsOf: AiTermPaths.statusLineOriginalURL(home: home), encoding: .utf8)
@@ -419,8 +410,10 @@ import Foundation
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let moved = dir.appendingPathComponent("claude-statusline-shim.sh")
-        try "#!/bin/zsh\nexit 0\n".write(to: moved, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: moved.path)
+        try FileManager.default.copyItem(at: HookClientRuntime.fixture.hookCommand.deletingLastPathComponent()
+            .appendingPathComponent("claude-statusline-shim.sh"), to: moved)
+        try FileManager.default.copyItem(at: HookClientRuntime.fixture.hookCommand.deletingLastPathComponent()
+            .appendingPathComponent("hook-transport.sh"), to: dir.appendingPathComponent("hook-transport.sh"))
         let settings = Data(#"{"statusLine":{"type":"command","command":"\#(moved.path)"}}"#.utf8)
         let shim = "/Applications/AiTerm.app/Contents/Resources/hooks/claude-statusline-shim.sh"
         #expect(ClaudeSettings.statusLineIsInstalled(settings, shimPath: shim))
@@ -454,17 +447,17 @@ import Foundation
         try FileManager.default.createDirectory(at: codexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "model = \"foreign\"\n".write(to: codexURL, atomically: true, encoding: .utf8)
 
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/Applications/AiTerm.app/shim.sh").install()
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/Applications/AiTerm.app/shim.sh", runtime: .fixture).install()
         let codexBefore = try Data(contentsOf: codexURL)
         let claudeAfterFirstInstall = try Data(contentsOf: claudeURL)
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/Applications/AiTerm.app/shim.sh").install()
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/Applications/AiTerm.app/shim.sh", runtime: .fixture).install()
         #expect(try Data(contentsOf: codexURL) == codexBefore)
         #expect(try Data(contentsOf: claudeURL) == claudeAfterFirstInstall)
 
-        try CodexDriver(home: home, daemonPort: 47821).install()
+        try CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).install()
         let claudeBefore = try Data(contentsOf: claudeURL)
         let codexAfterFirstInstall = try Data(contentsOf: codexURL)
-        try CodexDriver(home: home, daemonPort: 47821).install()
+        try CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).install()
         #expect(try Data(contentsOf: claudeURL) == claudeBefore)
         #expect(try Data(contentsOf: codexURL) == codexAfterFirstInstall)
     }
@@ -474,14 +467,14 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: home) }
         let shim = "/Applications/AiTerm.app/shim.sh"
 
-        #expect(ClaudeDriver(home: home, daemonPort: 47821, shimPath: shim).state != .current)
-        #expect(CodexDriver(home: home, daemonPort: 47821).state != .current)
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: shim).install()
-        #expect(ClaudeDriver(home: home, daemonPort: 47821, shimPath: shim).state == .current)
-        #expect(CodexDriver(home: home, daemonPort: 47821).state != .current)
-        try CodexDriver(home: home, daemonPort: 47821).install()
-        #expect(ClaudeDriver(home: home, daemonPort: 47821, shimPath: shim).state == .current)
-        #expect(CodexDriver(home: home, daemonPort: 47821).state == .current)
+        #expect(ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).state != .current)
+        #expect(CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).state != .current)
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).install()
+        #expect(ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).state == .current)
+        #expect(CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).state != .current)
+        try CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).install()
+        #expect(ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).state == .current)
+        #expect(CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).state == .current)
     }
 
 
@@ -509,12 +502,12 @@ import Foundation
         try fm.createSymbolicLink(at: claudeLink, withDestinationURL: claudeTarget)
         try fm.createSymbolicLink(at: codexLink, withDestinationURL: codexTarget)
 
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/Applications/AiTerm.app/shim.sh").install()
-        try CodexDriver(home: home, daemonPort: 47821).install()
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/Applications/AiTerm.app/shim.sh", runtime: .fixture).install()
+        try CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).install()
 
         #expect(try fm.destinationOfSymbolicLink(atPath: claudeLink.path) == claudeTarget.path)
         #expect(try fm.destinationOfSymbolicLink(atPath: codexLink.path) == codexTarget.path)
-        #expect(ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/Applications/AiTerm.app/shim.sh").state == .current)
+        #expect(ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/Applications/AiTerm.app/shim.sh", runtime: .fixture).state == .current)
         #expect(try String(contentsOf: codexTarget, encoding: .utf8).contains(CodexHookConfig.begin))
         // The backup is a copy of what the link pointed at, not a second link to the merged file.
         for (link, original) in [(claudeLink, Data(emdashSettings.utf8)), (codexLink, Data("model = \"foreign\"\n".utf8))] {
@@ -535,9 +528,9 @@ import Foundation
         try fm.createSymbolicLink(atPath: codexLink.path, withDestinationPath: missing.appendingPathExtension("toml").path)
 
         let claudeError = #expect(throws: HarnessDriverError.self) {
-            try ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/Applications/AiTerm.app/shim.sh").install()
+            try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/Applications/AiTerm.app/shim.sh", runtime: .fixture).install()
         }
-        let codexError = #expect(throws: HarnessDriverError.self) { try CodexDriver(home: home, daemonPort: 47821).install() }
+        let codexError = #expect(throws: HarnessDriverError.self) { try CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).install() }
         #expect(claudeError?.localizedDescription
                 == "Refusing to change ~/.claude/settings.json: it links to \(missing.appendingPathExtension("json").path), which does not exist.")
         #expect(codexError?.localizedDescription
@@ -551,7 +544,7 @@ import Foundation
 
     /// `JSONSerialization` escapes `/` by default, so every path in the user's file came back as `\/`.
     @Test func mergedSettingsKeepSlashesUnescaped() throws {
-        let (merged, _) = try ClaudeSettings.merge(Data(emdashSettings.utf8), hookURL: "http://127.0.0.1:47821/hook/claude", shimPath: "/Applications/AiTerm.app/shim.sh")
+        let (merged, _) = try ClaudeSettings.merge(Data(emdashSettings.utf8), hookCommand: HookClientRuntime.fixture.postCommand(endpoint: .fixture, route: "/hook/claude"), shimPath: "/Applications/AiTerm.app/shim.sh")
         let text = try #require(String(data: merged, encoding: .utf8))
         #expect(text.contains(#""/Users/me/.emdash/hook.sh""#))
         #expect(!text.contains(#"\/"#))
@@ -563,14 +556,14 @@ import Foundation
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let shim = "/Applications/AiTerm.app/shim.sh"
         let settings = home.appendingPathComponent(".claude/settings.json")
-        let (merged, _) = try ClaudeSettings.merge(nil, hookURL: "http://127.0.0.1:47821/hook/claude", shimPath: shim)
+        let (merged, _) = try ClaudeSettings.merge(nil, hookCommand: HookClientRuntime.fixture.postCommand(endpoint: .fixture, route: "/hook/claude"), shimPath: shim)
         var obj = try JSONSerialization.jsonObject(with: merged) as! [String: Any]
         obj["model"] = "opus"
         let compact = try JSONSerialization.data(withJSONObject: obj)
         let foreign = String(data: compact, encoding: .utf8)!.replacingOccurrences(of: #""model":"opus""#, with: #""model":"opus","ratio":1.1"#)
         try Data(foreign.utf8).write(to: settings)
 
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: shim).install()
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).install()
         #expect(try String(contentsOf: settings, encoding: .utf8) == foreign)
         #expect(!FileManager.default.fileExists(atPath: settings.appendingPathExtension("aiterm-backup").path))
     }
@@ -585,7 +578,7 @@ import Foundation
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: settings.path) }
 
         #expect(throws: HarnessDriverError.self) {
-            try ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/Applications/AiTerm.app/shim.sh").install()
+            try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/Applications/AiTerm.app/shim.sh", runtime: .fixture).install()
         }
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: settings.path)
         #expect(try Data(contentsOf: settings) == Data(emdashSettings.utf8))
@@ -597,7 +590,7 @@ import Foundation
         let latin1 = Data("name = \"caf".utf8) + Data([0xE9]) + Data("\"\n".utf8)
         try latin1.write(to: config)
 
-        #expect(throws: HarnessDriverError.self) { try CodexDriver(home: home, daemonPort: 47821).install() }
+        #expect(throws: HarnessDriverError.self) { try CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).install() }
         #expect(try Data(contentsOf: config) == latin1)
     }
 
@@ -606,17 +599,17 @@ import Foundation
     @Test func codexContentAfterTheBlockNeitherOutdatesNorMovesIt() throws {
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let config = home.appendingPathComponent(".codex/config.toml")
-        let installed = CodexHookConfig.merge("model = \"gpt-5.6\"\n", hookURL: "http://127.0.0.1:47821")
+        let installed = CodexHookConfig.merge("model = \"gpt-5.6\"\n", endpoint: .fixture, runtime: .fixture)
         let text = installed + "\n[profiles.fast]\nmodel = \"gpt-5.6-mini\"\n"
         try text.write(to: config, atomically: true, encoding: .utf8)
 
-        #expect(CodexDriver(home: home, daemonPort: 47821).state == .current)
-        try CodexDriver(home: home, daemonPort: 47821).install()
+        #expect(CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).state == .current)
+        try CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).install()
         #expect(try String(contentsOf: config, encoding: .utf8) == text)
 
-        #expect(CodexDriver(home: home, daemonPort: 9999).state != .current)
-        let repaired = CodexHookConfig.merge(text, hookURL: "http://127.0.0.1:9999")
-        #expect(repaired == text.replacingOccurrences(of: "127.0.0.1:47821", with: "127.0.0.1:9999"))
+        #expect(CodexDriver(home: home, endpoint: HookEndpoint(socketPath: "/tmp/alternate-9999/helper/hooks.sock"), runtime: .fixture).state != .current)
+        let repaired = CodexHookConfig.merge(text, endpoint: HookEndpoint(socketPath: "/tmp/alternate-9999/helper/hooks.sock"), runtime: .fixture)
+        #expect(repaired == text.replacingOccurrences(of: HookEndpoint.fixture.socketPath, with: "/tmp/alternate-9999/helper/hooks.sock"))
     }
 
     /// TOML forbids extending an array or table that is already set inline, by a dotted key or by
@@ -634,7 +627,7 @@ import Foundation
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let config = home.appendingPathComponent(".codex/config.toml")
         try text.write(to: config, atomically: true, encoding: .utf8)
-        let driver = CodexDriver(home: home, daemonPort: 47821)
+        let driver = CodexDriver(home: home, endpoint: .fixture, runtime: .fixture)
 
         #expect(driver.probe() == DriverProbe(state: .unreadable,
                                               explanation: "~/.codex/config.toml sets \(key) in a form AiTerm cannot merge."))
@@ -649,7 +642,7 @@ import Foundation
     func otherHookAssignmentsStillMerge(text: String) throws {
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         try text.write(to: home.appendingPathComponent(".codex/config.toml"), atomically: true, encoding: .utf8)
-        let driver = CodexDriver(home: home, daemonPort: 47821)
+        let driver = CodexDriver(home: home, endpoint: .fixture, runtime: .fixture)
         #expect(driver.state == .missing)
         try driver.install()
         #expect(driver.state == .current)
@@ -664,10 +657,10 @@ import Foundation
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let gone = "/old/AiTerm.app/Contents/Resources/hooks/claude-statusline-shim.sh"
         let now = "/new/AiTerm.app/Contents/Resources/hooks/claude-statusline-shim.sh"
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: gone).install()
-        #expect(ClaudeDriver(home: home, daemonPort: 47821, shimPath: gone).state == .current)
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: gone, runtime: .fixture).install()
+        #expect(ClaudeDriver(home: home, endpoint: .fixture, shimPath: gone, runtime: .fixture).state == .current)
 
-        let moved = ClaudeDriver(home: home, daemonPort: 47821, shimPath: now)
+        let moved = ClaudeDriver(home: home, endpoint: .fixture, shimPath: now, runtime: .fixture)
         #expect(moved.state == .outdated)
         try moved.install()
         #expect(moved.state == .current, "Repair repoints it")
@@ -677,10 +670,12 @@ import Foundation
     @Test func aStatusLineNamingAnotherShimThatStillRunsStaysCurrent() throws {
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let elsewhere = home.appendingPathComponent("claude-statusline-shim.sh")
-        try "#!/bin/zsh\nexit 0\n".write(to: elsewhere, atomically: true, encoding: .utf8)
+        try "#!/bin/zsh\n# AiTerm status-line schema: 2\nexit 0\n".write(to: elsewhere, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: elsewhere.path)
-        try ClaudeDriver(home: home, daemonPort: 47821, shimPath: elsewhere.path).install()
-        #expect(ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/new/AiTerm.app/hooks/claude-statusline-shim.sh").state == .current)
+        try FileManager.default.copyItem(at: HookClientRuntime.fixture.hookCommand.deletingLastPathComponent()
+            .appendingPathComponent("hook-transport.sh"), to: home.appendingPathComponent("hook-transport.sh"))
+        try ClaudeDriver(home: home, endpoint: .fixture, shimPath: elsewhere.path, runtime: .fixture).install()
+        #expect(ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/new/AiTerm.app/hooks/claude-statusline-shim.sh", runtime: .fixture).state == .current)
     }
 
     // MARK: - The Claude merge refuses what it cannot merge
@@ -700,7 +695,7 @@ import Foundation
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let file = home.appendingPathComponent(".claude/settings.json")
         try settings.write(to: file, atomically: true, encoding: .utf8)
-        let driver = ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/Applications/AiTerm.app/shim.sh")
+        let driver = ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/Applications/AiTerm.app/shim.sh", runtime: .fixture)
         let reason = "sets \(key) in a form AiTerm cannot merge"
 
         #expect(driver.probe() == DriverProbe(state: .unreadable, explanation: "~/.claude/settings.json \(reason)."))
@@ -716,7 +711,7 @@ import Foundation
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let file = home.appendingPathComponent(".claude/settings.json")
         try settings.write(to: file, atomically: true, encoding: .utf8)
-        let driver = ClaudeDriver(home: home, daemonPort: 47821, shimPath: "/Applications/AiTerm.app/shim.sh")
+        let driver = ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/Applications/AiTerm.app/shim.sh", runtime: .fixture)
 
         #expect(driver.probe() == DriverProbe(.missing))
         try driver.install()
@@ -728,7 +723,7 @@ import Foundation
 
     @Test func anEventAiTermDoesNotManageIsNeverARefusal() throws {
         let (data, _) = try ClaudeSettings.merge(
-            Data(#"{"hooks": {"PostToolUse": "whatever"}}"#.utf8), hookURL: "u", shimPath: "s")
+            Data(#"{"hooks": {"PostToolUse": "whatever"}}"#.utf8), hookCommand: "u", shimPath: "s")
         let hooks = try #require((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["hooks"] as? [String: Any])
         #expect(hooks["PostToolUse"] as? String == "whatever")
     }
@@ -737,14 +732,14 @@ import Foundation
     /// put on the status line stays, whether it was theirs or our shim at an old path.
     @Test func repointingTheStatusLineKeepsItsOtherKeys() throws {
         let theirs = #"{"statusLine": {"type": "command", "command": "/u/line.py", "padding": 3, "refreshInterval": 5}}"#
-        let (data, original) = try ClaudeSettings.merge(Data(theirs.utf8), hookURL: "u", shimPath: "/n/shim.sh")
+        let (data, original) = try ClaudeSettings.merge(Data(theirs.utf8), hookCommand: "u", shimPath: "/n/shim.sh")
         let line = try #require((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["statusLine"] as? [String: Any])
         #expect(line["command"] as? String == "/n/shim.sh" && line["type"] as? String == "command")
         #expect(line["padding"] as? Int == 3 && line["refreshInterval"] as? Int == 5)
         #expect(original?["command"] as? String == "/u/line.py")
 
         let moved = #"{"statusLine": {"type": "command", "command": "/old/claude-statusline-shim.sh", "refreshInterval": 5}}"#
-        let (again, none) = try ClaudeSettings.merge(Data(moved.utf8), hookURL: "u", shimPath: "/n/claude-statusline-shim.sh")
+        let (again, none) = try ClaudeSettings.merge(Data(moved.utf8), hookCommand: "u", shimPath: "/n/claude-statusline-shim.sh")
         let repointed = try #require((try JSONSerialization.jsonObject(with: again) as? [String: Any])?["statusLine"] as? [String: Any])
         #expect(repointed["refreshInterval"] as? Int == 5 && repointed["padding"] as? Int == 0)
         #expect(none == nil)
@@ -761,7 +756,7 @@ import Foundation
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let config = home.appendingPathComponent(".codex/config.toml")
         try text.write(to: config, atomically: true, encoding: .utf8)
-        let driver = CodexDriver(home: home, daemonPort: 47821)
+        let driver = CodexDriver(home: home, endpoint: .fixture, runtime: .fixture)
         #expect(CodexHookConfig.conflict(in: text) == key)
         #expect(throws: HarnessDriverError.refused(path: "~/.codex/config.toml", reason: "sets \(key) in a form AiTerm cannot merge")) {
             try driver.install()
@@ -779,10 +774,10 @@ import Foundation
         let home = try temporaryHome(); defer { try? FileManager.default.removeItem(at: home) }
         let codex = home.appendingPathComponent(".codex/config.toml")
         try text.write(to: codex, atomically: true, encoding: .utf8)
-        #expect(CodexDriver(home: home, daemonPort: 47821).probe()
+        #expect(CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).probe()
                 == DriverProbe(state: .unreadable, explanation: "~/.codex/config.toml cannot be parsed."))
         #expect(throws: HarnessDriverError.refused(path: "~/.codex/config.toml", reason: "cannot be parsed")) {
-            try CodexDriver(home: home, daemonPort: 47821).install()
+            try CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).install()
         }
         #expect(try String(contentsOf: codex, encoding: .utf8) == text)
     }

@@ -71,7 +71,7 @@ extension Harness {
             }
             return roots
         },
-        makeDriver: { home, port, shim in shim.map { ClaudeDriver(home: home, daemonPort: port, shimPath: $0, claudeConfig: config) } }) }
+        makeDriver: { home, endpoint, runtime, shim in shim.map { ClaudeDriver(home: home, endpoint: endpoint, shimPath: $0, runtime: runtime, claudeConfig: config) } }) }
 
     static let codex: Harness = Harness(
         agent: .codex, executable: "codex", displayName: "Codex", support: .full, messagingChecked: true,
@@ -118,7 +118,7 @@ extension Harness {
             }
             return roots
         },
-        makeDriver: { home, port, _ in CodexDriver(home: home, daemonPort: port) })
+        makeDriver: { home, endpoint, runtime, _ in CodexDriver(home: home, endpoint: endpoint, runtime: runtime) })
 
     static let agy: Harness = Harness(
         agent: .agy, executable: "agy", displayName: "Antigravity", support: .full, messagingChecked: true,
@@ -167,7 +167,7 @@ extension Harness {
             }
             return roots
         },
-        makeDriver: { home, port, shim in shim.map { AgyDriver(home: home, daemonPort: port, shimPath: $0) } })
+        makeDriver: { home, endpoint, runtime, shim in shim.map { AgyDriver(home: home, endpoint: endpoint, shimPath: $0, runtime: runtime) } })
 
     static let pi: Harness = Harness(
         agent: .pi, executable: "pi", displayName: "PI", support: .basic, messagingChecked: false,
@@ -206,6 +206,6 @@ extension Harness {
             }
             return roots
         },
-        makeDriver: { home, port, source in source.map { PiDriver(home: home, daemonPort: port, source: $0) } })
+        makeDriver: { home, endpoint, _, source in source.map { PiDriver(home: home, endpoint: endpoint, source: $0) } })
 
 }

@@ -1,11 +1,12 @@
 import Foundation
 
-/// Claude Code's driver: HTTP hooks for its lifecycle events and the status-line shim that carries
+/// Claude Code's driver: protected command hooks for its lifecycle events and the status-line shim that carries
 /// its usage, merged into `~/.claude/settings.json` beside whatever else is there (Emdash's hooks,
 /// the user's own status line).
 struct ClaudeDriver: HarnessDriver {
 
-    let home: URL, daemonPort: Int, shimPath: String
+    let home: URL, endpoint: HookEndpoint, shimPath: String
+    let runtime: HookClientRuntime
     var claudeConfig = ClaudeConfig()
 
     var settings: UserConfigFile { UserConfigFile(home: home, url: claudeConfig.settingsURL(home: home)) }
@@ -15,10 +16,13 @@ struct ClaudeDriver: HarnessDriver {
         return file.read().probe(file) { data in
             let object: [String: Any]
             do throws(ClaudeSettings.Unmergeable) { object = try ClaudeSettings.mergeable(data) } catch { return .refused(file, error.reason) }
-            // The status-line shim posts to the port in its file, so settings that are current beside
-            // another port, or none, are outdated: Repair writes it.
-            if ClaudeSettings.isInstalled(object, daemonPort: daemonPort, shimPath: shimPath),
-               ShimPort.isRecorded(daemonPort, home: home) {
+            // Runnable compatible resources from another installed bundle remain current.
+            let hooks = object["hooks"] as? [String: [[String: Any]]]
+            let installed = (hooks?["Stop"]?.first(where: ClaudeSettings.holdsOurHook)?["hooks"] as? [[String: Any]])?
+                .first(where: ClaudeSettings.isOurHook)?["command"] as? String
+            if runtime.isUsable, let installed,
+               let command = runtime.installedCommand(installed, endpoint: endpoint, route: Harness.claude.hookEndpoint),
+               ClaudeSettings.isInstalled(object, hookCommand: command, shimPath: shimPath) {
                 return DriverProbe(.current)
             }
             return DriverProbe(ClaudeSettings.isOwned(object, shimPath: shimPath) ? .outdated : .missing)
@@ -26,19 +30,17 @@ struct ClaudeDriver: HarnessDriver {
     }
 
     func install() throws {
+        guard runtime.isUsable else { throw HarnessServiceError.resourceUnavailable("AiTerm’s Python client is unavailable.") }
         let file = settings
         let data = try file.read().requiringReadable(file)
         let result: (Data, originalStatusLine: [String: Any]?)
         do {
-            result = try ClaudeSettings.merge(data, hookURL: Harness.claude.hookURL(port: daemonPort), shimPath: shimPath)
+            result = try ClaudeSettings.merge(data, hookCommand: runtime.postCommand(endpoint: endpoint, route: Harness.claude.hookEndpoint), shimPath: shimPath)
         } catch let refusal as ClaudeSettings.Unmergeable {
             throw file.refusal(refusal.reason)
         }
         let (merged, original) = result
-        // The shim's port and the user's own status line are on disk before `settings.json` points
-        // Claude at the shim: a crash or a failed write between the two can never leave it running
-        // a shim that posts nowhere, or without the status line it replaced.
-        try ShimPort.record(daemonPort, home: home)
+        // Save the person's original status line before settings point Claude at our shim.
         try StatusLineOriginal.record(before(original: original, data: data), home: home)
         guard !ClaudeSettings.same(data, merged) else { return }
         try file.backUp()

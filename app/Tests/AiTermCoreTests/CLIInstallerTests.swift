@@ -58,7 +58,7 @@ import Testing
             if executable == "/bin/zsh" { installed.record(executable, arguments, environment, timeout) }
             return ProcessOutput(status: 0, stdout: "", stderr: "", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner, resources: resources)
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner, resources: resources)
 
         #expect(await service.probe(.codex).health == .unavailable)
         let snapshot = try await service.install(.codex)
@@ -76,7 +76,7 @@ import Testing
             if executable == "/bin/zsh" { shells.record(executable, arguments, environment, timeout) }
             return ProcessOutput(status: 0, stdout: "", stderr: "", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner, resources: resources)
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner, resources: resources)
 
         _ = try await service.install(.codex)
 
@@ -89,7 +89,7 @@ import Testing
         let runner = HarnessCommandRunner(locate: { _ in nil }, run: { _, _, _, _ in
             ProcessOutput(status: 1, stdout: "", stderr: "curl: (6) Could not resolve host: chatgpt.com\n", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner, resources: resources)
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner, resources: resources)
 
         await #expect(throws: CLIInstallError.failed(.codex, "curl: (6) Could not resolve host: chatgpt.com")) {
             _ = try await service.install(.codex)
@@ -108,7 +108,7 @@ import Testing
             return ProcessOutput(status: pipefail ? 6 : 0, stdout: "",
                                  stderr: "curl: (6) Could not resolve host: claude.ai\n", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner, resources: resources)
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner, resources: resources)
 
         await #expect(throws: CLIInstallError.failed(.claude, "curl: (6) Could not resolve host: claude.ai")) {
             _ = try await service.install(.claude)
@@ -129,7 +129,7 @@ import Testing
         let runner = HarnessCommandRunner(locate: { _ in nil }, run: { _, _, _, _ in
             ProcessOutput(status: 0, stdout: "", stderr: "", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner, resources: resources)
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner, resources: resources)
 
         await #expect(throws: CLIInstallError.notOnPath(.claude)) { _ = try await service.install(.claude) }
         #expect(CLIInstallError.notOnPath(.claude).errorDescription

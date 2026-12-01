@@ -1,13 +1,12 @@
 import Foundation
+import AiTermTestSupport
 import Testing
 @testable import AiTermCore
 
 @Suite struct HarnessTestClientTests {
     @Test func claudeAndCodexTestsRequireMatchingDaemonAcknowledgement() async throws {
-        let transport = HarnessTestTransport { url, body, headers in
-            #expect(headers["Content-Type"] == "application/json")
-            #expect(headers["X-AiTerm-Hook"] == "1")
-            #expect(["/hook/claude", "/hook/codex"].contains(url.path))
+        let transport = HarnessTestTransport { _, route, body, _ in
+            #expect(["/hook/claude", "/hook/codex"].contains(route))
             let object = try #require(JSONSerialization.jsonObject(with: body) as? [String: String])
             if let id = object["_aiterm_daemon_test_id"] {
                 return try JSONSerialization.data(withJSONObject: ["ok": true, "daemonTestId": id])
@@ -25,7 +24,7 @@ import Testing
     }
 
     @Test func httpTestRejectsWrongAcknowledgementAndTransportFailure() async {
-        let wrong = HarnessTestTransport { _, body, _ in
+        let wrong = HarnessTestTransport { _, _, body, _ in
             let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: String]
             if let id = object?["_aiterm_daemon_test_id"] {
                 return try JSONSerialization.data(withJSONObject: ["ok": true, "daemonTestId": id])
@@ -83,7 +82,7 @@ import Testing
     }
 }
 
-private let daemonAvailable = HarnessTestTransport { _, body, _ in
+private let daemonAvailable = HarnessTestTransport { _, _, body, _ in
     let object = try #require(JSONSerialization.jsonObject(with: body) as? [String: String])
     let id = try #require(object["_aiterm_daemon_test_id"])
     return try JSONSerialization.data(withJSONObject: ["ok": true, "daemonTestId": id])

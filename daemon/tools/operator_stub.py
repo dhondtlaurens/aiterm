@@ -8,14 +8,14 @@ From daemon/:
 
     .venv/bin/python -m tools.operator_stub --tools tools.json --replies replies.json --log calls.jsonl
 
-Its first line on stdout is `port <n>`, the port it listens on, on 127.0.0.1. `tools.json` is a
+Pass a private `--socket PATH`; its first stdout line is `socket <path>`. `tools.json` is a
 tools/list's `tools`, as operator_mcp.TOOLS serves them. `replies.json` answers by tool name, and
 read_task by `read_task/<what>` before `read_task`; `*` answers any other tool, and with nothing
 matching a call answers {"ok": true}. A reply that is {"error": "<text>"} answers the call failed with
 that text, as the route answers a refusal or "AiTerm isn't answering". The log holds one
 {"tool", "arguments"} per call, in the order they came.
 
-Any bearer token opens it, and it requires the X-AiTerm-Hook header the hook port requires. It never
+Any bearer token opens it, and it requires the X-AiTerm-Hook header the hook receiver requires. It never
 reaches the app, the daemon or a person."""
 from __future__ import annotations
 
@@ -24,7 +24,9 @@ import asyncio
 import json
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from socketserver import ThreadingUnixStreamServer
+from aitermd.hook_client import prepare_endpoint
 from pathlib import Path
 from typing import Any
 
@@ -95,7 +97,7 @@ def handler(stub: Stub) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(data)
 
         def log_message(self, format: str, *args: Any) -> None:
-            pass  # stdout carries only the port line; a request log would bury it
+            pass  # stdout carries only the socket line; a request log would bury it
 
     return Handler
 
@@ -105,17 +107,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tools", type=Path, required=True, help="the tools to list, as tools/list serves them")
     parser.add_argument("--replies", type=Path, required=True, help="each tool's answer, by name")
     parser.add_argument("--log", type=Path, required=True, help="where each call is appended, one JSON line each")
-    parser.add_argument("--port", type=int, default=0, help="the port to listen on (default: any free one)")
+    parser.add_argument("--socket", type=Path, required=True, help="the isolated private socket")
     ns = parser.parse_args(argv)
     stub = Stub(json.loads(ns.tools.read_text(encoding="utf-8")), json.loads(ns.replies.read_text(encoding="utf-8")), ns.log)
-    server = ThreadingHTTPServer(("127.0.0.1", ns.port), handler(stub))
-    print(f"port {server.server_address[1]}", flush=True)
+    prepare_endpoint(ns.socket)
+    server = ThreadingUnixStreamServer(str(ns.socket), handler(stub))
+    ns.socket.chmod(0o600)
+    print(f"socket {ns.socket}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
+        ns.socket.unlink(missing_ok=True)
     return 0
 
 

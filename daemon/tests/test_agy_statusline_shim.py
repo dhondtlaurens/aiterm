@@ -13,11 +13,8 @@ PAYLOAD = {"conversation_id": "c62469da", "agent_state": "tool_use", "tool_confi
 
 
 @pytest.fixture
-def home(tmp_path, daemon):
-    support = tmp_path / "Library" / "Application Support" / "AiTerm"
-    support.mkdir(parents=True)
-    (support / "hook-port").write_text(f"{daemon.server_port}\n")
-    return tmp_path
+def home(private_daemon):
+    return private_daemon.home
 
 
 def run_shim(home, iterm="w0t0p0:ABC"):
@@ -31,18 +28,18 @@ def support_of(home):
     return home / "Library" / "Application Support" / "AiTerm"
 
 
-def test_posts_the_payload_with_its_tab_before_it_ends(home, daemon):
+def test_posts_the_payload_with_its_tab_before_it_ends(home, private_daemon):
     # The post is not in the background: it has arrived when the shim has printed.
     result = run_shim(home)
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
-    [(path, headers, body)] = daemon.received
+    [(path, headers, body)] = private_daemon.received
     assert path == "/statusline/agy"
     assert headers.get("X-AiTerm-Hook") == "1"
     assert headers.get("X-AiTerm-iTerm-Session") == "w0t0p0:ABC"
     assert body == PAYLOAD
 
 
-def test_runs_its_own_saved_status_line_never_claudes(home, daemon):
+def test_runs_its_own_saved_status_line_never_claudes(home, private_daemon):
     (support_of(home) / "statusline-original.cmd").write_text("cat >/dev/null; printf 'claude-mine'")
     assert run_shim(home).stdout == ""
     (support_of(home) / "statusline-original-agy.cmd").write_text("cat > \"$HOME/in.json\"; printf 'agy-mine'")
@@ -50,9 +47,9 @@ def test_runs_its_own_saved_status_line_never_claudes(home, daemon):
     assert json.loads((home / "in.json").read_text()) == PAYLOAD
 
 
-def test_without_a_port_it_posts_nothing_and_still_runs_the_original(home, daemon):
-    (support_of(home) / "hook-port").unlink()
+def test_without_a_port_it_posts_nothing_and_still_runs_the_original(home, private_daemon):
+    private_daemon.socket_path.unlink()
     (support_of(home) / "statusline-original-agy.cmd").write_text("cat >/dev/null; printf 'mine'")
     result = run_shim(home)
     assert (result.returncode, result.stdout, result.stderr) == (0, "mine", "")
-    assert daemon.received == []
+    assert private_daemon.received == []

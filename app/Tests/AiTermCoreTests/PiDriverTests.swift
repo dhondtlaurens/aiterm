@@ -14,7 +14,7 @@ import Testing
     private let port = 47821
 
     private func driver(_ home: URL, port: Int? = nil, source: String? = nil) -> PiDriver {
-        PiDriver(home: home, daemonPort: port ?? self.port, source: source ?? current)
+        PiDriver(home: home, endpoint: HookEndpoint(socketPath: "/tmp/fixture-\(port ?? self.port)/helper/hooks.sock"), source: source ?? current)
     }
 
     private func url(_ home: URL) -> URL { home.appendingPathComponent(PiDriver.path) }
@@ -141,26 +141,22 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: missing.path))
     }
 
-    /// The extension is installed with the daemon's port in place of its placeholder, and a file
-    /// written for another port is outdated: Repair writes the daemon's, as for an older schema,
+    /// The extension is installed with the private endpoint in place of its placeholder, and a file
+    /// written for another endpoint is outdated: Repair writes the current one, as for an older schema,
     /// where a file whose body was changed is broken.
-    @Test func theExtensionIsWrittenWithTheDaemonsPort() throws {
+    @Test func theExtensionIsWrittenWithTheDaemonsPrivateEndpoint() throws {
         let home = try ScratchFolder.make("aiterm-pi-home-")
         defer { try? FileManager.default.removeItem(at: home) }
-        let source = "// AiTerm PI extension schema: \(PiDriver.schemaVersion)\nconst endpoint = \"http://127.0.0.1:\(PiDriver.portPlaceholder)/hook/pi\";\n"
-
+        let source = "// AiTerm PI extension schema: \(PiDriver.schemaVersion)\nconst socketPath = \(PiDriver.socketPlaceholder);\n"
         try driver(home, port: 50123, source: source).install()
-
-        #expect(try String(contentsOf: url(home), encoding: .utf8)
-                == "// AiTerm PI extension schema: \(PiDriver.schemaVersion)\nconst endpoint = \"http://127.0.0.1:50123/hook/pi\";\n")
+        let installed = try String(contentsOf: url(home), encoding: .utf8)
+        #expect(installed.contains("fixture-50123"))
         #expect(driver(home, port: 50123, source: source).state == .current)
-        // The daemon moved to another port: the file no longer matches what Install writes.
         #expect(driver(home, port: 50124, source: source).state == .outdated)
-        try Data("// AiTerm PI extension schema: \(PiDriver.schemaVersion)\nconst endpoint = \"http://evil:50123/hook/pi\";\n".utf8)
-            .write(to: url(home))
-        #expect(driver(home, port: 50124, source: source).state == .invalidOwned, "not a port but another host in its place")
+        try Data((installed + "\ncorrupted source").utf8).write(to: url(home))
+        #expect(driver(home, port: 50124, source: source).state == .invalidOwned)
         try driver(home, port: 50124, source: source).install()
         #expect(driver(home, port: 50124, source: source).state == .current)
-        #expect(try String(contentsOf: url(home), encoding: .utf8).contains("127.0.0.1:50124/hook/pi"))
+        #expect(try String(contentsOf: url(home), encoding: .utf8).contains("fixture-50124"))
     }
 }
