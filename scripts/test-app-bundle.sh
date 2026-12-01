@@ -21,7 +21,7 @@ actual_icon="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$APP/Conten
 cmp -s "$SOURCE_ICON" "$BUNDLED_ICON" || { echo "bundled icon differs from source icon" >&2; exit 1; }
 
 [[ -x "$APP/Contents/MacOS/AiTerm" ]] || { echo "missing app executable" >&2; exit 1; }
-for hook in claude-statusline-shim.sh agy-statusline-shim.sh pi-aiterm-status.ts; do
+for hook in claude-statusline-shim.sh agy-statusline-shim.sh aiterm-hook.sh hook-transport.sh pi-aiterm-status.ts; do
     bundled="$APP/Contents/Resources/hooks/$hook"
     [[ -f "$bundled" ]] || { echo "missing bundled hook: $hook" >&2; exit 1; }
     if [[ "$hook" == *.sh && ! -x "$bundled" ]]; then
@@ -30,6 +30,8 @@ for hook in claude-statusline-shim.sh agy-statusline-shim.sh pi-aiterm-status.ts
     fi
     cmp -s "$ROOT/hooks/$hook" "$bundled" || { echo "bundled $hook differs from source" >&2; exit 1; }
 done
+cmp -s "$ROOT/daemon/aitermd/hook_client.py" "$APP/Contents/Resources/daemon/aitermd/hook_client.py" \
+    || { echo "the bundled helper client is missing or differs from source" >&2; exit 1; }
 # Each Settings › Agents card's verified line reads it (`CompatVerified.bundled`).
 cmp -s "$ROOT/compat/verified.json" "$APP/Contents/Resources/compat/verified.json" \
     || { echo "the bundled compat/verified.json is missing or differs from the repo's" >&2; exit 1; }

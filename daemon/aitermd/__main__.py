@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="run the daemon")
     run.add_argument("--socket", default=socket)
-    run.add_argument("--hook-port", type=int, default=47821)
+    run.add_argument("--hook-socket", type=Path, default=support_dir() / "helper" / "hooks.sock")
     run.add_argument("--log-level", default="INFO")
     run.add_argument("--idle-exit-seconds", type=float, default=IDLE_EXIT_SECONDS,
                      help="quit after this long with no client attached (0 disables)")
@@ -105,7 +105,7 @@ async def run_daemon(ns: argparse.Namespace, *, test_records: Path | None = None
     authority = read_bootstrap() if ns.management_from_stdin else None
     iterm, rpc = ItermBridge(), RpcServer(ns.socket, authority=authority)
     supervisor = ItermSupervisor(iterm, rpc.broadcast, lambda: rpc.client_count, cookies_from_app=ns.cookies_from_app)
-    svc = Service(iterm=iterm, rpc=rpc, hooks=HookServer(port=ns.hook_port),
+    svc = Service(iterm=iterm, rpc=rpc, hooks=HookServer(socket_path=ns.hook_socket),
                   claude_files=ClaudeSessionFiles(), codex_files=CodexSessionFiles(),
                   clock=time.time, supervisor=supervisor, operator_folder=SINGLE_ROOT,
                   test_activity=TestActivityReader(test_records) if test_records is not None else None)
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None, *, test_records: Path | None = None) -> 
         except RuntimeError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        except OSError as exc:  # e.g. the hook port in use: say so, without a traceback
+        except OSError as exc:  # e.g. the hook socket in use: say so, without a traceback
             print(f"aitermd could not start: {exc}", file=sys.stderr)
             return 1
         return 0

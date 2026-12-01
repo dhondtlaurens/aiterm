@@ -25,7 +25,7 @@ import Testing
         defer { release.signal(); controller.shutdown(); try? FileManager.default.removeItem(at: folder) }
         try controller.workspace.load()
         controller.agents.availableAgents = [.agy]
-        let harness = controller.agents.harnessSettingsModel(service: HarnessService(home: folder, daemonPort: 0, runner: runner,
+        let harness = controller.agents.harnessSettingsModel(service: HarnessService(home: folder, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
             resources: HarnessResources([:], installationAllowed: false, unavailableReason: nil)))
         var world = SignalWorld()
         let signal = world.signal(agents: [.init(agent: .agy, model: "model", reasoning: "high")])
@@ -60,8 +60,10 @@ import Testing
         let home = root.appendingPathComponent("home"), resources = root.appendingPathComponent("resources")
         let shim = resources.appendingPathComponent("hooks/claude-statusline-shim.sh")
         try FileManager.default.createDirectory(at: shim.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try "#!/bin/sh\n".write(to: shim, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shim.path)
+        for name in ["claude-statusline-shim.sh", "hook-transport.sh"] {
+            try FileManager.default.copyItem(at: HookClientRuntime.fixture.hookCommand.deletingLastPathComponent().appendingPathComponent(name),
+                                             to: shim.deletingLastPathComponent().appendingPathComponent(name))
+        }
         let controller = AppController(store: StateStore(url: root.appendingPathComponent("state.json")), preferences: .scratch(),
                                        harnessHome: home, bundledResourcesURL: resources)
 
@@ -183,7 +185,7 @@ import Testing
                                        harnessHome: home, bundledResourcesURL: nil)
 
         await controller.agents.probeStatusLine()
-        #expect(try String(contentsOf: AiTermPaths.hookPortURL(home: home), encoding: .utf8) == "\(AiTermPaths.hookPort)\n")
+        #expect(!FileManager.default.fileExists(atPath: support.appendingPathComponent("hook-port").path))
     }
 
     /// A test that builds a controller and never scripts its prompter must fail when the app asks a

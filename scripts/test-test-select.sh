@@ -110,7 +110,10 @@ check "core runs every swift target" target:AiTermCoreTests target:AiTermTests t
 check "app code adds the design rules" suite:AiTermUITests.DesignRulesTests target:AiTermTests -- app/Sources/AiTerm/AppController.swift
 check "a suite inside a selected target is dropped" target:AiTermTests target:AiTermUITests -- app/Sources/AiTerm/AppController.swift app/Tests/AiTermUITests/SelectTests.swift
 check "the plist selects app and design tests" suite:AiTermUITests.DesignRulesTests target:AiTermTests -- app/Sources/AiTerm/Resources/Info.plist
-check "hooks run the daemon and the shim" daemon suite:AiTermCoreTests.StatusLineShimTests -- hooks/claude-statusline-shim.sh
+check "hooks run the daemon and their shared Swift readers" daemon target:AiTermCoreTests target:AiTermTests -- hooks/claude-statusline-shim.sh
+check "the shared private client runs both Swift reader targets" daemon target:AiTermCoreTests target:AiTermTests -- daemon/aitermd/hook_client.py
+check "generated driver templates also run the real-client daemon proof" daemon suite:AiTermCoreTests.CompatContractTests toolchain -- compat/drivers/codex-hooks.toml
+check "the generated Operator client proof runs its Swift owner" daemon suite:AiTermCoreTests.SignalOperatorLaunchTests -- daemon/tests/operator_client_probe.py
 check "the toolchain runs everything" everything toolchain -- .swift-version
 check "the manifest runs the toolchain guard and every swift target" target:AiTermCoreTests target:AiTermTests target:AiTermUITests toolchain -- app/Package.swift
 check "the release script's syntax is checked" toolchain -- scripts/release.sh

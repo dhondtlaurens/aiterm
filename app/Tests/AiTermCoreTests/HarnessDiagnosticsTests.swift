@@ -48,7 +48,7 @@ import Testing
         let home = try ScratchFolder.make("aiterm-harness-")
         defer { try? FileManager.default.removeItem(at: home) }
         let source = "// AiTerm PI extension schema: \(PiDriver.schemaVersion)\nexport default function aiterm() {}\n"
-        try PiDriver(home: home, daemonPort: 47821, source: source).install()
+        try PiDriver(home: home, endpoint: .fixture, source: source).install()
         let results = CommandResults([
             ProcessOutput(status: 0,
                                  stdout: "provider model context max-out thinking images\nopenai model-x 128k 16k yes no\n",
@@ -57,7 +57,7 @@ import Testing
         ])
         let runner = HarnessCommandRunner(locate: { _ in "/usr/bin/true" },
                                           run: { _, _, _, _ in results.next() })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([.claude: "/usr/bin/true", .pi: source], installationAllowed: true,
                                                                  unavailableReason: nil))
 
@@ -79,7 +79,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: home) }
         let runner = HarnessCommandRunner(locate: { _ in folder.path },
                                           run: { _, _, _, _ in ProcessOutput(status: 0, stdout: "", stderr: "", timedOut: false) })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([.claude: "/usr/bin/true"],
                                                                  installationAllowed: true, unavailableReason: nil))
         #expect(await service.probe(.pi).health == .unavailable)
@@ -91,7 +91,7 @@ import Testing
         let home = try ScratchFolder.make("aiterm-harness-launch-")
         defer { try? FileManager.default.removeItem(at: home) }
         let source = "// AiTerm PI extension schema: \(PiDriver.schemaVersion)\nexport default function aiterm() {}\n"
-        try PiDriver(home: home, daemonPort: 47821, source: source).install()
+        try PiDriver(home: home, endpoint: .fixture, source: source).install()
         let attempts = CallCounter()
         let runner = HarnessCommandRunner(locate: { _ in "/usr/bin/true" }, run: { _, _, _, _ in
             attempts.increment()
@@ -100,7 +100,7 @@ import Testing
                                         stdout: "provider model context max-out thinking images\nopenai model-x 128k 16k yes no\n",
                                         stderr: "", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([.claude: "/usr/bin/true", .pi: source], installationAllowed: true,
                                                                  unavailableReason: nil))
 
@@ -118,10 +118,10 @@ import Testing
         let home = try ScratchFolder.make("aiterm-harness-launch-empty-")
         defer { try? FileManager.default.removeItem(at: home) }
         let source = "// AiTerm PI extension schema: \(PiDriver.schemaVersion)\nexport default function aiterm() {}\n"
-        try PiDriver(home: home, daemonPort: 47821, source: source).install()
+        try PiDriver(home: home, endpoint: .fixture, source: source).install()
         let runner = HarnessCommandRunner(locate: { _ in "/usr/bin/true" },
                                           run: { _, _, _, _ in throw CocoaError(.fileReadUnknown) })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([.claude: "/usr/bin/true", .pi: source], installationAllowed: true,
                                                                  unavailableReason: nil))
 
@@ -144,7 +144,7 @@ import Testing
                               : "provider model context max-out thinking images\nopenai model-x 128k 16k yes no\n",
                           stderr: "", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([.claude: "/usr/bin/true", .agy: "/usr/bin/true",
                                                                   .pi: "// AiTerm PI extension schema: \(PiDriver.schemaVersion)\n"],
                                                                  installationAllowed: true,
@@ -169,21 +169,21 @@ import Testing
                                  stdout: "provider model context max-out thinking images\nopenai model-x 128k 16k yes no\n",
                                  stderr: "", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([.claude: "/usr/bin/true", .pi: source], installationAllowed: true,
                                                                  unavailableReason: nil))
 
         let before = await service.probe(.pi)
         #expect(before.canInstall)
-        #expect(PiDriver(home: home, daemonPort: 47821, source: source).state == .missing)
+        #expect(PiDriver(home: home, endpoint: .fixture, source: source).state == .missing)
         let after = try await service.install(.pi)
         #expect(after.health == .ready)
-        #expect(PiDriver(home: home, daemonPort: 47821, source: source).state == .current)
+        #expect(PiDriver(home: home, endpoint: .fixture, source: source).state == .current)
 
         // Install again over the working extension: it is overwritten, not refused.
         let again = try await service.install(.pi)
         #expect(again.health == .ready)
-        #expect(PiDriver(home: home, daemonPort: 47821, source: source).state == .current)
+        #expect(PiDriver(home: home, endpoint: .fixture, source: source).state == .current)
     }
 
     @Test func corruptedCurrentVersionPiExtensionCanBeReinstalled() async throws {
@@ -199,7 +199,7 @@ import Testing
                                  stdout: "provider model context max-out thinking images\nopenai model-x 128k 16k yes no\n",
                                  stderr: "", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([.claude: "/usr/bin/true", .pi: source], installationAllowed: true,
                                                                  unavailableReason: nil))
 
@@ -228,7 +228,7 @@ import Testing
         let runner = HarnessCommandRunner(locate: { _ in "/usr/bin/true" }, run: { _, _, _, _ in
             ProcessOutput(status: 0, stdout: "", stderr: "", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([.claude: "/usr/bin/true"], installationAllowed: true,
                                                                  unavailableReason: nil))
 
@@ -244,7 +244,7 @@ import Testing
         let home = try ScratchFolder.make("aiterm-harness-test-")
         defer { try? FileManager.default.removeItem(at: home) }
         let calls = CallCounter()
-        let transport = HarnessTestTransport { _, body, _ in
+        let transport = HarnessTestTransport { _, _, body, _ in
             calls.increment()
             let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: String]
             if let id = object?["_aiterm_daemon_test_id"] {
@@ -256,14 +256,14 @@ import Testing
             ProcessOutput(status: 0, stdout: "", stderr: "", timedOut: false)
         })
         let resources = HarnessResources([.claude: "/usr/bin/true"], installationAllowed: true, unavailableReason: nil)
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: resources, testTransport: transport)
 
         let missing = await service.test(await service.probe(.codex))
         #expect(missing.integrationState == .missing)
         #expect(calls.value == 0)
 
-        try CodexDriver(home: home, daemonPort: 47821).install()
+        try CodexDriver(home: home, endpoint: .fixture, runtime: .fixture).install()
         let failed = await service.test(await service.probe(.codex))
         #expect(failed.health == .warning)
         #expect(failed.summary == "AiTerm did not receive the test event.")
@@ -277,7 +277,7 @@ extension HarnessDiagnosticsTests {
         let home = try ScratchFolder.make("aiterm-harness-locate-")
         defer { try? FileManager.default.removeItem(at: home) }
         let source = "// AiTerm PI extension schema: \(PiDriver.schemaVersion)\nexport default function aiterm() {}\n"
-        try PiDriver(home: home, daemonPort: 47821, source: source).install()
+        try PiDriver(home: home, endpoint: .fixture, source: source).install()
         let lookups = CallCounter()
         let runner = HarnessCommandRunner(locate: { _ in lookups.increment(); return "/usr/bin/true" }, run: { _, arguments, environment, _ in
             let id = environment["AITERM_INTEGRATION_TEST"] ?? ""
@@ -285,11 +285,11 @@ extension HarnessDiagnosticsTests {
                 ? ProcessOutput(status: 0, stdout: "provider model context max-out thinking images\nopenai model-x 128k 16k yes no\n", stderr: "", timedOut: false)
                 : ProcessOutput(status: 0, stdout: "", stderr: "AITERM_INTEGRATION_TEST_OK=\(id)\n", timedOut: false)
         })
-        let transport = HarnessTestTransport { _, body, _ in
+        let transport = HarnessTestTransport { _, _, body, _ in
             let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: String]
             return try JSONSerialization.data(withJSONObject: ["ok": true, "daemonTestId": object?["_aiterm_daemon_test_id"] ?? ""])
         }
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner,
                                      resources: HarnessResources([.claude: "/usr/bin/true", .pi: source],
                                                                  installationAllowed: true, unavailableReason: nil),
                                      testTransport: transport)
@@ -327,7 +327,7 @@ extension HarnessDiagnosticsTests {
     private func piHome() throws -> (home: URL, resources: HarnessResources) {
         let home = try ScratchFolder.make("aiterm-harness-pool-")
         let source = "// AiTerm PI extension schema: \(PiDriver.schemaVersion)\nexport default function aiterm() {}\n"
-        try PiDriver(home: home, daemonPort: 47821, source: source).install()
+        try PiDriver(home: home, endpoint: .fixture, source: source).install()
         return (home, HarnessResources([.claude: "/usr/bin/true", .pi: source], installationAllowed: true, unavailableReason: nil))
     }
 
@@ -345,7 +345,7 @@ extension HarnessDiagnosticsTests {
                 if arguments.contains("--list-models") { listings.increment() }
                 return ProcessOutput(status: 0, stdout: Self.piTable, stderr: "", timedOut: false)
             })
-            let service = HarnessService(home: home, daemonPort: 47821, runner: runner, resources: resources)
+            let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner, resources: resources)
             let snapshot = try await service.install(.pi)
             #expect(snapshot.health == .ready)
             #expect(snapshot.models.map(\.id) == ["openai/model-x"])
@@ -363,7 +363,7 @@ extension HarnessDiagnosticsTests {
             if arguments.contains("--list-models") { started.signal(); _ = release.wait(timeout: .now() + 5) }
             return ProcessOutput(status: 0, stdout: Self.piTable, stderr: "", timedOut: false)
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner, resources: resources)
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner, resources: resources)
 
         let pi = Task { await service.probe(.pi) }
         _ = await BackgroundWork.run { started.wait(timeout: .now() + 5) }
@@ -394,7 +394,7 @@ extension HarnessDiagnosticsTests {
             default: return ProcessOutput(status: 1, stdout: "", stderr: "offline", timedOut: false)
             }
         })
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner, resources: resources)
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner, resources: resources)
 
         let older = Task { await service.probe(.pi) }
         _ = await BackgroundWork.run { started.wait(timeout: .now() + 5) }

@@ -7,6 +7,9 @@ struct OperatorClock: Sendable {
 
 struct OperatorPorts {
     var home: URL
+    var clientRuntime: @Sendable () -> HookClientRuntime? = { nil }
+    /// Refreshes the integration notice after an Operator open activated its current client files.
+    var clientConfigurationChanged: @MainActor () async -> Void = {}
     /// Where under `home` Claude keeps its conversations and skills: the app's `ClaudeConfig`, from the login shell.
     var claudeConfig = ClaudeConfig()
     var git: any GitRunning
@@ -53,6 +56,9 @@ struct OperatorPorts {
                                 preferences: UserDefaults) -> OperatorPorts {
         var ports = OperatorPorts(home: home, claudeConfig: claudeConfig, git: git, notifications: LiveOperatorNotifications(),
                                   oracle: .live)
+        let runtime = agents.clientRuntime
+        ports.clientRuntime = { runtime.resolve() }
+        ports.clientConfigurationChanged = { [weak agents] in await agents?.refreshUpgradeNotice() }
         ports.queryWriter = .live
         ports.network = .live
         ports.pause = .live

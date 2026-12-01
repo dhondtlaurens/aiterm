@@ -52,8 +52,8 @@ private let neverAbandoned: TimeInterval = 3600
     /// Without the flag the helper runs osascript for its cookies, and each one bounced a second
     /// AiTerm icon in the Dock.
     @Test func testTheHelperAsksTheAppForItsCookies() {
-        #expect(DaemonSupervisor.arguments(socketPath: "/tmp/s.sock", hookPort: 47821)
-                == ["-m", "aitermd", "run", "--socket", "/tmp/s.sock", "--hook-port", "47821", "--cookies-from-app", "--management-from-stdin"])
+        #expect(DaemonSupervisor.arguments(socketPath: "/tmp/s.sock", hookEndpoint: .fixture)
+                == ["-m", "aitermd", "run", "--socket", "/tmp/s.sock", "--hook-socket", HookEndpoint.fixture.socketPath, "--cookies-from-app", "--management-from-stdin"])
     }
 
     @Test func testBackoffSequence() {

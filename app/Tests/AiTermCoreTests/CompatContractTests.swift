@@ -17,7 +17,9 @@ import Testing
     /// Set to 1 to write the templates from the app instead of comparing: a deliberate change only.
     static let recording = ProcessInfo.processInfo.environment["AITERM_RECORD_COMPAT"] == "1"
     /// What stands for a value in a template; the capture fills each in.
-    static let port = "__AITERM_HOOK_PORT__", shim = "__AITERM_SHIM__"
+    static let endpoint = HookEndpoint(socketPath: "__AITERM_HOOK_SOCKET__"), shim = "__AITERM_SHIM__"
+    static let runtime = HookClientRuntime(python: URL(fileURLWithPath: "/__AITERM_PYTHON__"),
+                                          script: URL(fileURLWithPath: "/__AITERM_RESOURCE__/daemon/aitermd/hook_client.py"))
 
     // -- the templates the capture launches and installs from --
 
@@ -52,11 +54,11 @@ import Testing
     }
 
     static func claudeSettings() throws -> Data {
-        try ClaudeSettings.merge(nil, hookURL: "http://127.0.0.1:\(port)" + Harness.claude.hookEndpoint, shimPath: shim).0
+        try ClaudeSettings.merge(nil, hookCommand: runtime.postCommand(endpoint: endpoint, route: Harness.claude.hookEndpoint), shimPath: shim).0
     }
 
     static func codexBlock() -> String {
-        CodexHookConfig.block(hookURL: "http://127.0.0.1:\(port)") + "\n"
+        CodexHookConfig.block(endpoint: endpoint, runtime: runtime) + "\n"
     }
 
     private static func json(_ object: Any) throws -> Data {
@@ -88,7 +90,7 @@ import Testing
 
     /// The `aiterm` named hook as the app merges it, which the capture installs in its scratch workspace.
     @Test func theAntigravityDriverTemplateIsWhatTheAppMerges() throws {
-        let hooks = try JSONSerialization.data(withJSONObject: [AgyHooks.name: AgyHooks.entry(hookURL: "http://127.0.0.1:\(Self.port)" + Harness.agy.hookEndpoint)],
+        let hooks = try JSONSerialization.data(withJSONObject: [AgyHooks.name: AgyHooks.entry(hookCommand: Self.runtime.postCommand(endpoint: Self.endpoint, route: Harness.agy.hookEndpoint, timeout: "1"))],
                                                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try Self.check("drivers/agy-hooks.json", hooks + Data("\n".utf8))
     }

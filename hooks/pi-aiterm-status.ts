@@ -1,8 +1,22 @@
-// AiTerm PI extension schema: 7
+// AiTerm PI extension schema: 8
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-// The port is AiTermPaths.hookPort, which PiDriver writes in place of the placeholder.
-const endpoint = "http://127.0.0.1:__AITERM_HOOK_PORT__/hook/pi";
+import { request } from "node:http";
+import { lstatSync } from "node:fs";
+import { dirname } from "node:path";
+
+// PiDriver supplies the per-user endpoint as a JSON string, never a network address.
+const socketPath: string = __AITERM_HOOK_SOCKET__;
+
+function checkEndpoint() {
+    const uid = process.getuid?.();
+    const root = lstatSync(dirname(dirname(socketPath)));
+    const parent = lstatSync(dirname(socketPath));
+    const socket = lstatSync(socketPath);
+    if (!socketPath.startsWith("/") || uid === undefined || !root.isDirectory() || root.uid !== uid || (root.mode & 0o022)
+        || !parent.isDirectory() || parent.uid !== uid || (parent.mode & 0o077)
+        || !socket.isSocket() || socket.uid !== uid || (socket.mode & 0o077)) throw new Error("Unsafe helper endpoint");
+}
 
 // PI may wait on what a handler returns, and reporting must never hold PI up: a daemon that accepts
 // the connection and stalls would cost every turn the request's whole timeout. Handlers hand back
@@ -44,27 +58,44 @@ function report(event: string, ctx: ExtensionContext, overrides: Record<string, 
 }
 
 async function post(body: Record<string, unknown>) {
-	try {
-		const testId = body._aiterm_test_id;
-		const response = await fetch(endpoint, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				"X-AiTerm-Hook": "1",
-				...(process.env.ITERM_SESSION_ID ? { "X-AiTerm-iTerm-Session": process.env.ITERM_SESSION_ID } : {}),
-			},
-			body: JSON.stringify(body),
-			signal: AbortSignal.timeout(1500),
-		});
-		if (testId) {
-			const acknowledgement = await response.json() as { ok?: boolean; testId?: string };
-			if (acknowledgement.ok && acknowledgement.testId === testId) {
-				process.stderr.write(`AITERM_INTEGRATION_TEST_OK=${testId}\n`);
-			}
-		}
-	} catch {
-		// Status reporting must never interrupt PI.
-	}
+    try {
+        checkEndpoint();
+        const bytes = JSON.stringify(body);
+        const response = await new Promise<string>((resolve, reject) => {
+            let answer = "";
+            const req = request({
+                socketPath, path: "/hook/pi", method: "POST", agent: false,
+                headers: {
+                    "Content-Type": "application/json", "Content-Length": Buffer.byteLength(bytes), "X-AiTerm-Hook": "1",
+                    ...(process.env.ITERM_SESSION_ID ? { "X-AiTerm-iTerm-Session": process.env.ITERM_SESSION_ID } : {}),
+                },
+            }, (res) => {
+                res.setEncoding("utf8");
+                res.on("data", (chunk: string) => {
+                    answer += chunk;
+                    if (answer.length > 1048576) req.destroy(new Error("Helper response too large"));
+                });
+                res.on("error", reject);
+                res.on("end", () => {
+                    if (res.statusCode === 200) resolve(answer);
+                    else reject(new Error("Helper refused the request"));
+                });
+            });
+            const timer = setTimeout(() => req.destroy(new Error("Helper timeout")), 1500);
+            req.on("error", reject);
+            req.on("close", () => clearTimeout(timer));
+            req.end(bytes);
+        });
+        const testId = body._aiterm_test_id;
+        if (testId) {
+            const acknowledgement = JSON.parse(response) as { ok?: boolean; testId?: string };
+            if (acknowledgement.ok && acknowledgement.testId === testId) {
+                process.stderr.write(`AITERM_INTEGRATION_TEST_OK=${testId}\n`);
+            }
+        }
+    } catch {
+        // Status reporting must never interrupt PI, including when the endpoint cannot be verified.
+    }
 }
 
 export default function (pi: ExtensionAPI) {

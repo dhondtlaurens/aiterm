@@ -128,26 +128,35 @@ import AiTermCore
         }
         guard context.running(), !Task.isCancelled, workspace.state.operatorSession?.id == session.id,
               workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }
+        let runtime = ports.clientRuntime
         let home = ports.home, config = ports.claudeConfig, profile = OperatorProfileStore.saved(ports.preferences) ?? context.profile()
         let prepared = try await BackgroundWork.run {
-            try OperatorLaunch.prepare(session: session, profile: profile, home: home, claudeConfig: config, resuming: session.conversation)
+            guard let runtime = runtime() else { throw ActionUnavailable("AiTerm’s Python client is unavailable.") }
+            return try OperatorLaunch.prepare(session: session, profile: profile, runtime: runtime, home: home,
+                                              claudeConfig: config, resuming: session.conversation)
         }
         guard context.running(), workspace.state.operatorSession?.id == session.id, workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }
         try await daemon.registerOperator(operatorId: session.id.uuidString, token: prepared.token, generation: session.generation)
         let actual = try await daemon.sessions()
         guard context.running(), workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }
-        if let existing = actual.first(where: { $0.taskUUID == session.id && $0.agent == .claude }) { return existing.windowId }
-        // The keeper found you paused before it prepared the chat; typing resumed since then, or while a worker's window
-        // had the Operator's one window turn, holds the window too. Waiting for the turn is short: no window waits for
-        // your pause while it holds it.
-        let pause = ports.pause
-        return try await pause.turn.take {
-            // Read in the turn: you may have chosen the chat while this open waited for it (`chosenMeanwhile`).
-            guard self.chosen || self.keeper.chosenMeanwhile || pause.isQuiet else { throw OperatorOpenDeferred() }
-            let opening = try await daemon.createTaskWindow(taskId: session.id.uuidString, cwd: prepared.folder.path, title: "Operator", agentCommand: prepared.command, frame: frame(), background: true)
-            guard opening.commandError == nil else { throw ActionUnavailable(opening.commandError!) }
-            return opening.id
+        let window: String
+        if let existing = actual.first(where: { $0.taskUUID == session.id && $0.agent == .claude }) {
+            window = existing.windowId
+        } else {
+            // The keeper found you paused before it prepared the chat; typing resumed since then, or while a worker's window
+            // had the Operator's one window turn, holds the window too. Waiting for the turn is short: no window waits for
+            // your pause while it holds it.
+            let pause = ports.pause
+            window = try await pause.turn.take {
+                // Read in the turn: you may have chosen the chat while this open waited for it (`chosenMeanwhile`).
+                guard self.chosen || self.keeper.chosenMeanwhile || pause.isQuiet else { throw OperatorOpenDeferred() }
+                let opening = try await daemon.createTaskWindow(taskId: session.id.uuidString, cwd: prepared.folder.path, title: "Operator", agentCommand: prepared.command, frame: frame(), background: true)
+                guard opening.commandError == nil else { throw ActionUnavailable(opening.commandError!) }
+                return opening.id
+            }
         }
+        await ports.clientConfigurationChanged()
+        return window
     }
     private func closeOperator(_ window: String) async throws {
         guard let session = workspace.state.operatorSession, let daemon = daemon(), context.running() else { throw ActionUnavailable("The helper is unavailable.") }

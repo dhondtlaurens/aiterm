@@ -16,7 +16,7 @@ AiTerm's driver installed from `compat/drivers/` (kept equal to what the app ins
 CompatContractTests) and pointed at a listener of this process's own: nothing reaches the running
 AiTerm, and nothing lands in ~/.claude, ~/.codex, ~/.pi or AiTerm's support folder. Claude's status
 line runs the bundled shim unchanged, with HOME set to a scratch home for that command alone, whose
-`hook-port` names the listener.
+private helper socket names this listener.
 
 What a CLI sent and wrote is saved into daemon/tests/fixtures/compat/<agent>/, replacing the last
 capture, once every account detail, the home folder, the user's name and the scratch folder are
@@ -62,7 +62,7 @@ CAPTURES = REPO / "daemon" / "tests" / "fixtures" / "compat"
 SHIM = REPO / "hooks" / "claude-statusline-shim.sh"
 PI_EXTENSION = REPO / "hooks" / "pi-aiterm-status.ts"
 # What stands for a value in compat/drivers/ (CompatContractTests).
-PORT_WORD, SHIM_WORD = "__AITERM_HOOK_PORT__", "__AITERM_SHIM__"
+SOCKET_WORD, SHIM_WORD = "__AITERM_HOOK_SOCKET__", "__AITERM_SHIM__"
 AGENTS: tuple[AgentKind, ...] = ("claude", "codex", "agy", "pi")
 # Each CLI's cheapest model, at low effort: the capture reads what the CLI sends, which no model changes.
 MODELS: dict[AgentKind, tuple[str, str]] = {
@@ -308,21 +308,49 @@ def write_capture(files: Mapping[str, str], into: Path, listed: tuple[Secret, ..
     staging.rename(into)
 
 
-def claude_settings(template: str, port: int, scratch_home: Path, shim: Path, kept: Mapping[str, Any]) -> str:
+def driver_template(template: str, endpoint: str) -> str:
+    values = {SOCKET_WORD: endpoint, "/__AITERM_RESOURCE__": str(REPO), "/__AITERM_PYTHON__": sys.executable}
+
+    def fill_value(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: fill_value(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [fill_value(item) for item in value]
+        if not isinstance(value, str):
+            return value
+        shell = value.startswith("'")
+        for word, replacement in values.items():
+            if shell:
+                replacement = replacement.replace("'", "'\\''")
+            value = value.replace(word, replacement)
+        return value
+
+    if template.lstrip().startswith("{"):
+        return json.dumps(fill_value(json.loads(template)), indent=2, sort_keys=True) + "\n"
+    lines = []
+    for line in template.splitlines():
+        key, equals, value = line.partition("=")
+        if equals and key.strip() in ("command", "args"):
+            line = key + "= " + json.dumps(fill_value(json.loads(value.strip())), separators=(",", ":"))
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def claude_settings(template: str, endpoint: str, scratch_home: Path, shim: Path, kept: Mapping[str, Any]) -> str:
     """The scratch settings.json: the app's merge (compat/drivers/claude-settings.json) at the
-    listener's port, beside what of the person's settings the scratch config kept (its theme), with
-    the status line running the unchanged shim on the scratch HOME, whose hook-port names the
-    listener. Claude runs the status-line command through a shell."""
-    settings = json.loads(template.replace(PORT_WORD, str(port)))
+    listener's socket, beside what of the person's settings the scratch config kept (its theme), with
+    the status line running the unchanged shim on the scratch HOME, whose private helper socket
+    reaches the listener. Claude runs the status-line command through a shell."""
+    settings = json.loads(driver_template(template, endpoint))
     settings["statusLine"]["command"] = f"env HOME={shlex.quote(str(scratch_home))} {shlex.quote(str(shim))}"
     return json.dumps({**kept, **settings}, indent=2, sort_keys=True) + "\n"
 
 
-def codex_config(template: str, port: int, real_config: str) -> str:
+def codex_config(template: str, endpoint: str, real_config: str) -> str:
     """The scratch config.toml: the person's screen settings (delivery_check.screen_settings) and the
-    app's hook block (compat/drivers/codex-hooks.toml) at the listener's port."""
+    app's hook block (compat/drivers/codex-hooks.toml) at the listener's private socket."""
     kept = screen_settings(real_config)
-    return (kept + "\n" if kept else "") + template.replace(PORT_WORD, str(port))
+    return (kept + "\n" if kept else "") + driver_template(template, endpoint)
 
 
 def pi_settings(real: Any) -> str:
@@ -416,17 +444,24 @@ class Listener:
     """The capture's stand-in for the daemon: the daemon's own HookServer, every post kept in order."""
     posts: list[dict[str, Any]] = field(default_factory=list)
     server: HookServer | None = None
+    temporary: tempfile.TemporaryDirectory[str] | None = None
+    home: Path = field(default_factory=Path)
 
-    async def start(self) -> int:
+    async def start(self) -> str:
         async def record(route: str, payload: dict[str, Any]) -> None:
             self.posts.append({"route": route, "body": payload})
-        self.server = HookServer(on_post=record, port=0)
+        self.temporary = tempfile.TemporaryDirectory(dir="/tmp", prefix="hc")
+        self.home = Path(self.temporary.name)
+        path = self.home / "Library/Application Support/AiTerm/helper/hooks.sock"
+        self.server = HookServer(on_post=record, socket_path=path)
         await self.server.start()
-        return self.server.port
+        return str(path)
 
     async def stop(self) -> None:
         if self.server:
             await self.server.stop()
+        if self.temporary:
+            self.temporary.cleanup()
 
     @staticmethod
     def event(body: dict[str, Any]) -> Any:
@@ -663,16 +698,15 @@ def capture_note(agent: AgentKind, version: str, launch: list[str], turns: list[
     return json.dumps(note, indent=2, sort_keys=True) + "\n"
 
 
-async def capture_claude(live: Live, listener: Listener, port: int, scratch: Path, version: str) -> dict[str, str]:
+async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str) -> dict[str, str]:
     home = Path.home()
     config = scratch_claude_config(home / ".claude", home / ".claude.json", scratch)
     kept = read_json(config / "settings.json") or {}
-    scratch_home = scratch / "shim-home"
+    scratch_home = listener.home
     support = scratch_home / "Library" / "Application Support" / "AiTerm"
-    support.mkdir(parents=True)
-    (support / "hook-port").write_text(str(port), encoding="utf-8")
+    support.mkdir(parents=True, exist_ok=True)
     template = (COMPAT / "drivers" / "claude-settings.json").read_text(encoding="utf-8")
-    (config / "settings.json").write_text(claude_settings(template, port, scratch_home, SHIM, kept), encoding="utf-8")
+    (config / "settings.json").write_text(claude_settings(template, endpoint, scratch_home, SHIM, kept), encoding="utf-8")
     work = scratch / "work"
     work.mkdir()
     env = {"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""}
@@ -761,11 +795,11 @@ def claude_headless(env: Mapping[str, str], work: Path, scratch: Path) -> dict[s
     return files
 
 
-async def capture_codex(live: Live, listener: Listener, port: int, scratch: Path, version: str) -> dict[str, str]:
+async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str) -> dict[str, str]:
     real = Path.home() / ".codex"
     codex_home = scratch_codex_home(real, scratch)
     template = (COMPAT / "drivers" / "codex-hooks.toml").read_text(encoding="utf-8")
-    (codex_home / "config.toml").write_text(codex_config(template, port, read_text(real / "config.toml") or ""), encoding="utf-8")
+    (codex_home / "config.toml").write_text(codex_config(template, endpoint, read_text(real / "config.toml") or ""), encoding="utf-8")
     work = scratch / "work"
     work.mkdir()
     # Its own HOME too: Codex reads skills from ~/.claude/skills and ~/.agents/skills, the person's,
@@ -817,7 +851,7 @@ async def capture_codex(live: Live, listener: Listener, port: int, scratch: Path
     return files
 
 
-async def capture_pi(live: Live, listener: Listener, port: int, scratch: Path, version: str) -> dict[str, str]:
+async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str) -> dict[str, str]:
     real = Path.home() / ".pi" / "agent"
     agent_dir = scratch / "pi-agent"
     (agent_dir / "extensions").mkdir(parents=True)
@@ -826,7 +860,7 @@ async def capture_pi(live: Live, listener: Listener, port: int, scratch: Path, v
             shutil.copy2(real / name, agent_dir / name)
     (agent_dir / "settings.json").write_text(pi_settings(read_json(real / "settings.json")), encoding="utf-8")
     (agent_dir / "extensions" / "aiterm-status.ts").write_text(
-        PI_EXTENSION.read_text(encoding="utf-8").replace(PORT_WORD, str(port)), encoding="utf-8")
+        PI_EXTENSION.read_text(encoding="utf-8").replace(SOCKET_WORD, json.dumps(endpoint)), encoding="utf-8")
     work = scratch / "work"
     work.mkdir()
     # Its own HOME too, as Codex's: PI reads skills from ~/.agents/skills. Its sign-ins are the copy in
@@ -867,7 +901,7 @@ def agy_data_paths(text: str, home: Path) -> str:
     return text
 
 
-async def capture_agy(live: Live, listener: Listener, port: int, scratch: Path, version: str) -> dict[str, str]:
+async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str) -> dict[str, str]:
     """Antigravity keeps its sign-in in its home, so it runs there; AiTerm's driver goes where the
     capture alone reads it: its named hook in the scratch workspace's `.agents/hooks.json`, which agy
     loads for a trusted folder, and a status line that posts to the capture, in settings for this run
@@ -875,10 +909,8 @@ async def capture_agy(live: Live, listener: Listener, port: int, scratch: Path, 
     work = scratch / "work"
     (work / ".agents").mkdir(parents=True)
     template = (COMPAT / "drivers" / "agy-hooks.json").read_text(encoding="utf-8")
-    (work / ".agents" / "hooks.json").write_text(template.replace(PORT_WORD, str(port)), encoding="utf-8")
-    statusline = ("curl -s -m 1 -o /dev/null -X POST -H 'Content-Type: application/json' -H 'X-AiTerm-Hook: 1' "
-                  "-H \"X-AiTerm-iTerm-Session: $ITERM_SESSION_ID\" -H 'Expect:' --data-binary @- "
-                  f"http://127.0.0.1:{port}/statusline/agy")
+    (work / ".agents" / "hooks.json").write_text(driver_template(template, endpoint), encoding="utf-8")
+    statusline = f"env HOME={shlex.quote(str(listener.home))} {shlex.quote(str(REPO / 'hooks/agy-statusline-shim.sh'))}"
     settings = json.dumps({"statusLine": {"command": statusline, "type": "command"}, "trustedWorkspaces": [str(work)]},
                           sort_keys=True)
     model, reasoning = MODELS["agy"]
@@ -948,7 +980,7 @@ async def agy_subagent_turn(session: Session) -> None:
                         await session.look())
 
 
-CAPTURE: dict[AgentKind, Callable[[Live, Listener, int, Path, str], Awaitable[dict[str, str]]]] = {
+CAPTURE: dict[AgentKind, Callable[[Live, Listener, str, Path, str], Awaitable[dict[str, str]]]] = {
     "claude": capture_claude, "codex": capture_codex, "agy": capture_agy, "pi": capture_pi}
 
 
@@ -991,7 +1023,7 @@ async def capture(agents: tuple[AgentKind, ...], into: Path) -> dict[AgentKind, 
                 continue
             print(f"{agent} {version}", flush=True)
             listener = Listener()
-            port = await listener.start()
+            endpoint = await listener.start()
             try:
                 # The scratch folder is outside the home folder: a CLI looks for instructions up the
                 # tree from where it runs (Claude finds ~/.claude/CLAUDE.md from anywhere under ~),
@@ -1001,7 +1033,7 @@ async def capture(agents: tuple[AgentKind, ...], into: Path) -> dict[AgentKind, 
                       tempfile.TemporaryDirectory(prefix="aiterm-compat-outside-", dir=Path.home() / "Library" / "Caches") as outside):
                     scratch = Path(folder)
                     (scratch / "outside").symlink_to(outside)
-                    files = await CAPTURE[agent](live, listener, port, scratch, version)
+                    files = await CAPTURE[agent](live, listener, endpoint, scratch, version)
                     if agent in ("agy", "pi"):
                         files.update({f"skills/{name}": text for name, text in skill_files(agent, scratch, version).items()})
                     files["version.txt"] = version + "\n"

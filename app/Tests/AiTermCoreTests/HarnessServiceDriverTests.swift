@@ -1,4 +1,4 @@
-import AiTermTestSupport
+@testable import AiTermTestSupport
 import Foundation
 import Testing
 @testable import AiTermCore
@@ -6,11 +6,11 @@ import Testing
 /// What the Settings card sees of each driver's files, through `HarnessService`: the same rules
 /// for every harness — a link to nothing is unreadable (so Install is not offered), and a refusal
 /// reaches the card as its own sentence, not "The operation couldn’t be completed."
-@Suite struct HarnessServiceDriverTests {
+@Suite(.blocking) struct HarnessServiceDriverTests {
     let shim = "/Applications/AiTerm.app/Contents/Resources/hooks/claude-statusline-shim.sh"
 
     func service(home: URL) -> HarnessService {
-        HarnessService(home: home, daemonPort: 47821,
+        HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture,
                        runner: HarnessCommandRunner(locate: { _ in "/bin/sh" },
                                                     run: { _, _, _, _ in ProcessOutput(status: 0, stdout: "", stderr: "", timedOut: false) }),
                        resources: HarnessResources([.claude: shim], installationAllowed: true, unavailableReason: nil))
@@ -39,7 +39,7 @@ import Testing
         try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(at: settings, withDestinationURL: home.appendingPathComponent("gone.json"))
         let error = #expect(throws: (any Error).self) {
-            try ClaudeDriver(home: home, daemonPort: 47821, shimPath: shim).install()
+            try ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).install()
         }
         #expect(error?.localizedDescription.hasPrefix("Refusing to") == true)
         #expect(error?.localizedDescription.contains("gone.json") == true)

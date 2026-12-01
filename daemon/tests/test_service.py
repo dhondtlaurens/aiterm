@@ -646,7 +646,7 @@ async def test_hook_over_http_updates_session(stack, tmp_path):
     await svc.tick()
     await next_event(r, "session.changed")  # the tick's own title-change event, per test_claude_hook_updates_status_via_pid_mapping
 
-    status = await post_hook(svc.hooks.port, "/hook/claude",
+    status = await post_hook(svc.hooks.socket_path, "/hook/claude",
                               {"hook_event_name": "PermissionRequest", "session_id": "http-abc", "cwd": "/wt", "tool_name": "Bash"})
     assert status == 200
     payload = await next_event(r, "session.changed")
@@ -1544,18 +1544,22 @@ async def test_closed_sessions_leave_nothing_behind(stack):
     assert not svc.codex_files._paths and not svc.codex_files._missed and not svc.codex_files._rollouts
 
 
-async def test_a_hook_port_in_use_leaves_no_rpc_socket_behind(make_service):
-    import socket as socket_module
-    blocker = socket_module.socket()
-    blocker.bind(("127.0.0.1", 0))
-    blocker.listen(1)
+async def test_a_hook_socket_in_use_leaves_no_rpc_socket_behind(make_service, sock_dir):
+    from pathlib import Path
+    from aitermd.hook_client import prepare_endpoint
+    path = Path(sock_dir) / "private/hooks.sock"
+    prepare_endpoint(path)
+    blocker = await asyncio.start_unix_server(lambda r, w: w.close(), path=str(path))
+    path.chmod(0o600)
     try:
-        svc = make_service(hooks=HookServer(on_post=None, port=blocker.getsockname()[1]))
+        svc = make_service(hooks=HookServer(on_post=None, socket_path=path))
         with pytest.raises(OSError):
             await svc.start()
         assert not os.path.exists(svc.rpc.path)
+        assert path.exists()
     finally:
         blocker.close()
+        await blocker.wait_closed()
 
 
 async def test_a_compaction_mid_turn_keeps_the_turn_open_for_its_subagents(stack):
@@ -2125,7 +2129,7 @@ async def test_the_first_hooks_of_an_agent_launched_after_the_last_poll_are_not_
     await it.user_runs(sid, "codex", job_pid=77)
     assert svc.registry.get(sid).agent == "shell", "the registry has not yet seen the agent start"
     # Its tab id in the header, as Codex's hook sends it: what places the post by evidence once the tick sees Codex.
-    assert await http(svc.hooks.port, "POST", "/hook/codex", {"hook_event_name": "UserPromptSubmit", "session_id": "c1",
+    assert await http(svc.hooks.socket_path, "POST", "/hook/codex", {"hook_event_name": "UserPromptSubmit", "session_id": "c1",
                                                               "cwd": "/wt", "model": "gpt-5.6"},
                       iterm_session_id=f"w0t0p0:{sid}") == 200
     await wait_until(lambda: svc.registry.get(sid).state == "working")
@@ -2627,7 +2631,7 @@ async def test_service_stop_drains_the_shared_tick_started_by_an_unplaced_hook(m
 
     svc.hook_router._tick = gated_tick
     try:
-        assert await post_hook(svc.hooks.port, "/hook/codex", {
+        assert await post_hook(svc.hooks.socket_path, "/hook/codex", {
             "hook_event_name": "UserPromptSubmit", "session_id": "unplaced", "cwd": "/missing"}) == 200
         await asyncio.wait_for(entered.wait(), 1)
         await asyncio.wait_for(svc.stop(), 1)

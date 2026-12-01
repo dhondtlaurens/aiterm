@@ -31,6 +31,8 @@ final class AgentIntegrations {
     /// again does not read `~/.claude.json` or launch PI again.
     let catalogue: ModelCatalogue
     let claudeConfig: ClaudeConfig
+    let clientRuntime: HookClientRuntimeProvider
+    private let upgradeNotice: @MainActor ([AgentKind], Bool) -> Void
     private(set) var claudeConfigPath: String?
 
     /// Settings › Operator's profile as these defaults keep it, read by the Operator for its next
@@ -84,7 +86,10 @@ final class AgentIntegrations {
     init(harnessHome: URL, bundledResourcesURL: URL?, locateAgents: @escaping @Sendable () -> Set<AgentKind>?,
          rememberedModels: @escaping @MainActor () -> [AgentKind: String],
          statusLineIsInstalled: (@Sendable (_ home: URL, _ shimPath: String) -> Bool)? = nil,
-         defaults: UserDefaults = .standard, claudeConfig: ClaudeConfig = ClaudeConfig(), nativeSkills: NativeSkills = .filesystem) {
+         defaults: UserDefaults = .standard, claudeConfig: ClaudeConfig = ClaudeConfig(), nativeSkills: NativeSkills = .filesystem,
+         clientRuntime: HookClientRuntimeProvider? = nil, upgradeNotice: @escaping @MainActor ([AgentKind], Bool) -> Void = { _, _ in }) {
+        self.clientRuntime = clientRuntime ?? HookClientRuntimeProvider(resources: bundledResourcesURL)
+        self.upgradeNotice = upgradeNotice
         self.nativeSkills = nativeSkills
         self.defaults = defaults
         self.claudeConfig = claudeConfig
@@ -127,28 +132,25 @@ final class AgentIntegrations {
         guard !Task.isCancelled else { return }
         // Unknown when the login shell failed: every agent stays offered rather than none.
         if let installed { availableAgents = installed }
+        await refreshUpgradeNotice()
     }
 
-    /// Records the port the shims post to, then reads the status line.
-    /// Internal for `theLaunchProbeRecordsTheHookPort`.
-    func probeStatusLine() async { await readStatusLine(recordingPort: true) }
+    /// Reads the status line without publishing a network receiver or changing agent configuration.
+    func probeStatusLine() async { await readStatusLine() }
 
     /// Re-reads whether the shim is still Claude Code's status line, after a Claude install, so the
     /// footer stays honest when another tool edits Claude's settings. Internal, not private, for
     /// `theStatusLineProbeReadsTheHarnessHome`.
-    func refreshStatusLineState() async { await readStatusLine(recordingPort: false) }
+    func refreshStatusLineState() async { await readStatusLine() }
 
     /// Off the main actor, both: `settings.json` is the user's file, of any size, and parsing it
     /// must not hold up the app.
-    private func readStatusLine(recordingPort: Bool) async {
+    private func readStatusLine() async {
         let shim = claudeShim, home = harnessHome, isInstalled = statusLineIsInstalled, config = claudeConfig
         statusLineReadsStarted += 1
         let read = statusLineReadsStarted
         let (installed, directory) = await BackgroundWork.run {
             let directory = config.directory(home: home)
-            if recordingPort {
-                Log.harness.attempt("Recording the hook port") { try ShimPort.record(AiTermPaths.hookPort, home: home) }
-            }
             // The harness home this was given, never the default: in a test that is a temporary
             // directory, and the developer's own `~/.claude` says nothing about it.
             return (shim.map { isInstalled(home, $0, config) } ?? false, directory.path)
@@ -157,6 +159,30 @@ final class AgentIntegrations {
         statusLineReadsApplied = read
         claudeStatusLineInstalled = installed
         claudeConfigPath = directory
+    }
+
+    static let upgradeIssueTitle = "Agent integrations need an update."
+    static func upgradeIssue(_ agents: [AgentKind], operatorNeedsReload: Bool = false) -> OperationIssue? {
+        var actions: [String] = []
+        if !agents.isEmpty {
+            actions.append(agents.map(\.displayName).joined(separator: ", ")
+                + ": choose Repair in Settings › Agents, then reload or restart those agent sessions.")
+        }
+        if operatorNeedsReload { actions.append("Operator: close and reopen its chat window once to activate its private helper connection.") }
+        guard !actions.isEmpty else { return nil }
+        return OperationIssue(title: upgradeIssueTitle, reason: actions.joined(separator: " ") + " Existing work is kept.")
+    }
+
+    func refreshUpgradeNotice() async {
+        let runtime = clientRuntime, home = harnessHome, resources = self.resources, config = claudeConfig, installed = availableAgents
+        let (outdated, operatorNeedsReload) = await BackgroundWork.run { () -> ([AgentKind], Bool) in
+            let operatorNeedsReload = OperatorLaunch.needsClientReload(home: home)
+            guard resources.installationAllowed, let client = runtime.resolve() else { return ([], operatorNeedsReload) }
+            let outdated = resources.requiringRepair(home: home, runtime: client, claudeConfig: config).filter(installed.contains)
+            return (outdated, operatorNeedsReload)
+        }
+        guard !Task.isCancelled else { return }
+        upgradeNotice(outdated, operatorNeedsReload)
     }
 
     /// Retained across Settings presentations, and its service with it, so the last-known-good PI
@@ -172,13 +198,17 @@ final class AgentIntegrations {
             return retainedHarnessSettings
         }
         let service = service ?? HarnessService(
-            home: harnessHome, daemonPort: AiTermPaths.hookPort, catalogue: catalogue, resources: resources, claudeConfig: claudeConfig)
+            home: harnessHome, resolveClientRuntime: { [clientRuntime] in clientRuntime.resolve() },
+            catalogue: catalogue, resources: resources, claudeConfig: claudeConfig)
         let settings = HarnessSettingsModel(
             service: service, rememberedModels: { [weak self] in self?.rememberedModels() ?? [:] },
             // The defaults the rest of the agents' settings are kept in: a test's scratch ones, never this Mac's.
             defaults: defaults,
             integrationChanged: { [weak self] agent in
-                if agent == .claude { Task { await self?.refreshStatusLineState() } }
+                Task {
+                    if agent == .claude { await self?.refreshStatusLineState() }
+                    await self?.refreshUpgradeNotice()
+                }
             },
             cliInstalled: { [weak self] agent in self?.availableAgents.insert(agent) })
         retainedHarnessSettings = settings

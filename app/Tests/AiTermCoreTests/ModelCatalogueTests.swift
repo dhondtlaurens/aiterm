@@ -106,7 +106,7 @@ import Testing
         #expect(try catalogue.models(for: .pi).isEmpty)
         #expect(launches.value == 1)
 
-        let service = HarnessService(home: home, daemonPort: 47821, runner: runner, catalogue: catalogue,
+        let service = HarnessService(home: home, endpoint: .fixture, clientRuntime: .fixture, runner: runner, catalogue: catalogue,
                                      resources: HarnessResources([:], installationAllowed: false, unavailableReason: "Not in a test."))
         let card = await service.probe(.pi)
         #expect(card.checks.first { $0.id == .models }?.explanation == AgentKind.pi.harness.noModelsExplanation)

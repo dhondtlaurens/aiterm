@@ -1,0 +1,274 @@
+# AiTerm helper client schema: 1
+"""Private HTTP transport and the standalone stdio/gate client. Standard library only.
+
+Run by absolute filename with Python -I; neither a deleted cwd nor a project's modules can
+change this client. The private filesystem namespace, not an HTTP reply, identifies the receiver.
+"""
+from __future__ import annotations
+
+import argparse
+import errno
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import stat
+import sys
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
+from typing import Any
+
+MAX_BYTES = 1 << 20
+ROUTES = {"/hook/claude", "/hook/codex", "/hook/agy", "/hook/pi", "/statusline", "/statusline/agy",
+          "/mcp", "/operator", "/operator/gate"}
+OUTPUT_LOCK = threading.Lock()
+
+
+def _directory(path: Path, *, private: bool) -> None:
+    info = path.lstat()
+    mask = 0o077 if private else 0o022
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & mask:
+        raise PermissionError("unsafe helper directory")
+
+
+def check_endpoint(path: Path, *, listening: bool = True) -> None:
+    if not path.is_absolute() or len(os.fsencode(path)) >= 104:
+        raise OSError(errno.ENAMETOOLONG, "invalid helper socket path")
+    # The support root is also checked: another account must not be able to rename our private
+    # directory between validation and connect. Both roots reject symlinks with lstat.
+    _directory(path.parent.parent, private=False)
+    _directory(path.parent, private=True)
+    if listening:
+        info = path.lstat()
+        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            raise PermissionError("unsafe helper socket")
+
+
+def prepare_endpoint(path: Path) -> None:
+    path.parent.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _directory(path.parent.parent, private=False)
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    check_endpoint(path, listening=False)
+    try:
+        previous = path.lstat()
+    except FileNotFoundError:
+        return
+    check_endpoint(path)
+    with socket.socket(socket.AF_UNIX) as probe:
+        probe.settimeout(0.2)
+        try:
+            probe.connect(str(path))
+        except OSError as exc:
+            if exc.errno not in (errno.ENOENT, errno.ECONNREFUSED):
+                raise
+        else:
+            raise OSError(errno.EADDRINUSE, "helper socket is already listening")
+    if path.lstat() != previous:
+        raise OSError(errno.EADDRINUSE, "helper socket changed during startup")
+    path.unlink()
+
+
+class LocalHTTP(http.client.HTTPConnection):
+    def __init__(self, path: Path, timeout: float = 2):
+        super().__init__("localhost", timeout=timeout)
+        self.path = path
+        self.request_timeout = timeout
+        self.aborted = False
+
+    def abort(self) -> None:
+        self.aborted = True
+        if self.sock is not None:
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        self.close()
+
+    def connect(self) -> None:
+        check_endpoint(self.path)
+        connection = socket.socket(socket.AF_UNIX)
+        self.sock = connection
+        try:
+            if self.aborted:
+                raise OSError("client disconnected")
+            connection.settimeout(min(2, self.request_timeout))
+            connection.connect(str(self.path))
+            if self.aborted:
+                raise OSError("client disconnected")
+            connection.settimeout(self.request_timeout)
+        except BaseException:
+            connection.close()
+            raise
+
+
+class Requests:
+    """Cancel this bridge's accepted requests on stdin EOF; never leave orphaned HTTP work."""
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.active: set[LocalHTTP] = set()
+        self.stopping = False
+
+    def add(self, connection: LocalHTTP) -> None:
+        with self.lock:
+            if self.stopping:
+                raise OSError("client disconnected")
+            self.active.add(connection)
+
+    def remove(self, connection: LocalHTTP) -> None:
+        with self.lock:
+            self.active.discard(connection)
+
+    def stop(self) -> None:
+        with self.lock:
+            self.stopping = True
+            active = list(self.active)
+        for connection in active:
+            connection.abort()
+
+
+def post(path: Path, route: str, body: bytes, *, token: str | None = None, timeout: float = 2,
+         requests: Requests | None = None) -> bytes:
+    if route not in ROUTES or len(body) > MAX_BYTES:
+        raise ValueError("invalid helper request")
+    if token is not None and route not in ("/operator", "/operator/gate"):
+        raise ValueError("credential on a telemetry route")
+    headers = {"Content-Type": "application/json", "X-AiTerm-Hook": "1"}
+    if session := os.environ.get("ITERM_SESSION_ID"):
+        headers["X-AiTerm-iTerm-Session"] = session
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    connection = LocalHTTP(path, timeout)
+    if requests is not None:
+        requests.add(connection)
+    try:
+        connection.request("POST", route, body, headers)
+        response = connection.getresponse()
+        data = response.read(MAX_BYTES + 1)
+        if response.status not in (200, 202) or len(data) > MAX_BYTES:
+            raise OSError("helper refused the request")
+        return data
+    finally:
+        connection.close()
+        if requests is not None:
+            requests.remove(connection)
+
+
+def read_token(path: Path | None) -> str:
+    if path is None:
+        raise PermissionError("missing credential")
+    _directory(path.parent, private=True)
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
+        raise PermissionError("unsafe credential")
+    token = path.read_text().strip()
+    if len(token) != 64 or any(c not in "0123456789abcdef" for c in token):
+        raise PermissionError("invalid credential")
+    return token
+
+
+def gate_decision(decision: str, reason: str) -> dict[str, Any]:
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
+                                    "permissionDecisionReason": reason}}
+
+
+def _write(value: Any) -> None:
+    with OUTPUT_LOCK:
+        try:
+            print(json.dumps(value, separators=(",", ":")), flush=True)
+        except BrokenPipeError:
+            pass
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="AiTerm private helper client")
+    parser.add_argument("mode", choices=("post", "mcp", "gate"))
+    parser.add_argument("--socket", type=Path, required=True)
+    parser.add_argument("--route", choices=sorted(ROUTES), required=True)
+    parser.add_argument("--token-file", type=Path)
+    parser.add_argument("--timeout", type=float, default=230)
+    args = parser.parse_args(argv)
+    token = None
+    missing_token = False
+    if args.route in ("/operator", "/operator/gate"):
+        try:
+            token = read_token(args.token_file)
+        except (OSError, ValueError):
+            missing_token = True
+    if args.mode == "gate":
+        if missing_token:
+            _write(gate_decision("deny", "This Operator token is missing or revoked."))
+            return 0
+        try:
+            result = json.loads(post(args.socket, args.route, sys.stdin.buffer.read(MAX_BYTES + 1), token=token,
+                                     timeout=args.timeout))
+            output = result.get("hookSpecificOutput") if isinstance(result, dict) else None
+            if (not isinstance(output, dict) or output.get("hookEventName") != "PreToolUse"
+                    or output.get("permissionDecision") not in ("allow", "deny")
+                    or not isinstance(output.get("permissionDecisionReason", ""), str)
+                    or ("updatedInput" in output and not isinstance(output["updatedInput"], dict))):
+                raise ValueError("invalid decision")
+            _write(result)
+        except (OSError, ValueError, http.client.HTTPException):
+            _write(gate_decision("deny", "The helper is unavailable or its answer unreadable. Retry the command after it recovers."))
+        return 0
+    if args.mode == "post":
+        if missing_token:
+            return 1
+        try:
+            data = post(args.socket, args.route, sys.stdin.buffer.read(MAX_BYTES + 1), token=token, timeout=args.timeout)
+            sys.stdout.buffer.write(data)
+            return 0
+        except (OSError, ValueError, http.client.HTTPException):
+            return 1
+    # A transport error answers only this request. Keep the process and credential binding alive;
+    # the next request can reach a replacement helper. Never replay a possibly executed call.
+    requests = Requests()
+
+    def handle(line: bytes) -> None:
+        request: Any = None
+        try:
+            if len(line) > MAX_BYTES + 1:
+                raise ValueError("message too large")
+            request = json.loads(line)
+            if not isinstance(request, dict):
+                raise ValueError("invalid message")
+            if missing_token:
+                raise PermissionError("missing credential")
+            result = post(args.socket, args.route, line, token=token, timeout=args.timeout, requests=requests)
+            if request.get("id") is not None and result:
+                response = json.loads(result)
+                if not isinstance(response, dict) or response.get("id") != request["id"]:
+                    raise ValueError("invalid helper response")
+                _write(response)
+        except (OSError, ValueError, http.client.HTTPException):
+            if isinstance(request, dict) and request.get("id") is None:
+                return  # notifications have no response, including during an outage
+            _write({"jsonrpc": "2.0", "id": request.get("id") if isinstance(request, dict) else None,
+                    "error": {"code": -32000, "message": "AiTerm's helper is unavailable."}})
+    pool = ThreadPoolExecutor(max_workers=16)
+    pending: set[Future[None]] = set()
+    try:
+        while line := sys.stdin.buffer.readline(MAX_BYTES + 2):
+            if len(line) > MAX_BYTES + 1:
+                _write({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "message too large"}})
+                break
+            pending = {future for future in pending if not future.done()}
+            if len(pending) >= 32:
+                try:
+                    request = json.loads(line)
+                except ValueError:
+                    request = None
+                if not isinstance(request, dict) or request.get("id") is not None:
+                    _write({"jsonrpc": "2.0", "id": request.get("id") if isinstance(request, dict) else None,
+                            "error": {"code": -32000, "message": "AiTerm's helper has too many pending requests."}})
+                continue
+            pending.add(pool.submit(handle, line))
+    finally:
+        requests.stop()
+        pool.shutdown(wait=True, cancel_futures=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

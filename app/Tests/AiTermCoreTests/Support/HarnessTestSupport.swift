@@ -1,4 +1,5 @@
 import Foundation
+import AiTermTestSupport
 @testable import AiTermCore
 
 extension HarnessTestResult {
@@ -9,5 +10,5 @@ extension HarnessTestResult {
 
 extension HarnessTestTransport {
     /// A daemon that never answers.
-    static let failing = HarnessTestTransport { _, _, _ in throw URLError(.cannotConnectToHost) }
+    static let failing = HarnessTestTransport { _, _, _, _ in throw URLError(.cannotConnectToHost) }
 }

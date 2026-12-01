@@ -388,13 +388,23 @@ or unreadable saved settings, does not make that choice: configure a reviewer or
 the off setting. Hard denials and unanswered user questions still block with the Oracle off.
 A missing or revoked Operator token always refuses the gated call, including revocation during review.
 
-The Operator requires Claude Code 2.1.295 or later so its HTTP shell hook can block on connection
+The Operator requires Claude Code 2.1.295 or later so its shell hook can block on connection
 failure, invalid responses and timeouts. An unreadable version refuses the launch and can be retried.
 After upgrading from a version without this protection, **close the Operator chat's iTerm window,
 then choose its Operator row to reopen it**; a later wake can also reopen it. An already-running
-pre-change chat can retain its old hook until this relaunch or normal renewal. Until then, a
-failure to reach the daemon can still bypass that old hook. Updating the settings file alone is
-not proof that an old chat loaded the protection.
+pre-change chat can retain its old TCP hook until this relaunch or normal renewal. The updated
+helper no longer serves that TCP endpoint, so every gated shell call in that old chat runs without
+review until it is relaunched. It also keeps sending command content and its bearer to the retired
+address, where a different local receiver could collect them. Close that window before relying on
+shell review or private helper delivery, then reopen through the Operator row. Updating the
+settings file alone is not proof that an old chat loaded the protection.
+
+The MCP client and shell gate use the per-user private helper socket. Their credential reference
+is immutable for each chat generation. MCP/gate settings and the deferred launch script live beside
+that credential under `operators/operator/credentials/<id>/<generation>/`, so even reloading an old
+file cannot adopt a successor's credential. Receiver verification failure sends neither a command
+body nor a credential and denies the invocation. The command hook retains `onFailure: "block"` for
+launch failures, crashes and timeouts.
 
 ## Publishing, done and merging
 
@@ -533,7 +543,7 @@ tasks you took over are ordinary tasks, not the Operator's. Questions from compl
 stages stop asking for attention.
 
 Once no work remains, AiTerm waits for tools, deliveries and Oracle jobs, then closes the chat before
-revoking its token. A refused close leaves the current chat and its tools usable. A new match during
+revoking its token and removing its private generation credential snapshot. A refused close leaves the current chat and its tools usable. A new match during
 closure survives and starts in a fresh generation. While work remains, about 150,000 current context
 tokens trigger renewal at a safe boundary, carrying current status and recent journals. Age alone
 does not restart the chat. A wake can combine updates

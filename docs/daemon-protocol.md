@@ -97,7 +97,7 @@ an absent app, malformed input or an invalid reply defers the command with a rea
 replies are dropped; recovery requires a fresh check under current authority. Only the person's
 saved explicit Oracle-off choice enables unchecked shell execution, after hard denials and
 pending user questions. Unavailability never counts as agreement to a worker answer or automatic
-merge. New Operator launches require Claude Code 2.1.295 or later and install an HTTP hook with
+merge. New Operator launches require Claude Code 2.1.295 or later and install a command hook with
 failure blocking. Pre-change chats must be relaunched to acquire it: close the Operator's iTerm
 window and choose its row to reopen it. Until then, an old hook can still bypass a daemon outage.
 

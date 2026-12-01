@@ -208,7 +208,7 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
         replies["operator.register"] = await app.call("operator.register", {
             "operatorId": OPERATOR_ID, "generation": 1, "token": OPERATOR_TOKEN})
         mark = app.mark()
-        calling = asyncio.ensure_future(operator_post(svc.hooks.port, {
+        calling = asyncio.ensure_future(operator_post(svc.hooks.socket_path, {
             "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "run_status", "arguments": {}}}, token=OPERATOR_TOKEN))
         events[protocol.OPERATOR_REQUEST] = await app.event(protocol.OPERATOR_REQUEST, mark)
         replies["operator.reply"] = await app.call("operator.reply", {
