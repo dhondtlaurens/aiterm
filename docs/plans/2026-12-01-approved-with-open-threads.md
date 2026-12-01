@@ -87,8 +87,32 @@ or snapshots were run during planning.
 
 ## To-dos
 
-- [ ] Capture the baseline; test first and wire the orange check end to end using the existing
+- [x] Capture the baseline; test first and wire the orange check end to end using the existing
       approval/thread facts and generic corner forwarding. Keep green, merged and Jira behaviour intact.
-- [ ] Complete shared-mark, host, surface and sizing regression coverage; compare before/after
+- [x] Complete shared-mark, host, surface and sizing regression coverage; compare before/after
       snapshots and update the existing fixture descriptions.
-- [ ] Sync the affected Swift spec, app pattern and local shipped design reference, then run the gate.
+- [x] Sync the affected Swift spec, app pattern and local shipped design reference, then run the gate.
+
+## Implementation proof
+
+- The new projection/shared-mark tests failed against the original code specifically for the missing
+  approval corner and Approved hover; the existing count, link and spoken-word assertions passed.
+- The focused filter passed 68 tests, including the four planned suites and existing badge suites
+  matched by the filter.
+- `scripts/test.sh` passed the affected gate: 137 UI tests, 1,505 app tests (one labelled known issue),
+  and two isolated snapshot tests. No daemon or live-boundary run was needed.
+- Both snapshot commands completed successfully. Read the before/after review-thread and shared
+  GitLab/Jira images. Of 131 captures, only `sidebar-review-threads.png` changed: its RGB difference
+  is confined to the new orange corner at pixel bounds (164, 176)–(183, 195). Green checks, merged
+  glyphs, thread counts and row geometry are unchanged; the orange check is legible at its existing size.
+- Synced the local HTML's affected examples/descriptions, retained its Proposals tab and made no
+  proposal or artifact publication.
+
+## Implementation challenge
+
+Claude · claude-opus-5-5 · high reviewed the finished change read-only in one round. No behavioural
+findings; two Minor wording findings were fixed: the primitive spec now says every kind follows the
+accent rule, and the projection comment directly states orange while threads remain open, green
+once all are resolved. No findings remain open. The post-review fixes change wording only, so the
+existing visual proof still applies. The post-review `scripts/test.sh` affected gate passed again:
+1,644 tests, with the same single labelled known issue.

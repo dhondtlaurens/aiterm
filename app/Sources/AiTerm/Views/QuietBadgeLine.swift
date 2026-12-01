@@ -12,7 +12,7 @@ struct QuietBadgeValue {
     /// A merged glyph follows the request number, or folds into the shared mark when the number is hidden.
     var isMerged = false
     var drawnSuffix: Badge.Suffix? { isMerged ? .init(icon: .joinedBranches) : suffix }
-    /// What the mark wears on its corner: the ticket done or the request approved and resolved.
+    /// What the mark wears on its corner: a done ticket's green check or an approved request's orange/green check.
     var corner: SettledMark.Kind? = nil
     /// The word the status mark raises under the pointer, when the line raises one.
     var hoverChip: String? = nil

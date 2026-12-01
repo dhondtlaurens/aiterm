@@ -4,7 +4,7 @@ import Testing
 @testable import AiTermUI
 
 /// The settled marks: a filled disc for a state that holds until something outside changes it. Finished is the green
-/// disc with a white check, paused the idle ring's disc with its bars
+/// disc with a white check, attention the same check in orange, paused the idle ring's disc with its bars
 /// cut out in the ground; on the accent, the disc turns white and its glyph is cut out of it.
 @MainActor
 struct SettledMarkTests {
@@ -47,6 +47,13 @@ struct SettledMarkTests {
         #expect(try matches(pixel(bitmap, 0.59, 0.515), Palette.onAccent), "the check's long stroke")
     }
 
+    @Test(arguments: [Surface.sidebar, .hover, .selected, .selectedOnSheet])
+    func attentionIsTheExistingOrangeDiscWithAWhiteCheck(surface: Surface) throws {
+        let bitmap = try drawn(.attention, on: surface)
+        #expect(try matches(pixel(bitmap, 0.5, 0.2), Palette.amber), "the disc, above the check")
+        #expect(try matches(pixel(bitmap, 0.59, 0.515), Palette.onAccent), "the check's long stroke")
+    }
+
     @Test func pausedIsTheIdleRingsDiscWithItsBarsCutOutInTheGround() throws {
         for surface in [Surface.sidebar, .washed, .selected] {
             let bitmap = try drawn(.paused, on: surface)
@@ -56,9 +63,12 @@ struct SettledMarkTests {
     }
 
     @Test func onTheAccentTheDiscTurnsWhiteAndItsGlyphIsCutOut() throws {
-        let finished = try drawn(.finished, on: .accent), paused = try drawn(.paused, on: .accent)
-        #expect(try matches(pixel(finished, 0.5, 0.2), Palette.onAccent))
-        #expect(try matches(pixel(finished, 0.59, 0.515), Palette.accent))
+        for kind in [SettledMark.Kind.finished, .attention] {
+            let check = try drawn(kind, on: .accent)
+            #expect(try matches(pixel(check, 0.5, 0.2), Palette.onAccent))
+            #expect(try matches(pixel(check, 0.59, 0.515), Palette.accent))
+        }
+        let paused = try drawn(.paused, on: .accent)
         #expect(try matches(pixel(paused, 0.5, 0.5), Palette.onAccent))
         #expect(try matches(pixel(paused, 0.375, 0.5), Palette.accent))
     }

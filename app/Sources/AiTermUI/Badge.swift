@@ -14,8 +14,9 @@ import SwiftUI
 /// resolved review threads of all of them — both in the label's ink, so on a quiet badge they sit
 /// back with it and on the accent they turn white with it.
 ///
-/// A merged request uses the joined-branches suffix by itself. A ticket in Done or an approved request
-/// with every thread resolved wears a green corner check. The corner is `Size.cornerBadge` wide, overhangs by `Space.hairline`
+/// A merged request uses the joined-branches suffix by itself. An approved request wears an orange corner check
+/// while threads remain open, green once every thread is resolved; a ticket in Done stays green.
+/// The corner is `Size.cornerBadge` wide, overhangs by `Space.hairline`
 /// and has an unscaled ring of the surface’s occluding background.
 ///
 /// `hoverChip` raises a `HoverChip` of those words above the badge the moment the pointer is on it,

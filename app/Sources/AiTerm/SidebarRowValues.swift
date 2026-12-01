@@ -103,8 +103,8 @@ struct TaskRowCaption: Equatable {
 /// keeps its mark and its link; the text it no longer prints leads what VoiceOver reads instead. A merge
 /// request with a review thread that can be resolved also wears its count — `2/5` behind a bubble,
 /// all resolved included — whether or not its number is switched off, until it merges; one with
-/// none, or whose threads have not been read, wears none. Its mark wears the green check once it is
-/// approved with no thread open, and a merged request ends in joined branches. A badge in a task row has no
+/// none, or whose threads have not been read, wears none. Its mark wears an orange check once approved with
+/// threads open, green with none open, and a merged request ends in joined branches. A badge in a task row has no
 /// tooltip: a checked or merged badge answers the pointer, raising its one word, `Done`, `Approved` or
 /// `Merged`, on a `HoverChip`.
 struct TaskRowBadges: Equatable {
@@ -119,8 +119,8 @@ struct TaskRowBadges: Equatable {
         var accessibilityLabel: String? = nil
         /// A merged request closes with joined branches in the label ink.
         var isMerged = false
-        /// What the mark wears on its corner: the green check of a Jira ticket in a Done lane or of a merge
-        /// request approved with every thread resolved.
+        /// What the mark wears on its corner: a done Jira ticket's green check, or an approved request's
+        /// check, orange while threads remain open and green once every thread is resolved.
         var corner: SettledMark.Kind? = nil
         /// The word the corner or trailing glyph stands for, raised above the badge under the pointer: `Done`, `Approved` or
         /// `Merged`.
@@ -191,9 +191,11 @@ struct TaskRowBadges: Equatable {
                 link.say(Self.words(threads))
                 link.threads = Badge.Suffix(icon: .symbol(Self.threadsSymbol), text: "\(threads.resolved)/\(threads.total)")
             }
-            // Approved is said as soon as it is; the check waits until no thread is open.
-            if threads.approved { link.state("approved") }
-            if threads.approvedAndResolved { link.wear(.finished, saying: "approved") }
+            // An approval wears orange while threads remain open, green once all are resolved.
+            if threads.approved {
+                link.state("approved")
+                link.wear(threads.approvedAndResolved ? .finished : .attention, saying: "approved")
+            }
             return link
         }
         diff = details.diff ? row.diff.map { Badge.Diff(added: $0.stat.added, removed: $0.stat.removed) } : nil

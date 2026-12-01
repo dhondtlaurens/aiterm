@@ -118,8 +118,8 @@ public enum Size {
     /// name, not ``trailingGlyph``'s: that one feeds the trailing column's inset arithmetic, and a
     /// change there must not move this glyph.
     public static let chevron: CGFloat = 10
-    /// The `SettledMark` a `Badge(corner:)` wears on its icon's corner: the green check of a ticket done or a
-    /// request approved with every thread resolved. Over the badge's 10 pt
+    /// The `SettledMark` a `Badge(corner:)` wears on its icon's corner: green for a ticket done, or an approved
+    /// request's check, orange while threads remain open and green once all are resolved. Over the badge's 10 pt
     /// icon, overhanging it by `Space.hairline`; large enough for the check to read.
     public static let cornerBadge: CGFloat = 8
     /// A vendor mark beside a picked item in a picker's field: the ticket, the merge request, the

@@ -12,8 +12,9 @@ only the label; `SidebarHeadingInset` owns its gutter. Project headers use `Head
 in both sections. Its actions resolve the current task at invocation; its body reads
 cached drawn facts. `TaskRowBadges` drops whole badges so only the branch truncates. Merged requests
 show joined branches after their number. When that number is hidden, the glyph follows the host mark
-or, on a shared GitLab badge showing an issue number, the issue number. An approved request with all threads resolved
-and a Jira ticket in Done wear green corner checks. The status word appears centered above its badge
+or, on a shared GitLab badge showing an issue number, the issue number. An approved request wears an orange corner
+check (`Palette.amber`) while threads remain open, green once all are resolved, including no threads.
+A Jira ticket in Done keeps its green check. The status word appears centered above its badge
 on hover and is included in the VoiceOver label.
 
 Project task rows offer Move Up and Move Down in their context menu and VoiceOver actions. Each
@@ -94,8 +95,9 @@ section gives it its own chip, and neither Focus View nor the Dock badge counts 
 ring still.
 
 A trailing mark is a ring for a state that can still move (`StatusMark`) and a filled disc for one that holds
-(`SettledMark`): finished, the green check disc, and paused, the pause disc. A finished task (`SignalTask.isFinished`)
-is past pausing; a done task with closeout outstanding is paused with the workload.
+(`SettledMark`): finished, the green check disc, and paused, the pause disc. Its attention variant is the orange
+check on an approved request's badge while threads remain open, not a trailing task mark.
+A finished task (`SignalTask.isFinished`) is past pausing; a done task with closeout outstanding is paused with the workload.
 
 `TaskRowMarkView`, `StatusMark`, `SettledMark`, `StatusCountChips`, `AvatarGroupView`, `VendorMark`, `BranchLabelView`
 and `QuietBadgeLine` share the status/agent/branch vocabulary. `BackgroundCardView` reuses the work
