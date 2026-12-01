@@ -93,7 +93,8 @@ struct OperatorOpenDeferred: Error {}
             }
             guard var session = workspace.state.operatorSession else { return }
             // A chat you chose while it waited for your pause, still opening, opens though you paused the Operator.
-            if !retire, session.paused, session.lifecycle.isChanging, !(chose && session.lifecycle == .opening) { return }
+            if !retire, session.paused, session.lifecycle.isChanging,
+               !(allowPaused && (chose || session.lifecycle != .opening)) { return }
             while true {
                 switch session.lifecycle {
                 case .idle:
@@ -113,6 +114,9 @@ struct OperatorOpenDeferred: Error {}
                     guard let next = save({ $0.window = window; $0.lifecycle = .closing(then: .retire) }) else { return }
                     session = next
                 case .opening:
+                    // A legacy close/revoke may finish while paused; only an explicit open may
+                    // launch its replacement before the person resumes the Operator.
+                    guard !session.paused || chose else { return }
                     guard chose || ports.pause.isQuiet else { return openAfterPause(allowPaused: allowPaused, reopen: reopen) }
                     let window = try await open(session)
                     guard holds(session, pass: key, allowPaused: allowPaused) else { return }

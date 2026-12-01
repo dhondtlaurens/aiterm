@@ -138,7 +138,10 @@ import AiTermCore
         guard let session = workspace.state.operatorSession, session.id.uuidString == request.operatorId,
               session.generation == request.generation, !session.lifecycle.isChanging else { throw ToolRefusal("This Operator session is no longer current.") }
         if mutating {
-            guard ports.actionsAllowed(), workspace.canChangeWorkspace, !session.paused, !Task.isCancelled else { throw ToolRefusal("The Operator is paused or the workspace is unavailable.") }
+            guard workspace.canChangeWorkspace, !session.paused, !Task.isCancelled else { throw ToolRefusal("The Operator is paused or the workspace is unavailable.") }
+            guard ports.actionsAllowed() else {
+                throw ToolRefusal("The Operator's launch authority is unavailable. Check its session issue: Claude Code 2.1.295 or newer and a renewed approval gate are required.")
+            }
         }
     }
     private func remember(_ result: JSONValue, key: String, arguments: String) throws {

@@ -91,6 +91,10 @@ documents this field for shell hooks from v2.1.295. Require that support for Ope
 an unsupported CLI cannot launch this gate with weaker semantics. Keep the existing hard
 denials as an additional backstop. Verify emitted gate settings and launch compatibility,
 including the helper-unreachable case, independently of the daemon's refusal policy.
+Close and revoke a legacy generation before checking its replacement CLI; cleanup must work
+with unknown/unsupported/missing CLI versions, while paused, or with no remaining work and an
+obsolete unread wake. Never send new wakes to an unproven legacy generation. Pause still prevents automatic
+reopening, and unrelated tabs or unsent input retain their existing safe-close protection.
 
 Apply the support check in the app's `OperatorChat` launch/adoption path, using
 `OperatorPorts.installedVersions` and its launch-only `operatorVersion` port backed by the
@@ -220,7 +224,8 @@ applies once the action has been referred to the user.
 - Modify `app/Sources/AiTerm/Operators/SignalShellGate.swift` for exact command confirmation,
   authority rechecks, and durable one-use handling.
 - Modify `app/Sources/AiTerm/Operators/SignalOperatorToolHandler+Calls.swift` and, where needed,
-  `SignalOperatorToolHandler.swift` for honest resolution semantics and guarded consumption.
+  `SignalOperatorToolHandler.swift` for honest resolution semantics and guarded consumption;
+  modify `ToolCall.swift` so refusal messages survive the gate's localized-error adapter.
 - Modify `app/Sources/AiTerm/Operators/OperatorPorts.swift`, `SignalOperatorController.swift`,
   to wire the trusted native interaction and test seam;
   create `app/Sources/AiTerm/Views/OperatorDecisionPanel.swift` for the nonmodal, scrollable
@@ -406,7 +411,11 @@ proof is recorded below; this challenge concerned the agreed plan.
 - `Update3_0_0` is the saved-format update, with the dated release note for the required CLI
   upgrade under the major-release rule. Upgrade tests cover conservative legacy referral
   retention, closed legacy gate history, mandatory close/revoke/reopen, unknown/unsupported
-  CLI refusal, known launch evidence and explicit retry after a transient version-read failure.
+  CLI refusal, known launch evidence and explicit retry after a transient version-read failure. Legacy close/revoke
+  precedes replacement CLI validation, including missing/unsupported CLI and paused cases; a
+  paused Operator remains paused and creates no replacement. Empty legacy chats retire despite
+  obsolete unread wakes; unproven generations receive no new wakes. Refusals identify launch/version
+  requirements rather than falsely reporting pause.
   Current state/tool/brief fixtures were deliberately updated with provenance; historical
   fixtures and unrelated contracts remain unchanged.
 - Hosted native captures for command, long reply, completion, paused, declined, stale-decline,
@@ -417,6 +426,6 @@ proof is recorded below; this challenge concerned the agreed plan.
   capture. Native keyboard checks prove Return/Escape/close dismiss safely. The local design
   Components reference mirrors the implemented states; Proposals is empty.
 - Repository gate: `scripts/test.sh` passed on 2026-12-01 with 1,841 daemon tests (one skipped),
-  135 UI tests, 1,502 app tests, 1,616 Core tests and two hosted Signal snapshot checks. The
+  135 UI tests, 1,504 app tests, 1,616 Core tests and two hosted Signal snapshot checks. The
   existing known issues remain one in app and three in Core. No new failures were observed.
   No live AiTerm launch, iTerm integration or Operator CLI compatibility probe was run.

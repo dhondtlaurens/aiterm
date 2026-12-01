@@ -6,6 +6,59 @@ import Testing
 @testable import AiTermTestSupport
 
 @MainActor struct SignalFreshSessionTests {
+    @Test(arguments: [false, true], [false, true])
+    func legacyCleanupWithNoWorkDoesNotNeedACLIVersionOrAnAcknowledgedWake(paused: Bool, refuseClose: Bool) async throws {
+        var world = SignalWorld()
+        var session = OperatorSession.open(createdAt: world.now, window: "legacy-window", conversation: "legacy-conversation")
+        session.launchPolicy = 0; session.paused = paused
+        session.lifecycle = .open(since: world.now, wake: .sent); world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch(); defer { try? FileManager.default.removeItem(at: ports.home) }
+        ports.installedAgents = { [] }; ports.installedVersions = { _ in [:] }; ports.operatorVersion = { nil }
+        let tab = OperatorServiceFixtures.session("operator", window: "legacy-window", tag: session.id, state: .done, conversation: "legacy-conversation")
+        live.sessions = [tab]; daemon.sessionsValue = [tab]
+        if refuseClose { daemon.idleClosures = [.init(result: .refused, reason: "Input is unsent.", code: .unsentInput)] }
+        else { daemon.onRequest = { [weak daemon] method in if method == "session.closeIdle" { daemon?.sessionsValue = [] } } }
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        defer { root.stop() }
+        #expect(!daemon.requests("session.closeIdle").isEmpty)
+        #expect(daemon.requests("operator.register").isEmpty && daemon.requests("window.createTask").isEmpty)
+        #expect(daemon.requests("session.deliver").isEmpty, "An unproven legacy chat must not receive a wake.")
+        #expect(h.workspace.state.operatorSession?.generation == (refuseClose ? 1 : 2))
+        #expect(h.workspace.state.operatorSession?.window == (refuseClose ? "legacy-window" : nil))
+        #expect(h.workspace.state.operatorSession?.paused == paused)
+        #expect(daemon.requests("operator.revoke").count == (refuseClose ? 0 : 1))
+    }
+    @Test(arguments: [String?.none, .some("2.1.294"), .some("unreadable")], [false, true])
+    func legacyCleanupDoesNotNeedACompatibleCLIOrAnUnpausedOperator(version: String?, paused: Bool) async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        var session = OperatorSession.open(createdAt: world.now, window: "legacy-window", conversation: "legacy-conversation")
+        session.launchPolicy = 0; session.paused = paused; world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch(); defer { try? FileManager.default.removeItem(at: ports.home) }
+        ports.installedVersions = { _ in version.map { [.claude: $0] } ?? [:] }
+        ports.operatorVersion = { version }
+        ports.installedAgents = { version == nil ? [] : [.claude] }
+        let tab = OperatorServiceFixtures.session("operator", window: "legacy-window", tag: session.id, state: .done, conversation: "legacy-conversation")
+        live.sessions = [tab]; daemon.sessionsValue = [tab]
+        daemon.onRequest = { [weak daemon] method in if method == "session.closeIdle" { daemon?.sessionsValue = [] } }
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        defer { root.stop() }
+        let methods = daemon.requests.map(\.method)
+        let close = try #require(methods.firstIndex(of: "session.closeIdle"))
+        let revoke = try #require(methods.firstIndex(of: "operator.revoke"))
+        #expect(close < revoke)
+        #expect(!methods.contains("operator.register") && !methods.contains("window.createTask"))
+        #expect(h.workspace.state.operatorSession?.generation == 2 && h.workspace.state.operatorSession?.window == nil)
+        #expect(h.workspace.state.operatorSession?.launchPolicy == 0 && h.workspace.state.operatorSession?.paused == paused)
+        #expect(try h.file.load().operatorSession?.generation == 2)
+    }
     @Test func anExplicitRetryCanRecoverAFailedVersionReadBeforeLaunching() async throws {
         var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
         let h = try SignalHarness(world); defer { h.cleanUp() }
@@ -32,7 +85,9 @@ import Testing
     @Test(arguments: [false, true]) func aPreUpgradeWindowMustRenewAndAnUnfinishedCloseCannotBecomeReady(refuseClose: Bool) async throws {
         var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
         var session = OperatorSession.open(createdAt: world.now, window: "legacy-window", conversation: "legacy-conversation")
-        session.launchPolicy = 0; world.state.operatorSession = session
+        session.launchPolicy = 0
+        if refuseClose { session.lifecycle = .open(since: world.now, wake: .sent) }
+        world.state.operatorSession = session
         let h = try SignalHarness(world); defer { h.cleanUp() }
         let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
         defer { try? FileManager.default.removeItem(at: ports.home) }
@@ -46,6 +101,7 @@ import Testing
         if refuseClose {
             #expect(h.workspace.state.operatorSession?.launchPolicy == 0)
             #expect(daemon.requests("window.createTask").isEmpty && daemon.requests("operator.revoke").isEmpty)
+            #expect(daemon.requests("session.deliver").isEmpty)
             let gate = await root.gate.respond(.init(requestId: "old-gate", operatorId: session.id.uuidString, tool: "gate_command",
                 arguments: ["command": "cat README.md", "directory": "/synthetic"], generation: 1))
             #expect(gate["decision"] == "deny")
@@ -79,8 +135,10 @@ import Testing
         #expect(daemon.requests("window.createTask").isEmpty)
         #expect(daemon.requests("operator.register").isEmpty)
         #expect(!root.chat.versionCompatible)
-        #expect(await root.gate.respond(.init(requestId: "unverified", operatorId: session.id.uuidString, tool: "gate_command",
-            arguments: ["command": "cat README.md", "directory": "/synthetic"], generation: session.generation))["decision"] == "deny")
+        let refused = await root.gate.respond(.init(requestId: "unverified", operatorId: session.id.uuidString, tool: "gate_command",
+            arguments: ["command": "cat README.md", "directory": "/synthetic"], generation: session.generation))
+        #expect(refused["decision"] == "deny")
+        #expect(refused["reason"]?.stringValue?.contains("2.1.295") == true && refused["reason"]?.stringValue?.contains("paused") == false)
         #expect(root.log.issues.current.contains { $0.source == .session && $0.text.contains("2.1.295") })
         root.stop(); await ports.work.settled()
     }

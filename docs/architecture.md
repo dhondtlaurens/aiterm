@@ -150,9 +150,10 @@ questions, fifty superseded native-decision records and five hundred/seven days 
 Latest current referrals, unresolved questions and current undelivered answers survive. Native
 receipts never persist; shutdown clears runtime capabilities without invalidating the saved pending action; reported chat answers never authenticate user approval. The workspace
 update marks legacy launches for close/revoke/reopen, and a launch-policy revision records only
-a generation actually created with the current hook and brief. Version checks precede launch or
-adoption; only explicit retry refreshes a failed cached version read. Both daemon gate transport
-and the CLI HTTP hook deny on failure (`onFailure: "block"`, Claude Code ≥2.1.295). Default status gives one journal entry per task; task-specific status gives the
+a generation actually created with the current hook and brief. A legacy close/revoke runs before replacement CLI checks, including while paused or without an
+installed CLI; pause still prevents an automatic replacement launch. Version checks precede launch
+or adoption. Launch attempts and explicit retries refresh an unavailable version; ordinary status
+reads remain cached. Both daemon gate transport and the private command hook deny on failure (`onFailure: "block"`, Claude Code ≥2.1.295). Default status gives one journal entry per task; task-specific status gives the
 full state tail and prompt. Descriptions arrive only as quoted data on demand. There is no task
 concurrency cap. [Operator guide](operators.md); [contract protection](testing.md).
 

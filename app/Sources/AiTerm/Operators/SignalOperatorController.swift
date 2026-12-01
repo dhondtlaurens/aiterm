@@ -80,7 +80,10 @@ import AiTermCore
             profile: { [weak self] in self?.profile ?? OperatorProfile(model: "", reasoning: nil) },
             wakeUnread: { [weak self] in self?.waker.unread == true }))
     @ObservationIgnored lazy var waker: OperatorWaker = OperatorWaker(workspace: workspace, daemon: daemon, activity: activity, log: log,
-        tab: { [weak self] in self?.chat.operatorTab() }, running: { [weak self] in self?.isStopped == false })
+        tab: { [weak self] in
+            guard let self, self.workspace.state.operatorSession?.launchPolicy == OperatorLaunch.userDecisionPolicy else { return nil }
+            return self.chat.operatorTab()
+        }, running: { [weak self] in self?.isStopped == false })
     @ObservationIgnored lazy var pause = SignalPauseSignaller(workspace: workspace, live: live, native: native,
         enabled: { [weak self] in self?.isStopped == false }, now: ports.now)
     @ObservationIgnored lazy var router = ItemRouter(workspace: workspace, now: ports.now,
@@ -557,7 +560,7 @@ import AiTermCore
            lifecycle.isRetiring || (!workspace.state.operatorHasWork && lifecycle.isChanging && !lifecycle.isRetiring) {
             await chat.finishIfIdle()
         }
-        if workspace.state.operatorHasWork { await chat.ensure() }
+        if workspace.state.operatorHasWork || chat.needsLegacyRenewal { await chat.ensure() }
         guard !isStopped else { return }
         chat.remember()
         native.recoverLaunches()

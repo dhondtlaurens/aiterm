@@ -33,7 +33,14 @@ import AiTermCore
     }
     private func makeKeeper() -> OperatorSessionKeeper {
         let keeper = OperatorSessionKeeper(workspace: workspace, now: ports.now, ports: .init(
-            canOpen: { [weak self] in self.map { $0.context.running() && $0.context.tabsKnown() && $0.daemon() != nil && !$0.context.profile().model.isEmpty && $0.ports.installedAgents().contains(.claude) } ?? false },
+            // Closing/revoking must remain possible without a usable CLI or model. The actual
+            // open below checks those requirements before preparing or registering a new client.
+            canOpen: { [weak self] in
+                guard let self, self.context.running(), self.context.tabsKnown(), self.daemon() != nil else { return false }
+                let lifecycle = self.workspace.state.operatorSession?.lifecycle
+                let cleaning = lifecycle?.isChanging == true && lifecycle != .opening
+                return cleaning || (!self.context.profile().model.isEmpty && self.ports.installedAgents().contains(.claude))
+            },
             close: { [weak self] window in try await self?.closeOperator(window) },
             revoke: { [weak self] id in
                 guard let self, let daemon = self.daemon(), let session = self.workspace.state.operatorSession else { throw ActionUnavailable("The helper is unavailable.") }
@@ -72,9 +79,23 @@ import AiTermCore
         }
     }
     /// Keeps the chat as its workload needs it, reopening a closed one when there is a wake to type.
+    var needsLegacyRenewal: Bool {
+        guard let session = workspace.state.operatorSession else { return false }
+        return session.launchPolicy != OperatorLaunch.userDecisionPolicy
+            && (session.lifecycle.isOpen || (session.lifecycle.isChanging && session.lifecycle != .opening))
+    }
     func ensure() async {
         guard await prepareSecurity() else { return }
-        await keeper.ensure(reopen: context.wakeUnread())
+        let lifecycle = workspace.state.operatorSession?.lifecycle
+        let cleaning = lifecycle?.isChanging == true && lifecycle != .opening
+        if cleaning, !workspace.state.operatorHasWork {
+            // Obsolete wakes cannot keep an unsafe legacy chat alive. The close port still
+            // refuses busy input and unrelated tabs; a completed retirement opens no empty chat.
+            await keeper.finishIfIdle(idle: true)
+            if workspace.state.operatorHasWork { await ensure() }
+            return
+        }
+        await keeper.ensure(allowPaused: cleaning, reopen: context.wakeUnread())
     }
     private func checkedVersion(retryFailures: Bool = false) async throws {
         let versions = ports.installedVersions
@@ -94,8 +115,6 @@ import AiTermCore
     private func prepareSecurity(retryFailures: Bool = false) async -> Bool {
         guard context.running(), workspace.canChangeWorkspace else { return false }
         do {
-            try await checkedVersion(retryFailures: retryFailures || workspace.state.operatorSession?.lifecycle.isOpen != true)
-            guard context.running() else { return false }
             if let session = workspace.state.operatorSession, session.launchPolicy != OperatorLaunch.userDecisionPolicy,
                session.lifecycle.isOpen {
                 guard let daemon = daemon() else { return false }
@@ -108,6 +127,11 @@ import AiTermCore
                 }
                 guard workspace.flush() else { return false }
             }
+            // Cleanup uses the running legacy session, never the replacement CLI. Let the keeper
+            // close and revoke first; its opening port checks version support before any new launch.
+            if let lifecycle = workspace.state.operatorSession?.lifecycle, lifecycle.isChanging, lifecycle != .opening { return true }
+            try await checkedVersion(retryFailures: retryFailures || workspace.state.operatorSession?.lifecycle.isOpen != true)
+            guard context.running() else { return false }
             return true
         } catch { log.fail(.session, OperationIssue.reason(of: error)); return false }
     }
@@ -137,8 +161,8 @@ import AiTermCore
     /// past the opening grace, holds its tagged tab only as a shell.
     var sessionIssue: String? {
         if let session = workspace.state.operatorSession, session.launchPolicy != OperatorLaunch.userDecisionPolicy,
-           session.window != nil, session.lifecycle.isOpen {
-            return "The Operator needs a new session with the updated approval gate. Finish any unsent input and retry."
+           session.window != nil {
+            return "The previous Operator must close before its approval gate is safe. Finish unsent input and close that window; reopen with Claude Code 2.1.295 or newer."
         }
         if let stopped = operatorTab()?.stoppedOn { return "The Operator " + stopped.reason(now: ports.now()) + "." }
         if let session = workspace.state.operatorSession, case .open(let since, _) = session.lifecycle, let window = session.window,
@@ -162,6 +186,10 @@ import AiTermCore
 
     private func open(_ session: OperatorSession) async throws -> String {
         guard context.running(), let daemon = daemon() else { throw ActionUnavailable("The helper is unavailable.") }
+        guard !context.profile().model.isEmpty, ports.installedAgents().contains(.claude) else {
+            versionCompatible = false
+            throw ActionUnavailable("Opening the Operator needs a configured model and Claude Code 2.1.295 or newer.")
+        }
         try await checkedVersion(retryFailures: true)
         guard context.running(), !Task.isCancelled, workspace.state.operatorSession?.id == session.id,
               workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }

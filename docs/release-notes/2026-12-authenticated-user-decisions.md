@@ -12,7 +12,10 @@ open, and native approval itself performs no action.
 
 The 3.0.0 workspace update adds native decision records and launch-policy evidence. Legacy
 answers gain no approval, and old Operator chats must close, revoke and reopen before serving
-actions. Claude Code 2.1.295 or newer is required for the fail-closed shell hook. Missing or
+actions. Legacy close/revoke does not depend on the replacement CLI and may finish while
+paused; pause still prevents an automatic replacement launch. Resolve unsent input or extra
+tabs, or close the legacy window yourself if safe cleanup cannot finish.
+Claude Code 2.1.295 or newer is required for the fail-closed shell hook. Missing or
 malformed app/helper gate decisions now deny.
 
 After the workspace update, an older AiTerm build cannot open it. The pre-update file is kept

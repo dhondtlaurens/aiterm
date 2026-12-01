@@ -397,8 +397,11 @@ A missing or revoked Operator token always refuses the gated call, including rev
 
 The Operator requires Claude Code 2.1.295 or later so its shell hook can block on connection
 failure, invalid responses and timeouts. An unreadable version refuses the launch and can be retried.
-After upgrading from a version without this protection, **close the Operator chat's iTerm window,
-then choose its Operator row to reopen it**; a later wake can also reopen it. An already-running
+After upgrading, AiTerm attempts to close and revoke a legacy Operator before checking the
+replacement CLI, even when paused or the CLI is unavailable. It preserves unsent input and extra
+tabs; complete that work or **close the old Operator window yourself**, then choose its row to
+reopen it. A paused Operator stays paused after cleanup; opening its replacement requires Claude
+Code 2.1.295 or newer. A later wake can also reopen an unpaused, supported chat. An already-running
 pre-change chat can retain its old TCP hook until this relaunch or normal renewal. The updated
 helper no longer serves that TCP endpoint, so every gated shell call in that old chat runs without
 review until it is relaunched. It also keeps sending command content and its bearer to the retired
