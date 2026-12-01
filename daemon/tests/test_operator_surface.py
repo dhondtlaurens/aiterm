@@ -156,7 +156,7 @@ async def test_the_gate_denies_when_aiterm_is_closed(make_service):
     status, reply = await operator_post(svc.hooks.port, pre_tool_use(), token=TOKEN, path=GATE)
     assert status == 200
     assert_gate_denied(reply)
-    r, w = await asyncio.open_unix_connection(svc.rpc.path)
+    r, w = await app_connection(svc.rpc.path)
     try:
         await register(r, w, request_id=2)
         checking = asyncio.create_task(operator_post(svc.hooks.port, pre_tool_use(), token=TOKEN, path=GATE))
