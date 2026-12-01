@@ -20,7 +20,9 @@ import Testing
         #expect(loaded.tasks[1].takenOver && loaded.tasks[1].signalTask == nil && !loaded.tasks[0].takenOver)
         #expect(loaded.operatorSession?.generation == 2)
         #expect(loaded.operatorSession?.lifecycle == .open(since: Date(timeIntervalSince1970: 1_794_657_600), wake: nil))
-        #expect(loaded.operatorSession?.waitingOnYou == 1)
+        #expect(loaded.operatorSession?.waitingOnYou == 2)
+        #expect(loaded.operatorSession?.launchPolicy == OperatorLaunch.userDecisionPolicy)
+        #expect(loaded.operatorSession?.userDecisions.map(\.state) == [.pending, .consumed])
         #expect(loaded.operatorSession?.oracleRounds.count == 1)
     }
     /// A question saved before withdrawals existed loads open and waiting, and a withdrawn one is saved
@@ -34,7 +36,7 @@ import Testing
         let store = StateStore(url: folder.appendingPathComponent("state.json"))
         try bytes.write(to: store.url)
         var loaded = try store.load()
-        #expect(loaded.operatorSession?.waitingOnYou == 1 && loaded.operatorSession?.questions.allSatisfy { $0.withdrawn == nil } == true)
+        #expect(loaded.operatorSession?.waitingOnYou == 2 && loaded.operatorSession?.questions.allSatisfy { $0.withdrawn == nil } == true)
         let gated = #"{"id":"gate-1","text":"May the Operator run this command?","openedAt":0,"gate":{"command":"./deploy","directory":"/synthetic"}}"#
         let old = try JSONDecoder().decode(OperatorSession.Question.self, from: Data(gated.utf8))
         #expect(old.gate?.command == "./deploy" && old.withdrawn == nil && old.resolvedAt == nil)
@@ -42,7 +44,7 @@ import Testing
         #expect(loaded.operatorSession?.withdrawGateQuestions(at: Date(timeIntervalSince1970: 1_794_657_700), reason: "Dropped.") == true)
         try store.save(loaded)
         let again = try StateStore(url: store.url).load()
-        #expect(again == loaded && again.operatorSession?.waitingOnYou == 1)
+        #expect(again == loaded && again.operatorSession?.waitingOnYou == 2)
         #expect(again.operatorSession?.questions.last?.withdrawn == "Dropped.")
     }
     /// A new workspace opens on the projects, and saves that; an open Operator section is kept.
@@ -57,7 +59,7 @@ import Testing
     }
 
     /// The workspace the golden holds; `Update2_0_0Tests` brings 1.5.0's file of it forward.
-    static func state() -> AppState {
+    static func state(includeUserDecisions: Bool = true) -> AppState {
         func id(_ n: Int) -> UUID { UUID(uuidString: "E7A1C0DE-0000-4000-8000-" + String(format: "%012X", n))! }
         let at = Date(timeIntervalSince1970: 1_794_657_600)
         let claude = AgentChoice(agent: .claude, model: "claude-opus-5-5", reasoning: "high")
@@ -105,6 +107,16 @@ import Testing
         var question = OperatorSession.Question(id: "locale", task: task.id, text: "Which locale?", openedAt: at)
         question.stage = 1; question.ownership = 0; question.tab = "main"; question.workerQuestion = "Which locale?"
         session.questions = [question]
+        if includeUserDecisions {
+            session.launchPolicy = OperatorLaunch.userDecisionPolicy
+            session.userDecisions = [OperatorUserDecision(id: "native-pending", scope: "synthetic-pending", kind: .shell,
+                action: #"{"command":"./inspect","directory":"/synthetic/shop"}"#, authority: "synthetic-authority",
+                title: "Run command", text: "Run this command once?", details: [.init("Command", "./inspect", code: true),
+                .init("Directory", "/synthetic/shop", code: true)], reason: "The Oracle referred this action to you.", at: at)]
+            var consumed = session.userDecisions[0]
+            consumed.id = "native-consumed"; consumed.scope = "synthetic-consumed"; consumed.state = .consumed
+            session.userDecisions.append(consumed)
+        }
         session.oracleRounds = [OracleRound(id: "round", tool: "answer_worker", stage: .delivered, critique: "Use the order's locale.",
                                             askedAt: at, askedEvidence: "question-bound", round: 1)]
         session.remember(key: "tool:note:note", result: ["status": "recorded"], at: at, arguments: "{}")

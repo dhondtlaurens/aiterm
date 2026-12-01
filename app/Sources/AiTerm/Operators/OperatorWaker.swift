@@ -42,7 +42,13 @@ import AiTermCore
     /// At start: an unread wake of the open chat may sit pasted in it from before the relaunch, and a
     /// recovery wake is pending.
     func restore() {
-        guard let session = workspace.state.operatorSession, saved != nil else { return }
+        guard let session = workspace.state.operatorSession else { return }
+        if saved == nil {
+            if session.latestUserDecisions.contains(where: { $0.keepsOperator && workspace.state.isCurrentOperatorQuestion($0.question) }) {
+                state = .pending(.questionWaiting, session.id)
+            }
+            return
+        }
         save(.maybeUnsent); workspace.flush()
         state = .pending(.sessionRecovered, session.id)
     }

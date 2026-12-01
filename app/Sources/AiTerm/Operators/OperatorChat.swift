@@ -24,6 +24,7 @@ import AiTermCore
     lazy var keeper: OperatorSessionKeeper = makeKeeper()
     /// Whether you chose the chat's row, for the open it asks for: that one opens without waiting for your pause.
     private var chosen = false
+    private(set) var versionCompatible = false
 
     init(workspace: WorkspaceStore, live: LiveSessions, ports: OperatorPorts, daemon: @escaping @MainActor () -> (any DaemonCommands)?,
          frame: @escaping @MainActor () -> Frame, activity: OperatorActivityTracker, log: ActivityWriter, context: Ports) {
@@ -32,7 +33,14 @@ import AiTermCore
     }
     private func makeKeeper() -> OperatorSessionKeeper {
         let keeper = OperatorSessionKeeper(workspace: workspace, now: ports.now, ports: .init(
-            canOpen: { [weak self] in self.map { $0.context.running() && $0.context.tabsKnown() && $0.daemon() != nil && !$0.context.profile().model.isEmpty && $0.ports.installedAgents().contains(.claude) } ?? false },
+            // Closing/revoking must remain possible without a usable CLI or model. The actual
+            // open below checks those requirements before preparing or registering a new client.
+            canOpen: { [weak self] in
+                guard let self, self.context.running(), self.context.tabsKnown(), self.daemon() != nil else { return false }
+                let lifecycle = self.workspace.state.operatorSession?.lifecycle
+                let cleaning = lifecycle?.isChanging == true && lifecycle != .opening
+                return cleaning || (!self.context.profile().model.isEmpty && self.ports.installedAgents().contains(.claude))
+            },
             close: { [weak self] window in try await self?.closeOperator(window) },
             revoke: { [weak self] id in
                 guard let self, let daemon = self.daemon(), let session = self.workspace.state.operatorSession else { throw ActionUnavailable("The helper is unavailable.") }
@@ -71,7 +79,62 @@ import AiTermCore
         }
     }
     /// Keeps the chat as its workload needs it, reopening a closed one when there is a wake to type.
-    func ensure() async { await keeper.ensure(reopen: context.wakeUnread()) }
+    var needsLegacyRenewal: Bool {
+        guard let session = workspace.state.operatorSession else { return false }
+        return session.launchPolicy != OperatorLaunch.userDecisionPolicy
+            && (session.lifecycle.isOpen || (session.lifecycle.isChanging && session.lifecycle != .opening))
+    }
+    func ensure() async {
+        guard await prepareSecurity() else { return }
+        let lifecycle = workspace.state.operatorSession?.lifecycle
+        let cleaning = lifecycle?.isChanging == true && lifecycle != .opening
+        if cleaning, !workspace.state.operatorHasWork {
+            // Obsolete wakes cannot keep an unsafe legacy chat alive. The close port still
+            // refuses busy input and unrelated tabs; a completed retirement opens no empty chat.
+            await keeper.finishIfIdle(idle: true)
+            if workspace.state.operatorHasWork { await ensure() }
+            return
+        }
+        await keeper.ensure(allowPaused: cleaning, reopen: context.wakeUnread())
+    }
+    private func checkedVersion(retryFailures: Bool = false) async throws {
+        let versions = ports.installedVersions
+        let cached: @Sendable () -> String? = { versions([.claude])[.claude] }
+        let read = retryFailures ? (ports.operatorVersion ?? cached) : cached
+        let version = await BackgroundWork.run(read)
+        guard let version, ReleaseVersion(version) != nil else {
+            versionCompatible = false
+            throw ActionUnavailable("The Claude Code version could not be read. The Operator needs 2.1.295 or newer. Retry opening the Operator.")
+        }
+        versionCompatible = OperatorLaunch.supportsUserDecisionGate(version)
+        guard versionCompatible else {
+            throw ActionUnavailable("The Operator needs Claude Code 2.1.295 or newer with a readable version. Update it or retry the version check.")
+        }
+    }
+    /// A legacy window cannot become current merely because preparation rewrote its files.
+    private func prepareSecurity(retryFailures: Bool = false) async -> Bool {
+        guard context.running(), workspace.canChangeWorkspace else { return false }
+        do {
+            if let session = workspace.state.operatorSession, session.launchPolicy != OperatorLaunch.userDecisionPolicy,
+               session.lifecycle.isOpen {
+                guard let daemon = daemon() else { return false }
+                let actual = try await daemon.sessions()
+                guard workspace.state.operatorSession?.id == session.id, workspace.state.operatorSession?.generation == session.generation else { return false }
+                let window = session.window ?? actual.first { $0.taskUUID == session.id && $0.agent == .claude }?.windowId
+                workspace.mutate { state in
+                    state.operatorSession?.window = window
+                    state.operatorSession?.lifecycle = .closing(then: .renew)
+                }
+                guard workspace.flush() else { return false }
+            }
+            // Cleanup uses the running legacy session, never the replacement CLI. Let the keeper
+            // close and revoke first; its opening port checks version support before any new launch.
+            if let lifecycle = workspace.state.operatorSession?.lifecycle, lifecycle.isChanging, lifecycle != .opening { return true }
+            try await checkedVersion(retryFailures: retryFailures || workspace.state.operatorSession?.lifecycle.isOpen != true)
+            guard context.running() else { return false }
+            return true
+        } catch { log.fail(.session, OperationIssue.reason(of: error)); return false }
+    }
     /// The one idle rule (`OperatorSession.chatIsIdle`) for the chat as it is now: its tab in its window,
     /// the tabs that window holds, the Operator's tracked acts and its unread wake.
     var isIdle: Bool {
@@ -97,6 +160,10 @@ import AiTermCore
     /// What the row says about the session itself: the tab's stop reason, then an open chat whose window,
     /// past the opening grace, holds its tagged tab only as a shell.
     var sessionIssue: String? {
+        if let session = workspace.state.operatorSession, session.launchPolicy != OperatorLaunch.userDecisionPolicy,
+           session.window != nil {
+            return "The previous Operator must close before its approval gate is safe. Finish unsent input and close that window; reopen with Claude Code 2.1.295 or newer."
+        }
         if let stopped = operatorTab()?.stoppedOn { return "The Operator " + stopped.reason(now: ports.now()) + "." }
         if let session = workspace.state.operatorSession, case .open(let since, _) = session.lifecycle, let window = session.window,
            ports.now().timeIntervalSince(since) >= OperatorTiming.openingGrace, operatorTab() == nil,
@@ -110,6 +177,7 @@ import AiTermCore
     /// the reason when there is one.
     func open() async throws {
         guard workspace.state.operatorHasWork else { return }
+        guard await prepareSecurity(retryFailures: true) else { throw ActionUnavailable("The Operator’s version or security policy could not be checked. Retry after correcting its session issue.") }
         chosen = true; defer { chosen = false }
         await keeper.ensure(allowPaused: true, reopen: true, chose: true)
         guard workspace.state.operatorSession?.window == nil else { return }
@@ -118,14 +186,11 @@ import AiTermCore
 
     private func open(_ session: OperatorSession) async throws -> String {
         guard context.running(), let daemon = daemon() else { throw ActionUnavailable("The helper is unavailable.") }
-        let versions = ports.installedVersions
-        let readVersion: @Sendable () -> String? = ports.operatorVersion ?? { versions([.claude])[.claude] }
-        guard let text = await BackgroundWork.run(readVersion), let version = ReleaseVersion(text) else {
-            throw ActionUnavailable("The Claude Code version could not be read. Retry opening the Operator.")
+        guard !context.profile().model.isEmpty, ports.installedAgents().contains(.claude) else {
+            versionCompatible = false
+            throw ActionUnavailable("Opening the Operator needs a configured model and Claude Code 2.1.295 or newer.")
         }
-        guard version >= ReleaseVersion(major: 2, minor: 1, patch: 295) else {
-            throw ActionUnavailable("Update Claude Code to 2.1.295 or later to open the Operator with shell review protection.")
-        }
+        try await checkedVersion(retryFailures: true)
         guard context.running(), !Task.isCancelled, workspace.state.operatorSession?.id == session.id,
               workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }
         let runtime = ports.clientRuntime
@@ -141,6 +206,11 @@ import AiTermCore
         guard context.running(), workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }
         let window: String
         if let existing = actual.first(where: { $0.taskUUID == session.id && $0.agent == .claude }) {
+            guard session.launchPolicy == OperatorLaunch.userDecisionPolicy else {
+                workspace.mutate { $0.operatorSession?.window = existing.windowId; $0.operatorSession?.lifecycle = .closing(then: .renew) }
+                workspace.flush()
+                throw ActionUnavailable("The existing Operator was not launched with the current approval gate. Its session must renew.")
+            }
             window = existing.windowId
         } else {
             // The keeper found you paused before it prepared the chat; typing resumed since then, or while a worker's window
@@ -152,6 +222,11 @@ import AiTermCore
                 guard self.chosen || self.keeper.chosenMeanwhile || pause.isQuiet else { throw OperatorOpenDeferred() }
                 let opening = try await daemon.createTaskWindow(taskId: session.id.uuidString, cwd: prepared.folder.path, title: "Operator", agentCommand: prepared.command, frame: frame(), background: true)
                 guard opening.commandError == nil else { throw ActionUnavailable(opening.commandError!) }
+                guard self.workspace.state.operatorSession?.id == session.id, self.workspace.state.operatorSession?.generation == session.generation else {
+                    throw ActionUnavailable("The Operator session changed while its window opened.")
+                }
+                self.workspace.mutate { $0.operatorSession?.launchPolicy = OperatorLaunch.userDecisionPolicy }
+                guard self.workspace.flush() else { throw ActionUnavailable("The Operator’s launch policy could not be saved.") }
                 return opening.id
             }
         }

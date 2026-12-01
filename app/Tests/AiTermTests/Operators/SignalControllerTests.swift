@@ -60,7 +60,7 @@ import Testing
     enum ShellReviewPolicy: CaseIterable { case defaultOff, unreadableOff, savedOff, configuredOutage }
     @Test(arguments: ShellReviewPolicy.allCases)
     func onlyASavedOracleOffChoiceAllowsUncheckedShell(policy: ShellReviewPolicy) async throws {
-        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
         let h = try SignalHarness(world); defer { h.cleanUp() }
         let daemon = RecordingDaemon(); var ports = OperatorPorts.scratch()
         defer { try? FileManager.default.removeItem(at: ports.home) }
@@ -72,8 +72,10 @@ import Testing
         }
         let controller = SignalOperatorController(workspace: h.workspace, live: LiveSessions(workspace: h.workspace),
             work: WorkInFlight(), ports: ports, daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        controller.tabsKnown = true; controller.sourceRegistrations = { _ in [] }
         controller.start(); await ports.work.settled(); defer { controller.stop() }
         let session = try #require(h.workspace.state.operatorSession)
+        #expect(session.launchPolicy == OperatorLaunch.userDecisionPolicy && controller.chat.versionCompatible)
         func check(_ command: String) async throws -> JSONValue {
             controller.handle(.operatorRequest(OperatorRequest(requestId: UUID().uuidString, operatorId: session.id.uuidString,
                 tool: "gate_command", arguments: ["command": .string(command), "directory": .string(OperatorLaunch.folder(home: ports.home).path)], generation: session.generation)))

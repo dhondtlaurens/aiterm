@@ -1,6 +1,8 @@
 import AppKit
+import SwiftUI
 import Testing
 import AiTermCore
+import AiTermUI
 @testable import AiTerm
 @testable import AiTermTestSupport
 
@@ -8,6 +10,136 @@ import AiTermCore
 /// its safe choice. Built, never run: `ModalPrompter.alert(for:)` is the alert `ask` would show.
 @Suite(.blocking) @MainActor struct AlertPromptTests {
     private static let escape = "\u{1b}", enter = "\r"
+
+    @Test(arguments: [false, true]) func aNativeDecisionUsesReturnAndEscapeOnlyForNotNow(escape: Bool) throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let decisions = OperatorUserDecisions(workspace: h.workspace, now: { world.now })
+        let candidate = OperatorUserDecisions.Candidate.shell(command: "./inspect", directory: h.folder.path, reason: "Review the action.")
+        let pending = try decisions.check(candidate)
+        decisions.review()
+        var closed = 0
+        let host = testHost(OperatorDecisionPanel(decisions: decisions, close: { closed += 1 }), size: CGSize(width: Sheet.width, height: Sheet.height))
+        let window = testWindow(hosting: host, styleMask: [])
+        defer { window.orderOut(nil) }
+        settle(host)
+        let event = try #require(keyDown(escape ? Self.escape : Self.enter, code: escape ? 53 : 36, in: window))
+        _ = window.performKeyEquivalent(with: event)
+        settle(host)
+        #expect(closed == 1 && !decisions.showing)
+        #expect(decisions.available.isEmpty && decisions.decisions.first?.state == .dismissed)
+        decisions.review()
+        #expect(decisions.selected == pending.decision.id)
+        #expect(try decisions.check(candidate).allowed == false)
+    }
+
+    @Test func closingTheNativePanelDismissesWithoutAnAnswerOrApproval() throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let decisions = OperatorUserDecisions(workspace: h.workspace, now: { world.now })
+        let pending = try decisions.check(.shell(command: "./inspect", directory: h.folder.path, reason: "Review."))
+        let presenter = OperatorDecisionPanelPresenter(decisions: decisions, present: { panel in
+            panel.alphaValue = 0; panel.ignoresMouseEvents = true
+        })
+        presenter.show()
+        presenter.panel?.performClose(nil)
+        #expect(!decisions.showing && decisions.available.isEmpty)
+        #expect(decisions.decisions.first?.state == .dismissed && decisions.decisions.first?.candidateAnswer == nil)
+        presenter.show()
+        #expect(decisions.selected == pending.decision.id)
+        presenter.close()
+    }
+
+    @Test func aLongNativeActionScrollsWhileTheSafeFooterRemainsUsable() throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let decisions = OperatorUserDecisions(workspace: h.workspace, now: { world.now })
+        let command = (1...80).map { "inspect --part \($0)" }.joined(separator: "\n")
+        let pending = try decisions.check(.shell(command: command, directory: h.folder.path, reason: "Review the entire command."))
+        decisions.review()
+        var closed = false
+        let host = testHost(OperatorDecisionPanel(decisions: decisions, close: { closed = true }), size: CGSize(width: Sheet.width, height: Sheet.height))
+        let window = testWindow(hosting: host, styleMask: [])
+        defer { window.orderOut(nil) }
+        settle(host)
+        let scroll = try #require(host.firstDescendant(NSScrollView.self))
+        let document = try #require(scroll.documentView)
+        #expect(document.bounds.height > scroll.contentView.bounds.height)
+        #expect(decisions.presentation(for: pending.decision.id)?.decision.details.first?.text == command)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: document.bounds.height - scroll.contentView.bounds.height))
+        scroll.reflectScrolledClipView(scroll.contentView); settle(host)
+        #expect(scroll.contentView.bounds.minY > 0)
+        _ = window.performKeyEquivalent(with: try #require(keyDown(Self.enter, code: 36, in: window)))
+        settle(host)
+        #expect(closed && decisions.available.isEmpty)
+    }
+
+    @Test(arguments: [false, true]) func withdrawingAnAttemptClosesItsNativePanelAndRejectsTheOldCallback(declined: Bool) throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let decisions = OperatorUserDecisions(workspace: h.workspace, now: { world.now })
+        let candidate = OperatorUserDecisions.Candidate.shell(command: "./inspect", directory: h.folder.path, reason: "Review.")
+        let pending = try decisions.check(candidate)
+        if declined { decisions.presentation(for: pending.decision.id)?.respond(.decline) }
+        let presenter = OperatorDecisionPanelPresenter(decisions: decisions, present: { panel in
+            panel.alphaValue = 0; panel.ignoresMouseEvents = true; panel.orderFront(nil)
+        })
+        presenter.show()
+        let panel = try #require(presenter.panel), content = try #require(presenter.panel?.contentView)
+        settle(content)
+        let native = try #require(decisions.presentation(for: pending.decision.id))
+        try decisions.withdraw(key: pending.decision.id, reason: "Dropped this attempt.")
+        settle(content)
+        #expect(!panel.isVisible && !decisions.showing)
+        native.respond(.approve)
+        #expect(decisions.available.isEmpty && decisions.hasReferral(candidate.scope))
+        #expect(decisions.decisions.first?.state == (declined ? .declined : .withdrawn))
+        if declined {
+            presenter.show()
+            let reconsidered = try #require(decisions.presentation(for: pending.decision.id))
+            reconsidered.respond(.approve)
+            #expect(try decisions.check(candidate).allowed)
+            #expect(try decisions.check(candidate).allowed == false)
+        }
+        presenter.close()
+    }
+
+    @Test(arguments: [false, true]) func replacingTheReviewedActionClosesItsPanelUntilThePersonReopensIt(authorityChanged: Bool) throws {
+        var world = SignalWorld(); let signal = world.signal(), taskID = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let task = try #require(h.workspace.state.task(id: taskID))
+        let question = QuestionRounds.Question(session: "worker", tab: "main", text: "Which label?", message: "Question: Which label?")
+        let binding = QuestionRounds.binding(task: taskID, stage: 1, ownership: 0, question: question)
+        var context = "original"
+        let decisions = OperatorUserDecisions(workspace: h.workspace, now: { world.now }, context: { context }, workerBinding: { _, _ in binding })
+        func candidate(_ reply: String) -> OperatorUserDecisions.Candidate {
+            .worker(task: task, question: question, binding: binding, proposal: reply, reason: "Review the reply.")
+        }
+        let first = try decisions.check(candidate("Use the first label."))
+        let presenter = OperatorDecisionPanelPresenter(decisions: decisions, present: { panel in
+            panel.alphaValue = 0; panel.ignoresMouseEvents = true; panel.orderFront(nil)
+        })
+        presenter.show()
+        let content = try #require(presenter.panel?.contentView)
+        settle(content)
+        #expect(presenter.panel?.isVisible == true && decisions.showing)
+        let old = try #require(decisions.presentation(for: first.decision.id))
+        if authorityChanged { context = "changed"; decisions.refresh() }
+        let replacement = candidate(authorityChanged ? "Use the first label." : "Use the second label.")
+        let second = try decisions.check(replacement)
+        settle(content)
+        #expect(second.decision.id != first.decision.id)
+        #expect(presenter.panel?.isVisible == false && !decisions.showing)
+        old.respond(.approve)
+        #expect(decisions.available.isEmpty && !second.allowed)
+        presenter.show()
+        let fresh = try #require(decisions.presentation(for: second.decision.id))
+        #expect(fresh.canApprove && decisions.selected == second.decision.id)
+        fresh.respond(.approve)
+        #expect(try decisions.check(replacement).allowed)
+        #expect(try decisions.check(replacement).allowed == false)
+        presenter.close()
+    }
 
     @Test func onlyADefaultThatDeletesIsRed() {
         let remove = ModalPrompter.alert(for: AlertPrompt(message: "Remove task?", buttons: ["Remove", "Cancel"], defaultDeletes: true))

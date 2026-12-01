@@ -35,7 +35,7 @@ public struct OperatorSession: Codable, Equatable, Sendable {
             self.id = id; self.task = task; self.text = text; self.openedAt = openedAt; self.resolvedAt = resolvedAt
         }
         /// Open, or a worker's question whose answer has not reached the worker yet.
-        public var isPending: Bool { resolvedAt == nil || (workerQuestion != nil && answer != nil && deliveredAt == nil) }
+        public var isPending: Bool { withdrawn == nil && (resolvedAt == nil || (workerQuestion != nil && answer != nil && deliveredAt == nil)) }
     }
     public struct LedgerEntry: Codable, Equatable, Sendable {
         public var key: String
@@ -56,10 +56,20 @@ public struct OperatorSession: Codable, Equatable, Sendable {
     /// Where the chat is in its life.
     public var lifecycle: Lifecycle = .idle
     public var questions: [Question] = []
+    public var userDecisions: [OperatorUserDecision] = []
+    /// Zero until a generation was actually launched with the current gate and brief.
+    public var launchPolicy = 0
     public var oracleRounds: [OracleRound] = []
     public var ledger: [LedgerEntry] = []
     public init(id: UUID = UUID(), createdAt: Date) { self.id = id; self.createdAt = createdAt }
-    public var waitingOnYou: Int { questions.filter { $0.resolvedAt == nil }.count }
+    public var latestUserDecisions: [OperatorUserDecision] {
+        var scopes: Set<String> = []
+        return userDecisions.reversed().filter { scopes.insert($0.scope).inserted }.reversed()
+    }
+    public var waitingOnYou: Int {
+        let represented = Set(userDecisions.flatMap { [$0.id, $0.chatQuestion].compactMap { $0 } })
+        return questions.filter { $0.resolvedAt == nil && !represented.contains($0.id) }.count + latestUserDecisions.filter(\.needsYou).count
+    }
     /// Closes, as withdrawn, every open shell-gate question. Only the chat that tried the command can
     /// retry it, so once that chat's generation ends nobody needs the person's answer.
     @discardableResult
@@ -85,6 +95,14 @@ public struct OperatorSession: Codable, Equatable, Sendable {
         ledger = Array(ledger.filter { now.timeIntervalSince($0.at) <= 7 * 86400 }.suffix(500))
         let closed = questions.filter { !$0.isPending }.sorted { $0.resolvedAt! > $1.resolvedAt! }.prefix(50)
         questions = questions.filter(\.isPending) + closed
+        // Retain every latest referral, including withdrawn and consumed attempts. Chat pruning
+        // must never return that obligation to the Oracle. Bound only superseded history.
+        var scopes: Set<String> = [], history = 0
+        userDecisions = userDecisions.reversed().filter { decision in
+            if scopes.insert(decision.scope).inserted { return true }
+            history += 1
+            return history <= 50
+        }.reversed()
     }
 }
 

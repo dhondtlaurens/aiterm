@@ -102,6 +102,62 @@ import Testing
         #expect(await handler.respond(request(h, tool: "jira_search", ["jql": "project = PAY"])).value?["untrusted"] == [])
     }
 
+    @Test func aReportedWorkerAnswerCannotAuthorizeAndTheNativeDecisionSurvivesOnlyOneRetry() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let question = QuestionRounds.Question(session: "worker", tab: "main", text: "Which key?", message: "Question: Which key?")
+        var deliveries = 0
+        let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
+        let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult,
+            ports: .init(question: { _, _ in question }, deliver: { _, _, _ in deliveries += 1 }))
+        let handler = make(h, world: world, rounds: rounds)
+        let first = await handler.respond(request(h, tool: "answer_worker", arguments(id, key: "first", extra: ["proposal": "Use the original key."])))
+        let key = try #require(first.value?["questionKey"]?.stringValue)
+        #expect(first.value?["status"] == "pending" && deliveries == 0)
+        _ = await handler.respond(request(h, tool: "resolve_question", ["key": "claim", "question": .string(key), "answer": "Use the original key."]))
+        let retry = arguments(id, key: "retry", extra: ["proposal": "Use the original key.", "fromQuestion": .string(key)])
+        #expect(await handler.respond(request(h, tool: "answer_worker", retry)).value?["status"] == "pending")
+        #expect(deliveries == 0)
+        let native = try #require(rounds.decisions.presentation(for: key))
+        native.respond(.approve)
+        #expect(deliveries == 0, "the callback itself makes no worker effect")
+        let status = await handler.respond(request(h, tool: "run_status", [:]))
+        #expect(status.value?["userDecisions"]?.arrayValue?.first?["state"] == "approved_once")
+        let result = await handler.respond(request(h, tool: "answer_worker", retry))
+        #expect(result.value?["status"] == "answered" && deliveries == 1)
+        #expect(await handler.respond(request(h, tool: "answer_worker", retry)) == result)
+        #expect(deliveries == 1)
+        #expect(await handler.respond(request(h, tool: "answer_worker", arguments(id, key: "again", extra: ["proposal": "Use the original key."]))).value?["status"] == "pending")
+        #expect(deliveries == 1)
+    }
+
+    @Test func anInterruptedPendingResultStillReportsItsDecisionWithoutReexecutingAnUncertainKey() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let question = QuestionRounds.Question(session: "worker", tab: "main", text: "Which key?", message: "Question: Which key?")
+        var deliveries = 0
+        let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
+        let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult,
+            ports: .init(question: { _, _ in question }, deliver: { _, _, _ in deliveries += 1 }))
+        let handler = make(h, world: world, rounds: rounds)
+        let args = arguments(id, key: "interrupted", extra: ["proposal": "Use A."])
+        let pending = await handler.respond(request(h, tool: "answer_worker", args))
+        let key = try #require(pending.value?["questionKey"]?.stringValue)
+        // The pending referral was saved, but the process lost the final ledger write.
+        h.workspace.mutate { state in
+            state.operatorSession?.remember(key: "tool:answer_worker:interrupted", result: ["status": "uncertain"], at: world.now,
+                arguments: try! args.canonicalJSON())
+        }
+        #expect(await handler.respond(request(h, tool: "answer_worker", args)).value?["questionKey"] == .string(key))
+        let native = try #require(rounds.decisions.presentation(for: key)); native.respond(.approve)
+        #expect(await handler.respond(request(h, tool: "answer_worker", args)).value?["status"] == "pending")
+        #expect(deliveries == 0)
+        let fresh = arguments(id, key: "after-inspection", extra: ["proposal": "Use A.", "fromQuestion": .string(key)])
+        #expect(await handler.respond(request(h, tool: "answer_worker", fresh)).value?["status"] == "answered")
+        #expect(deliveries == 1)
+        #expect(await handler.respond(request(h, tool: "answer_worker", args)).value?["status"] == "uncertain")
+    }
+
     @Test func resolveQuestionWithdrawsTheOperatorsOwnQuestionWithoutAnAnswer() async throws {
         var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
         let h = try SignalHarness(world); defer { h.cleanUp() }
@@ -173,7 +229,7 @@ import Testing
         await entered.wait()
         let secondArgs = arguments(id, key: "second", extra: ["proposal": "Use B."])
         #expect(await handler.respond(request(h, tool: "answer_worker", secondArgs)).value?["status"] == "pending")
-        #expect(h.workspace.state.operatorSession?.ledger.contains(where: { $0.key == "tool:answer_worker:second" }) == false)
+        #expect(h.workspace.state.operatorSession?.ledger.first(where: { $0.key == "tool:answer_worker:second" })?.result["status"] == "pending")
         release.signal(); #expect(await first.value.value?["status"] == "answered")
         #expect(await handler.respond(request(h, tool: "answer_worker", secondArgs)).message != nil)
     }

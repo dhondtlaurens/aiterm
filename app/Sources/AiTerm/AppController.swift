@@ -262,7 +262,9 @@ final class AppController {
         operatorPorts.notifications.onOpen = { [weak self] target in
             guard let self else { return }
             switch target {
-            case .operatorWindow: self.choose(.operatorChat)
+            case .operatorWindow:
+                if self.signalController.userDecisions.decisions.contains(where: \.needsYou) { self.reviewOperatorDecisions() }
+                else { self.choose(.operatorChat) }
             case .task(let id): self.choose(.task(id))
             }
         }

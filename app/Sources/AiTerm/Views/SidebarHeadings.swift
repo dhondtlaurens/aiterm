@@ -175,9 +175,13 @@ struct SectionHeading: View {
 
     static func commands(kind: Kind, paused: Bool, controller: AppController) -> [[RowCommand]] {
         guard kind == .operator else { return [] }
-        return [[RowCommand(title: paused ? "Resume Operator" : "Pause Operator", enabled: controller.canChangeWorkspace) {
+        var commands = [RowCommand(title: paused ? "Resume Operator" : "Pause Operator", enabled: controller.canChangeWorkspace) {
             Task { await controller.signalController.setPaused(!controller.rows.operatorPaused) }
-        }]]
+        }]
+        if !controller.signalController.userDecisions.reviewable.isEmpty {
+            commands.append(RowCommand(title: "Review Decisions…", enabled: controller.canChangeWorkspace) { controller.reviewOperatorDecisions() })
+        }
+        return [commands]
     }
 
     func addCommands() -> [[RowCommand]] {

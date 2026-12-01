@@ -7,8 +7,9 @@ enum ToolAnswer: Equatable, Sendable {
     var message: String? { if case .error(let message) = self { message } else { nil } }
 }
 
-struct ToolRefusal: Error, Equatable {
+struct ToolRefusal: LocalizedError, Equatable {
     let message: String
+    var errorDescription: String? { message }
     init(_ message: String) { self.message = message }
 }
 

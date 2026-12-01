@@ -3,6 +3,29 @@ import Foundation
 /// AiTerm-built session context. Descriptions are deliberately absent: read_task supplies quoted
 /// host text on demand. Our decisions and explicitly quoted steering survive fresh sessions.
 public struct OperatorDigest: Encodable, Equatable, Sendable {
+    public struct UserDecisionLine: Encodable, Equatable, Sendable {
+        public var id: String
+        public var task: UUID?
+        public var kind: OperatorUserDecision.Kind
+        public var title: String, text: String, action: String, state: String, next: String
+        public var details: [OperatorUserDecision.Detail]
+        init(_ value: OperatorUserDecision, available: Bool) {
+            id = value.id; task = value.task; kind = value.kind; title = value.title; text = value.text
+            action = value.action; state = available ? "approved_once" : value.state.rawValue; details = value.details
+            if available {
+                next = value.kind == .shell ? "Retry this exact command and directory once."
+                    : "Retry the exact action with this id as fromQuestion and a fresh key."
+            } else if value.state == .declined {
+                next = "The person declined. Only they may reconsider in AiTerm’s Review Decisions…. " + (value.kind == .shell
+                    ? "After settings change, check the exact command and directory once; that keeps the decline closed and refreshes the panel."
+                    : "After authority changes, refresh the exact proposal once with this id as fromQuestion and a fresh key; that keeps the decline closed and updates the panel.")
+            } else if value.state == .invalidated {
+                next = "Re-propose the current action for a fresh native decision; the old approval is unavailable."
+            } else {
+                next = "No approval is available. If this action is still needed, propose it and wait for a native decision in AiTerm’s Review Decisions…."
+            }
+        }
+    }
     public struct WorkerLine: Encodable, Equatable, Sendable {
         public var task: UUID
         public var session: String
@@ -97,10 +120,11 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
     public var nextRuns: [String: Date]?
     public var tasks: [TaskLine]
     public var questions: [OperatorSession.Question]
+    public var userDecisions: [UserDecisionLine]
     public var waitingOnYou: Int
     public init(state: AppState, at: Date, oracleOn: Bool, task: UUID? = nil,
                 sessions: [SessionInfo] = [], instructions: String? = nil, usage: UsageSnapshot = .empty, installed: Set<AgentKind> = [],
-                issues: [OperatorIssues.Issue] = []) {
+                issues: [OperatorIssues.Issue] = [], availableUserDecisions: Set<String> = []) {
         installedAgents = AgentCommand.workerAgents.filter(installed.contains); appIssues = issues
         weeklyUsage = Dictionary(uniqueKeysWithValues: SidebarModel.weeklyUsage(usage, now: at).map { ($0.key.rawValue, $0.value) })
         oracleRounds = state.operatorSession?.oracleRounds ?? []
@@ -152,7 +176,12 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
             line.pendingReplies = record.pendingReplies ?? [:]
             return line
         }
-        questions = (state.operatorSession?.questions ?? []).filter { $0.isPending && (task == nil || task == $0.task) }
+        let native = state.operatorSession?.userDecisions ?? []
+        let current = (state.operatorSession?.latestUserDecisions ?? []).filter { state.isCurrentOperatorQuestion($0.question) }
+        userDecisions = current.filter { task == nil || task == $0.task }.map { UserDecisionLine($0, available: availableUserDecisions.contains($0.id)) }
+        let represented = Set(native.flatMap { [$0.id, $0.chatQuestion].compactMap { $0 } })
+        questions = (state.operatorSession?.questions ?? []).filter { $0.isPending && !represented.contains($0.id) && (task == nil || task == $0.task) }
+            + current.filter { $0.needsYou && (task == nil || task == $0.task) }.map(\.question)
         waitingOnYou = questions.filter { $0.resolvedAt == nil }.count
     }
 

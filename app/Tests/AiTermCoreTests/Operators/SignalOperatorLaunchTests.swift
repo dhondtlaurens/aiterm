@@ -208,4 +208,8 @@ import Testing
         let old = Data(#"{"sessionId":"s","windowId":"w","active":false,"work":[],"tabIndex":0,"agent":"claude","state":"idle","title":"Operator","cwd":"/operator"}"#.utf8)
         #expect(try JSONDecoder().decode(SessionInfo.self, from: old).contextTokens == nil)
     }
+    @Test(arguments: [(nil, false), ("", false), ("unknown", false), ("2.1.294", false), ("2.1.295", true), ("2.1.301", true), ("2.2.0", true)])
+    func theGateRequiresAKnownVersionWithBlockingHookFailures(version: String?, supported: Bool) {
+        #expect(OperatorLaunch.supportsUserDecisionGate(version) == supported)
+    }
 }

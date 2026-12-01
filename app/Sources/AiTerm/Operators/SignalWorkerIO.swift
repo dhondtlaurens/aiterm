@@ -37,7 +37,7 @@ import AiTermCore
         let tabs = task.workerTabs(in: live.sessions, now: ports.now()).map {
             launchNotSent && $0.key == nil ? $0.asListed : $0
         }
-        return hasLiveWork(task) || workspace.state.operatorSession?.questions.contains { $0.task == id && $0.resolvedAt == nil } == true
+        return hasLiveWork(task) || workspace.state.currentOperatorQuestions.contains { $0.task == id }
             || workspace.state.operatorSession?.pausedWorkers?.contains { $0.task == id } == true
             || (task.signalTask?.phase.isActive == true && !(task.signalTask?.pendingReplies?.isEmpty ?? true))
             || tabs.contains { (task.signalTask?.phase.isActive == true || $0.session?.agent.agentKind != nil) && ($0.isStillAtWork || $0.status == .needsInput) }
@@ -66,6 +66,16 @@ import AiTermCore
               let worker = task.workerTab(tab, in: live.sessions), worker.status?.turnEnded == true,
               let session = worker.session, session.stoppedOn == nil, let reply = replies[id]?[tab], WorkerTurn.endsWithQuestion(reply.text) else { return nil }
         return .init(session: session.sessionId, tab: tab, text: WorkerTurn.question(reply.text), message: reply.text, conversation: worker.conversation, fingerprint: reply.fingerprint)
+    }
+    /// A message intent temporarily hides the question. It may preserve this exact question's
+    /// binding while delivery awaits I/O, but never a replacement worker or a changed transcript.
+    func stillAnswering(_ id: UUID, question: QuestionRounds.Question) -> Bool {
+        guard let task = workspace.state.task(id: id), let worker = task.workerTab(question.tab, in: live.sessions),
+              worker.session?.sessionId == question.session, worker.conversation == question.conversation else { return false }
+        if let pending = task.signalTask?.pendingReplies?[question.tab] {
+            return pending.fingerprint == question.identity && replies[id]?[question.tab]?.fingerprint == question.identity
+        }
+        return self.question(id, tab: question.tab) == question
     }
     /// A saved intent may already have opened its worker before a reply was lost. A tagged tab
     /// running the planned agent is adopted without repeating its prompt.

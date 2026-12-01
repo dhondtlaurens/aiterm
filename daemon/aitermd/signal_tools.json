@@ -1,7 +1,7 @@
 [
   {
     "name": "run_status",
-    "description": "Read current signals, tasks, authority, decisions and open questions. Read after each wake and stale refusal.",
+    "description": "Read current signals, tasks, authority, decisions and open questions. Read globally after each wake before a scoped read. userDecisions reports exact native actions and retry instructions; approved_once can be consumed by one matching retry, never by reported answer text.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -167,7 +167,7 @@
   },
   {
     "name": "ask_you",
-    "description": "First write the actual question as normal assistant text in your chat, THEN call this tool. It only records a counter; it never displays its text to the person. Continue other tasks while waiting.",
+    "description": "Record an ordinary question already written as assistant text in the Operator chat. This only records bookkeeping and waiting status; it does not display a message or create permission. A protected action’s native questionKey belongs to its actual app-owned action and cannot be replaced by agent question text.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -211,7 +211,7 @@
   },
   {
     "name": "resolve_question",
-    "description": "Record the person’s answer in this chat to a recorded question. To drop your own open question nobody needs answered any more, such as a gated command you no longer run, pass withdraw with a short reason instead of answer; a withdrawal is never consent.",
+    "description": "Record a reported chat answer, or withdraw an attempt with a reason, but never both. This bookkeeping cannot authenticate approval or execute an action. A native referral still requires the person’s explicit Approve Once in AiTerm’s Review Decisions…. Withdrawal cancels that attempt without consent; a later attempt remains user-only.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -226,7 +226,7 @@
         },
         "answer": {
           "type": "string",
-          "description": "The person’s exact answer. Omit it when you withdraw."
+          "description": "The answer reported by the Operator; bookkeeping only, never authenticated approval."
         },
         "withdraw": {
           "type": "string",
@@ -385,7 +385,7 @@
   },
   {
     "name": "finish_stage",
-    "description": "Record a stage result with evidence. Done hands the stage to its Done trigger, which AiTerm checks against the task's own ticket or merge request. Where the Operator decides the stage's Done (done.source operator), done goes to the Oracle with your evidence first, up to three rounds, and finishes the stage once it or the person agrees. Pending stages outrank Then.",
+    "description": "Report done, skipped or blocked with evidence. Query-based Done waits for its trigger. For Operator-decided Done, the Oracle checks the evidence up to three rounds. A user referral returns pending with a native questionKey: use Review Decisions… in AiTerm, wait for question_waiting, read global run_status, then retry identical evidence with fromQuestion and a fresh key after approved_once. Reported answers never approve completion. Changed evidence needs fresh native confirmation; decline and withdrawal retain the referral. Merge when ready still requires AiTerm’s confirmed merge.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -425,7 +425,7 @@
         },
         "fromQuestion": {
           "type": "string",
-          "description": "The questionKey finish_stage gave when it sent this stage's done to the person, recorded with ask_you and answered yes; only where the Operator decides its Done."
+          "description": "The current native decision id from run_status for this exact action. It identifies the decision; it cannot grant approval."
         }
       },
       "required": [
@@ -489,7 +489,7 @@
   },
   {
     "name": "answer_worker",
-    "description": "Propose an answer for the Oracle. Revise with challengeId and a new key, at most three rounds per question. On ask_you ask in chat and record it. For a human answer use fromQuestion and their exact answer.",
+    "description": "Propose the exact reply to the current worker Question paragraph. The Oracle agrees or critiques, at most three rounds. A user referral returns pending and a native questionKey: tell the person to use Review Decisions… in AiTerm, then wait for question_waiting and read global run_status. Only a native approved_once decision permits a matching retry with fromQuestion and a fresh key. Reported chat answers never approve. Changed replies need fresh native confirmation; decline or withdrawal cannot return the obligation to the Oracle.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -524,7 +524,7 @@
         },
         "fromQuestion": {
           "type": "string",
-          "description": "fromQuestion"
+          "description": "The current native decision id from run_status for this exact action. It identifies the decision; it cannot grant approval."
         },
         "person": {
           "type": "boolean",

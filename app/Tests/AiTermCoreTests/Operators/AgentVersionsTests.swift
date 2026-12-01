@@ -53,4 +53,20 @@ import Foundation
         var count: Int { lock.withLock { value } }
         func add() { lock.withLock { value += 1 } }
     }
+
+    @Test func anExplicitRetryRecoversAFailedReadWithoutAnExecutableChange() throws {
+        let folder = try ScratchFolder.make("aiterm-versions-retry-")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let executable = folder.appendingPathComponent("claude")
+        try Data("same binary".utf8).write(to: executable)
+        let calls = Counter()
+        let versions = AgentVersions(executables: { ["claude": executable.path] }, shell: { _ in
+            calls.add()
+            return calls.count == 1 ? nil : "claude\t2.1.301 (Claude Code)\n"
+        })
+        #expect(versions.current([.claude]).isEmpty)
+        #expect(versions.current([.claude]).isEmpty && calls.count == 1)
+        #expect(versions.current([.claude], retryUnavailable: true) == [.claude: "2.1.301"])
+        #expect(versions.current([.claude]) == [.claude: "2.1.301"] && calls.count == 2)
+    }
 }
