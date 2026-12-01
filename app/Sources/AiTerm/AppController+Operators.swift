@@ -2,6 +2,7 @@ import Foundation
 import AiTermCore
 
 extension AppController {
+    func reviewOperatorDecisions() { signalController.reviewDecisions() }
     func attempt(_ title: String, _ work: @escaping @MainActor () async throws -> Void) {
         Task { @MainActor in await attemptNow(title, work) }
     }

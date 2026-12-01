@@ -185,13 +185,28 @@ import AiTermCore
             guard let self else { return true }
             return !self.tabsKnown || self.native.hasMainWorker(task)
         }), effects: effects, activity: activity, now: ports.now)
+    @ObservationIgnored lazy var userDecisions = OperatorUserDecisions(workspace: workspace, now: ports.now, context: { [weak self] in
+        guard let self else { return "stopped" }
+        return OperatorUserDecisions.Candidate.key(["instructions": .string(self.currentInstructions),
+            "oracle": (try? JSONValue(encoding: self.currentOracle)) ?? .null,
+            "revision": .int(OperatorProfileStore.oracleRevision(self.ports.preferences))])
+    }, workerBinding: { [weak self] id, tab in
+        guard let self, let record = self.workspace.state.task(id: id)?.signalTask, let question = self.native.question(id, tab: tab) else { return nil }
+        return QuestionRounds.binding(task: id, stage: record.stage, ownership: record.ownership, question: question)
+    })
+    @ObservationIgnored lazy var decisionPanel = OperatorDecisionPanelPresenter(decisions: userDecisions)
+    func reviewDecisions() { decisionPanel.show() }
+
     @ObservationIgnored lazy var questions = QuestionRounds(workspace: workspace, journal: journal, now: ports.now, oracle: oracle,
         ports: .init(question: native.question, deliver: { [weak self] task, question, text in
                 guard let self, let claim = SignalClaim(task) else { throw ActionUnavailable("The Operator stopped.") }
+                let scope = "worker:" + QuestionRounds.binding(task: task.id, stage: claim.stage, ownership: claim.ownership, question: question)
                 try await self.native.message(task, text: text, tab: question.tab, allowed: {
-                    !self.isStopped && claim.holds(in: self.workspace.state)
+                    !self.isStopped && claim.allows(in: self.workspace)
+                        && self.native.stillAnswering(task.id, question: question)
+                        && (!self.userDecisions.hasReferral(scope) || self.userDecisions.effectIsCurrent(scope: scope))
                 })
-            }), effects: effects, activity: activity)
+            }), effects: effects, activity: activity, decisions: userDecisions)
     @ObservationIgnored lazy var choices = AgentChoiceRounds(workspace: workspace, now: ports.now, oracle: oracle, ports: .init(
         weeklyUsage: { [weak self] in self.map { SidebarModel.weeklyUsage($0.live.usage, now: $0.ports.now()) } ?? [:] },
         installedAgents: { [weak self] in self?.ports.installedAgents() ?? [] }), effects: effects, activity: activity)
@@ -223,7 +238,10 @@ import AiTermCore
             }, consult: { [weak self] task, question in
                 guard let self else { return .unavailable(.off) }
                 return await self.oracle.consult(question, binding: .init(claim: task.flatMap(SignalClaim.init)))
-            }, actionsAllowed: { [weak self] in self?.isStopped == false },
+            }, actionsAllowed: { [weak self] in
+                self?.isStopped == false && self?.chat.versionCompatible == true
+                    && self?.workspace.state.operatorSession?.launchPolicy == OperatorLaunch.userDecisionPolicy
+            },
             sessions: { [weak self] in self?.live.sessions ?? [] }, instructions: { [weak self] in self?.currentInstructions }, usage: { [weak self] in self?.live.usage ?? .empty },
             installedAgents: { [weak self] in self?.ports.installedAgents() ?? [] },
             issues: { [weak self] in self?.log.issues.current ?? [] },
@@ -237,7 +255,7 @@ import AiTermCore
         }, consult: { [weak self] question in
             guard let self else { return .unavailable(.off) }
             return await self.oracle.consult(question, binding: .none)
-        })
+        }, decisions: userDecisions)
     init(workspace: WorkspaceStore, live: LiveSessions, work: WorkInFlight, ports: OperatorPorts,
          daemon: @escaping @MainActor () -> (any DaemonCommands)?, frame: @escaping @MainActor () -> Frame, automatic: Bool = true) {
         self.workspace = workspace; self.live = live; self.ports = ports; self.daemon = daemon; self.frame = frame; self.automatic = automatic
@@ -287,7 +305,7 @@ import AiTermCore
         questions.changed = { [weak self] in
             guard let self else { return }; self.waker.wake(.questionWaiting, id: self.workspace.state.operatorSession?.id ?? UUID()); self.changed()
         }
-        gate.changed = questions.changed
+        userDecisions.changed = questions.changed
         tools.changed = { [weak self] in self?.changed() }
         tools.recorded = { [weak self] request, answer in
             guard let self else { return }
@@ -382,6 +400,7 @@ import AiTermCore
             let owner = (notification.object as? UserDefaults).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
                 guard let self, owner == ObjectIdentifier(self.ports.preferences) else { return }
+                self.userDecisions.invalidate()
                 if let id = self.workspace.state.operatorSession?.id { self.waker.wake(.settingsChanged, id: id) }
                 self.schedule { [weak self] in await self?.loadProfile() }
             }
@@ -401,6 +420,7 @@ import AiTermCore
         }
     }
     func stop() {
+        userDecisions.stop(); decisionPanel.close()
         isStopped = true; configuration = UUID(); loop?.cancel(); loop = nil; poller.stop(); stages.stop(); chat.stop(); hostPass?.cancel()
         projectWatchPass?.cancel()
         projectSignals.stop()
@@ -458,7 +478,9 @@ import AiTermCore
     func handle(_ event: DaemonEvent) {
         guard !isStopped else { return }
         switch event {
-        case .snapshot(let snapshot): tabsKnown = snapshot.connected; if snapshot.connected { schedule { await self.reconcile() } }
+        case .snapshot(let snapshot):
+            tabsKnown = snapshot.connected; userDecisions.refresh()
+            if snapshot.connected { schedule { await self.reconcile() } }
         case .itermDisconnected: tabsKnown = false
         case .operatorRequest(let request): schedule { await self.respond(request) }
         default: break
@@ -537,6 +559,7 @@ import AiTermCore
         chat.remember()
         native.recoverLaunches()
         await native.refreshTurns()
+        userDecisions.refresh()
         await pause.reconcile()
         guard !isStopped else { return }
         if workspace.state.operatorSession?.paused == true {

@@ -7,6 +7,69 @@ import Testing
 @MainActor @Suite struct SignalQuestionRoundsTests {
     private let question = QuestionRounds.Question(session: "s1", tab: "main", text: "Which retry key?", message: "Question: Which retry key?")
 
+    @Test func aReplacedAndRestoredWorkerCannotReviveANativeApproval() async throws {
+        var world = SignalWorld(); let signal = world.signal(), task = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        var current = question, deliveries = 0
+        let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
+        let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult,
+            ports: .init(question: { _, _ in current }, deliver: { _, _, _ in deliveries += 1 }))
+        let pending = try await rounds.answer(task: task, proposal: "Use A.")
+        let key = try #require(pending["questionKey"]?.stringValue)
+        let native = try #require(rounds.decisions.presentation(for: key)); native.respond(.approve)
+        current.session = "replacement"; rounds.decisions.refresh()
+        current = question; rounds.decisions.refresh()
+        native.respond(.approve)
+        #expect(try await rounds.answer(task: task, proposal: "Use A.")["status"] == "pending")
+        #expect(deliveries == 0)
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func referredWorkerAndCompletionObligationsSurviveWithdrawalDeclineAndChatPruning(completion: Bool, decline: Bool) async throws {
+        var world = SignalWorld()
+        let signal = world.signal(done: .init(source: .operator, description: "The retry check passes", query: ""))
+        let task = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        var deliveries = 0
+        let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }) { _ in .critique("PERSON: Review the exact action.") }
+        let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult,
+            ports: .init(question: { _, _ in question }, deliver: { _, _, _ in deliveries += 1 }))
+        func attempt(_ proposal: String) async throws -> JSONValue {
+            if completion {
+                switch try await rounds.complete(task: task, evidence: proposal, workerTurn: "The check passes.") {
+                case .reply(let reply): return reply
+                case .finish: return ["status": "finished"]
+                }
+            }
+            return try await rounds.answer(task: task, proposal: proposal)
+        }
+        let first = try await attempt("Original proposal")
+        let key = try #require(first["questionKey"]?.stringValue)
+        let oldNative = try #require(rounds.decisions.presentation(for: key))
+        if decline { oldNative.respond(.decline) }
+        else { try rounds.withdrawQuestion(key: key, reason: "Dropped this attempt.") }
+        for n in 0..<55 {
+            try rounds.askYou(key: "ordinary-\(n)", task: nil, text: "Which summary?")
+            try rounds.resolveQuestion(key: "ordinary-\(n)", answer: "The brief one.")
+        }
+        h.workspace.mutate { $0.pruneOperator(at: world.now) }
+        let changed = try await attempt("Changed proposal")
+        #expect(changed["status"] == .string(decline ? "declined" : "pending"))
+        #expect(oracle.prompts.count == 1 && deliveries == 0)
+        #expect(!rounds.decisions.showing)
+        oldNative.respond(.approve)
+        #expect(rounds.decisions.available.isEmpty)
+        let next = try #require(changed["questionKey"]?.stringValue)
+        let native = try #require(rounds.decisions.presentation(for: next))
+        #expect(native.decision.details.contains { $0.text == "Changed proposal" })
+        native.respond(.approve)
+        let result = try await attempt("Changed proposal")
+        #expect(result["status"] == .string(completion ? "finished" : "answered"))
+        #expect(deliveries == (completion ? 0 : 1))
+        #expect(try await attempt("Changed proposal")["status"] == "pending")
+        #expect(oracle.prompts.count == 1)
+    }
+
     @Test(arguments: [false, true]) func aRecordedAnswerCannotCrossToANewQuestionWithTheSameCaption(newSession: Bool) async throws {
         var world = SignalWorld(); let signal = world.signal(), task = world.workingTask(signal: signal)
         let h = try SignalHarness(world); defer { h.cleanUp() }
@@ -37,20 +100,25 @@ import Testing
             if number < 3 {
                 #expect(result["status"] == "challenged")
                 challenge = result["challengeId"]?.stringValue
-            } else { #expect(result["status"] == "ask_you") }
+            } else { #expect(result["status"] == "pending") }
         }
         let repeated = try await rounds.answer(task: task, proposal: "Try a different key.")
-        #expect(repeated["status"] == "ask_you")
+        #expect(repeated["status"] == "pending")
         #expect(calls == 3 && deliveries == 0)
-        #expect(h.workspace.state.operatorSession?.waitingOnYou == 0)
-        try rounds.askYou(key: "person", task: task, text: question.text)
-        try rounds.askYou(key: "person", task: task, text: question.text)
         #expect(h.workspace.state.operatorSession?.waitingOnYou == 1)
-        try rounds.resolveQuestion(key: "person", answer: "Use the payment ID.")
-        #expect(h.workspace.state.operatorSession?.waitingOnYou == 0)
-        let answer = try await rounds.answer(task: task, proposal: "Use the payment ID.", fromQuestion: "person")
+        let key = try #require(repeated["questionKey"]?.stringValue)
+        try rounds.askYou(key: key, task: task, text: question.text)
+        try rounds.askYou(key: key, task: task, text: question.text)
+        #expect(h.workspace.state.operatorSession?.waitingOnYou == 1)
+        try rounds.resolveQuestion(key: key, answer: "Use the payment ID.")
+        #expect(h.workspace.state.operatorSession?.waitingOnYou == 1)
+        let candidate = try await rounds.answer(task: task, proposal: "Use the payment ID.", fromQuestion: key)
+        let current = try #require(candidate["questionKey"]?.stringValue)
+        let native = try #require(rounds.decisions.presentation(for: current))
+        native.respond(.approve)
+        let answer = try await rounds.answer(task: task, proposal: "Use the payment ID.", fromQuestion: current)
         #expect(answer["status"] == "answered" && calls == 3 && deliveries == 1)
-        #expect(h.workspace.state.operatorSession?.questions.first?.deliveredAt != nil)
+        #expect(h.workspace.state.operatorSession?.userDecisions.contains { $0.state == .consumed } == true)
         #expect(OperatorDigest(state: h.workspace.state, at: world.now, oracleOn: true).questions.isEmpty)
     }
 
@@ -62,7 +130,7 @@ import Testing
         let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult, ports: .init(
             question: { _, _ in question }, deliver: { _, _, _ in delivered = true }))
         let result = try await rounds.answer(task: task, proposal: "Choose A.")
-        #expect(result["status"] == "ask_you" && !delivered && oracle.prompts.count == (oracleOn ? 1 : 0))
+        #expect(result["status"] == "pending" && !delivered && oracle.prompts.count == (oracleOn ? 1 : 0))
         #expect(result["reason"]?.stringValue == (oracleOn ? "PERSON This is a product decision." : "The Oracle is off."))
     }
 

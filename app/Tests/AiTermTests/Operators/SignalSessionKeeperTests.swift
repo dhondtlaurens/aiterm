@@ -142,6 +142,16 @@ import Testing
         gated.gate = GateRequest(command: "./deploy", directory: "/synthetic")
         world.state.operatorSession?.questions = [gated, .init(id: "q", task: task, text: "Choose the scope", openedAt: at)]
         let h = try SignalHarness(world); defer { h.cleanUp() }
+        let workerQuestion = QuestionRounds.Question(session: "worker", tab: "main", text: "Which cap?", message: "Question: Which cap?")
+        let binding = QuestionRounds.binding(task: task, stage: 1, ownership: 0, question: workerQuestion)
+        let decisions = OperatorUserDecisions(workspace: h.workspace, now: { world.now }, workerBinding: { _, _ in binding })
+        let shell = OperatorUserDecisions.Candidate.shell(command: "./deploy", directory: "/synthetic", reason: "Review.")
+        let shellPending = try decisions.check(shell)
+        let oldNative = try #require(decisions.presentation(for: shellPending.decision.id)); oldNative.respond(.approve)
+        let item = try #require(h.workspace.state.task(id: task))
+        let worker = OperatorUserDecisions.Candidate.worker(task: item, question: workerQuestion, binding: binding, proposal: "Three retries.", reason: "Review.")
+        let workerPending = try decisions.check(worker)
+        let workerNative = try #require(decisions.presentation(for: workerPending.decision.id)); workerNative.respond(.decline)
         let keeper = OperatorSessionKeeper(workspace: h.workspace, now: { world.now }, ports: .init(
             canOpen: { true }, close: { _ in }, revoke: { _ in }, open: { _ in
                 let status = OperatorDigest(state: h.workspace.state, at: world.now, oracleOn: true)
@@ -153,6 +163,18 @@ import Testing
         #expect(saved.generation == 2 && saved.waitingOnYou == 1)
         let gate = try #require(saved.questions.first { $0.id == "gate-1" })
         #expect(gate.resolvedAt == world.now && gate.withdrawn != nil && gate.answer == nil && gate.gateConsumedAt == nil)
+        #expect(saved.userDecisions.allSatisfy { $0.kind != .shell })
+        #expect(!decisions.hasReferral(shell.scope) && decisions.available.isEmpty)
+        oldNative.respond(.approve)
+        #expect(decisions.available.isEmpty)
+        #expect(try decisions.check(worker).decision.state == .declined)
+        var consults = 0
+        let freshGate = SignalShellGate(workspace: h.workspace, folder: h.folder, now: { world.now }, validate: { request in
+            guard request.generation == h.workspace.state.operatorSession?.generation else { throw ActionUnavailable("Old authority.") }
+        }, consult: { _ in consults += 1; return .agreed("YES", round: 1) }, decisions: decisions)
+        let fresh = OperatorRequest(requestId: "fresh", operatorId: saved.id.uuidString, tool: "gate_command",
+            arguments: ["command": "./deploy", "directory": "/synthetic"], generation: saved.generation)
+        #expect(await freshGate.respond(fresh)["decision"] == "allow" && consults == 1)
     }
 
     @Test func aFailedCloseKeepsTheOldTokenAndTheIntentSurvivesARestart() async throws {

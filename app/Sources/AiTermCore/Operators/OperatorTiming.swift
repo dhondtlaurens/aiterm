@@ -8,7 +8,7 @@ public enum OperatorTiming {
     public static let reconcileInterval: TimeInterval = 60
     /// An Oracle that takes longer is abandoned and its round stays unanswered.
     public static let oracleTimeout: TimeInterval = 180
-    /// The Oracle's answer on a shell command takes longer than this and the command runs unchecked.
+    /// A shell gate taking longer than this denies the command.
     public static let gateTimeout: TimeInterval = 200
     /// How long the daemon waits for the app's reply to a forwarded tool call.
     public static let operatorRequestTimeout: TimeInterval = 30

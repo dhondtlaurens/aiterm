@@ -65,10 +65,17 @@ import AiTermCore
         if let ledgerKey, let old = workspace.state.operatorSession?.ledger.first(where: { $0.key == ledgerKey && now().timeIntervalSince($0.at) <= 7 * 86400 }) {
             guard old.arguments == arguments else { throw ToolRefusal("This key already names a different call. Use the original arguments to retry.") }
             if running.contains(ledgerKey) { return ["status": "pending"] }
-            var replay: JSONValue?
-            workspace.mutate { replay = $0.operatorSession?.cached(key: ledgerKey, at: now()) }
-            guard workspace.flush() else { throw ToolRefusal("The retry result couldn’t be saved.") }
-            return replay ?? old.result
+            if old.result["status"] != "pending" {
+                if old.result["status"] == "uncertain", let decision = pendingDecision(tool: tool, arguments: request.arguments) {
+                    var reply = OperatorUserDecisions.Check(allowed: false, decision: decision).reply
+                    reply["next"] = "The earlier call is uncertain. Inspect it and read global run_status. This native decision remains pending; use a fresh key for a matching retry after approval. The uncertain key never reexecutes."
+                    return reply
+                }
+                var replay: JSONValue?
+                workspace.mutate { replay = $0.operatorSession?.cached(key: ledgerKey, at: now()) }
+                guard workspace.flush() else { throw ToolRefusal("The retry result couldn’t be saved.") }
+                return replay ?? old.result
+            }
         }
         if let ledgerKey, running.contains(ledgerKey) { return ["status": "pending"] }
         let task: TaskItem?
@@ -110,10 +117,22 @@ import AiTermCore
         if !advancesStage.contains(tool), let claim, !claim.holds(in: workspace.state) {
             throw ToolRefusal("The task changed while this call ran.")
         }
-        if let ledgerKey, result["status"] != "pending" { try remember(result, key: ledgerKey, arguments: arguments) }
-        if tool == .runStatus, task == nil { ports.acknowledgeWake() }
+        if let ledgerKey { try remember(result, key: ledgerKey, arguments: arguments) }
+        if tool == .runStatus, task == nil { questions.decisions.acknowledge(); ports.acknowledgeWake() }
         if tool.mutating { changed() }
         return result
+    }
+    /// An interrupted ledger write must not hide a saved referral. Reporting it is safe; an
+    /// uncertain key is never reexecuted, even if a later native approval becomes available.
+    private func pendingDecision(tool: OperatorTool, arguments: JSONValue) -> OperatorUserDecision? {
+        guard tool == .answerWorker || tool == .finishStage, let task = arguments["task"]?.stringValue else { return nil }
+        return questions.decisions.decisions.last { decision in
+            guard decision.state != .consumed, decision.task?.uuidString == task,
+                  let data = decision.action.data(using: .utf8), let action = try? JSONDecoder().decode(JSONValue.self, from: data) else { return false }
+            return tool == .answerWorker
+                ? decision.kind == .worker && decision.tab == (arguments["tab"]?.stringValue ?? "main") && action["reply"] == arguments["proposal"]
+                : decision.kind == .completion && arguments["outcome"] == "done" && action["evidence"] == arguments["evidence"]
+        }
     }
     func requireSession(_ request: OperatorRequest, mutating: Bool) throws {
         guard let session = workspace.state.operatorSession, session.id.uuidString == request.operatorId,

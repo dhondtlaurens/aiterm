@@ -23,13 +23,14 @@ public final class AgentVersions: Sendable {
     }
 
     /// Each of `agents` whose version was read. Blocking: call it off the main actor.
-    public func current(_ agents: [AgentKind]) -> [AgentKind: String] {
+    public func current(_ agents: [AgentKind], retryFailures: Bool = false) -> [AgentKind: String] {
         guard let executables = executables() else { return [:] }
         let paths = agents.compactMap { agent in executables[agent.harness.executable].map { (agent, $0) } }
         guard !paths.isEmpty else { return [:] }
         // An update relinks or rewrites the file a path resolves to.
         let stamps = FileStamps(paths.map { URL(fileURLWithPath: $0.1).resolvingSymlinksInPath().path })
-        if let kept = known.withLock({ $0.stamps == stamps ? $0.versions : nil }) { return kept }
+        if let kept = known.withLock({ $0.stamps == stamps ? $0.versions : nil }),
+           !retryFailures || paths.allSatisfy({ kept[$0.0] != nil }) { return kept }
         let query = paths.map { agent, path in
             "printf '%s\\t' \(agent.rawValue); \(AgentCommand.shellQuote(path)) --version 2>/dev/null | head -n 1; echo"
         }.joined(separator: "; ") + "; true"

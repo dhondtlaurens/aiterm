@@ -30,6 +30,8 @@ struct OperatorPorts {
     var installedAgents: @MainActor () -> Set<AgentKind> = { Set(AgentKind.allCases) }
     /// The version each agent CLI installed here reports (`AgentVersions`). Blocking: read through `BackgroundWork`.
     var installedVersions: @Sendable ([AgentKind]) -> [AgentKind: String] = { _ in [:] }
+    /// An explicit Operator launch/retry rechecks a failed version read; ordinary status reads stay cached.
+    var refreshedVersions: (@Sendable ([AgentKind]) -> [AgentKind: String])? = nil
     /// Settings › Operator's current profile (`OperatorProfileStore.load`). Blocking: read
     /// through `BackgroundWork`.
     var profile: @Sendable () -> OperatorProfile = { OperatorProfileStore.load(claudeDefault: OperatorProfileStore.claudeDefault(models: [])) }
@@ -48,6 +50,7 @@ struct OperatorPorts {
         ports.network = .live
         ports.pause = .live
         ports.installedVersions = { AgentVersions.shared.current($0) }
+        ports.refreshedVersions = { AgentVersions.shared.current($0, retryFailures: true) }
         ports.installedAgents = { [weak agents] in agents?.availableAgents ?? [] }
         // Read the Operator's current model, Oracle and standing instructions from its preferences.
         ports.profile = agents.operatorProfile

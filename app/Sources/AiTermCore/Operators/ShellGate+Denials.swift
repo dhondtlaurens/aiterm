@@ -3,7 +3,7 @@ import Foundation
 /// What the Operator's shell is refused whatever the Oracle says, and whether or not it can answer: a push,
 /// the changes to a checkout that only a worker's task makes, and a merge or a change to a merge request on the host.
 /// They are AiTerm's own, read from the command's words before any allowance, read or Oracle, so they hold on every path
-/// that lets a command run unchecked. `OperatorLaunch.shellDenials` is Claude's backstop for when AiTerm isn't there.
+/// that lets a command run. `OperatorLaunch.shellDenials` is an additional CLI backstop; hook failures deny.
 ///
 /// The words are read the way the shell splits them, but forgivingly: where `route` gives up on what it can't see
 /// through, this looks inside. Every simple command between `;`, `&&`, `||`, `|`, `&`, a newline or parentheses counts,

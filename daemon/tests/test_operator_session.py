@@ -96,6 +96,29 @@ async def test_revocation_while_a_gate_waits_cannot_allow_its_command():
     assert result["permissionDecision"] == "deny"
 
 
+async def test_a_late_gate_allow_after_timeout_cannot_allow_a_later_attempt(monkeypatch):
+    from aitermd import delivery
+    monkeypatch.setattr(delivery, "GATE_TIMEOUT", 0.01)
+    app, sessions = App(), OperatorSessionTokens()
+    sessions.register(ID, 1, TOKEN)
+    route = OperatorRoute(app.broadcast, lambda: 1, sessions)
+    hook = json.dumps({"cwd": "/tmp", "tool_input": {"command": "echo test"}}).encode()
+    waiting = asyncio.create_task(route.gate("POST", AUTH, hook))
+    await asyncio.wait_for(app.arrived.wait(), 2)
+    expired = app.events[-1][1]["requestId"]
+    result = json.loads((await waiting)[1])["hookSpecificOutput"]
+    assert result["permissionDecision"] == "deny"
+    await route.reply({"requestId": expired, "result": {"decision": "allow", "reason": "late"}})
+    app.arrived.clear()
+    retrying = asyncio.create_task(route.gate("POST", AUTH, hook))
+    await asyncio.wait_for(app.arrived.wait(), 2)
+    current = app.events[-1][1]["requestId"]
+    assert current != expired
+    await route.reply({"requestId": expired, "result": {"decision": "allow", "reason": "late again"}})
+    await route.reply({"requestId": current, "result": {"decision": "deny", "reason": "Native decision pending."}})
+    assert json.loads((await retrying)[1])["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
 @pytest.mark.parametrize("usage,expected", [
     ({"input_tokens": 2, "cache_creation_input_tokens": 9227, "cache_read_input_tokens": 30010, "output_tokens": 9000}, 39239),
     ({"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}, 0),

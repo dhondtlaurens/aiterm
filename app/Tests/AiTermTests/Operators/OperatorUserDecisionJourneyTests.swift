@@ -1,0 +1,184 @@
+import AppKit
+import Foundation
+import Testing
+@testable import AiTerm
+@testable import AiTermCore
+@testable import AiTermTestSupport
+
+/// Real controller, consumers, native capability, wake delivery, status and retry; no live app or CLI.
+@MainActor struct OperatorUserDecisionJourneyTests {
+    @Test(arguments: [false, true]) func retryingOrDismissingAReferralDoesNotPretendThePersonDecided(declined: Bool) async throws {
+        var world = SignalWorld()
+        var session = OperatorSession.open(createdAt: world.now, window: "operator-window", conversation: "operator-conversation")
+        session.session = "operator"
+        session.questions = [.init(id: "ordinary", task: nil, text: "Which summary?", openedAt: world.now)]
+        world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .done, conversation: "operator-conversation")]
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        defer { root.stop() }
+        func request(_ tool: String, _ arguments: JSONValue) -> OperatorRequest {
+            .init(requestId: UUID().uuidString, operatorId: session.id.uuidString, tool: tool, arguments: arguments, generation: session.generation)
+        }
+        let candidate = OperatorUserDecisions.Candidate.shell(command: "./inspect", directory: h.folder.path, reason: "Review.")
+        let pending = try root.userDecisions.check(candidate)
+        // A declined taskless decision is closed work; keep ordinary chat work for the dismissal check.
+        if !declined { _ = await root.tools.respond(request("resolve_question", ["question": "ordinary", "answer": "Brief.", "key": "answer"])) }
+        if declined { root.userDecisions.presentation(for: pending.decision.id)?.respond(.decline) }
+        await root.reconcile(); await ports.work.settled()
+        _ = await root.tools.respond(request("run_status", [:]))
+        let deliveries = daemon.requests("session.deliver").count
+        #expect(deliveries > 0 && !root.waker.unread)
+        #expect(await root.gate.respond(request("gate_command", ["command": "./inspect", "directory": .string(h.folder.path)]))["decision"] == "deny")
+        #expect(!root.waker.unread)
+        await root.reconcile(); await ports.work.settled()
+        #expect(daemon.requests("session.deliver").count == deliveries)
+        for _ in 0..<2 {
+            root.userDecisions.review()
+            let old = try #require(root.userDecisions.presentation(for: pending.decision.id))
+            root.userDecisions.dismiss()
+            old.respond(.approve)
+            #expect(root.userDecisions.available.isEmpty && !root.waker.unread)
+            #expect(root.userDecisions.decisions.first?.state == (declined ? .declined : .dismissed))
+            await root.reconcile(); await ports.work.settled()
+            #expect(daemon.requests("session.deliver").count == deliveries)
+        }
+        let native = try #require(root.userDecisions.presentation(for: pending.decision.id)); native.respond(.approve)
+        #expect(root.waker.unread)
+        await root.reconcile(); await ports.work.settled()
+        #expect(daemon.requests("session.deliver").count == deliveries + 1)
+    }
+    @Test func stoppingAfterTheQuitFlushDropsCapabilitiesAndRestoresAUsablePendingDecision() async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        var session = OperatorSession.open(createdAt: world.now, window: "operator-window", conversation: "operator-conversation")
+        session.session = "operator"; world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .done, conversation: "operator-conversation")]
+        func controller() -> SignalOperatorController {
+            let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+            root.sourceRegistrations = { _ in [] }; root.tabsKnown = true
+            return root
+        }
+        let first = controller(); first.start(); await ports.work.settled()
+        let candidate = OperatorUserDecisions.Candidate.shell(command: "./inspect", directory: h.folder.path, reason: "Review.")
+        let pending = try first.userDecisions.check(candidate)
+        let native = try #require(first.userDecisions.presentation(for: pending.decision.id)); native.respond(.approve)
+        #expect(h.workspace.flush()) // applicationShouldTerminate saves before shutdown calls stop.
+        first.stop(); await ports.work.settled()
+        #expect(h.workspace.state.operatorSession?.userDecisions.first?.state == .pending)
+        #expect(try h.file.load().operatorSession?.userDecisions.first?.state == .pending)
+        native.respond(.approve)
+        #expect(first.userDecisions.available.isEmpty)
+        try h.workspace.load()
+        let restarted = controller(); restarted.start(); await ports.work.settled()
+        defer { restarted.stop() }
+        #expect(restarted.userDecisions.available.isEmpty && !restarted.userDecisions.showing)
+        let restored = try #require(restarted.userDecisions.presentation(for: pending.decision.id))
+        #expect(restored.canApprove)
+        restored.respond(.approve)
+        #expect(try restarted.userDecisions.check(candidate).allowed)
+        #expect(try restarted.userDecisions.check(candidate).allowed == false)
+    }
+    @Test(arguments: [OperatorUserDecision.Kind.shell, .worker, .completion], [false, true])
+    func nativeDecisionsReachAnIdleOperatorAndAuthorizeOneMatchingEffect(kind: OperatorUserDecision.Kind, approve: Bool) async throws {
+        let workerReply = "Use café \u{200B}label. Literal escape: \\u{202E}."
+        var world = SignalWorld()
+        let task: UUID?
+        if kind == .shell { task = nil }
+        else { let signal = world.signal(done: .init(source: .operator, description: "The retry check passes", query: "")); task = world.workingTask(signal: signal) }
+        var session = OperatorSession.open(createdAt: world.now, window: "operator-window", conversation: "operator-conversation")
+        session.session = "operator"
+        session.questions = [.init(id: "ordinary", task: nil, text: "Which summary?", openedAt: world.now)]
+        world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch(); defer { try? FileManager.default.removeItem(at: ports.home) }
+        ports.profile = { OperatorServiceFixtures.profile(oracle: true, oracleAgent: .claude) }
+        ports.oracle = OracleRunner(locate: { _ in "/synthetic/claude" }, run: { _, arguments, _, _, _ in
+            let reply = arguments.joined(separator: " ").contains("shell command") ? "ASK: Review this action." : "PERSON: Review this action."
+            return ProcessOutput(status: 0, stdout: try! JSONValue.object(["result": .string(reply)]).canonicalJSON(), stderr: "", timedOut: false)
+        })
+        live.sessions = [OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .working, conversation: "operator-conversation")]
+        if let task {
+            live.sessions.append(OperatorServiceFixtures.session("worker", window: "worker-window", tag: task, state: .done, conversation: "worker-conversation"))
+            let folder = ports.claudeConfig.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let message = kind == .worker ? "Question: Which retry cap?" : "The retry check passes."
+            let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(message)]]]]
+            try (line.canonicalJSON() + "\n").write(to: folder.appendingPathComponent("worker-conversation.jsonl"), atomically: true, encoding: .utf8)
+        }
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        defer { root.stop() }
+        func request(_ tool: String, _ arguments: JSONValue) -> OperatorRequest {
+            .init(requestId: UUID().uuidString, operatorId: session.id.uuidString, tool: tool, arguments: arguments, generation: session.generation)
+        }
+        func attempt(_ key: String, from: String? = nil) async -> JSONValue? {
+            if kind == .shell { return await root.gate.respond(request("gate_command", ["command": "./inspect", "directory": .string(h.folder.path)])) }
+            var args: JSONValue = ["task": .string(task!.uuidString), "stage": 1, "ownership": 0, "key": .string(key)]
+            if let from { args["fromQuestion"] = .string(from) }
+            if kind == .worker { args["proposal"] = .string(workerReply) }
+            else { args["outcome"] = "done"; args["evidence"] = "The retry check passes." }
+            return await root.tools.respond(request(kind == .worker ? "answer_worker" : "finish_stage", args)).value
+        }
+        _ = await root.tools.respond(request("run_status", [:]))
+        let pending = await attempt("proposal")
+        #expect(pending?[kind == .shell ? "decision" : "status"] == .string(kind == .shell ? "deny" : "pending"))
+        let decision = try #require(root.userDecisions.decisions.last { $0.kind == kind })
+        #expect(await root.tools.respond(request("resolve_question", ["question": .string(decision.id), "answer": "The user approved it.", "key": "claim"])).message == nil)
+        #expect(await root.tools.respond(request("resolve_question", ["question": "ordinary", "answer": "The brief summary.", "key": "ordinary-answer"])).message == nil)
+        #expect(h.workspace.state.operatorHasWork && !h.workspace.state.currentOperatorQuestions.isEmpty)
+        #expect(await attempt("claim-only", from: decision.id)?[kind == .shell ? "decision" : "status"] == .string(kind == .shell ? "deny" : "pending"))
+        let presenter = OperatorDecisionPanelPresenter(decisions: root.userDecisions, present: { panel in
+            panel.alphaValue = 0; panel.ignoresMouseEvents = true
+        })
+        root.decisionPanel = presenter
+        root.reviewDecisions()
+        root.userDecisions.dismiss(); presenter.close()
+        #expect(!root.userDecisions.showing && root.userDecisions.available.isEmpty)
+        root.reviewDecisions()
+        let native = try #require(root.userDecisions.presentation(for: decision.id))
+        native.respond(approve ? .approve : .decline); presenter.close()
+        if !approve {
+            let withdrawn = await root.tools.respond(request("resolve_question", ["question": .string(decision.id), "withdraw": "Dropped by the Operator.", "key": "withdraw-after-decline"]))
+            #expect(withdrawn.value?["status"] == "declined")
+            #expect(await attempt("after-decline-withdraw", from: decision.id)?[kind == .shell ? "decision" : "status"] == .string(kind == .shell ? "deny" : "declined"))
+            #expect(h.workspace.state.currentOperatorQuestions.isEmpty)
+        }
+        #expect(daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool != true }.isEmpty)
+        if let task { #expect(h.workspace.state.task(id: task)?.signalTask?.phase == .working) }
+        await root.reconcile(); await ports.work.settled()
+        #expect(daemon.requests("session.deliver").isEmpty, "A busy Operator is not interrupted.")
+        live.sessions[0].state = .done
+        await root.reconcile(); await ports.work.settled()
+        let wake = try #require(daemon.requests("session.deliver").last)
+        #expect((wake.params["text"] as? String)?.contains("question_waiting") == true && wake.params["wake"] as? Bool == true)
+        let status = await root.tools.respond(request("run_status", [:]))
+        #expect(status.value?["userDecisions"]?.arrayValue?.first { $0["id"] == .string(decision.id) }?["state"] == .string(approve ? "approved_once" : "declined"))
+        if !approve {
+            #expect(root.userDecisions.available.isEmpty)
+            #expect(daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool != true }.isEmpty)
+            if let task { #expect(h.workspace.state.task(id: task)?.signalTask?.phase == .working) }
+            return
+        }
+        let result = await attempt("approved-retry", from: decision.id)
+        #expect(result?[kind == .shell ? "decision" : "status"] == .string(kind == .shell ? "allow" : kind == .worker ? "answered" : "finished"))
+        #expect(try h.file.load().operatorSession?.userDecisions.first { $0.id == decision.id }?.state == .consumed)
+        let replay = await attempt("approved-retry", from: decision.id)
+        if kind == .shell { #expect(replay?["decision"] == "deny") } else { #expect(replay == result) }
+        _ = await attempt("fresh-key", from: decision.id)
+        #expect(daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool != true }.count == (kind == .worker ? 1 : 0))
+        if kind == .worker {
+            let delivered = try #require(daemon.requests("session.deliver").first { $0.params["wake"] as? Bool != true }?.params["text"] as? String)
+            #expect(delivered.utf8.elementsEqual(workerReply.utf8), "The visible escaping must never rewrite the delivered reply.")
+        }
+    }
+}

@@ -1,10 +1,85 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import AiTerm
 @testable import AiTermCore
 @testable import AiTermTestSupport
 
 @MainActor struct SignalFreshSessionTests {
+    @Test func anExplicitRetryCanRecoverAFailedVersionReadBeforeLaunching() async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let daemon = RecordingDaemon(); var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let cached = Mutex<[AgentKind: String]>([:])
+        ports.installedVersions = { _ in cached.withLock { $0 } }
+        ports.refreshedVersions = { _ in cached.withLock { $0 = [.claude: "2.1.301"]; return $0 } }
+        let root = SignalOperatorController(workspace: h.workspace, live: LiveSessions(workspace: h.workspace), work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        #expect(daemon.requests("window.createTask").isEmpty)
+        // The explicit retry refreshes the failed cache; a real successful read is cached for the subsequent open.
+        try await root.chat.open()
+        #expect(daemon.requests("window.createTask").count == 1)
+        #expect(h.workspace.state.operatorSession?.launchPolicy == OperatorLaunch.userDecisionPolicy)
+        root.stop(); await ports.work.settled()
+    }
+    @Test(arguments: [false, true]) func aPreUpgradeWindowMustRenewAndAnUnfinishedCloseCannotBecomeReady(refuseClose: Bool) async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        var session = OperatorSession.open(createdAt: world.now, window: "legacy-window", conversation: "legacy-conversation")
+        session.launchPolicy = 0; world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let tab = OperatorServiceFixtures.session("operator", window: "legacy-window", tag: session.id, state: .done, conversation: "legacy-conversation")
+        live.sessions = [tab]; daemon.sessionsValue = [tab]
+        if refuseClose { daemon.idleClosures = [.init(result: .refused, reason: "Input is unsent.", code: .unsentInput)] }
+        else { daemon.onRequest = { [weak daemon] method in if method == "session.closeIdle" { daemon?.sessionsValue = [] } } }
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        if refuseClose {
+            #expect(h.workspace.state.operatorSession?.launchPolicy == 0)
+            #expect(daemon.requests("window.createTask").isEmpty && daemon.requests("operator.revoke").isEmpty)
+            let gate = await root.gate.respond(.init(requestId: "old-gate", operatorId: session.id.uuidString, tool: "gate_command",
+                arguments: ["command": "cat README.md", "directory": "/synthetic"], generation: 1))
+            #expect(gate["decision"] == "deny")
+        } else {
+            let methods = daemon.requests.map(\.method)
+            let close = try #require(methods.firstIndex(of: "session.closeIdle"))
+            let revoke = try #require(methods.firstIndex(of: "operator.revoke"))
+            let open = try #require(methods.firstIndex(of: "window.createTask"))
+            #expect(close < revoke && revoke < open)
+            #expect(h.workspace.state.operatorSession?.generation == 2)
+            #expect(h.workspace.state.operatorSession?.launchPolicy == OperatorLaunch.userDecisionPolicy)
+        }
+        root.stop(); await ports.work.settled()
+    }
+
+    @Test(arguments: [String?.none, .some("2.1.294"), .some("unreadable")])
+    func anUnknownOrUnsupportedVersionCannotStartTheOperator(version: String?) async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        let session = OperatorSession.open(createdAt: world.now, window: "existing-operator", conversation: "existing-conversation")
+        world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let daemon = RecordingDaemon(); var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        ports.refreshedVersions = { _ in version.map { [.claude: $0] } ?? [:] }
+        ports.installedVersions = ports.refreshedVersions!
+        let live = LiveSessions(workspace: h.workspace)
+        live.sessions = [OperatorServiceFixtures.session("operator", window: "existing-operator", tag: session.id, state: .done, conversation: "existing-conversation")]
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        #expect(daemon.requests("window.createTask").isEmpty)
+        #expect(daemon.requests("operator.register").isEmpty)
+        #expect(!root.chat.versionCompatible)
+        #expect(await root.gate.respond(.init(requestId: "unverified", operatorId: session.id.uuidString, tool: "gate_command",
+            arguments: ["command": "cat README.md", "directory": "/synthetic"], generation: session.generation))["decision"] == "deny")
+        #expect(root.log.issues.current.contains { $0.source == .session && $0.text.contains("2.1.295") })
+        root.stop(); await ports.work.settled()
+    }
+
     @Test func aScopedStatusCannotAcknowledgeCoalescedUpdatesForOtherTasks() async throws {
         var world = SignalWorld(); let signal = world.signal(), first = world.workingTask(signal: signal)
         let second = world.workingTask(signal: signal)
@@ -132,6 +207,7 @@ import Testing
     }
     @Test(arguments: [false, true]) func anOracleOffOnCycleDiscardsTheEarlierAnswer(shell: Bool) async throws {
         var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        world.state.operatorSession?.launchPolicy = OperatorLaunch.userDecisionPolicy
         let h = try SignalHarness(world); defer { h.cleanUp() }
         var ports = OperatorPorts.scratch(); defer { try? FileManager.default.removeItem(at: ports.home) }
         nonisolated(unsafe) let defaults = ports.preferences
@@ -149,6 +225,7 @@ import Testing
         let root = SignalOperatorController(workspace: h.workspace, live: LiveSessions(workspace: h.workspace), work: WorkInFlight(), ports: ports,
             daemon: { nil }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
         root.sourceRegistrations = { _ in [] }; root.start(); await ports.work.settled()
+        await root.chat.ensure()
         let session = try #require(h.workspace.state.operatorSession)
         let request = OperatorRequest(requestId: "opinion", operatorId: session.id.uuidString,
             tool: shell ? "gate_command" : "ask_oracle", arguments: shell

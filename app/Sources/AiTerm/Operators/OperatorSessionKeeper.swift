@@ -170,7 +170,9 @@ struct OperatorOpenDeferred: Error {}
                     // or for a later workload, opens as the next generation.
                     guard let next = save({ record in
                         record.withdrawGateQuestions(at: now(), reason: "The chat that tried this command ended.")
+                        record.userDecisions.removeAll { $0.kind == .shell }
                         record.generation += 1
+                        record.launchPolicy = 0
                         record.createdAt = now()
                         record.conversation = nil; record.session = nil
                         record.lifecycle = then == .retire ? .idle : .opening

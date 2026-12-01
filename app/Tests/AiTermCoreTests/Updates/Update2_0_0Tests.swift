@@ -14,9 +14,12 @@ import Foundation
     }
 
     private static func decoded(_ state: JSONValue) throws -> AppState {
+        var context = UpdateContext(state: state, defaults: ScratchDefaults.make(),
+            supportDirectory: FileManager.default.temporaryDirectory, home: FileManager.default.temporaryDirectory)
+        try UpdateScript.update3_0_0.run(&context)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(AppState.self, from: JSONEncoder().encode(state))
+        return try decoder.decode(AppState.self, from: JSONEncoder().encode(context.state))
     }
 
     /// 1.5.0's file, with what an install could still hold beside it: retired signal dividers, the list
@@ -65,9 +68,9 @@ import Foundation
         #expect(loaded.scheduleCursors.isEmpty && loaded.operatorFolded.isEmpty && !loaded.operatorOpen)
     }
 
-    /// The proof the steps are whole: 1.5.0's own file of `SignalSavedFormatTests`' workspace, updated
-    /// the way a launch does it (2.0.0, then 2.1.0), reads as that workspace, and a save writes the
-    /// current golden byte for byte.
+    /// The frozen 1.5.0 workspace updates through every script to the current format. It agrees
+    /// with the current golden after removing only scenarios introduced since that historical file;
+    /// migration never fabricates native decisions or evidence of a secure launch.
     @Test func the150GoldenBecomesTheCurrentGolden() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -76,16 +79,20 @@ import Foundation
         try FileManager.default.copyItem(at: Self.saved150, to: url)
         let updater = WorkspaceUpdater(url: url)
         #expect(try updater.plan() == .update(from: ReleaseVersion(major: 1, minor: 5, patch: 0),
-                                              steps: [ReleaseVersion(major: 2, minor: 0, patch: 0), ReleaseVersion(major: 2, minor: 1, patch: 0)]))
+                                              steps: [ReleaseVersion(major: 2, minor: 0, patch: 0), ReleaseVersion(major: 2, minor: 1, patch: 0),
+                                                      ReleaseVersion(major: 3, minor: 0, patch: 0)]))
 
         try updater.run(defaults: ScratchDefaults.make(), home: dir)
 
         let store = StateStore(url: url)
         let loaded = try store.load()
-        #expect(loaded == SignalSavedFormatTests.state())
+        #expect(loaded == SignalSavedFormatTests.state(includeUserDecisions: false))
         let golden = Self.saved150.deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Operators/Fixtures/operator-signals/state.json")
-        #expect(try store.encoded(loaded) == Data(contentsOf: golden))
+        // New scenarios in the current golden are not fabricated by migration from a legacy file.
+        var current = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: golden))
+        current.edit("operatorSession") { $0["userDecisions"] = []; $0["launchPolicy"] = 0 }
+        #expect(try JSONDecoder().decode(JSONValue.self, from: store.encoded(loaded)) == current)
         #expect(try Data(contentsOf: updater.beforeUpdateURL(from: UpdateScripts.baseline)) == Data(contentsOf: Self.saved150))
     }
 

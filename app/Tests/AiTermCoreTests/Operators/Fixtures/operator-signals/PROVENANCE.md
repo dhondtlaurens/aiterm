@@ -239,3 +239,36 @@ On 27 November 2026 the brief was edited for the workflow-agnostic workers plan.
 On 30 November 2026 the hard limits again forbid `AskUserQuestion`, beside the chat route the 27 November edit
 added. The Operator's launch denies only shell tools, so this sentence is its only guard against blocking on the
 tool. Edited by hand for the post-2.3 cleanup plan; no other brief text changed.
+
+
+## Authenticated native user decisions, workspace format 3.0.0
+
+30 Nov 2026, `docs/plans/2026-11-30-h04-authenticated-user-decisions.md`. A deliberate behavior
+and saved-format change. Agent-reported answers are bookkeeping; protected user referrals require
+one native confirmation for the exact action and authority. Only synthetic examples are used.
+
+- `brief.md`: edited alongside `OperatorLaunch.brief` for pending/native decision, wake/global
+  status/matching retry, dismissal, decline and restart guidance. No live model evaluation claimed.
+- `tools.json`: descriptions edited alongside `daemon/aitermd/signal_tools.json`; names and argument
+  shapes unchanged. `fromQuestion` identifies a decision and cannot grant approval.
+- `state.json`: deliberately adds a pending decision, a consumed record, current launch-policy
+  evidence and format 3.0.0. No receipt is persisted. The update retains legacy referrals without
+  granting approval and requires renewal of old/unknown-policy live generations. The historical
+  1.5.0 input stays unchanged. `Update2_0_0Tests` compares that migration with the current scenario
+  after removing only the newly added native examples and current launch evidence.
+- Recording command (the entire selected run; subsequent normal checks compare without recording):
+
+  ```sh
+  AITERM_RECORD_SIGNAL_STATE=1 scripts/test.sh swift -- --filter OperatorUserDecision --filter SignalShellGateTests --filter SignalQuestionRoundsTests --filter SignalToolHandlerTests --filter SignalOperatorDoneTests --filter SignalFreshSessionTests --filter AgentVersionsTests --filter SignalOperatorLaunchTests --filter SignalSavedFormatTests --filter Update2_6_1Tests --filter Update2_0_0Tests --filter DesignRulesTests
+  ```
+
+
+On 1 Dec 2026 the review aligned this update with release 3.0.0: the required Claude Code
+upgrade follows the repository’s major-release rule. The current fixture’s version stamp alone
+was edited from 2.6.1 to 3.0.0; its data was not re-recorded. The recording command above retains
+the test name used at capture time; the update suite is now `Update3_0_0Tests`. Settled legacy
+shell records remain closed history, and a real generation revocation ends shell referrals;
+current task referrals retain explicit native declines across an Operator renewal.
+
+The brief and its source also explain refreshing a declined action’s exact proposal after an
+authority change without reopening the decline or asking the person again.

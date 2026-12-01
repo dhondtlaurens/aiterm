@@ -6,6 +6,7 @@ public extension AppState {
     /// It remains real work until answered, even when it has no task UUID.
     var operatorHasWork: Bool {
         !operatorWorkTasks.isEmpty || operatorSession?.questions.contains { $0.task == nil && $0.resolvedAt == nil } == true
+            || operatorSession?.latestUserDecisions.contains { $0.keepsOperator && isCurrentOperatorQuestion($0.question) } == true
     }
 
     /// A completed or superseded stage cannot leave a question badge or notification behind.
@@ -20,7 +21,10 @@ public extension AppState {
         }
     }
     var currentOperatorQuestions: [OperatorSession.Question] {
-        (operatorSession?.questions ?? []).filter { $0.resolvedAt == nil && isCurrentOperatorQuestion($0) }
+        let decisions = (operatorSession?.latestUserDecisions ?? []).filter { $0.needsYou && isCurrentOperatorQuestion($0.question) }
+        let represented = Set((operatorSession?.userDecisions ?? []).flatMap { [$0.id, $0.chatQuestion].compactMap { $0 } })
+        return (operatorSession?.questions ?? []).filter { $0.resolvedAt == nil && !represented.contains($0.id) && isCurrentOperatorQuestion($0) }
+            + decisions.map(\.question)
     }
 
     /// Backpack Mode must bridge quiet turns while sources or retained stages can schedule work. A runnable project
@@ -53,6 +57,7 @@ public extension AppState {
                                                  item: record.current.item, startedAt: record.startedAt, earlier: record.earlier)
         updateProject(id: tasks[index].projectId) { $0.collapsed = false }
         operatorSession?.questions.removeAll { $0.task == id }
+        operatorSession?.userDecisions.removeAll { $0.task == id }
         operatorSession?.pausedWorkers?.removeAll { $0.task == id }
         return record
     }
@@ -99,6 +104,8 @@ public extension AppState {
             guard let record = records[id] else { return true }
             return binding["stage"]?.intValue != record.stage || binding["ownership"]?.intValue != record.ownership
         }
+        let currentDecisions = Set((operatorSession?.userDecisions ?? []).filter { isCurrentOperatorQuestion($0.question) }.map(\.id))
+        operatorSession?.userDecisions.removeAll { !currentDecisions.contains($0.id) }
         operatorSession?.prune(at: at)
         if let failures = operatorSession?.sourceFailures {
             let kept = failures.filter { UUID(uuidString: $0.key).map(activeSignals.contains) == true }

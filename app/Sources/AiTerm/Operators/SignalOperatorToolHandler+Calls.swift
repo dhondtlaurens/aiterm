@@ -50,9 +50,16 @@ extension SignalOperatorToolHandler {
             if let reason = call.optionalString("withdraw") {
                 guard call.optionalString("answer") == nil else { throw ToolRefusal("Pass the person's answer or withdraw, not both.") }
                 try questions.withdrawQuestion(key: question, reason: reason)
+                if workspace.state.operatorSession?.userDecisions.first(where: { $0.id == question })?.state == .declined {
+                    return ["status": "declined", "next": "The person declined. Only they may reconsider in AiTerm’s Review Decisions…."]
+                }
                 return ["status": "withdrawn"]
             }
             try questions.resolveQuestion(key: question, answer: try call.string("answer"))
+            if questions.decisions.contains(question) {
+                return ["status": "recorded", "questionKey": .string(question),
+                    "next": "This reported answer grants no approval. The person must decide in AiTerm’s Review Decisions…; read global run_status after its wake."]
+            }
             return ["status": "resolved"]
         case .jiraSearch:
             let result = try await ports.jiraSearch(try call.string("jql"))
@@ -106,6 +113,9 @@ extension SignalOperatorToolHandler {
     /// watches, AiTerm merges and hands back, and the next agreed done ends it. Whether one is open is read from the
     /// host, not from what the watch has saved so far, and only a merge the host confirmed counts as AiTerm's.
     private func finishByOperator(_ task: TaskItem, evidence: String, call: ToolCall, allowed: @escaping @MainActor () -> Bool) async throws -> JSONValue {
+        guard effects.claim(task.id) else { return ["status": "pending"] }
+        var held = true
+        defer { if held { effects.release(task.id) } }
         // Read before the Oracle is asked, so a host that cannot be read spends no Oracle round.
         let merges = task.signalTask?.current.configuration.finish.mergesWhenReady == true && task.kind != .review
         var mergeOwed = false
@@ -127,6 +137,14 @@ extension SignalOperatorToolHandler {
             }
             try await journal.append(.ours("Stage result (done): " + evidence + " " + decided), task: task.id)
             guard allowed() else { throw ToolRefusal("The task changed before the result was recorded.") }
+            let binding = OperatorUserDecisions.Candidate.key(["task": .string(task.id.uuidString), "stage": .int(record.stage),
+                                                               "ownership": .int(record.ownership), "done": "operator"])
+            let scope = "completion:" + binding
+            defer { questions.decisions.finishEffect(scope: scope) }
+            if questions.decisions.hasReferral(scope), !questions.decisions.effectIsCurrent(scope: scope) {
+                throw ToolRefusal("The completion decision’s authority changed before the stage could finish.")
+            }
+            effects.release(task.id); held = false
             // Already watching for that merge: nothing changes until AiTerm merges it.
             if !(mergeOwed && record.phase == .watching) { try await stages.finish(task.id, action: mergeOwed ? .watch : .finish) }
             return mergeOwed
@@ -137,7 +155,8 @@ extension SignalOperatorToolHandler {
     }
     func digest(task: UUID?) -> OperatorDigest {
         OperatorDigest(state: workspace.state, at: now(), oracleOn: ports.oracleEnabled(), task: task, sessions: ports.sessions(),
-                       instructions: ports.instructions(), usage: ports.usage(), installed: ports.installedAgents(), issues: ports.issues())
+                       instructions: ports.instructions(), usage: ports.usage(), installed: ports.installedAgents(), issues: ports.issues(),
+                       availableUserDecisions: questions.decisions.available)
     }
     /// The Operator's row (and project) for a choosing stage, or a new row for a blocked one.
     private func chooseAgent(_ call: ToolCall, task: TaskItem, allowed: () -> Bool) async throws -> JSONValue {

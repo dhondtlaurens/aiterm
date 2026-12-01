@@ -16,7 +16,7 @@ import Testing
             #expect(first.token == same.token)
             #expect(first.folder.lastPathComponent == "operator")
             let gateBytes = try Data(contentsOf: first.folder.appendingPathComponent("gate.json"))
-            let expectedGate = #"{"env":{"BASH_MAX_OUTPUT_LENGTH":"16000"},"hooks":{"PreToolUse":[{"hooks":[{"headers":{"Authorization":"Bearer \#(first.token)","X-AiTerm-Hook":"1"},"timeout":240,"type":"http","url":"http://127.0.0.1:\#(AiTermPaths.hookPort)/operator/gate"}],"matcher":"Bash"}]},"idleCompaction":false}"#
+            let expectedGate = #"{"env":{"BASH_MAX_OUTPUT_LENGTH":"16000"},"hooks":{"PreToolUse":[{"hooks":[{"headers":{"Authorization":"Bearer \#(first.token)","X-AiTerm-Hook":"1"},"onFailure":"block","timeout":240,"type":"http","url":"http://127.0.0.1:\#(AiTermPaths.hookPort)/operator/gate"}],"matcher":"Bash"}]},"idleCompaction":false}"#
             #expect(gateBytes == Data(expectedGate.utf8))
             let gate = try JSONDecoder().decode(JSONValue.self, from: gateBytes)
             #expect(gate["idleCompaction"] == false)
@@ -85,5 +85,9 @@ import Testing
         #expect(session.contextTokens == 39239)
         let old = Data(#"{"sessionId":"s","windowId":"w","active":false,"work":[],"tabIndex":0,"agent":"claude","state":"idle","title":"Operator","cwd":"/operator"}"#.utf8)
         #expect(try JSONDecoder().decode(SessionInfo.self, from: old).contextTokens == nil)
+    }
+    @Test(arguments: [(nil, false), ("", false), ("unknown", false), ("2.1.294", false), ("2.1.295", true), ("2.1.301", true), ("2.2.0", true)])
+    func theGateRequiresAKnownVersionWithBlockingHookFailures(version: String?, supported: Bool) {
+        #expect(OperatorLaunch.supportsUserDecisionGate(version) == supported)
     }
 }

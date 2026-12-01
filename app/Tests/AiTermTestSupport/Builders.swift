@@ -75,6 +75,7 @@ extension OperatorSession {
         var session = OperatorSession(id: id, createdAt: createdAt)
         session.window = window; session.conversation = conversation
         session.lifecycle = .open(since: createdAt, wake: wake)
+        session.launchPolicy = OperatorLaunch.userDecisionPolicy
         return session
     }
 }

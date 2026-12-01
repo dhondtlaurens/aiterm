@@ -34,7 +34,7 @@ TYPING_QUIET = 10.0
 # A message longer than this, in characters, is left in a message file, and the session is sent
 # one fixed line telling it to read it.
 MESSAGE_FILE_THRESHOLD = 2000
-# The longest the Oracle may take on an Operator shell command before it runs, unchecked.
+# The longest a shell-gate request waits for the app's decision; a timeout denies the command.
 GATE_TIMEOUT = 200.0
 # How long /operator waits for the app to answer a forwarded tool call (operator_mcp).
 OPERATOR_REQUEST_TIMEOUT = 30.0

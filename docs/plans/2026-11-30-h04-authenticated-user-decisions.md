@@ -1,7 +1,8 @@
 # H04: authenticate decisions referred to the user
 
-Status: native confirmation approach agreed on 2026-11-30; four Claude challenge rounds
-completed; no open findings after triage; awaiting the user's implementation handoff choice.
+Status: implemented with the selected native picker and full-width action details (option A).
+Independent implementation review is complete; findings are fixed or settled by verified
+pushback. The change remains uncommitted. Detailed review and audit evidence stay private.
 
 ## Goal
 
@@ -20,7 +21,8 @@ audit report; do not copy them into this repository or reviewer context.
 
 ## Approach
 
-Use a dedicated native confirmation presentation behind the app's `Prompter` boundary. The
+Use a dedicated native confirmation presentation behind the app-owned native presenter boundary
+(`OperatorDecisionPanelPresenter`). The
 user sees the exact action and proposed answer in AiTerm and explicitly confirms or declines
 it. Only the native interaction can authenticate that decision; no MCP
 argument, recorded answer, question key, model verdict about user intent, transcript quotation,
@@ -192,10 +194,11 @@ other work shipping in that release.
 | `SignalShellGate.swift` | A user-referred command needs confirmation for its exact command, directory, pending question, and current Operator authority. An existing user referral cannot fall through to a fresh Oracle/offline decision to bypass the pending user decision. | A recorded affirmative answer alone stays denied; independently confirmed approval allows the exact command once. A different command or directory, replay, withdrawal, hard denial, and changed generation cannot use it. |
 | `QuestionRounds.swift`: worker answers | The human-answer path requires native confirmation of the exact reply for the current task/stage/ownership/session/conversation/tab/question fingerprint and consumes it once. | No delivery from answer text alone. A confirmed reply produces one delivery; changed reply or worker binding, a new key, concurrent calls, withdrawal, or restart cannot repeat it. |
 | `QuestionRounds.swift` and `SignalOperatorToolHandler+Calls.swift`: stage completion | Completion approval binds the actual pending completion, its exact evidence and current Done configuration, plus task and Operator authority. A general resolved question cannot finish a stage. | No completion from an agent-recorded affirmative answer alone. A genuine decision finishes once; different evidence, unrelated questions, changed stage/ownership/configuration, decline, or replay cannot finish it. Merge-when-ready continues to require its existing independent checks. |
-| Shared native confirmation owner and saved question/decision state | Only an explicit native affirmative response authenticates a decision, and consumption is durable before effects. | Hold confirmation open, then withdraw/pause/replace authority or change the action and release it: no effect. Inject save failure and interrupt after consumption: no replay. Inspect the native adapter's button wiring and full displayed action. |
+| Shared native confirmation owner and saved question/decision state | Only an explicit native affirmative response authenticates a decision, and consumption is durable before effects. | Hold confirmation open, then withdraw/pause/replace authority or change the action and release it: no effect. Inject save failure and interrupt after consumption: no replay. Inspect the native adapter's button wiring and full displayed action. Replacing the selected action or authority closes its actual panel; only explicit reopening can confirm the new content. |
+| Native decision text and exact payload binding | Code fields escape every non-ASCII character; all other fields escape hidden/control or right-to-left text. Approval binds the original UTF-8 bytes. | Check readable ordinary text, visible escaped fields, reordered text on every line, original-byte delivery, and rejection of canonically equivalent but byte-different action or authority replacements. |
 | `daemon/aitermd/operator_mcp.py`: private gate and forwarded requests | User waiting never occupies a daemon request; an invalid, missing, or timed-out gate decision denies. | Leave native confirmation open beyond both request deadlines: gate stays denied, worker delivery and completion stay pending, and no effect occurs from the native callback. Simulate disconnect, timeout, malformed response, and late reply; none grants gate permission. |
 | Referral lifecycle across all three consumers | Agent-written declines, withdrawals, replacement questions, and changed evidence cannot reset a pending user-only decision to the Oracle. | For each consumer, record a decline or withdraw, then retry with a fresh key: no Oracle consult and no effect. Include native decline, question pruning, and authority renewal; only a fresh native decision or the actual end of the bound obligation changes the outcome. |
-| Operator wake, status, and launch hook | A native decision reaches the Operator through a fixed app-owned wake and honest status; the CLI blocks if the helper cannot be reached. | For every consumer, run native decision → wake delivery → global status read → matching retry → exactly one effect. Include taskless shell questions with recorded chat answers, a busy chat, decline, restart/invalidation, emitted `onFailure` settings, and refusal to start an unsupported CLI. |
+| Operator wake, status, and launch hook | A native decision reaches the Operator through a fixed app-owned wake and honest status; the CLI blocks if the helper cannot be reached. | For every consumer, run native decision → wake delivery → global status read → matching retry → exactly one effect. Include taskless shell questions with recorded chat answers, a busy chat, decline, restart/invalidation, dismissal after an acknowledged wake (including declined decisions), emitted `onFailure` settings, and refusal to start an unsupported CLI. |
 
 Existing Oracle-approved flows, plain shell reads, shell hard denials, and the shell gate's
 general unavailable-Oracle policy remain governed by their existing rules. The protection here
@@ -203,6 +206,10 @@ applies once the action has been referred to the user.
 
 ## Files
 
+- Modify `docs/design/design-system.html`: the user selected local proposal A; after implementation,
+  remove that proposal, retain the empty Proposals tab, and sync Components to inspected native captures.
+- Create `app/Sources/AiTerm/Operators/OperatorDecisionText.swift` for lossless visible escaping,
+  and `OperatorDecisionTextTests.swift` for readable text, controls, hidden characters and literal escapes.
 - Create `app/Sources/AiTerm/Operators/OperatorUserDecisions.swift` for the shared native
   confirmation and consumption owner; keep decision rules separate from presentation.
 - Modify `app/Sources/AiTerm/Operators/QuestionRounds.swift` for worker/completion pending
@@ -212,14 +219,16 @@ applies once the action has been referred to the user.
 - Modify `app/Sources/AiTerm/Operators/SignalOperatorToolHandler+Calls.swift` and, where needed,
   `SignalOperatorToolHandler.swift` for honest resolution semantics and guarded consumption.
 - Modify `app/Sources/AiTerm/Operators/OperatorPorts.swift`, `SignalOperatorController.swift`,
-  and `app/Sources/AiTerm/Prompter.swift` to wire the trusted native interaction and test seam;
+  to wire the trusted native interaction and test seam;
   create `app/Sources/AiTerm/Views/OperatorDecisionPanel.swift` for the nonmodal, scrollable
   confirmation presentation, reusing existing controls.
 - Modify `daemon/aitermd/operator_mcp.py` for gate transport refusal and extend
-  `daemon/tests/test_operator_surface.py`, `test_operator_mcp.py`, and `test_operator_session.py`
+  `daemon/tests/test_operator_surface.py` and `test_operator_session.py`
   for request deadlines, late replies, disconnects, and token revocation. Keep protocol shapes
   stable; deliberately update the former gate-transport fail-open expectations without
-  regenerating unrelated contract goldens.
+  regenerating unrelated contract goldens. Update timeout/backstop comments in `daemon/aitermd/delivery.py`,
+  `OperatorTiming.swift` and `ShellGate+Denials.swift` to match denial.
+- Create `app/Sources/AiTermCore/Operators/Signals/OperatorUserDecision.swift` for saved referral state, without receipts.
 - Modify `app/Sources/AiTermCore/Operators/Signals/OperatorSession.swift` and its question
   lifecycle helpers in `AppState+Signals.swift` for explicit pending decisions, consumption,
   withdrawal, retention, and invalidation on authority changes; adjust
@@ -246,7 +255,7 @@ applies once the action has been referred to the user.
   `app/Sources/AiTerm/AppController+Operators.swift` for the user-only Review Decisions… entry;
   wire it to the native decision list and add heading-command/controller tests. Keep ordinary
   chat opening behavior intact.
-- Create the release-versioned update script and corresponding update tests and release note;
+- Create `Update3_0_0.swift`, its update tests and `docs/release-notes/2026-12-authenticated-user-decisions.md`;
   modify `app/Sources/AiTermCore/Updates/UpdateScripts.swift` and current-format fixtures as
   required by the intentional format change. Deliberately record the current
   `app/Tests/AiTermCoreTests/Operators/Fixtures/operator-signals/state.json` with a pending
@@ -256,7 +265,8 @@ applies once the action has been referred to the user.
 - Extend `SignalShellGateTests.swift`, `SignalQuestionRoundsTests.swift`,
   `SignalToolHandlerTests.swift`, `SignalOperatorDoneTests.swift`, `SignalFreshSessionTests.swift`,
   `SignalSavedFormatTests.swift`, and `AlertPromptTests.swift`; create
-  `OperatorUserDecisionsTests.swift`. Update shared fakes only where needed.
+  `OperatorUserDecisionsTests.swift` and `OperatorUserDecisionJourneyTests.swift`; extend `SignalSessionKeeperTests.swift` for shell-scope termination and task-decline retention; extend `RowAccessibilityTests.swift` for the actual heading command. Update shared fakes only where needed.
+- Create `app/Sources/AiTerm/Snapshots/OperatorDecisionSnapshots.swift` and register its native captures in `Snapshots.swift`. Sync the implemented component inventory in `app/Sources/AiTermUI/README.md` and the local design reference; the selected local route does not publish remotely.
 - Modify `docs/operators.md` and `docs/architecture.md` to explain the user confirmation boundary;
   modify `daemon/aitermd/signal_tools.json` descriptions to explain candidate answers, pending
   native confirmation, and the wake/status/retry flow. Deliberately edit the matching current
@@ -322,28 +332,29 @@ is optional, not a substitute for the isolated regression checks.
 ## To-dos
 
 - [x] Agree the native confirmation approach and challenge this plan independently; triage every finding.
-- [ ] Propose the nonmodal, scrollable native confirmation presentation using the established
+- [x] Propose the nonmodal, scrollable native confirmation presentation using the established
   design-system workflow, including source labels, safe default behavior, the user-only reopen
-  surface, and dismissal/decline/restart states.
-- [ ] Add the shared decision owner, saved representation, migration, and native adapter with
+  surface, and dismissal/decline/restart states. Local options A/B have been captured and
+  inspected at 560 × 560 pt; the user selected A. The implemented native panel has been captured and inspected.
+- [x] Add the shared decision owner, saved representation, migration, and native adapter with
   focused tests proving the source of authority and durable one-use consumption. Include
   Review Decisions…, dismissal/reopen/restart handling, the native-decision wake, status,
   and taskless workload retention in this foundation before any consumer depends on it;
   document the deliberate current-workspace fixture update and its provenance.
-- [ ] Wire shell decisions end to end; prove answer text alone cannot allow a referred command,
+- [x] Wire shell decisions end to end; prove answer text alone cannot allow a referred command,
   a genuine approval permits the exact command once, and the daemon's transport failures deny
   without keeping a request open for user input. Include the CLI's fail-closed hook, version
   checks and retry of a failed version read, and mandatory renewal of pre-fix Operator windows
   in this slice. Prove native decision → wake/status → matching retry, dismissal/reopen,
   interrupted renewal, and exactly one effect before moving to the next consumer.
-- [ ] Wire worker answers end to end; prove exact reply/question binding, race invalidation,
+- [x] Wire worker answers end to end; prove exact reply/question binding, race invalidation,
   and one delivery across retries and recovery, including native decision/wake/status/retry
   and dismissal/reopen paths using the working shared foundation.
-- [ ] Wire stage completion end to end; prove exact evidence/current authority binding and
+- [x] Wire stage completion end to end; prove exact evidence/current authority binding and
   one transition while retaining merge-when-ready checks, including the complete native
   decision/wake/status/retry and dismissal/reopen paths. Update the tool/brief instructions
   and deliberate current-contract provenance alongside each consumer's behavior change.
-- [ ] Exercise ordinary chat resolution, withdrawal, authority renewal, migration and restart;
+- [x] Exercise ordinary chat resolution, withdrawal, authority renewal, migration and restart;
   prove referral retention and nonblocking deadline behavior for every consumer; inspect native
   presentation, update public behavior docs, and run the gate.
 
@@ -359,5 +370,50 @@ pushed back with repository evidence; Claude accepted that scope.
 The fourth round's two Minor findings were fixed in this plan: explicit Operator retries
 recheck a failed cached version read, and the shared wake/reopen foundation precedes consumer
 wiring. These minor clarifications were triaged without another review round. No open findings
-remain. Review output and per-finding triage stay outside the public repository. No product
-implementation or behavioral proof has run in this planning phase.
+remain. Review output and per-finding triage stay outside the public repository. Implementation
+proof is recorded below; this challenge concerned the agreed plan.
+
+
+## Final behavior and proof
+
+- `OperatorUserDecisions` owns all three native referrals independently of chat bookkeeping.
+  Synthetic regressions exercise the real resolve-question handler, shell gate, worker answer
+  and completion consumers. An agent-reported affirmative answer grants nothing. A native
+  approval binds the original UTF-8 action bytes and current authority, and permits one effect.
+  Consumption is saved before the effect; save failure, replay, changed proposal/authority,
+  withdrawal, pause and restart cannot reuse it.
+- Controller journeys cover shell, worker answer and completion with native approval and
+  decline, a busy Operator, fixed wake delivery, global status and matching retry. Worker
+  delivery retains the original payload bytes. Taskless pending decisions remain work after
+  ordinary chat questions are answered. Native callbacks themselves perform no command,
+  delivery or stage transition. Dismissal after an acknowledged wake sends no new wake and
+  invalidates the old presentation callback; an existing unused receipt remains valid once.
+- Declines remain closed through agent withdrawal and authority refresh for the same task
+  obligation; only explicit native reconsideration may approve. Shell referrals end after
+  their generation's token is successfully revoked, while current task referrals and declines
+  survive renewal. Graceful shutdown drops volatile capabilities and restores usable pending
+  decisions without approval. The actual-panel regression verifies that replacing its selected
+  proposal or authority closes the panel, rejects the old callback, and requires user reopening
+  before approving the new content.
+- Code fields escape every non-ASCII character. Other fields escape hidden/control characters,
+  unusual whitespace and text with right-to-left shaping, checked on every line with CoreText.
+  Marked escaped fields are ASCII-only, preserve LF line breaks and double literal backslashes.
+  Regressions cover six right-to-left scripts on first and later lines, readable ordinary
+  Latin/CJK prose, literal escapes and exact original-byte delivery. Ordinary chat is unchanged.
+- `Update3_0_0` is the saved-format update, with the dated release note for the required CLI
+  upgrade under the major-release rule. Upgrade tests cover conservative legacy referral
+  retention, closed legacy gate history, mandatory close/revoke/reopen, unknown/unsupported
+  CLI refusal, known launch evidence and explicit retry after a transient version-read failure.
+  Current state/tool/brief fixtures were deliberately updated with provenance; historical
+  fixtures and unrelated contracts remain unchanged.
+- Hosted native captures for command, long reply, completion, paused, declined, stale-decline,
+  escaped text and a right-to-left label were inspected. The label's before/after captures in
+  `build/snapshots-rtl-before/` and `build/snapshots-rtl-after/` show its original order through
+  visible escapes; the details and safe footer fit. The ordinary command capture in
+  `build/snapshots-round4-shell/` is RGB pixel-identical to the previous inspected ordinary
+  capture. Native keyboard checks prove Return/Escape/close dismiss safely. The local design
+  Components reference mirrors the implemented states; Proposals is empty.
+- Repository gate: `scripts/test.sh` passed on 2026-12-01 with 1,745 daemon tests (one skipped),
+  135 UI tests, 1,466 app tests, 1,596 Core tests and two hosted Signal snapshot checks. The
+  existing known issues remain one in app and three in Core. No new failures were observed.
+  No live AiTerm launch, iTerm integration or Operator CLI compatibility probe was run.

@@ -7,6 +7,26 @@ import Testing
 /// VoiceOver offers a row's actions without a menu to grey them, so each one it offers must be one
 /// the row's context menu would let the person choose now, and a row's label must read whole.
 @Suite @MainActor struct RowAccessibilityTests {
+    @Test func theHeadingReopensNativeDecisionsWhilePaused() throws {
+        let controller = AppController(preferences: .scratch())
+        defer { controller.shutdown() }
+        try controller.workspace.load()
+        controller.workspace.mutate { $0.operatorSession = OperatorSession(createdAt: Date()) }
+        let decisions = controller.signalController.userDecisions
+        let pending = try decisions.check(.shell(command: "./inspect", directory: "/synthetic", reason: "Review."))
+        controller.workspace.mutate { $0.operatorSession?.paused = true }
+        controller.signalController.decisionPanel = OperatorDecisionPanelPresenter(decisions: decisions, present: { panel in
+            panel.alphaValue = 0; panel.ignoresMouseEvents = true
+        })
+        let commands = SectionHeading.commands(kind: .operator, paused: true, controller: controller).flatMap { $0 }
+        let review = try #require(commands.first { $0.title == "Review Decisions…" })
+        #expect(review.enabled)
+        review.action()
+        #expect(decisions.showing && decisions.selected == pending.decision.id)
+        #expect(decisions.presentation(for: pending.decision.id)?.canApprove == false)
+        decisions.dismiss(); controller.signalController.decisionPanel.close()
+        #expect(decisions.available.isEmpty && controller.state.operatorHasWork)
+    }
     /// The row a task with or without a window draws: its title, saved branch and kind.
     private func row(windowId: String?, branch: String = "feat/work", kindName: String = "Task") -> TaskRow {
         TaskRow(id: UUID(), title: "Work", jiraKey: nil, jiraUrl: nil, mr: nil, branch: .none, avatars: AvatarGroup(marks: [], overflow: 0),

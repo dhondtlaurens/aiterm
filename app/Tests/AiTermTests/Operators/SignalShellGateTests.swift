@@ -5,6 +5,23 @@ import Testing
 @testable import AiTermTestSupport
 
 @Suite @MainActor struct SignalShellGateTests {
+    @Test func aReferralCreatedDuringAnOracleReadAlsoProtectsTheOlderRequest() async throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let entered = TestLatch(), release = TestLatch()
+        var calls = 0
+        let gate = SignalShellGate(workspace: h.workspace, folder: h.folder, now: { world.now }, validate: { _ in }, consult: { _ in
+            calls += 1
+            if calls == 1 { entered.signal(); await release.wait(); return .agreed("YES", round: 1) }
+            return .person("Review this action.")
+        })
+        let request = request(h, command: "./inspect")
+        let older = Task { await gate.respond(request) }
+        await entered.wait()
+        #expect(await gate.respond(request)["decision"] == "deny")
+        release.signal()
+        #expect(await older.value["decision"] == "deny")
+    }
     @Test func hardLimitsHoldWithOracleOffAndStaleAuthorityAlwaysReturnsADenial() async throws {
         var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
         let h = try SignalHarness(world); defer { h.cleanUp() }
@@ -29,8 +46,14 @@ import Testing
         let request = request(h, command: "./deploy")
         #expect(await gate.respond(request)["decision"] == "deny")
         #expect(h.workspace.state.operatorSession?.waitingOnYou == 1)
-        h.workspace.mutate { $0.operatorSession?.questions[0].resolvedAt = world.now; $0.operatorSession?.questions[0].answer = "YES" }
+        let key = try #require(h.workspace.state.operatorSession?.userDecisions.first?.id)
+        try gate.decisions.recordAnswer(key: key, answer: "YES")
+        #expect(await gate.respond(request)["decision"] == "deny", "a reported answer is not native approval")
+        let native = try #require(gate.decisions.presentation(for: key))
+        native.respond(.approve)
         #expect(await gate.respond(self.request(h, command: "./deploy --different"))["decision"] == "deny")
+        var elsewhere = request; elsewhere.arguments["directory"] = .string(h.folder.path + "/another")
+        #expect(await gate.respond(elsewhere)["decision"] == "deny")
         #expect(await gate.respond(request)["decision"] == "allow")
         #expect(await gate.respond(request)["decision"] == "deny")
         #expect(await gate.respond(self.request(h, command: "git push origin HEAD"))["decision"] == "deny")
@@ -48,13 +71,13 @@ import Testing
                                     ports: .init(question: { _, _ in nil }, deliver: { _, _, _ in }))
         let request = request(h, command: "./deploy")
         #expect(await gate.respond(request)["decision"] == "deny")
-        let key = try #require(h.workspace.state.operatorSession?.questions.first?.id)
+        let key = try #require(h.workspace.state.operatorSession?.userDecisions.first?.id)
         #expect(h.workspace.state.operatorSession?.waitingOnYou == 1 && h.workspace.state.currentOperatorQuestions.count == 1)
 
         try rounds.withdrawQuestion(key: key, reason: "Read the log file instead.")
         try rounds.withdrawQuestion(key: key, reason: "Read the log file instead.")
-        let closed = try #require(h.workspace.state.operatorSession?.questions.first)
-        #expect(closed.withdrawn == "Read the log file instead." && closed.answer == nil && closed.resolvedAt == world.now)
+        let closed = try #require(h.workspace.state.operatorSession?.userDecisions.first)
+        #expect(closed.withdrawalReason == "Read the log file instead." && closed.candidateAnswer == nil && closed.state == .withdrawn)
         #expect(h.workspace.state.operatorSession?.waitingOnYou == 0 && h.workspace.state.currentOperatorQuestions.isEmpty)
         #expect(SignalQuestionNotification.make(state: h.workspace.state) == nil)
         let status = OperatorDigest(state: h.workspace.state, at: world.now, oracleOn: true)
@@ -63,12 +86,15 @@ import Testing
         #expect(throws: (any Error).self) { try rounds.withdrawQuestion(key: key, reason: "Another reason.") }
 
         let again = await gate.respond(request)
-        #expect(again["decision"] == "deny" && consulted == 2)
-        let questions = try #require(h.workspace.state.operatorSession?.questions)
-        #expect(questions.count == 2 && questions[0].gateConsumedAt == nil)
-        #expect(questions[1].id != key && questions[1].gate == questions[0].gate && questions[1].resolvedAt == nil)
+        #expect(again["decision"] == "deny" && consulted == 1, "withdrawal retains the user referral")
+        let questions = try #require(h.workspace.state.operatorSession?.userDecisions)
+        #expect(questions.count == 2 && questions[0].state == .withdrawn)
+        #expect(questions[1].id != key && questions[1].action == questions[0].action && questions[1].state == .pending)
         #expect(h.workspace.state.operatorSession?.waitingOnYou == 1)
         try rounds.resolveQuestion(key: questions[1].id, answer: "allow")
+        #expect(await gate.respond(request)["decision"] == "deny")
+        let native = try #require(gate.decisions.presentation(for: questions[1].id))
+        native.respond(.approve)
         #expect(await gate.respond(request)["decision"] == "allow")
     }
     private func request(_ h: SignalHarness, command: String) -> OperatorRequest {

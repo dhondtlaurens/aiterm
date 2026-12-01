@@ -18,6 +18,11 @@ import Darwin
 /// project there would stop every launch on that question. Read, Grep and Glob are allowed instead,
 /// so the Operator reads any project's files without a prompt.
 public enum OperatorLaunch {
+    public static let userDecisionPolicy = 1
+    public static func supportsUserDecisionGate(_ version: String?) -> Bool {
+        guard let version, let parsed = ReleaseVersion(version) else { return false }
+        return parsed >= ReleaseVersion(major: 2, minor: 1, patch: 295)
+    }
     public static let briefFile = "brief.md", mcpFile = "mcp.json", gateFile = "gate.json", tokenFile = "token",
         firstMessageFile = "first-message.md", launchFile = "launch.sh"
 
@@ -27,7 +32,7 @@ public enum OperatorLaunch {
     /// switches and cleans, also through `git -C` and `git -c`, and the other changes to a request on
     /// the host: closing, editing, reviewing, approving and commenting. Workers publish their own branches.
     /// The gate refuses the same from the parsed words (`ShellGate.hardDenial`); these are Claude's
-    /// backstop, for a command that reaches no gate because AiTerm isn't there.
+    /// additional backstop; the HTTP hook blocks when it cannot reach the gate.
     public static let shellDenials = ["Bash(git push:*)", "Bash(gh pr merge:*)", "Bash(glab mr merge:*)", "Bash(gh pr create:*)", "Bash(glab mr create:*)", "Bash(gh pr ready:*)", "Bash(glab mr update:*)", "Bash(git -C * push:*)", "Bash(git * push:*)"] + [
         "Bash(git commit:*)", "Bash(git * commit:*)", "Bash(git reset --hard:*)", "Bash(git checkout:*)", "Bash(git switch:*)",
         "Bash(git clean:*)", "Bash(git -C * checkout:*)", "Bash(git -C * reset:*)", "Bash(git -C * switch:*)", "Bash(git -C * clean:*)",
@@ -81,7 +86,7 @@ public enum OperatorLaunch {
     /// Claude's own cap on a command's output (`BASH_MAX_OUTPUT_LENGTH`, characters, with Claude's truncation
     /// note). The hook's timeout, 240 s, outlasts the 200 s the daemon waits for the gate's answer.
     public static func gateSettings(hookPort: Int, token: String) throws -> String {
-        struct Hook: Encodable { var type = "http"; var url: String; var headers: [String: String]; var timeout = 240 }
+        struct Hook: Encodable { var type = "http"; var url: String; var headers: [String: String]; var onFailure = "block"; var timeout = 240 }
         struct Matcher: Encodable { var matcher = "Bash"; var hooks: [Hook] }
         struct Settings: Encodable { var idleCompaction = false; var env: [String: String]; var hooks: [String: [Matcher]] }
         let hook = Hook(url: "http://127.0.0.1:\(hookPort)/operator/gate",
@@ -229,8 +234,8 @@ public enum OperatorLaunch {
     complete, with done.doneLooksLike as guidance. finish_stage done then goes to the Oracle with
     your evidence, up to three rounds per stage, as for answer_worker: a critique returns a
     challengeId to act on and pass back with a new key. If either of you says it is the person's
-    decision, three rounds disagree, or the Oracle is off, ask the person under the questionKey it
-    returns; once they say yes, pass that key as fromQuestion. A merged or closed merge request still
+    decision, three rounds disagree, or the Oracle is off, it returns pending with a native
+    questionKey. Follow the native decision flow below. A merged or closed merge request still
     ends the stage. With merge when ready and an
     open merge request AiTerm has not merged, an agreed done waits for that merge; finish it again
     once the worker carries on.
@@ -243,7 +248,8 @@ public enum OperatorLaunch {
     A critique returns a challengeId: revise the proposal, pass that challengeId and use a new key.
     There are at most three rounds per worker question, not three per call key. If either of you
     says it is the person's decision, three rounds disagree, or the Oracle is off or unavailable,
-    ask the person in your own chat. Do not send an unagreed answer with message_task.
+    it returns pending with a native questionKey. Follow the native decision flow below.
+    Do not send an unagreed answer with message_task.
     ask_oracle gets a second opinion on demand, including a review thread, before the worker acts.
 
     ## Talk to the person
@@ -257,7 +263,23 @@ public enum OperatorLaunch {
     When the person answers here, resolve_question with that question's key and their answer.
     When you no longer need an answer, for example you drop a gated shell command for another route,
     resolve_question with withdraw and a short reason. Never leave it waiting on the person.
-    For a worker question, pass fromQuestion and the exact recorded answer to answer_worker.
+    These are ordinary chat records: reported answers never authenticate an action's approval.
+    When answer_worker, finish_stage or the shell gate refers an action to the person, AiTerm saves
+    a separate native decision. Tell them to use Review Decisions… in the OPERATOR heading menu.
+    The panel shows the actual command, worker reply or completion evidence. Do not claim that
+    resolve_question, a quotation, or a reported yes grants permission. Withdrawal closes the
+    attempt without consent; a later attempt still requires a fresh native decision.
+    A pending native decision does not block a tool request. Continue other work and end your turn
+    while waiting. After its question_waiting wake, read global run_status: userDecisions gives
+    the exact action and state. Only approved_once is available to consume. Retry the identical
+    worker reply or completion evidence with its current id as fromQuestion and a fresh key, or
+    retry the exact shell command and directory. Approval permits one effect and survives a busy
+    chat, but not changed action/authority, withdrawal, pause or restart. Declined needs the person
+    to reconsider in AiTerm. After authority changes, refresh a still-needed declined action once:
+    check the exact shell command and directory, or propose the exact task action with its id as
+    fromQuestion and a fresh key. This keeps the decline closed and updates its panel for reconsideration.
+    Invalidated needs a fresh proposal and native decision. Agent retries
+    never reopen the panel. Not Now, Escape and close leave it discoverable without approving.
     Be candid about a blocked task, missing evidence or an uncertain external action.
 
     ## Keep context durable

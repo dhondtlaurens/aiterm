@@ -64,16 +64,22 @@ import Testing
             challenge = reply.value?["challengeId"]?.stringValue
         }
         let third = await handler.respond(finish(h, id, key: "f3", extra: ["challengeId": .string(challenge!)]))
-        #expect(third.value?["status"] == "ask_you")
+        #expect(third.value?["status"] == "pending")
         #expect(third.value?["reason"]?.stringValue?.hasPrefix("The Operator and Oracle still disagree after three rounds.") == true)
         let key = try #require(third.value?["questionKey"]?.stringValue)
         // A later done goes to the person again, under the same question, without the Oracle.
         let fourth = await handler.respond(finish(h, id, key: "f4"))
-        #expect(fourth.value?["status"] == "ask_you" && fourth.value?["questionKey"]?.stringValue == key && oracle.prompts.count == 3)
+        #expect(fourth.value?["status"] == "pending" && fourth.value?["questionKey"]?.stringValue == key && oracle.prompts.count == 3)
         #expect(await handler.respond(request(h, tool: "ask_you", arguments(id, key: key, extra: ["text": "Is the update done?"]))).message == nil)
         #expect(await handler.respond(request(h, tool: "resolve_question", ["question": .string(key), "answer": "Yes, it is done.", "key": "r1"])).message == nil)
-        let decided = await handler.respond(finish(h, id, key: "f5", extra: ["fromQuestion": .string(key)]))
-        #expect(decided.value?["status"] == "finished" && decided.value?["decided"] == "The person said it is done.")
+        let retry = finish(h, id, key: "f5", extra: ["fromQuestion": .string(key)])
+        #expect(await handler.respond(retry).value?["status"] == "pending", "the reported yes grants nothing")
+        let native = try #require(handler.questions.decisions.presentation(for: key))
+        native.respond(.approve)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .working)
+        let decided = await handler.respond(retry)
+        #expect(decided.value?["status"] == "finished" && decided.value?["decided"] == "The person approved completion in AiTerm.")
+        #expect(await handler.respond(retry) == decided)
         #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .done && oracle.prompts.count == 3)
     }
 
@@ -87,7 +93,7 @@ import Testing
         #expect(await handler.respond(finish(h, id, key: "f0", extra: ["fromQuestion": "q0"])).message
                 == "That recorded answer is not the person's answer to whether this stage is done.")
         // Asked after the done went to the person, another question's yes is still no consent.
-        #expect(await handler.respond(finish(h, id, key: "f1")).value?["status"] == "ask_you")
+        #expect(await handler.respond(finish(h, id, key: "f1")).value?["status"] == "pending")
         _ = await handler.respond(request(h, tool: "ask_you", arguments(id, key: "q2", extra: ["text": "Should I retry the build?"])))
         _ = await handler.respond(request(h, tool: "resolve_question", ["question": "q2", "answer": "Yes", "key": "r2"]))
         #expect(await handler.respond(finish(h, id, key: "f2", extra: ["fromQuestion": "q2"])).message
@@ -109,18 +115,17 @@ import Testing
         let handler = make(h, world: world, oracle: ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false))
         let asked = await handler.respond(finish(h, id, key: "f1"))
         let key = try #require(asked.value?["questionKey"]?.stringValue)
-        #expect(asked.value?["status"] == "ask_you" && key.hasPrefix("done-"))
+        #expect(asked.value?["status"] == "pending" && key.hasPrefix("decision-"))
         _ = await handler.respond(request(h, tool: "ask_you", arguments(id, key: key, extra: ["text": "Is it done?"])))
         _ = await handler.respond(request(h, tool: "resolve_question", ["question": .string(key), "answer": "No, also bump the major.", "key": "r1"]))
-        #expect(await handler.respond(finish(h, id, key: "f2", extra: ["fromQuestion": .string(key)])).value?["status"] == "not_done")
+        #expect(await handler.respond(finish(h, id, key: "f2", extra: ["fromQuestion": .string(key)])).value?["status"] == "pending")
         #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .working)
-        // Once the missing work is done, the next done asks again under a new question, whose yes finishes it.
-        let again = await handler.respond(finish(h, id, key: "f3"))
-        let next = try #require(again.value?["questionKey"]?.stringValue)
-        #expect(again.value?["status"] == "ask_you" && next != key)
-        _ = await handler.respond(request(h, tool: "ask_you", arguments(id, key: next, extra: ["text": "Done now?"])))
-        _ = await handler.respond(request(h, tool: "resolve_question", ["question": .string(next), "answer": "Yes.", "key": "r2"]))
-        #expect(await handler.respond(finish(h, id, key: "f4", extra: ["fromQuestion": .string(next)])).value?["status"] == "finished")
+        let decline = try #require(handler.questions.decisions.presentation(for: key))
+        decline.respond(.decline)
+        #expect(await handler.respond(finish(h, id, key: "f3")).value?["status"] == "declined")
+        let reconsider = try #require(handler.questions.decisions.presentation(for: key))
+        reconsider.respond(.approve)
+        #expect(await handler.respond(finish(h, id, key: "f4", extra: ["fromQuestion": .string(key)])).value?["status"] == "finished")
     }
 
     @Test func anOracleThatIsOffOrCallsForThePersonAsksThePerson() async throws {
@@ -129,7 +134,7 @@ import Testing
             let h = try SignalHarness(world); defer { h.cleanUp() }
             let scripted = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: oracle) { _ in .critique("PERSON: theirs to judge.") }
             let reply = await make(h, world: world, oracle: scripted).respond(finish(h, id, key: "f1"))
-            #expect(reply.value?["status"] == "ask_you")
+            #expect(reply.value?["status"] == "pending")
             #expect(reply.value?["reason"] == (oracle ? "PERSON: theirs to judge." : "The Oracle is off."))
             #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .working)
         }

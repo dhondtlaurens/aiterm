@@ -154,6 +154,7 @@
     "createdAt" : "2026-11-14T12:00:00Z",
     "generation" : 2,
     "id" : "E7A1C0DE-0000-4000-8000-000000000007",
+    "launchPolicy" : 1,
     "ledger" : [
       {
         "arguments" : "{}",
@@ -195,6 +196,60 @@
       }
     ],
     "session" : "operator-session",
+    "userDecisions" : [
+      {
+        "action" : "{\"command\":\".\/inspect\",\"directory\":\"\/synthetic\/shop\"}",
+        "authority" : "synthetic-authority",
+        "details" : [
+          {
+            "code" : true,
+            "label" : "Command",
+            "text" : ".\/inspect"
+          },
+          {
+            "code" : true,
+            "label" : "Directory",
+            "text" : "\/synthetic\/shop"
+          }
+        ],
+        "id" : "native-pending",
+        "kind" : "shell",
+        "openedAt" : "2026-11-14T12:00:00Z",
+        "reason" : "The Oracle referred this action to you.",
+        "reported" : true,
+        "scope" : "synthetic-pending",
+        "state" : "pending",
+        "text" : "Run this command once?",
+        "title" : "Run command",
+        "updatedAt" : "2026-11-14T12:00:00Z"
+      },
+      {
+        "action" : "{\"command\":\".\/inspect\",\"directory\":\"\/synthetic\/shop\"}",
+        "authority" : "synthetic-authority",
+        "details" : [
+          {
+            "code" : true,
+            "label" : "Command",
+            "text" : ".\/inspect"
+          },
+          {
+            "code" : true,
+            "label" : "Directory",
+            "text" : "\/synthetic\/shop"
+          }
+        ],
+        "id" : "native-consumed",
+        "kind" : "shell",
+        "openedAt" : "2026-11-14T12:00:00Z",
+        "reason" : "The Oracle referred this action to you.",
+        "reported" : true,
+        "scope" : "synthetic-consumed",
+        "state" : "consumed",
+        "text" : "Run this command once?",
+        "title" : "Run command",
+        "updatedAt" : "2026-11-14T12:00:00Z"
+      }
+    ],
     "window" : "operator-window"
   },
   "scheduleCursors" : [
@@ -507,5 +562,5 @@
   "terminals" : [
 
   ],
-  "version" : "2.1.0"
+  "version" : "3.0.0"
 }

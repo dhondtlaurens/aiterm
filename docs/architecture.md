@@ -122,8 +122,9 @@ Associated enum kinds use inert unknown fallbacks rather than losing the workspa
 | `SignalReadIssues` | Failed reads per signal, in memory: the section icon turns amber at the first, the banner rises once per streak at the third, a good read clears both. |
 | `RequestWatch`, `SignalHostIO` | Find the branch's request, read the chosen condition from one `RequestStatus` read per pass and Core's pure `MergeReadiness`, recheck merge floors/head/authority around Oracle and host effects, require host merge confirmation. Cache only read-only details. |
 | `ThenRunner`, `TaskTeardown` | Keep/archive/remove only with no pending work; preserve dirty worktrees. Exact merged-tip proof gates optional branch deletion. |
-| `OperatorSessionKeeper` | Persist workload-driven chat lifetime as one saved lifecycle, `OperatorSession.Lifecycle` (idle, opening, open, closing and revoking before a renewal or a retirement): close/revoke/idle retirement, generation/token handover and context renewal. Close the old window before revoking its token. |
+| `OperatorSessionKeeper` | Persist workload-driven chat lifetime as one saved lifecycle, `OperatorSession.Lifecycle` (idle, opening, open, closing and revoking before a renewal or a retirement): close/revoke/idle retirement, generation/token handover and context renewal. Close the old window before revoking its token; end shell referrals only after revocation, keeping current task referrals and declines. |
 | `AgentChoiceRounds`, `OracleConsult` | Bind the Operator's agent-row (and project) proposal for a stage or work tab to its stage/ownership and run up to three Oracle rounds; the outcome never asks the person. `OracleConsult` runs every Oracle use (worker answers, agent choices, the merge veto, `ask_oracle` and the shell gate) with the prompts Core's `OracleLaunch` writes, discards a check whose settings changed while it ran, and saves only finished rounds. |
+| `OperatorUserDecisions`, `OperatorDecisionPanel`, `OperatorDecisionText` | Persist app-owned referrals and exact action/authority snapshots using UTF-8 byte equality; show non-ASCII code and hidden/control or reordered text as marked, lossless escapes; only the native callback makes a volatile one-use receipt. Save consumption before an effect, revalidate across awaits, retain referrals independently of chat bookkeeping, and wake/status/retry without waiting on the user in a request. Nonmodal Review Decisions… exposes dismissal, decline and explicit reconsideration. |
 | `QuestionRounds`, `SignalJournal` | Bind three-round answer discussions to the full worker question/conversation/stage/ownership; persist quoted answers/instructions and bounded state tails over append-only journals. |
 | `SignalOperatorToolHandler`, `SignalShellGate` | Validate thirteen tools and current authority; replay a keyed call from the session's one ledger (seven days, five hundred entries); handle the private gated shell route separately. Missing/stale tokens deny. |
 | `SignalOperatorController`, `OperatorWork`, `OperatorActivityTracker` | Compose the owners and wire them, route daemon events and Operator requests, schedule finite jobs, and run one ordered reconcile, the Operator's one-minute tick whose steps each run when due; hold one in-flight set (`OperatorInFlight`) that every Operator effect on a task claims; publish runtime activity identities and each task's running act, cancel owned work on stop. Retention is pure Core: `AppState.pruneOperator(at:)` each minute and `AppState.withdrawObsoleteQuestions(at:)` each reconcile. |
@@ -140,8 +141,13 @@ workspace state. Current saved settings/instructions govern each new check; a ch
 setting or standing instructions changed while it ran is discarded and asked again, for every use.
 
 State tails are bounded: twenty journal entries per task, fifty closed
-questions and five hundred/seven days of idempotency. Unresolved questions and current undelivered
-answers survive. Default status gives one journal entry per task; task-specific status gives the
+questions, fifty superseded native-decision records and five hundred/seven days of idempotency.
+Latest current referrals, unresolved questions and current undelivered answers survive. Native
+receipts never persist; shutdown clears runtime capabilities without invalidating the saved pending action; reported chat answers never authenticate user approval. The workspace
+update marks legacy launches for close/revoke/reopen, and a launch-policy revision records only
+a generation actually created with the current hook and brief. Version checks precede launch or
+adoption; only explicit retry refreshes a failed cached version read. Both daemon gate transport
+and the CLI HTTP hook deny on failure (`onFailure: "block"`, Claude Code ≥2.1.295). Default status gives one journal entry per task; task-specific status gives the
 full state tail and prompt. Descriptions arrive only as quoted data on demand. There is no task
 concurrency cap. [Operator guide](operators.md); [contract protection](testing.md).
 

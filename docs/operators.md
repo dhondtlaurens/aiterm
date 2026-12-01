@@ -361,8 +361,15 @@ read that only fetched changes since the last one is no such evidence.
 Workers end a question with a `Question:` paragraph. The Operator proposes an answer and the Oracle
 critiques it, for up to three rounds per question. An agreed answer goes to the worker and its
 journal. If they disagree, either calls it your decision, or the Oracle is off or unavailable,
-the Operator asks you in its own chat. Its row says **waiting on you · n** and a notification opens
-that chat. Type your answer there. A worker's permission, sign-in or folder-trust prompt stays in
+AiTerm saves a native decision. Its row says **waiting on you · n** and a notification opens
+the decision panel. Use **Review Decisions…** in the OPERATOR heading’s context menu to inspect
+the current worker question and exact proposed reply, then choose **Approve Once** or **Decline**.
+Command and directory fields escape every non-ASCII character. Other fields escape hidden,
+control or right-to-left text. These fields are marked **escaped** and use visible Unicode
+escapes, with literal backslashes doubled. Approval binds the original UTF-8 bytes; the displayed
+escapes do not rewrite what runs or is sent.
+Ordinary chat questions still accept your answer in the chat. A reported answer in chat cannot
+approve a protected action. A worker's permission, sign-in or folder-trust prompt stays in
 that worker's window and marks its own row. A project signal's agent asks you in its own window.
 
 Settings › Operator explains both roles. Choose the Operator's model/reasoning, the Oracle's
@@ -375,10 +382,26 @@ settings or standing instructions changed while it ran is discarded and asked ag
 routes worker answers to you and prevents automatic merges. For the Operator's shell gate, plain
 reads run at once; pushes, merges, changes to a request on the host, commits, hard resets, checkouts
 and cleans are refused; every other command goes to the Oracle. Its yes runs the command, a critique
-sends it to a worker, and a call for you becomes a question in the Operator's chat whose answer
-allows it once. When the Oracle is off or cannot answer, the command runs unchecked and the result
-says why.
-A missing or revoked Operator token always refuses the gated call.
+sends it to a worker, and a call for you saves a native decision about the exact command and
+directory. Approval allows one matching retry. For a command without a user referral, an Oracle
+that is off or cannot answer still permits an unchecked run and the result says why. A referral
+cannot return to that route through an agent-reported answer, decline, withdrawal or new call key.
+A missing or revoked Operator token, unavailable app/helper, timeout or malformed gate reply
+refuses the gated call. The Operator requires Claude Code 2.1.295 or newer, whose HTTP hook can
+block when the helper cannot be reached. Pre-upgrade chats renew before serving actions.
+
+Replacing an action in the open panel closes it; reopen Review Decisions… to read and confirm
+the current proposal. Dismissal sends no decision wake. The panel is nonmodal, so Pause remains available. **Not Now**, Return, Escape and close dismiss
+it without approval; the decision stays in **Review Decisions…**. A decline stays closed until
+you reconsider there; agent withdrawal and settings changes cannot reopen it. The Operator
+refreshes a still-needed declined task action after an authority change so the panel can
+revalidate it before you reconsider. Restart restores pending decisions without an approval or an open panel.
+Approvals do not expire while a busy Operator waits, but pause, changed action/authority,
+withdrawal and restart clear them. A shell decision ends when its chat generation is revoked; current task referrals
+and declines survive that renewal. The native callback performs no action: a later matching
+request consumes the approval durably before acting. A fixed wake tells the Operator to read
+current status and retry; it cannot manufacture approval. This separates agent statements from
+the app’s user interaction; it is not an OS sandbox against desktop-control or file-write rights.
 
 ## Publishing, done and merging
 
@@ -420,8 +443,9 @@ whether the prompt's work is done, guided by **What done looks like** (empty mea
 is complete), and its `finish_stage` done goes to the Oracle with its evidence and the worker's last
 turn, for up to three rounds per stage, as a worker answer does. The Oracle's yes finishes the stage
 and its Then runs; a critique goes back to the Operator. If they still disagree after three rounds,
-either calls it your decision, or the Oracle is off or unavailable, the Operator asks you in its chat,
-and your yes finishes it. A merge request that is closed, or merged by anyone but AiTerm, still ends
+either calls it your decision, or the Oracle is off or unavailable, AiTerm saves a native decision
+showing the stage’s Done criteria, current worker report and exact proposed evidence. **Approve Once**
+authorizes one matching completion request; a reported yes in chat cannot finish it. A merge request that is closed, or merged by anyone but AiTerm, still ends
 the stage. With **Merge it when it's ready** and an open merge request AiTerm has not merged, an
 agreed done waits for the merge: AiTerm merges, hands the stage back to its worker, and the next
 agreed done ends it. With no merge request, an agreed done finishes.
