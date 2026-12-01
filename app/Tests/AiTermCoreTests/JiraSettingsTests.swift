@@ -26,6 +26,18 @@ import Foundation
         #expect(stub.requests.last?.value(forHTTPHeaderField: "Authorization") == authorization)
     }
 
+    @Test func aLegacyTokenLoadsAsAFingerprintForSettingsAndNothingForClients() {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        defaults.set("https://a.invalid", forKey: "jira.site")
+        defaults.set("person@example.invalid", forKey: "jira.email")
+        store.set("jira.token", "synthetic-legacy")
+        let setup = JiraSettings.loadForSettings(store: store, defaults: defaults)
+        #expect(setup.state == .legacy(SavedKeyFingerprint("synthetic-legacy")))
+        #expect(setup.config == nil && setup.hasSavedSetup)
+        #expect(JiraSettings.load(store: store, defaults: defaults) == nil)
+        #expect(store.get("jira.token") == "synthetic-legacy", "reading is inert")
+    }
+
     @Test func credentialsAreTrimmedWhenSavedAndLoaded() {
         let store = MemorySecretStore(), defaults = ScratchDefaults.make()
         let config = JiraConfig(siteURL: URL(string: "https://stub.invalid")!, email: "  me@example.invalid\n", token: "  secret\n")

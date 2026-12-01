@@ -18,6 +18,30 @@ import Synchronization
         #expect(keychain.read("gitlab.token") == .missing)
     }
 
+    /// The app's Keychain answers reads from memory after the first, so a saved key's approval is
+    /// checked against the item as it is now: a change or deletion outside the app counts.
+    @Test func savedKeyChecksReadPastTheInMemoryCopy() {
+        let items = FakeKeychainItems([Keychain.account: #"{"jira.token":"synthetic-legacy"}"#])
+        let keychain = Keychain(items: items), defaults = ScratchDefaults.make()
+        let origin = CredentialOrigin(URL(string: "https://jira-a.invalid")!)!
+        guard case .current(let key) = ApprovedSavedKey.approve(keychain.read("jira.token"),
+                                                                fingerprint: SavedKeyFingerprint("synthetic-legacy"), origin: origin) else {
+            Issue.record("the saved bytes approve"); return
+        }
+        items.values.withLock { $0[Keychain.account] = Data(#"{"jira.token":"synthetic-rotated"}"#.utf8) }
+        #expect(keychain.read("jira.token") == .value("synthetic-legacy"), "the in-memory copy is stale")
+        #expect(JiraSettings.snapshot(store: keychain, defaults: defaults)?.holds(key) == true)
+        #expect(JiraSettings.snapshot(store: keychain, defaults: defaults, current: true)?.holds(key) == false)
+        #expect(key.check(keychain.readCurrent("jira.token")) == .changed)
+        #expect(keychain.read("jira.token") == .value("synthetic-rotated"), "a current read replaces the copy")
+        items.values.withLock { $0[Keychain.account] = nil }
+        #expect(keychain.readCurrent("jira.token") == .missing)
+        items.values.withLock { $0[Keychain.account] = Data(#"{"jira.token":"synthetic-later"}"#.utf8) }
+        items.refusesReads.withLock { $0 = true }
+        #expect(keychain.readCurrent("jira.token") == .unavailable)
+        #expect(keychain.read("jira.token") == .missing, "a refused current read keeps the earlier copy")
+    }
+
     @Test func readOnlyWorkersEnforceProtectedOriginApproval() {
         let items = FakeKeychainItems(), defaults = ScratchDefaults.make()
         let config = GitLabConfig(hostURL: URL(string: "https://gitlab-a.invalid")!, token: "synthetic-gitlab-a")

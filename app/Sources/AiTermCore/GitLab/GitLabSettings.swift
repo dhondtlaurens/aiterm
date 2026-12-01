@@ -27,8 +27,8 @@ public enum GitLabSettings {
         return true
     }
 
-    public static func snapshot(store: any SecretStore, defaults: UserDefaults) -> IntegrationSettingsSnapshot? {
-        IntegrationSettingsSnapshot(key: "gitlab.token", preferenceKeys: ["gitlab.host"], store: store, defaults: defaults)
+    public static func snapshot(store: any SecretStore, defaults: UserDefaults, current: Bool = false) -> IntegrationSettingsSnapshot? {
+        IntegrationSettingsSnapshot(key: "gitlab.token", preferenceKeys: ["gitlab.host"], store: store, defaults: defaults, current: current)
     }
 
     @discardableResult

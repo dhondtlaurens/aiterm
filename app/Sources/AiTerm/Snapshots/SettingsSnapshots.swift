@@ -48,6 +48,17 @@ enum SettingsSnapshots {
                                 tab: .integrations, prepared: prepared).integrationSettings
                     .padding(Space.margin).frame(width: Sheet.width).background(Palette.surface)
             },
+            // Keys saved before origins were bound: Use Saved Key… on each token's label row.
+            Snapshot("settings-credential-legacy.png") {
+                let prepared = IntegrationSettingsState(
+                    jira: .init(address: "https://jira-a.invalid", email: "person@example.invalid", hasSavedSetup: true,
+                                state: .legacy(SavedKeyFingerprint("synthetic-legacy-jira"))),
+                    gitLab: .init(address: "https://gitlab-a.invalid", hasSavedSetup: true,
+                                  state: .legacy(SavedKeyFingerprint("synthetic-legacy-gitlab"))))
+                return settings(jira: nil, iterm: .connected(version: "3.7.2"), environment: ready,
+                                tab: .integrations, prepared: prepared).integrationSettings
+                    .padding(Space.margin).frame(width: Sheet.width).background(Palette.surface)
+            },
         ]
     }
 

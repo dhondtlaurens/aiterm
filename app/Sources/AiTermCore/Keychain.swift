@@ -5,6 +5,9 @@ import Synchronization
 public protocol SecretStore {
     func get(_ key: String) -> String?
     func read(_ key: String) -> SecretRead
+    /// The stored value as it is now, past any in-memory copy: for a check that must see a change
+    /// made outside this process, such as a saved key's approval.
+    func readCurrent(_ key: String) -> SecretRead
     /// `false` when the secret could not be stored, so a caller can say so instead of silently
     /// losing the token.
     @discardableResult func set(_ key: String, _ value: String?) -> Bool
@@ -18,6 +21,8 @@ public enum SecretRead: Equatable, Sendable {
 extension SecretStore {
     /// In-memory stores and simple adapters have no read refusal. Keychain adapters override this.
     public func read(_ key: String) -> SecretRead { get(key).map(SecretRead.value) ?? .missing }
+    /// Stores without a cache are always current.
+    public func readCurrent(_ key: String) -> SecretRead { read(key) }
 }
 
 public final class MemorySecretStore: SecretStore {
@@ -97,6 +102,17 @@ public final class Keychain: SecretStore, Sendable {
     public func read(_ key: String) -> SecretRead {
         secrets.withLock { cached in
             guard let values = load(&cached) else { return .unavailable }
+            return values[key].map(SecretRead.value) ?? .missing
+        }
+    }
+
+    /// Reads the item again and keeps what it holds now. A refused read reports `unavailable` and
+    /// leaves the earlier copy as it was.
+    public func readCurrent(_ key: String) -> SecretRead {
+        secrets.withLock { cached in
+            var fresh: [String: String]?
+            guard let values = load(&fresh) else { return .unavailable }
+            cached = values
             return values[key].map(SecretRead.value) ?? .missing
         }
     }
