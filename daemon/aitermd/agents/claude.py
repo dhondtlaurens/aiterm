@@ -173,7 +173,7 @@ def _claude_event(p: dict[str, Any]) -> HookEvent | None:
 def _context_percent(p: dict[str, Any]) -> int | None:
     """`context_window.used_percentage`: how full *this conversation* is. Unlike the rate-limit
     windows it arrives from one session, so the service resolves that session and the status engine
-    promotes it to the task's latest value rather than putting it in the vendor's `Usage`. Clamped,
+    sets it on that tab alone rather than putting it in the vendor's `Usage`. Clamped,
     because the payload is another process's arithmetic and the ring cannot render 140%."""
     cw = p.get("context_window")
     if not isinstance(cw, dict):

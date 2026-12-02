@@ -13,9 +13,8 @@ public struct SessionInfo: Codable, Equatable, Identifiable, Sendable {
     /// True for the tab that was current in its window as of the daemon's last snapshot. The
     /// daemon sends this flag for every tab.
     public var active = false
-    /// This provider's last-known context fill within the task, 0-100. The daemon shares it across
-    /// sibling tabs running the same provider so tab changes cannot erase it. An unassociated
-    /// session may carry its own value, but the app only displays task context.
+    /// This tab's conversation's last-known context fill, 0-100; never a sibling tab's. The footer
+    /// shows the selected row's active tab's (`SessionContexts`).
     public var contextPercent: Int? = nil
     /// Current input context for this conversation, never shared with sibling tabs. Unknown is nil.
     public var contextTokens: Int? = nil

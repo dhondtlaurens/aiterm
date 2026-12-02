@@ -251,14 +251,15 @@ final class AppController {
         live.onRowSessionsChanged { [weak self] in self?.refreshRows() }
         checkouts.onRowsChanged { [weak self] in self?.refreshRows() }
         teardown.onChanged { [weak self] in self?.refreshRows() }
-        // What a change to the workspace sets off, once per change, in this order: whatever named a
-        // row that has gone goes with it — its context fills and the banner about it — then the rows
+        // What a change to the workspace sets off, once per change, in this order: the context fills
+        // are derived again, for a row that gained its window, and whatever named a row that has gone
+        // goes with it — its context fills and the banner about it — then the rows
         // are derived again if they changed, with the Dock badge counting what is left, then what a
         // teardown left on a gone task goes. Before any of these runs the hook `focus` added as it
         // was built, which drops a selection whose row went, in the same change; so do the owners'
         // `PerRow` hooks, which drop only cells no row reads. Weak: the workspace outlives none of
         // them, and each of them holds it.
-        workspace.onChange { [weak live] in live?.pruneContexts() }
+        workspace.onChange { [weak live] in live?.refreshContexts() }
         workspace.onChange { [weak notices] in notices?.dropStale() }
         workspace.onChange { [weak self] in self?.refreshRows() }
         workspace.onChange { [weak teardown] in teardown?.pruneStates() }

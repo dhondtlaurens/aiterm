@@ -15,39 +15,40 @@ import Testing
         return session
     }
 
-    /// A snapshot seeds each provider from its active tab; a tab change keeps the row's value until
-    /// a tab reports, even one re-reporting an old value; missing telemetry never erases one; and a
-    /// row that leaves the workspace takes its values with it.
-    @Test func aTasksContextFollowsWhatItsTabsReport() {
+    /// The row follows its shown tab: a tab change switches the value, a tab behind it changes
+    /// nothing, a shown tab without a reading clears it, and a row left without tabs keeps its last
+    /// values until it leaves the workspace.
+    @Test func aTasksContextFollowsItsShownTab() {
         let task = TaskItem.make(project: project.id, worktreePath: "/repo/.worktrees/work", model: "sonnet", windowId: "w1")
         var state = AppState.empty
         state.append(project: project)
         state.tasks = [task]
-        let first = tab("a", window: "w1", task: task, agent: .claude, active: true, context: 42)
-        let second = tab("b", window: "w1", task: task, agent: .claude, active: false, context: 18)
-        let codex = tab("c", window: "w1", task: task, agent: .codex, active: false, context: 64)
+        var first = tab("a", window: "w1", task: task, agent: .claude, active: true, context: 42)
+        var second = tab("b", window: "w1", task: task, agent: .claude, active: false, context: 18)
+        second.tabIndex = 1
         var contexts = SessionContexts()
-        contexts.seed(from: [first, second, codex], in: state)
-        #expect(contexts.percents(forRow: task.id) == [.claude: 42, .codex: 64])
+        contexts.update(from: [first, second], in: state)
+        #expect(contexts.percents(forRow: task.id) == [.claude: 42])
 
-        var firstInactive = first; firstInactive.active = false
-        var secondActive = second; secondActive.active = true
-        contexts.remember(firstInactive, replacing: first, in: state)
-        contexts.remember(secondActive, replacing: second, in: state)
-        #expect(contexts.percents(forRow: task.id) == [.claude: 42, .codex: 64], "a tab change is not telemetry")
+        first.active = false; second.active = true
+        contexts.update(from: [first, second], in: state)
+        #expect(contexts.percents(forRow: task.id) == [.claude: 18], "a tab change shows the new tab's own")
 
-        var propagated = firstInactive; propagated.contextPercent = 18
-        contexts.remember(propagated, replacing: firstInactive, in: state)
-        #expect(contexts.percents(forRow: task.id) == [.claude: 18, .codex: 64], "a tab re-reporting an old value still replaces it")
+        first.contextPercent = 60
+        contexts.update(from: [first, second], in: state)
+        #expect(contexts.percents(forRow: task.id) == [.claude: 18], "a tab behind the shown one is not shown")
 
-        var reported = secondActive; reported.contextPercent = 27
-        contexts.remember(reported, replacing: secondActive, in: state)
-        var silent = reported; silent.contextPercent = nil
-        contexts.remember(silent, replacing: reported, in: state)
-        #expect(contexts.percents(forRow: task.id) == [.claude: 27, .codex: 64], "missing telemetry never erases a value")
+        var codex = tab("c", window: "w1", task: task, agent: .codex, active: true, context: 64)
+        codex.tabIndex = 2; second.active = false
+        contexts.update(from: [first, second, codex], in: state)
+        #expect(contexts.percents(forRow: task.id) == [.claude: 18, .codex: 64])
 
-        contexts.seed(from: [first, second, codex], in: state)
-        #expect(contexts.percents(forRow: task.id) == [.claude: 27, .codex: 64], "a snapshot only fills what is unknown")
+        codex.contextPercent = nil
+        contexts.update(from: [first, second, codex], in: state)
+        #expect(contexts.percents(forRow: task.id) == [.claude: 18], "a shown tab without a reading has no context yet")
+
+        contexts.update(from: [], in: state)
+        #expect(contexts.percents(forRow: task.id) == [.claude: 18], "a closed window keeps the row's last value")
 
         state.tasks = []
         contexts.prune(keeping: state)
@@ -55,15 +56,86 @@ import Testing
         #expect(contexts == SessionContexts())
     }
 
-    /// With no active tab for a provider, its fullest tab seeds the row.
-    @Test func withNoActiveTabTheFullestSeeds() {
+    /// The footer's `ctx` is the active tab's: a busy tab behind it, or a new one in front of it
+    /// that has not reported yet, never stands in for it.
+    @Test func theFooterShowsTheActiveTabsContext() {
+        let task = TaskItem.make(project: project.id, branch: "b", worktreePath: "/w", windowId: "w1")
+        var state = AppState.empty
+        state.tasks = [task]
+        let first = tab("a", window: "w1", task: task, agent: .codex, active: false, context: 80)
+        var second = tab("b", window: "w1", task: task, agent: .codex, active: true, context: 12)
+        second.tabIndex = 1
+        var contexts = SessionContexts()
+        func footer(_ tabs: [SessionInfo]) -> Int? {
+            contexts.update(from: tabs, in: state)
+            return SidebarModel.usageTaskRow(taskId: task.id, agent: .codex, sessions: tabs,
+                                             contexts: contexts.percents(forRow: task.id)).context?.percent
+        }
+        #expect(footer([first, second]) == 12)
+
+        var working = first; working.contextPercent = 89
+        #expect(footer([working, second]) == 12, "the busy tab behind is not the one shown")
+
+        var fresh = tab("c", window: "w1", task: task, agent: .codex, active: true, context: nil)
+        fresh.tabIndex = 2
+        var behind = second; behind.active = false
+        #expect(footer([working, behind, fresh]) == nil, "a tab that has not reported has no context yet")
+    }
+
+    /// A window closes tab by tab, the active one first: the tab left last, never shown, does not
+    /// replace what was, and the closed row keeps it.
+    @Test func aClosingWindowKeepsWhatItsActiveTabShowed() {
+        let task = TaskItem.make(project: project.id, branch: "b", worktreePath: "/w", windowId: "w1")
+        var state = AppState.empty
+        state.tasks = [task]
+        let active = tab("a", window: "w1", task: task, agent: .claude, active: true, context: 42)
+        var behind = tab("b", window: "w1", task: task, agent: .claude, active: false, context: 18)
+        behind.tabIndex = 1
+        var contexts = SessionContexts()
+        contexts.update(from: [active, behind], in: state)
+        contexts.update(from: [behind], in: state)
+        contexts.update(from: [], in: state)
+        #expect(contexts.percents(forRow: task.id) == [.claude: 42])
+    }
+
+    /// The footer's mark and its `ctx` speak for the same tab: with a helper in front, the tab
+    /// shown before, whose readings still count; with two windows each naming an active tab, the
+    /// first listed.
+    @Test func theFooterAndItsContextSpeakForTheSameTab() {
         let task = TaskItem.make(project: project.id, branch: "b", worktreePath: "/w", windowId: "w1")
         var state = AppState.empty
         state.tasks = [task]
         var contexts = SessionContexts()
-        contexts.seed(from: [tab("a", window: "w1", task: task, agent: .claude, active: false, context: 12),
-                             tab("b", window: "w1", task: task, agent: .claude, active: false, context: 30)], in: state)
-        #expect(contexts.percents(forRow: task.id) == [.claude: 30])
+        func footer(_ tabs: [SessionInfo]) -> UsageTaskRow {
+            contexts.update(from: tabs, in: state)
+            return SidebarModel.usageTaskRow(taskId: task.id, agent: .claude, sessions: tabs,
+                                             contexts: contexts.percents(forRow: task.id),
+                                             shown: contexts.shownTab(forRow: task.id))
+        }
+        let first = tab("a", window: "w1", task: task, agent: .codex, active: false, context: 80)
+        var second = tab("b", window: "w1", task: task, agent: .claude, active: true, context: 12)
+        second.tabIndex = 1
+        #expect(footer([first, second]) == UsageTaskRow(agent: .claude, context: UsageLine(window: .context, percent: 12, reset: nil, warning: false)))
+
+        var helper = tab("h", window: "w1", task: task, agent: .claude, active: true, context: 50)
+        helper.tabKey = "review"; helper.tabIndex = 2
+        second.active = false
+        #expect(footer([first, second, helper]).context?.percent == 12, "a helper in front keeps the tab shown before")
+        #expect(footer([first, second, helper]).agent == .claude)
+        second.contextPercent = 15
+        #expect(footer([first, second, helper]).context?.percent == 15, "whose readings still count")
+
+        #expect(footer([first, helper]).agent == .codex && footer([first, helper]).context?.percent == 80,
+                "the tab shown before gone, with a helper in front: the first tab, for both")
+        var fresh = SessionContexts()
+        swap(&contexts, &fresh)
+        #expect(footer([first, helper]).context?.percent == 80, "and so on a start with the helper in front")
+
+        var detached = tab("d", window: "w9", task: task, agent: .codex, active: true, context: 30)
+        detached.tabIndex = 0
+        second.active = true
+        let both = footer([detached, first, second])
+        #expect(both.agent == .codex && both.context?.percent == 30, "two active tabs: the first listed, for both")
     }
 
     @Test func theOperatorsContextBelongsToItsOwnRow() {
@@ -74,13 +146,13 @@ import Testing
         var session = tab("operator", window: "operator-window", agent: .claude, active: true, context: 42)
         session.taskId = run.id.uuidString
         var contexts = SessionContexts()
-        contexts.seed(from: [session], in: state)
+        contexts.update(from: [session], in: state)
         #expect(contexts.percents(forRow: row) == [.claude: 42])
         #expect(contexts.percents(forRow: run.id).isEmpty, "the heading's id is not the selected row's id")
 
         var compacted = session
         compacted.contextPercent = 12
-        contexts.remember(compacted, replacing: session, in: state)
+        contexts.update(from: [compacted], in: state)
         contexts.prune(keeping: state)
         #expect(contexts.percents(forRow: row) == [.claude: 12])
 
@@ -98,20 +170,20 @@ import Testing
         state.terminals = [terminal, other]
         var contexts = SessionContexts()
         let shell = tab("t", window: "w2", agent: .shell, active: true, context: nil)
-        contexts.seed(from: [shell], in: state)
-        #expect(contexts == SessionContexts())
+        contexts.update(from: [shell], in: state)
+        #expect(contexts.percents(forRow: terminal.id).isEmpty)
 
         var claude = shell; claude.agent = .claude
-        contexts.remember(claude, replacing: shell, in: state)
-        #expect(contexts == SessionContexts(), "the agent has not reported yet")
+        contexts.update(from: [claude], in: state)
+        #expect(contexts.percents(forRow: terminal.id).isEmpty, "the agent has not reported yet")
         var reporting = claude; reporting.contextPercent = 12
-        contexts.remember(reporting, replacing: claude, in: state)
+        contexts.update(from: [reporting], in: state)
         #expect(contexts.percents(forRow: terminal.id) == [.claude: 12])
         #expect(contexts.percents(forRow: other.id).isEmpty, "another terminal's window is not this one")
 
         let stranger = TaskItem.make(project: project.id, title: "Gone", branch: "b", worktreePath: "/w", windowId: "w2")
         let before = contexts
-        contexts.remember(tab("x", window: "w2", task: stranger, agent: .claude, active: true, context: 90), replacing: nil, in: state)
+        contexts.update(from: [reporting, tab("x", window: "w2", task: stranger, agent: .claude, active: true, context: 90)], in: state)
         #expect(contexts == before, "a tab tagged with a task the workspace lacks is not the terminal's")
     }
 }

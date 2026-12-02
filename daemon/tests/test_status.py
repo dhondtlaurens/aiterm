@@ -421,19 +421,39 @@ def test_context_signal_stays_with_its_provider_without_touching_state(eng):
     assert engine.apply_metadata("s1", context=42) == []
 
 
-def test_context_signal_replaces_the_tasks_value_when_a_tab_rereports_the_same_number():
+def test_each_tab_of_a_task_keeps_its_own_context_reading():
     reg = SessionRegistry()
     reg.apply_snapshot([
-        RawSession("a", "w1", 0, "claude", 1, "", "/x", {"aiterm_task": "t1"}),
-        RawSession("b", "w1", 1, "claude", 2, "", "/x", {}),
+        RawSession("a", "w1", 0, "codex", 1, "", "/x", {"aiterm_task": "t1"}),
+        RawSession("b", "w1", 1, "codex", 2, "", "/x", {}),
     ])
-    reg.set_context("a", 42)
-    reg.set_context("b", 18)
     engine = StatusEngine(reg, Clock())
 
-    assert engine.apply_metadata("b", context=18) == ["a"]
-    assert [session.context_percent for session in reg.for_task("t1")] == [18, 18]
-    assert engine.apply_metadata("b", context=18) == []
+    assert engine.apply_metadata("a", context=89) == ["a"]
+    assert engine.apply_metadata("b", context=12) == ["b"]
+    assert engine.apply_metadata("a", context=90) == ["a"]
+    assert [session.context_percent for session in reg.for_task("t1")] == [90, 12]
+    assert engine.apply_metadata("a", context=90) == []
+
+
+def test_a_new_conversation_in_the_tab_drops_the_previous_ones_fill(eng):
+    engine, reg = eng
+    engine.apply_metadata("s2", conversation="thread-a", context=80)
+    assert engine.apply_metadata("s2", conversation="thread-b") == ["s2"]
+    assert reg.get("s2").context_percent is None
+    engine.apply_metadata("s2", conversation="thread-b", context=3)
+    assert reg.get("s2").context_percent == 3
+    assert engine.apply_metadata("s2", conversation=None) == []
+    assert reg.get("s2").context_percent == 3
+
+
+def test_a_reading_that_names_the_new_conversation_survives_its_start(eng):
+    # A resumed Claude's status line can arrive before its SessionStart: its reading is already the new one's.
+    engine, reg = eng
+    engine.apply_metadata("s1", conversation="old", context=80, context_conversation="old")
+    engine.apply_metadata("s1", context=10, context_conversation="resumed")
+    engine.apply_metadata("s1", conversation="resumed")
+    assert reg.get("s1").conversation_id == "resumed" and reg.get("s1").context_percent == 10
 
 
 def test_a_keyed_tabs_context_reading_stays_its_own():

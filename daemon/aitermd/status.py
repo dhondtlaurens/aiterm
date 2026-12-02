@@ -105,6 +105,9 @@ class StatusEngine:
         # First observation of a Claude process still eligible for adoption. A SessionStart or a switch
         # away from its initial conversation retires this fallback.
         self._claude_observed_at: dict[str, float] = {}
+        # The conversation each tab's context fill was read from, where the reading named one: a change
+        # of conversation clears a fill only when it was another conversation's.
+        self._context_of: dict[str, str] = {}
         # When the subagents' transcripts were last asked for (subagent_transcripts), on the monotonic clock: the read
         # that answers began then, and cannot say a SubagentStop that came after it stands.
         self._asked_at = float("-inf")
@@ -272,9 +275,11 @@ class StatusEngine:
 
     def apply_metadata(self, session_id: str, *, context: int | None = None, cwd: str | None = None,
                        context_tokens: int | None = None, clear_context_tokens: bool = False,
-                       conversation: str | None = None, transcript: str | None = None) -> list[str]:
+                       conversation: str | None = None, transcript: str | None = None,
+                       context_conversation: str | None = None) -> list[str]:
         """What an agent reports beside its state: each value present replaces the session's, and
         an absent one leaves it be, unless clear_context_tokens explicitly clears the token count.
+        `context_conversation` names the conversation `context` was read from, when the reading says.
         Returns the sessions that changed; the transcript is not sent."""
         s = self.reg.get(session_id)
         if s is None:
@@ -285,6 +290,11 @@ class StatusEngine:
         if self.reg.set_agent_cwd(session_id, cwd):
             changed.append(session_id)
         if self.reg.set_conversation(session_id, conversation):
+            if previous_conversation is not None and self._context_of.get(session_id) != conversation:
+                # The fill was the last conversation's: the new one has none until it reports. A
+                # resumed Claude's status line can come before its SessionStart, already the new one's.
+                self.reg.set_context(session_id, None)
+                self._context_of.pop(session_id, None)
             if s.agent != "claude" or previous_conversation is not None:
                 self._claude_observed_at.pop(session_id, None)
                 if (turn := self._turns.get(session_id)) is not None:
@@ -296,14 +306,13 @@ class StatusEngine:
         if (context_tokens is not None or clear_context_tokens) and self.reg.set_context_tokens(session_id, context_tokens):
             changed.append(session_id)
         if context is not None:
-            # Context is presented per provider within a task. Updating sibling tabs for the same
-            # agent keeps its last value stable across tab changes without letting a Claude and a
-            # Codex conversation overwrite each other. A keyed tab (an extra worker, a workflow's background
-            # tab) runs its own conversation: its reading is its own, neither spread to nor taken from siblings.
-            own = [s]
-            if s.task_id and not s.tab_key:
-                own = [other for other in self.reg.for_task(s.task_id) if other.agent == s.agent and not other.tab_key]
-            changed += [other.session_id for other in own if self.reg.set_context(other.session_id, context)]
+            if context_conversation is None:
+                self._context_of.pop(session_id, None)
+            else:
+                self._context_of[session_id] = context_conversation
+            if self.reg.set_context(session_id, context):
+                # Each tab runs its own conversation, so its fill is its own: the app shows the active tab's.
+                changed.append(session_id)
         return changed
 
     def showing_trust_prompt(self, session_id: str) -> bool:
@@ -331,6 +340,7 @@ class StatusEngine:
         self.reset_turn(session_id)
         self._trust_prompts.discard(session_id)
         self._held_ticks.pop(session_id, None)
+        self._context_of.pop(session_id, None)
 
     def settle_held_ticks(self) -> list[str]:
         """Applies each held status-line reading whose settle window has passed with no hook or newer

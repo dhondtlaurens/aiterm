@@ -789,7 +789,9 @@ import Testing
         #expect(try controller.savedWorkspace().tasks.map(\.windowId) == [nil])
     }
 
-    @Test func providerContextsSurviveTabChangesAndHideOutsideTasks() throws {
+    /// The footer's context is the selected task's active tab's, through the helper's events: a tab
+    /// change shows the new tab's own, a tab behind it changes nothing, and nothing shows outside tasks.
+    @Test func contextFollowsTheActiveTabAndHidesOutsideTasks() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let controller = AppController(store: StateStore(url: dir.appendingPathComponent("state.json")), preferences: .scratch())
@@ -805,6 +807,7 @@ import Testing
             state.terminals = [terminal]
         }
         controller.focus.browse(.task(task.id))
+        func shown() -> [AgentKind: Int] { controller.live.contextPercents(for: controller.focus.selection) }
 
         var first = SessionInfo.make("a", task: task.id, project: project.id, cwd: task.worktreePath,
             active: true)
@@ -815,44 +818,61 @@ import Testing
         codex.contextPercent = 64
         controller.helper.handle(.snapshot(DaemonSnapshot(protocolVersion: 1, connected: false,
                                                                sessions: [first, second, codex], usage: .empty)))
-        #expect(controller.live.contextPercents(for: controller.focus.selection) == [.claude: 42, .codex: 64])
+        #expect(shown() == [.claude: 42])
 
-        var firstInactive = first
-        firstInactive.active = false
-        var secondActive = second
-        secondActive.active = true
-        controller.helper.handle(.sessionChanged(firstInactive))
-        controller.helper.handle(.sessionChanged(secondActive))
-        #expect(controller.live.contextPercents(for: controller.focus.selection) == [.claude: 42, .codex: 64],
-                "Changing tabs keeps the task's latest telemetry until that tab reports")
+        first.active = false
+        second.active = true
+        controller.helper.handle(.sessionChanged(first))
+        controller.helper.handle(.sessionChanged(second))
+        #expect(shown() == [.claude: 18], "Changing tabs shows the new tab's own context")
 
-        var propagatedFirst = firstInactive
-        propagatedFirst.contextPercent = 18
-        controller.helper.handle(.sessionChanged(propagatedFirst))
-        #expect(controller.live.contextPercents(for: controller.focus.selection) == [.claude: 18, .codex: 64],
-                "A tab re-reporting its old percentage still replaces the task's value")
+        first.contextPercent = 60
+        controller.helper.handle(.sessionChanged(first))
+        #expect(shown() == [.claude: 18], "A tab behind the active one is not shown")
 
-        secondActive.contextPercent = 27
-        controller.helper.handle(.sessionChanged(secondActive))
-        #expect(controller.live.contextPercents(for: controller.focus.selection) == [.claude: 27, .codex: 64])
-        secondActive.contextPercent = nil
-        controller.helper.handle(.sessionChanged(secondActive))
-        #expect(controller.live.contextPercents(for: controller.focus.selection) == [.claude: 27, .codex: 64],
-                "Missing telemetry never erases a known value")
+        second.contextPercent = 27
+        controller.helper.handle(.sessionChanged(second))
+        #expect(shown() == [.claude: 27])
 
-        var updatedCodex = codex
-        updatedCodex.contextPercent = 71
-        controller.helper.handle(.sessionChanged(updatedCodex))
-        #expect(controller.live.contextPercents(for: controller.focus.selection) == [.claude: 27, .codex: 71])
+        second.active = false
+        codex.active = true
+        controller.helper.handle(.sessionChanged(codex))
+        controller.helper.handle(.sessionChanged(second))
+        #expect(shown() == [.claude: 27, .codex: 64])
+        #expect(controller.rows.usageRow(for: controller.focus.selection)?.context?.percent == 64)
 
         controller.focus.browse(.terminal(terminal.id))
-        #expect(controller.live.contextPercents(for: controller.focus.selection).isEmpty, "A terminal no agent has reported in has none")
+        #expect(shown().isEmpty, "A terminal no agent has reported in has none")
         controller.focus.browse(.task(task.id))
-        #expect(controller.live.contextPercents(for: controller.focus.selection) == [.claude: 27, .codex: 71])
+        #expect(shown() == [.claude: 27, .codex: 64])
 
         controller.workspace.mutate { $0.tasks = [] }
-        controller.workspace.mutate { $0.tasks = [task] }
-        #expect(controller.live.contextPercents(for: controller.focus.selection).isEmpty, "Removing a task evicts its cached context")
+        #expect(controller.live.contextPercents(for: .task(task.id)).isEmpty, "Removing a task evicts its context")
+    }
+
+    /// A reconnect can hand a terminal a new window only after the snapshot listing its tabs is
+    /// handled: its context appears with that adoption, not at some later tab event.
+    @Test func aReassociatedTerminalShowsItsContextAtOnce() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let controller = AppController(store: StateStore(url: dir.appendingPathComponent("state.json")), preferences: .scratch())
+        try controller.workspace.load()
+        let project = Project.make(name: "Repo", path: "/repo", addedAt: Date())
+        let terminal = TerminalItem(id: UUID(), projectId: project.id, name: "Terminal", windowId: "w2",
+                                    createdAt: Date())
+        controller.workspace.mutate { state in
+            state.items = [.project(project)]
+            state.terminals = [terminal]
+        }
+        controller.focus.browse(.terminal(terminal.id))
+
+        var claude = SessionInfo.make("t", window: "w9", project: project.id, cwd: "/repo", active: true)
+        claude.terminalId = terminal.id.uuidString
+        claude.contextPercent = 33
+        controller.helper.handle(.snapshot(DaemonSnapshot(protocolVersion: 1, connected: true,
+                                                               sessions: [claude], usage: .empty)))
+        #expect(controller.workspace.state.terminals.first?.windowId == "w9")
+        #expect(controller.live.contextPercents(for: controller.focus.selection) == [.claude: 33])
     }
 
     /// A terminal carries no task tag, so its tabs are matched on the window — the same way its
@@ -891,15 +911,14 @@ import Testing
         claude.active = false
         controller.helper.handle(.sessionChanged(claude))
         controller.helper.handle(.sessionOpened(tab))
-        #expect(controller.live.contextPercents(for: controller.focus.selection) == [.claude: 12], "A new tab keeps the terminal's last value")
+        #expect(controller.live.contextPercents(for: controller.focus.selection).isEmpty,
+                "A new tab that has not reported has no context yet")
 
         controller.focus.browse(.terminal(other.id))
         #expect(controller.live.contextPercents(for: controller.focus.selection).isEmpty, "Another terminal's window is not this one")
 
         controller.workspace.mutate { $0.terminals = [other] }
-        controller.workspace.mutate { $0.terminals = [terminal, other] }
-        controller.focus.browse(.terminal(terminal.id))
-        #expect(controller.live.contextPercents(for: controller.focus.selection).isEmpty, "Closing a terminal evicts its cached context")
+        #expect(controller.live.contextPercents(for: .terminal(terminal.id)).isEmpty, "Closing a terminal evicts its context")
     }
 }
 

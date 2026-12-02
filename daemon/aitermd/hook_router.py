@@ -190,7 +190,8 @@ class HookRouter:
         changed = self.status.apply_metadata(sid, context=ev.context_percent, cwd=ev.cwd if not statusline else None,
                                              context_tokens=ev.context_tokens if own and statusline else None,
                                              clear_context_tokens=statusline and own,
-                                             conversation=conversation, transcript=transcript)
+                                             conversation=conversation, transcript=transcript,
+                                             context_conversation=ev.conversation_id if own else None)
         # The version the CLI says it is, which delivery checks its verdict against, for its own tab only.
         if cli_version is not None and own:
             self.status.reg.set_cli_version(sid, cli_version)

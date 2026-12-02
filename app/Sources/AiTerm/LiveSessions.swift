@@ -2,7 +2,7 @@ import Foundation
 import AiTermCore
 
 /// What the helper reports is running now: every iTerm2 tab it can see, each agent's usage, and
-/// the context fill each sidebar row last reported. Nothing here is saved; the workspace it is
+/// the context fill each sidebar row's shown tab reports. Nothing here is saved; the workspace it is
 /// matched against is.
 @MainActor
 @Observable
@@ -15,8 +15,7 @@ final class LiveSessions {
                 rowSessions = rows
                 rowSessionsHooks()
             }
-            let state = workspace.state
-            updateContexts { $0.seed(from: sessions, in: state) }
+            refreshContexts()
             sessionsHooks(sessions)
         }
     }
@@ -60,10 +59,7 @@ final class LiveSessions {
             sessions = snapshot.sessions
             receiveUsage(snapshot.usage)
         case .sessionOpened(let session), .sessionChanged(let session):
-            let index = sessions.firstIndex(where: { $0.sessionId == session.sessionId })
-            let old = index.map { sessions[$0] }, state = workspace.state
-            updateContexts { $0.remember(session, replacing: old, in: state) }
-            if let index { sessions[index] = session }
+            if let index = sessions.firstIndex(where: { $0.sessionId == session.sessionId }) { sessions[index] = session }
             else { sessions.append(session) }
         case .sessionClosed(let id): sessions.removeAll { $0.sessionId == id }
         // A closed window's tabs went with it. One that only moved to another window is still listed
@@ -97,15 +93,24 @@ final class LiveSessions {
         usage = merged
     }
 
-    /// The context each provider last reported in `row`; empty with nothing selected.
+    /// The fill of `row`'s shown tab under its provider, or a closed row's last; empty with nothing selected.
     func contextPercents(for row: RowSelection?) -> [AgentKind: Int] {
         row.map { contexts.percents(forRow: $0.id) } ?? [:]
     }
 
-    /// Drops the values of rows the workspace no longer has; run on every change to it.
-    func pruneContexts() {
-        let state = workspace.state
-        updateContexts { $0.prune(keeping: state) }
+    /// The tab `row`'s fill is kept for (`SessionContexts.shownTab(forRow:)`); nil with nothing selected.
+    func shownTab(for row: RowSelection?) -> String? {
+        row.flatMap { contexts.shownTab(forRow: $0.id) }
+    }
+
+    /// Derives each row's fill again and drops the rows the workspace no longer has: run on every
+    /// change to the tabs and to the workspace, where a row can gain the window its tabs are in.
+    func refreshContexts() {
+        let state = workspace.state, sessions = sessions
+        updateContexts {
+            $0.update(from: sessions, in: state)
+            $0.prune(keeping: state)
+        }
     }
 
     /// Applies `change` to the context fills, and writes them back only if it moved one.
