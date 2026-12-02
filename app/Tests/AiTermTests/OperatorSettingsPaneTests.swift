@@ -16,19 +16,41 @@ import Foundation
                                             efforts: AgentKind.pi.harness.efforts(for: nil), defaultEffort: "medium")
 
     /// A model over `defaults`, as Settings makes it: the saved profile loaded from them, Claude's and
-    /// Codex's catalogues, and Save writing back to them.
+    /// Codex's catalogues, and Save writing back to them. Claude's default is read from them as
+    /// `OperatorSettingsModel.live` reads it: Settings › Agents' pick, else Opus 5.5 at high.
     private func settings(_ defaults: UserDefaults, installed: Set<AgentKind> = Set(AgentKind.allCases)) -> OperatorSettingsModel {
         // UserDefaults is thread-safe, though not marked Sendable.
         nonisolated(unsafe) let defaults = defaults
         return OperatorSettingsModel(installed: { installed }, load: {
-            OperatorSettingsModel.Loaded(
-                profile: OperatorProfileStore.load(defaults, claudeDefault: (model: "claude-opus-5-5", reasoning: "high"), installed: installed),
+            let claude = OperatorProfileStore.claudeDefault(models: [Self.opus, Self.sonnet], defaults: defaults)
+            return OperatorSettingsModel.Loaded(
+                profile: OperatorProfileStore.load(defaults, claudeDefault: claude, installed: installed),
                 models: [.claude: [Self.opus, Self.sonnet], .codex: [Self.mini, Self.astra], .pi: [Self.sol]],
-                agentDefaults: [.claude: ModelPreference(model: "claude-opus-5-5", reasoning: "high"),
+                agentDefaults: [.claude: ModelPreference(model: claude.model, reasoning: claude.reasoning),
                                 .codex: ModelPreference(model: "gpt-6-mini", reasoning: "low"),
                                 .pi: ModelPreference(model: "openai-codex/gpt-5.6-sol", reasoning: "medium")],
                 skills: [])
-        }, save: { OperatorProfileStore.save($0, defaults) })
+        }, save: { OperatorProfileStore.save($0, defaults) },
+           isSaved: { OperatorProfileStore.saved(defaults) != nil },
+           claudeDefault: { models in
+               let claude = OperatorProfileStore.claudeDefault(models: models, defaults: defaults)
+               return ModelPreference(model: claude.model, reasoning: claude.reasoning)
+           })
+    }
+
+    /// Counts `OperatorProfileStore.didSave` posted for `defaults` while it is held.
+    private final class SaveCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var posted = 0
+        private var token: (any NSObjectProtocol)?
+        var count: Int { lock.withLock { posted } }
+        init(_ defaults: UserDefaults) {
+            token = NotificationCenter.default.addObserver(forName: OperatorProfileStore.didSave, object: defaults, queue: nil) { [weak self] _ in
+                self?.add()
+            }
+        }
+        private func add() { lock.withLock { posted += 1 } }
+        deinit { token.map(NotificationCenter.default.removeObserver) }
     }
 
     /// A model already loaded with `profile`, over `installed` agents and the catalogues given.
@@ -59,6 +81,72 @@ import Foundation
         settings.save(confirmOracleOff: true)
         #expect(OperatorProfileStore.saved(defaults) == settings.profile)
         #expect(OperatorProfileStore.oracleRevision(defaults) == 1)
+    }
+
+    /// Confirming the Oracle off records a choice no profile holds yet. Once a profile is saved,
+    /// an unchanged Save from the Operator tab writes nothing: each write posts `didSave`, which
+    /// wakes the Operator and invalidates the decisions it is waiting on.
+    @Test func confirmingTheOracleOffWritesOnlyTheFirstTime() async {
+        let defaults = ScratchDefaults.make()
+        let posts = SaveCounter(defaults)
+        let first = settings(defaults, installed: [.claude])
+        await first.load()
+        #expect(!first.oracle.isOn && OperatorProfileStore.saved(defaults) == nil)
+        first.save(confirmOracleOff: true)
+        #expect(OperatorProfileStore.saved(defaults) == first.profile && posts.count == 1, "the first confirmation writes")
+        first.save(confirmOracleOff: true)
+        #expect(posts.count == 1, "a second unchanged Save in the same sheet writes nothing")
+
+        let reopened = settings(defaults, installed: [.claude])
+        await reopened.load()
+        reopened.save(confirmOracleOff: true)
+        #expect(posts.count == 1, "nor does an unchanged Save after Settings opens again")
+        reopened.instructions = "Ask before merging."
+        reopened.save(confirmOracleOff: true)
+        #expect(posts.count == 2 && saved(defaults).instructions == "Ask before merging.", "a change still writes")
+    }
+
+    /// An unsaved profile follows Claude's default in Settings › Agents, so the Save that first
+    /// writes it takes that default as it is when saving, not as it was when Settings opened.
+    @Test func theFirstWriteOfAnUnsavedProfileTakesClaudesCurrentDefault() async {
+        let defaults = ScratchDefaults.make()
+        let settings = settings(defaults, installed: [.claude])
+        await settings.load()
+        #expect(settings.model == "claude-opus-5-5")
+        ModelSettings.save(ModelPreference(model: "claude-sonnet-5", reasoning: nil), for: .claude, defaults: defaults)
+        settings.save(confirmOracleOff: true)
+        #expect(saved(defaults).model == "claude-sonnet-5" && saved(defaults).reasoning == nil)
+        #expect(!saved(defaults).oracle.isOn)
+
+        // A model picked on the Operator tab is the person's, whatever the default.
+        let picked = ScratchDefaults.make()
+        let choosing = self.settings(picked, installed: [.claude])
+        await choosing.load()
+        choosing.select(reasoning: "low")
+        ModelSettings.save(ModelPreference(model: "claude-sonnet-5", reasoning: nil), for: .claude, defaults: picked)
+        choosing.save()
+        #expect(saved(picked).model == "claude-opus-5-5" && saved(picked).reasoning == "low")
+    }
+
+    /// One Save that confirms the Oracle off and picks a new Claude default in Settings › Agents
+    /// writes the agents' defaults first, so the Operator's first profile carries the new default.
+    @Test func settingsSavesTheAgentsDefaultsBeforeTheOperatorsProfile() async {
+        let defaults = ScratchDefaults.make()
+        let harness = HarnessSettingsModel(service: TwoClaudeModels(), rememberedModels: { [:] }, defaults: defaults)
+        await harness.load([.claude])
+        let operatorSettings = settings(defaults, installed: [.claude])
+        await operatorSettings.load()
+        #expect(operatorSettings.model == "claude-opus-5-5" && !operatorSettings.oracle.isOn)
+        harness.select(Self.sonnet, for: .claude)
+        let view = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: harness,
+                                itermConnection: { .connected(version: "3.7.2") },
+                                checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
+                                preferences: .scratch(), setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
+                                initialTab: .operator, testRecord: ServiceTestRecord(), operatorSettings: operatorSettings)
+        #expect(view.save())
+        #expect(ModelSettings.load(for: .claude, defaults: defaults)?.model == "claude-sonnet-5")
+        #expect(saved(defaults).model == "claude-sonnet-5", "the Operator is not pinned to the default Settings opened with")
+        #expect(!saved(defaults).oracle.isOn)
     }
 
     /// Save writes what was changed, through `OperatorProfileStore.save`; with nothing changed it
@@ -192,4 +280,15 @@ import Foundation
             + Pane.operatorDoes + Pane.oracleAsks
         #expect(copy.allSatisfy { !$0.contains("broadcast") && !$0.contains("slice") && !$0.contains("digest") })
     }
+}
+
+/// Claude's card in Settings › Agents, ready with Opus 5.5 and Sonnet 5 to pick between.
+private actor TwoClaudeModels: HarnessServicing {
+    private let claude = HarnessSnapshot.reduce(
+        agent: .claude, cliAvailable: true, integrationState: .current,
+        models: [OperatorSettingsPaneTests.opus, OperatorSettingsPaneTests.sonnet],
+        checks: [HarnessCheck(.cli, passed: true, explanation: nil), HarnessCheck(.integration, passed: true, explanation: nil)])
+    func probe(_ agent: AgentKind) async -> HarnessSnapshot { claude }
+    func install(_ agent: AgentKind) async throws -> HarnessSnapshot { claude }
+    func test(_ snapshot: HarnessSnapshot) async -> HarnessSnapshot { claude }
 }

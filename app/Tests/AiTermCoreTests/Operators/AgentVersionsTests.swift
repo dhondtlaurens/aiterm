@@ -47,6 +47,25 @@ import Foundation
         #expect(versions.current([.claude]) == [.claude: "2.1.295"] && asked.count == 2)
     }
 
+    /// A version manager's shim keeps its path and its stamp across an upgrade, so only a read that
+    /// bypasses the cache sees the new version; it then becomes what ordinary reads answer.
+    @Test func aRefreshReadsPastTheCacheAndKeepsWhatItRead() throws {
+        let folder = try ScratchFolder.make("aiterm-versions-refresh-")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let shim = folder.appendingPathComponent("claude")
+        try Data("unchanged shim".utf8).write(to: shim)
+        let asked = Counter()
+        let versions = AgentVersions(executables: { ["claude": shim.path] }, shell: { _ in
+            asked.add()
+            return asked.count == 1 ? "claude\t2.1.290 (Claude Code)\n" : "claude\t2.1.301 (Claude Code)\n"
+        })
+        #expect(versions.current([.claude]) == [.claude: "2.1.290"])
+        #expect(versions.current([.claude], retryUnavailable: true) == [.claude: "2.1.290"] && asked.count == 1,
+                "the upgrade left the shim's stamp as it was")
+        #expect(versions.current([.claude], refresh: true) == [.claude: "2.1.301"] && asked.count == 2)
+        #expect(versions.current([.claude]) == [.claude: "2.1.301"] && asked.count == 2)
+    }
+
     private final class Counter: @unchecked Sendable {
         private let lock = NSLock()
         private var value = 0

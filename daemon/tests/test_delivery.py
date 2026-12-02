@@ -4,6 +4,7 @@ how it types."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -706,6 +707,86 @@ async def test_typing_between_a_guarded_paste_and_its_enter_holds_the_enter_back
     rig.pauses.during.append(lambda: rig.guard.note_key(rig.sid, rig.clock.now, "a"))
     result = await rig.deliverer.deliver(rig.sid, PROMPT, 1, guard_input=True)
     assert result == DeliveryResult("partial", "you started typing before Enter; the text waits unsent in the input")
+
+
+class Mutation:
+    """Another task's bridge mutation -- a tab created, a tag written -- holding the bridge's lock
+    until the test releases it."""
+
+    def __init__(self, iterm: FakeIterm):
+        self.iterm, self.held, self.release = iterm, asyncio.Event(), asyncio.Event()
+        self.task: asyncio.Task[None] | None = None
+
+    def start(self) -> None:
+        self.task = asyncio.ensure_future(self._hold())
+
+    async def _hold(self) -> None:
+        async with self.iterm.exclusive():
+            self.held.set()
+            await self.release.wait()
+
+    async def wait_for_waiter(self) -> None:
+        async with asyncio.timeout(2):
+            while self.iterm.mutation_waiting == 0:
+                await asyncio.sleep(0)
+
+
+async def test_typing_while_the_enter_waits_on_another_mutation_holds_it_back(rig):
+    # The Enter's check and the Enter take the bridge's lock together: a wait for it comes before
+    # the check, so keys typed while it lasts are seen, and the Enter is not sent with them.
+    other = Mutation(rig.iterm)
+
+    async def pause(seconds: float) -> None:
+        other.start()
+        await other.held.wait()
+
+    deliverer = Deliverer(rig.iterm, rig.registry, lambda: rig.policy, rig.guard, monotonic=rig.clock, sleep=pause)
+    delivering = asyncio.ensure_future(deliverer.deliver(rig.sid, PROMPT, 1, guard_input=True))
+    await other.wait_for_waiter()
+    rig.guard.note_key(rig.sid, rig.clock.now, "a")
+    other.release.set()
+    result = await delivering
+    assert result == DeliveryResult("partial", "you started typing before Enter; the text waits unsent in the input")
+    assert rig.iterm.sent == [(rig.sid, pasted(PROMPT))]
+
+
+async def test_typing_while_the_paste_waits_on_another_mutation_refuses_it(rig):
+    other = Mutation(rig.iterm)
+    other.start()
+    await other.held.wait()
+    delivering = asyncio.ensure_future(rig.deliverer.deliver(rig.sid, PROMPT, 1, guard_input=True))
+    await other.wait_for_waiter()
+    rig.guard.note_key(rig.sid, rig.clock.now, "a")
+    other.release.set()
+    result = await delivering
+    assert (result.result, result.code) == ("refused", "typing")
+    assert rig.iterm.sent == []
+
+
+async def test_a_long_message_is_checked_again_under_the_lock_before_its_paste(rig, tmp_path):
+    other = Mutation(rig.iterm)
+    other.start()
+    await other.held.wait()
+    delivering = asyncio.ensure_future(rig.deliverer.deliver(rig.sid, "x" * 2001, 1, guard_input=True,
+                                                             worktree=str(tmp_path)))
+    await other.wait_for_waiter()
+    rig.guard.note_key(rig.sid, rig.clock.now, "a")
+    other.release.set()
+    result = await delivering
+    assert (result.result, result.code) == ("refused", "typing")
+    assert rig.iterm.sent == []
+
+
+async def test_a_bridge_held_past_the_deadline_before_the_paste_types_nothing(rig, monkeypatch):
+    @contextlib.asynccontextmanager
+    async def stuck():
+        raise ItermUnavailable("iTerm2 did not answer within 10s")
+        yield
+
+    monkeypatch.setattr(rig.iterm, "exclusive", stuck)
+    result = await rig.deliverer.deliver(rig.sid, PROMPT, 1, guard_input=True)
+    assert (result.result, result.code) == ("refused", "itermRefused")
+    assert rig.iterm.sent == []
 
 
 async def test_an_unguarded_delivery_is_not_held_by_your_keys(rig):

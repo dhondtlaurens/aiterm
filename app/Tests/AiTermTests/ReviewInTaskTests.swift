@@ -80,8 +80,7 @@ import Testing
 
         try await fixture.controller.launcher.createReview(draft: fixture.draft, project: fixture.project)
 
-        #expect(server.requests.map(\.method).filter { $0 != "sessions.setTitles" }
-                == ["tab.create", "window.createTask"])
+        #expect(server.requests.map(\.method) == ["tab.create", "window.createTask"])
         #expect(fixture.controller.state.tasks.map(\.windowId) == ["reopened"])
     }
 

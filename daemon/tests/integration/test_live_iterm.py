@@ -58,3 +58,46 @@ async def test_window_roundtrip(tmp_path):
 
 async def _append(lst, sid):
     lst.append(sid)
+
+
+async def test_a_process_started_in_a_tab_descends_from_its_job(tmp_path):
+    """What helper.openTab relies on: a process run in a real tab, also as a background child of the
+    foreground job (as Claude Code's shell tool runs a script), reaches that tab through its parents."""
+    from aitermd.helper_tabs import HelperTabs
+    from aitermd.rpc_auth import Caller
+    from aitermd.sessions import SessionRegistry
+
+    bridge = ItermBridge()
+    assert await bridge.connect()
+    wid, sid = await bridge.create_window(str(tmp_path), "live-helper", {"aiterm_task": "live"}, Frame(324, 36, 1104, 852))
+    pid_file = tmp_path / "pid"
+    try:
+        script = f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(20)"
+        await bridge.send_text(sid, f" sh -c \"python3 -c \\\"{script}\\\" & wait\"\n")
+
+        async def _written():
+            return pid_file.exists() and pid_file.read_text().strip().isdecimal()
+
+        await _wait_until(_written, timeout=10)
+        registry = SessionRegistry()
+
+        async def _job_known():
+            registry.apply_snapshot(await bridge.snapshot())
+            session = registry.get(sid)
+            # The foreground job is `sh` once the script has written its pid.
+            return session is not None and bool(session.job_pid)
+
+        await _wait_until(_job_known, timeout=10)
+
+        async def _no_tick() -> None:
+            return None
+
+        async def _no_tab(*_args):
+            raise AssertionError("not opened in this test")
+
+        helpers = HelperTabs(bridge, registry, _no_tick, _no_tab)
+        helpers.worktrees = {"live": str(tmp_path)}
+        owner, _, worktree = await helpers._owner(Caller(int(pid_file.read_text()), os.geteuid()))
+        assert owner.session_id == sid and worktree == str(tmp_path)
+    finally:
+        await bridge.close_windows([wid], TerminalOwner(task_id="live"))

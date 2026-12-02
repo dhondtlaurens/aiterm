@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Any, get_args
 
 from aitermd import delivery, protocol, service
+from aitermd.process_agents import Process
+from aitermd.rpc_auth import HELPERS
 from uuid import UUID
 from aitermd.models import AgentKind, State, StoppedOn
 from tests.conftest import FRAME, operator_post, TEST_AUTHORITY
@@ -105,6 +107,7 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
     the script sends; the clock is make_service's, stopped at 1000. The Claude worker's transcripts are under
     `tmp_path`, which no frame names."""
     monkeypatch.setattr("aitermd.operator_mcp.uuid.uuid4", lambda: UUID(int=1))
+    monkeypatch.setattr("aitermd.helper_tabs.uuid4", lambda: UUID(int=2))
     # Only this script ticks: a poll between its steps would make what each event carries depend
     # on timing.
     monkeypatch.setattr(service, "POLL_SECONDS", 3600)
@@ -286,6 +289,14 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
         errors[protocol.NOT_OWNED] = await app.first(mark, lambda message: message.get("id") == -1)
         from aitermd.__main__ import ctl_request
         errors[protocol.UNAUTHORIZED] = await ctl_request(svc.rpc.path, "window.close", {})
+        # A task's own process opens a review tab in its task. The app names the task's worktree; this
+        # test process, the peer the kernel reports, runs under the task's first tab.
+        replies["tasks.setWorktrees"] = await app.call("tasks.setWorktrees", {"worktrees": {TASK_ID: WORKTREE}})
+        main_tab = iterm.windows[task_window]["sessions"][0]
+        svc.helpers.processes = lambda: [Process(os.getpid(), iterm.sessions[main_tab].job_pid or 0, 0, "python")]
+        replies["helper.openTab"] = await app.call("helper.openTab", {"command": "codex review"})
+        replies["helper.tabExists"] = await app.call(
+            "helper.tabExists", {"sessionId": replies["helper.openTab"]["result"]["sessionId"]})
         mark = app.mark()
         await iterm.disconnect()
         events[protocol.ITERM_DISCONNECTED] = await app.event(protocol.ITERM_DISCONNECTED, mark)
@@ -302,7 +313,10 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
     files |= {f"error.{code}.json": frame for code, frame in errors.items()}
     files["manifest.json"] = {
         "protocolVersion": protocol.VERSION, "maxFrameBytes": protocol.MAX_FRAME_BYTES,
-        "events": sorted(protocol.EVENTS), "methods": methods, "errorCodes": sorted(protocol.ERROR_CODES),
+        "events": sorted(protocol.EVENTS), "errorCodes": sorted(protocol.ERROR_CODES),
+        # The app's methods, which its `DaemonMethod` must be exactly, apart from those a task's own process
+        # calls without management (rpc_auth.HELPERS), which the app never sends.
+        "methods": [method for method in methods if method not in HELPERS], "externalMethods": sorted(HELPERS),
         # The raw values a session's `agent` and `state` can take: the app reads one it does not
         # know as a shell or as idle, so a new one would otherwise go unnoticed.
         "sessionAgents": sorted(get_args(AgentKind)), "sessionStates": sorted(get_args(State)),

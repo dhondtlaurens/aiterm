@@ -16,6 +16,18 @@ from typing import Any
 
 AUTHENTICATE = "connection.authenticate"
 DIAGNOSTICS = frozenset(("iterm.status", "usage.get"))
+# What a process running inside one of a task's own tabs may ask without management authority: a
+# background helper tab of that same task, and whether one is still open. Their handlers are given the
+# connection's kernel identity, which decides the task; nothing in the request does (`helper_tabs`).
+# Listed by name, so management stays the default for every other method, new ones included.
+HELPERS = frozenset(("helper.openTab", "helper.tabExists"))
+
+
+@dataclass(frozen=True)
+class Caller:
+    """The process at the other end of a connection, as the kernel reports it."""
+    pid: int
+    uid: int
 
 
 def peer_identity(sock: socket.socket) -> tuple[int, int]:

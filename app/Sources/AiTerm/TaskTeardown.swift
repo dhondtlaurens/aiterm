@@ -51,9 +51,20 @@ final class TaskTeardown: CheckoutRemovals {
         let windows: [String]
         let members: [WindowMember]
     }
-    /// A deterministic ownership refusal waits for a relevant topology/owner change or retry.
-    /// Transient only: no workspace format changes, and ordinary execution failures still retry.
-    private var refusedCleanup: [UUID: OwnershipView] = [:]
+    /// A cleanup refused for ownership, and when it may be tried again.
+    private struct RefusedCleanup {
+        let view: OwnershipView
+        let wait: TimeInterval
+        let retryAt: Date
+    }
+    /// An ownership refusal waits for the window's sessions to change, the person to retry, or its wait to pass. The
+    /// wait is there because a refusal can rest on what this view cannot show: a Cmd+T tab published before its tag
+    /// landed is refused `not_owned`, and the tag landing later changes nothing the app sees. Transient only: no
+    /// workspace format changes, and ordinary execution failures still retry on the next pass.
+    private var refusedCleanup: [UUID: RefusedCleanup] = [:]
+    /// The wait after a first refusal, doubled after each refusal of the same view up to the longest: a tag that
+    /// lands is picked up within seconds, and a refusal that stands costs one helper request every few minutes.
+    static let refusedCleanupRetry: (first: TimeInterval, longest: TimeInterval) = (10, 300)
     /// Each row's state, observed row by row.
     private let rows: PerRow<TaskRemoval?>
     /// The tasks on their way out: their state is in progress. A task forgotten by its teardown stays here until the
@@ -432,15 +443,16 @@ final class TaskTeardown: CheckoutRemovals {
     }
 
     /// Closes the complete target set before clearing a missing checkout's git record and row.
-    /// Ownership conflicts settle with a reason until the targets change or the person retries;
+    /// Ownership conflicts settle with a reason until the targets change, the person retries or the backoff passes;
     /// temporary execution failures keep the existing Closing state and next-pass retry.
     private func close(_ task: TaskItem) {
         let windows = self.windows(of: task)
         if !windows.isEmpty, daemon() == nil { return }
         let view = ownershipView(windows)
-        if refusedCleanup[task.id] == view { return }
+        let refused = refusedCleanup[task.id]
+        if let refused, refused.view == view, now() < refused.retryAt { return }
         if holdsOtherWork(windows, of: task.id) {
-            blockCleanup(task, view: view, reason: Self.sharedWindowReason)
+            blockCleanup(task, view: view, after: refused, reason: Self.sharedWindowReason)
             return
         }
         guard let token = work.begin(.closing, onTask: task.id) else { return }
@@ -454,7 +466,7 @@ final class TaskTeardown: CheckoutRemovals {
                     guard let daemon = daemon() else { throw TeardownStop.noDaemon }
                     try await daemon.closeWindowsIfOpen(windows, owner: .task(task.id.uuidString))
                 } catch let error as DaemonError where error.code == .notOwned {
-                    blockCleanup(task, view: view, reason: error.userMessage)
+                    blockCleanup(task, view: view, after: refused, reason: error.userMessage)
                     checkouts.dropDiff(for: task.id)
                     return
                 } catch {
@@ -481,10 +493,14 @@ final class TaskTeardown: CheckoutRemovals {
             })
     }
 
-    private func blockCleanup(_ task: TaskItem, view: OwnershipView, reason: String) {
+    /// `earlier` is the refusal this attempt retried, if any: the same view refused again waits twice as long as it
+    /// did, and a changed one starts from the first wait.
+    private func blockCleanup(_ task: TaskItem, view: OwnershipView, after earlier: RefusedCleanup?, reason: String) {
         notices.report(OperationIssue(title: "Couldn’t close the \(task.kindName.lowercased()).",
                                       error: ActionUnavailable(reason), subject: task.id))
-        refusedCleanup[task.id] = view
+        let retry = Self.refusedCleanupRetry
+        let wait = earlier.flatMap { $0.view == view ? min($0.wait * 2, retry.longest) : nil } ?? retry.first
+        refusedCleanup[task.id] = RefusedCleanup(view: view, wait: wait, retryAt: now().addingTimeInterval(wait))
         left[task.id] = .stopped(note: "Not closed: window holds other work")
     }
 

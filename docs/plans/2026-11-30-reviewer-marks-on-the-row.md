@@ -5,6 +5,10 @@
 > directly over the socket. The psg 0.16.1 review script falls back to a child process, without a
 > reviewer tab or mark. Existing keyed tabs retain their helper semantics, and app-owned Signal
 > operations remain available. Historical direct-socket proof below describes the earlier boundary.
+>
+> Transport restored: [own-task helper tabs](2026-12-02-hardening-regressions.md) gives a task's own
+> process `helper.openTab` and `helper.tabExists`, aimed by its kernel identity, so psg can again open
+> reviewer tabs without management authority.
 
 ## Goal
 

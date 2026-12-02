@@ -14,6 +14,7 @@ from .agents.codex import CODEX_READ, CodexSessionFiles, CodexThreads
 from .connection import ItermSupervisor
 from .corroboration import CorroboratingReaders, ReadPlan, logged as _logged
 from .delivery import NOT_CHECKED, Deliverer, Verdict, read_policy
+from .helper_tabs import HelperTabs
 from .hook_router import HookRouter
 from .hooks_server import HookServer
 from .iterm_port import ItermPort
@@ -78,6 +79,8 @@ class Service:
         self._placement_lock = asyncio.Lock()
         self.windows = WindowManager(iterm, self.registry, self.tick, typed_in=lambda sid: self.typing.typed_in(sid),
                                      placement_lock=self._placement_lock)
+        # Background tabs a task's own process opens for its helpers, with no management authority.
+        self.helpers = HelperTabs(iterm, self.registry, self.tick, self.windows.create_helper_tab)
         self.supervisor.on_connected = self.windows.forget_titles
         self.supervisor.on_launched_connected = self.windows.capture_startup_window
         # The delivery adapter, and when you last typed in each session, which
@@ -167,6 +170,9 @@ class Service:
         r("operator.reply", self.operators.reply)
         r("usage.get", self._h_usage_get)
         r("interface.setMatchItermBackground", self.windows.set_match_iterm_background)
+        r("tasks.setWorktrees", self.helpers.set_worktrees)
+        self.rpc.register_helper("helper.openTab", self.helpers.open_tab)
+        self.rpc.register_helper("helper.tabExists", self.helpers.tab_exists)
 
     async def _h_snapshot(self, _p: Any) -> dict[str, Any]:
         if isinstance(_p, dict) and "claudeConfigDirectory" in _p:

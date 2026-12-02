@@ -193,9 +193,15 @@ import AiTermCore
         return OperatorUserDecisions.Candidate.key(["instructions": .string(self.currentInstructions),
             "oracle": (try? JSONValue(encoding: self.currentOracle)) ?? .null,
             "revision": .int(OperatorProfileStore.oracleRevision(self.ports.preferences))])
-    }, workerBinding: { [weak self] id, tab in
-        guard let self, let record = self.workspace.state.task(id: id)?.signalTask, let question = self.native.question(id, tab: tab) else { return nil }
-        return QuestionRounds.binding(task: id, stage: record.stage, ownership: record.ownership, question: question)
+    }, binding: { [weak self] id, tab in
+        guard let self else { return .absent }
+        // Until iTerm2's tabs are known, a missing worker is no evidence; until its transcript is read, nor is a missing question.
+        guard self.tabsKnown else { return .unknown }
+        guard let record = self.workspace.state.task(id: id)?.signalTask else { return .absent }
+        if let question = self.native.question(id, tab: tab) {
+            return .bound(QuestionRounds.binding(task: id, stage: record.stage, ownership: record.ownership, question: question))
+        }
+        return self.native.questionUnread(id, tab: tab) ? .unknown : .absent
     })
     @ObservationIgnored lazy var decisionPanel = OperatorDecisionPanelPresenter(decisions: userDecisions)
     func reviewDecisions() { decisionPanel.show() }

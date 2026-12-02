@@ -160,6 +160,41 @@ import Synchronization
         #expect(daemon.requests("session.deliver").map { $0.params["sessionId"] as? String } == ["extra"])
     }
 
+    /// An extra tab may run another agent than its task's. Its answer's reply baseline is read under the tab's own agent,
+    /// so the question it answers is still the one asked when the answer is typed, and the answer arrives.
+    @Test(arguments: [AgentKind.codex, .agy]) func anAnswerReachesAnExtraTabRunningAnotherAgentThanItsTask(agent: AgentKind) async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let now = world.now
+        world.state.updateSignalTask(id) { $0.extraTabs = [ExtraTab(key: "review", agent: agent, model: "other-model",
+            reasoning: nil, modelReason: "Review", brief: "Review it.", launch: LaunchAttempt(number: 1, requestedAt: now, openedAt: now))] }
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let file: URL, line: JSONValue
+        switch agent {
+        case .codex:
+            file = ports.home.appendingPathComponent(".codex/sessions/2027/01/15/rollout-2027-01-15T08-00-00-review-question.jsonl")
+            line = ["type": "event_msg", "payload": ["type": "agent_message", "message": "Question: Should retries be capped?"]]
+        default:
+            file = ports.home.appendingPathComponent(".gemini/antigravity-cli/brain/review-question/.system_generated/logs/transcript.jsonl")
+            line = ["type": "PLANNER_RESPONSE", "source": "MODEL", "content": "Question: Should retries be capped?"]
+        }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try (line.canonicalJSON() + "\n").write(to: file, atomically: true, encoding: .utf8)
+        live.sessions = [SessionInfo.make("primary", window: "worker-window", task: id, state: .working, conversation: "primary"),
+                         SessionInfo.make("extra", window: "worker-window", tabIndex: 1, task: id, agent: agent == .codex ? .codex : .agy,
+                                          state: .done, conversation: "review-question", tabKey: WorkerTab.daemonKey("review"))]
+        await io.refreshTurns()
+        let question = try #require(io.question(id, tab: "review"))
+        let task = try #require(h.workspace.state.task(id: id))
+        // As the controller wires answer_worker: the answer is typed only while the worker still asks this question.
+        try await io.message(task, text: "Use the cap in the plan.", tab: "review", allowed: { io.stillAnswering(id, question: question) })
+        #expect(daemon.requests("session.deliver").map { $0.params["sessionId"] as? String } == ["extra"])
+        #expect(h.workspace.state.task(id: id)?.signalTask?.pendingReplies?["review"]?.fingerprint == question.fingerprint)
+    }
+
     enum ActiveWorker: CaseIterable { case primary, companion, companionPrompt }
     @Test(arguments: ActiveWorker.allCases) func aSignalWaitsForAnOrdinaryTasksTurnThenContinuesItsConversation(active: ActiveWorker) async throws {
         var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)

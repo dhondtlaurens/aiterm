@@ -66,6 +66,22 @@ import Darwin
         #expect(!FileManager.default.fileExists(atPath: url.path + ".tmp"))
     }
 
+    /// The helper refuses a support folder that group or others may write (a umask of 002 made one),
+    /// so the store creates its folder for this user only, and leaves the folder above it as it was.
+    @Test func theStoresFolderIsCreatedForThisUserOnly() throws {
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o775])
+        let store = StateStore(url: parent.appendingPathComponent("AiTerm/state.json"))
+
+        try store.save(.empty)
+        try store.save(.empty)
+
+        func mode(_ url: URL) throws -> Int? { try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int }
+        #expect(try mode(store.url.deletingLastPathComponent()) == 0o700)
+        #expect(try mode(parent) == 0o775)
+    }
+
     @Test func testCorruptFileThrows() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         try Data("{nope".utf8).write(to: url)

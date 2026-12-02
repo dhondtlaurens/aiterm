@@ -47,8 +47,32 @@ The helper verifies the app's peer and credential. Each reconnect authenticates 
 child gets new authority. Only authenticated app sockets receive broadcasts and count for cookie
 waits, Operator requests or idle shutdown. All other methods default to management-only, so a new
 method cannot accidentally become diagnostic.
-External workflow scripts therefore cannot open helper tabs through this socket. The psg 0.16.1
-review script catches that refusal and runs a child process instead, without a reviewer tab or mark.
+External workflow scripts get one narrow capability instead (`rpc_auth.HELPERS`): a process running in
+one of a task's own tabs may open a background helper tab of that same task, and ask whether it is still
+open. No token exists. The helper reads the caller's PID and user from the kernel, walks its parent
+processes to the nearest AiTerm tab whose job it descends from, and accepts only a task's main tab or an
+Operator `worker:` tab of a task the app has named a worktree for (`tasks.setWorktrees`). A helper tab,
+a project terminal, the Operator's chat, another user and any unrelated process get `unauthorized`, and
+the capability ends with the tab. The request names no window, key or foreground: the tab always opens
+in the caller's task window, in the background, keyed `psg-review-<uuid>` by the helper, with `; exit`
+after its command, in a `cwd` that must resolve inside the task's worktree. A task holds at most eight.
+Every other method stays management-only.
+
+A client connects to `~/Library/Application Support/AiTerm/aitermd.sock` and sends one JSON line per
+request, with no `connection.authenticate`:
+
+```
+→ {"id":1,"method":"helper.openTab","params":{"command":"node review.mjs --here","cwd":"/abs/worktree"}}
+← {"id":1,"result":{"sessionId":"<iTerm2 session id>","tabKey":"psg-review-<uuid>"}}
+→ {"id":2,"method":"helper.tabExists","params":{"sessionId":"<iTerm2 session id>"}}
+← {"id":2,"result":{"exists":true}}
+```
+
+`cwd` is optional (the task's worktree). Unknown parameters are `bad_params`. The command is typed only
+once the new tab's tags are read back. When they did not land, or the command cannot be typed, the helper
+closes the tab where it can, never types the command again, and answers `iterm_unavailable`. A client falls back to running the work itself on `unauthorized`,
+`unknown_method` (an older AiTerm) or `iterm_unavailable`. `helper.tabExists` answers false for any
+id that is not a live helper of the caller's own task.
 
 `workspace.snapshot` returns protocol version 1, availability, tagged sessions and usage. The app
 supplies its resolved `claudeConfigDirectory`; the helper applies it and echoes it exactly.
@@ -68,10 +92,15 @@ telemetry; it does not delete a checkout, rewrite shell commands or close its wi
 ## Hook HTTP
 
 HTTP is carried over `~/Library/Application Support/AiTerm/helper/hooks.sock`. The runtime directory
-is owned by this account and mode 0700; the socket is mode 0600. Both listener and senders reject
+is owned by this account and mode 0700; the socket is mode 0600. The app creates the AiTerm support
+folder 0700, and before binding the listener removes group and other write from it when it is a real
+directory owned by this account (an older build or umask 002 left it 0775); senders still refuse an
+unsafe root and never repair it. Both listener and senders reject
 unsafe ownership, permissions, links and file types before sending. A live socket conflict is a
 startup failure, and stale/shutdown cleanup is limited to the owned socket. There is no TCP fallback.
-The existing RPC socket remains separate.
+The existing RPC socket remains separate. A socket path must stay under macOS's 104-byte limit, so a
+home folder longer than about 50 bytes cannot hold the hook socket and the helper does not start; this
+is an accepted limit, since moving the socket would change every installed integration.
 
 The routes are:
 

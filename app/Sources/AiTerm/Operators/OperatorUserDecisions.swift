@@ -54,6 +54,9 @@ import AiTermCore
         }
     }
     enum Choice { case approve, decline, dismiss }
+    /// What a worker decision's binding reads as now. `unknown` while AiTerm cannot tell yet: before iTerm2's tabs are
+    /// known, or before this launch has read the worker's transcript. Only a known binding can say the question changed.
+    enum WorkerBinding: Equatable { case unknown, absent, bound(String) }
     /// Only the native view receives this callback. It is not Codable and never crosses a tool boundary.
     struct Presentation {
         let decision: OperatorUserDecision
@@ -63,21 +66,29 @@ import AiTermCore
     private let workspace: WorkspaceStore
     private let now: () -> Date
     @ObservationIgnored private let context: () -> String
-    @ObservationIgnored var workerBinding: (UUID, String) -> String?
+    @ObservationIgnored var workerBinding: (UUID, String) -> WorkerBinding
     @ObservationIgnored private var hook: WorkspaceStore.Hook?
     @ObservationIgnored private var receipts: [String: String] = [:]
     @ObservationIgnored private var tokens: [String: UUID] = [:]
     @ObservationIgnored private var activeEffects: [String: String] = [:]
     @ObservationIgnored private var refreshing = false
     private(set) var available: Set<String> = []
+    /// The decisions the last refresh left unjudged because their worker binding is unknown. Presentation reads it, so
+    /// the panel's Approve Once comes back once the binding is read.
+    private(set) var unread: Set<String> = []
     var selected: String?
     var showing = false
     var changed: () -> Void = {}
 
     init(workspace: WorkspaceStore, now: @escaping () -> Date, context: @escaping () -> String = { "" },
-         workerBinding: @escaping (UUID, String) -> String? = { _, _ in nil }) {
-        self.workspace = workspace; self.now = now; self.context = context; self.workerBinding = workerBinding
+         binding: @escaping (UUID, String) -> WorkerBinding) {
+        self.workspace = workspace; self.now = now; self.context = context; self.workerBinding = binding
         hook = workspace.onChange { [weak self] in self?.refresh() }
+    }
+    /// A lookup that always knows: no question is an absent binding.
+    convenience init(workspace: WorkspaceStore, now: @escaping () -> Date, context: @escaping () -> String = { "" },
+                     workerBinding: @escaping (UUID, String) -> String? = { _, _ in nil }) {
+        self.init(workspace: workspace, now: now, context: context, binding: { workerBinding($0, $1).map(WorkerBinding.bound) ?? .absent })
     }
     isolated deinit { if let hook { workspace.removeHook(hook) } }
 
@@ -138,7 +149,7 @@ import AiTermCore
     func presentation(for id: String) -> Presentation? {
         guard let decision = decisions.first(where: { $0.id == id }), decision.state != .withdrawn, decision.state != .consumed else { return nil }
         let token = tokens[id] ?? UUID(); tokens[id] = token
-        let valid = sameBytes(authority(for: decision), decision.authority) && decision.state != .invalidated
+        let valid = !unread.contains(id) && sameBytes(authority(for: decision), decision.authority) && decision.state != .invalidated
         return Presentation(decision: decision, canApprove: valid && !available.contains(id), respond: { [weak self] choice in
             self?.respond(choice, to: decision, token: token)
         })
@@ -202,8 +213,10 @@ import AiTermCore
             guard let decision = workspace.state.operatorSession?.userDecisions.first(where: { $0.id == id }),
                   sameBytes(authority(for: decision, validateWorker: false), stamp) else { activeEffects[id] = nil; continue }
         }
+        var waiting: Set<String> = []
         for var decision in decisions {
-            if decision.kind == .worker, let task = decision.task, let current = workerBinding(task, decision.tab ?? "main"),
+            let binding = decision.kind == .worker ? decision.task.map { workerBinding($0, decision.tab ?? "main") } : nil
+            if case .bound(let current)? = binding,
                current != decision.workerBinding, decision.state != .consumed, decision.state != .withdrawn {
                 discard(decision.id); decision.state = .withdrawn
                 decision.withdrawalReason = "The worker now has a different question."; decision.reported = false
@@ -211,11 +224,15 @@ import AiTermCore
                 continue
             }
             if decision.state == .withdrawn || decision.state == .declined || decision.state == .consumed { discard(decision.id); continue }
-            if !sameBytes(authority(for: decision), decision.authority) {
+            // After a relaunch the worker's replies are read only by the first tick, after the first snapshot's refresh.
+            // An unknown binding is no changed one: the rest of the authority is judged now, the binding once it is read.
+            let unknown = binding == .unknown
+            if !sameBytes(authority(for: decision, validateWorker: !unknown), decision.authority) {
                 discard(decision.id)
                 if decision.state != .invalidated { decision.state = .invalidated; decision.reported = false; replace(decision); invalidated = true }
-            }
+            } else if unknown { waiting.insert(decision.id) }
         }
+        if waiting != unread { unread = waiting }
         let live = Set(decisions.map(\.id))
         for id in Array(receipts.keys) where !live.contains(id) { discard(id) }
         if showing, let selected, !reviewable.contains(where: { $0.id == selected }) { showing = false }
@@ -279,7 +296,9 @@ import AiTermCore
             value["phase"] = try? JSONValue(encoding: record.phase)
             value["conversations"] = try? JSONValue(encoding: task.conversations)
             value["window"] = task.windowId.map(JSONValue.string) ?? .null
-            if validateWorker, decision.kind == .worker, workerBinding(id, decision.tab ?? "main") != decision.workerBinding { return nil }
+            if validateWorker, decision.kind == .worker {
+                guard case .bound(let current) = workerBinding(id, decision.tab ?? "main"), current == decision.workerBinding else { return nil }
+            }
         }
         return try? value.canonicalJSON()
     }

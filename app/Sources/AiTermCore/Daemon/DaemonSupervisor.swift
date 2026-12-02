@@ -100,7 +100,7 @@ public final class DaemonSupervisor: Sendable {
     /// Without it the helper still starts, with no log of its own (`openLog`).
     private func makeLogFolder() {
         Log.daemon.attempt("Making the helper's log folder") {
-            try FileManager.default.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createPrivateFolder(at: logURL.deletingLastPathComponent())
         }
     }
 

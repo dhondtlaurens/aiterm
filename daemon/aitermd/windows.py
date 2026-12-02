@@ -151,7 +151,7 @@ class WindowManager:
         background = bool(optional_param(p, "background", bool))
         require_iterm(self.iterm)
         if not tab_key:
-            return await self._create_tab(wid, cmd, cwd, {}, background)
+            return await self._create_tab(wid, cmd, cwd, self._window_tags(wid), background)
         # A request whose answer was lost is asked again: the tab already tagged with this key in its
         # task, or in this window when the window has no task, is the answer, never a second one.
         async with self._creation_lock:
@@ -161,10 +161,27 @@ class WindowManager:
                              if s.tab_key == tab_key and (s.task_id == task if task else s.window_id == wid)), None)
             if existing:
                 return {"sessionId": existing.session_id}
-            return await self._create_tab(wid, cmd, cwd, {TAB_TAG: tab_key}, background)
+            return await self._create_tab(wid, cmd, cwd, self._window_tags(wid) | {TAB_TAG: tab_key}, background)
 
-    async def _create_tab(self, wid: str, cmd: str | None, cwd: str | None, own: dict[str, str], background: bool) -> dict[str, Any]:
-        tags = self._window_tags(wid) | own
+    async def create_helper_tab(self, wid: str, task: str, cwd: str, key: str, cmd: str) -> dict[str, Any]:
+        """A task's helper tab (helper_tabs): always in the background, keyed as the helper chose. The key
+        is new each time, so there is no earlier tab to dedupe against. Tagged with the caller's task, not
+        the window's: a tab dragged into another task's window keeps its own task, and so do its helpers.
+        The command is typed only once both tags are read back: the bridge keeps a tab whose tagging failed,
+        and a command running there would be a helper nothing can see. Such a tab answers `tagError` instead."""
+        tags = {TASK_TAG: task, TAB_TAG: key}
+        reply = await self._create_tab(wid, None, cwd, tags, True)  # ticks once made
+        sid = reply["sessionId"]
+        made = self.registry.get(sid)
+        if made is None or made.task_id != task or made.tab_key != key:
+            return {"sessionId": sid, "tagError": "iTerm2 did not keep the helper tab's tags"}
+        # As for any background tab (_set_up_created): ⌃U first clears keys that landed in its shell.
+        clear = "\x15" if self.typed_in(sid) else ""
+        failure = await self._after_create("sending the helper command", self.iterm.send_text(sid, clear + " " + cmd + "\n"))
+        await self._after_create("tick", self.tick())
+        return {"sessionId": sid} | ({"commandError": failure} if failure else {})
+
+    async def _create_tab(self, wid: str, cmd: str | None, cwd: str | None, tags: dict[str, str], background: bool) -> dict[str, Any]:
         # The iTerm2 new-session notification for this tab's session can fire
         # during create_tab's await, before we learn its session id, so gate
         # on the (already-known) window id instead.

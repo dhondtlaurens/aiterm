@@ -19,7 +19,26 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
+# The longest request this client sends, and the longest stdin line it accepts.
 MAX_BYTES = 1 << 20
+# The longest line the helper reads from the app (protocol.MAX_FRAME_BYTES, spelled again because
+# this client imports nothing from the package; a test keeps the two equal).
+MAX_FRAME_BYTES = 1 << 20
+# The longest reply this client accepts, derived from the worst a full frame can become on the way
+# out. An Operator tool result reaches the helper inside the app's frame, at most MAX_FRAME_BYTES of
+# JSON with non-ASCII as raw UTF-8. The helper answers it twice (mcp.tool_result): as
+# structuredContent, and as a text copy that is json.dumps of the value, with ", " and ": " between
+# items. The whole reply is then serialised again with ensure_ascii, which escapes the text copy a
+# second time. Per token of the frame, in bytes out for bytes in:
+#   - a two-byte character, é: é as structuredContent (6) and \\u00e9 in the text copy (7),
+#     13 for 2; a four-byte one becomes a surrogate pair, 26 for 4;
+#   - a quote or backslash, \": \" (2) and \\\" (4), 6 for 2; a control character, \u0001: 13 for 6;
+#   - a short number, 1e15 in a list: Python writes it back as 1000000000000000.0, so "1e15," gives
+#     19 bytes as structuredContent and 20 in the text copy, 39 for 5. Nothing grows more.
+# Hence 39/5 of the frame. The reply also echoes the request's id, at most 3 times its bytes (é
+# for a raw two-byte character), and the request is at most MAX_BYTES. The last 64 KiB covers the
+# reply's own keys and a numeric id written back longer than it was sent.
+MAX_RESPONSE_BYTES = MAX_FRAME_BYTES * 39 // 5 + 3 * MAX_BYTES + (64 << 10)
 ROUTES = {"/hook/claude", "/hook/codex", "/hook/agy", "/hook/pi", "/statusline", "/statusline/agy",
           "/mcp", "/operator", "/operator/gate"}
 OUTPUT_LOCK = threading.Lock()
@@ -45,8 +64,30 @@ def check_endpoint(path: Path, *, listening: bool = True) -> None:
             raise PermissionError("unsafe helper socket")
 
 
+def _tighten_root(path: Path) -> None:
+    """Removes group and other write from the support root, only when it is a real directory of
+    ours. A umask of 002, or a folder made before the app created it 0700, would otherwise keep the
+    helper from ever starting. The directory is opened without following a symlink and changed
+    through that descriptor, so a link swapped in after the check cannot redirect the chmod;
+    anything this leaves alone, `_directory` then refuses."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return
+    try:
+        info = os.fstat(fd)
+        mode = stat.S_IMODE(info.st_mode)
+        if stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and mode & 0o022:
+            os.fchmod(fd, mode & ~0o022)
+    finally:
+        os.close(fd)
+
+
 def prepare_endpoint(path: Path) -> None:
+    """Makes the helper's endpoint ready to bind. Only the helper repairs the support root; a
+    sender (`check_endpoint`) still refuses one that is unsafe."""
     path.parent.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _tighten_root(path.parent.parent)
     _directory(path.parent.parent, private=False)
     path.parent.mkdir(mode=0o700, exist_ok=True)
     check_endpoint(path, listening=False)
@@ -144,8 +185,8 @@ def post(path: Path, route: str, body: bytes, *, token: str | None = None, timeo
     try:
         connection.request("POST", route, body, headers)
         response = connection.getresponse()
-        data = response.read(MAX_BYTES + 1)
-        if response.status not in (200, 202) or len(data) > MAX_BYTES:
+        data = response.read(MAX_RESPONSE_BYTES + 1)
+        if response.status not in (200, 202) or len(data) > MAX_RESPONSE_BYTES:
             raise OSError("helper refused the request")
         return data
     finally:
@@ -251,8 +292,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         while line := sys.stdin.buffer.readline(MAX_BYTES + 2):
             if len(line) > MAX_BYTES + 1:
+                # Skip to the end of this one message and keep serving: ending here would lose every
+                # later request of the agent session, its Stop hooks included.
+                while not line.endswith(b"\n") and (line := sys.stdin.buffer.readline(MAX_BYTES + 2)):
+                    pass
                 _write({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "message too large"}})
-                break
+                continue
             pending = {future for future in pending if not future.done()}
             if len(pending) >= 32:
                 try:

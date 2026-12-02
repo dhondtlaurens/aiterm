@@ -508,6 +508,19 @@ os.unlink(release)
         #expect(logText().contains("hello-from-daemon"), "the daemon's output must reach \(logURL.path), got “\(logText())”")
     }
 
+    /// The log lives in the support folder, which the helper refuses when group or others may write
+    /// it: whoever creates the folder first, the supervisor creates it for this user only.
+    @Test func theLogFolderIsCreatedForThisUserOnly() async throws {
+        let sup = DaemonSupervisor(python: URL(fileURLWithPath: "/bin/sh"), daemonDir: URL(fileURLWithPath: "/tmp"), socketPath: "/tmp/mode.sock",
+                                   arguments: ["-c", "echo started"], logURL: logURL) { _ in }
+        sup.start()
+        await eventually { FileManager.default.fileExists(atPath: self.logURL.path) }
+        sup.stop()
+
+        let mode = try FileManager.default.attributesOfItem(atPath: logDirectory.path)[.posixPermissions] as? Int
+        #expect(mode == 0o700)
+    }
+
     // A daemon that still has the old file open (a stale helper about to be ended, or one
     // still exiting) must keep writing into the file the banner points at, so the log is emptied
     // in place rather than replaced.

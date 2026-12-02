@@ -37,6 +37,7 @@ ITERM_CALL_SECONDS = 10.0
 # What "Use dark terminal background" paints AiTerm's windows, as 8-bit RGB: #17181B, the app's
 # sidebar ground (`Palette.sidebar`), so the terminal and the sidebar read as one surface.
 AITERM_BACKGROUND = (0x17, 0x18, 0x1B)
+_NOT_OWNED = "The window contains unowned or other work. Move it to its own window or close it first."
 P = ParamSpec("P")
 T = TypeVar("T")
 
@@ -364,6 +365,11 @@ class ItermBridge:
         finally:
             self._mutation_owner = None
             self._mutation_lock.release()
+
+    def exclusive(self) -> contextlib.AbstractAsyncContextManager[None]:
+        """The mutation lock for a caller's check-and-send (ItermPort.exclusive). Without it, a send
+        that waits behind another task's mutation lands up to a deadline after the check it relied on."""
+        return self._mutation()
 
     @contextlib.asynccontextmanager
     async def _ownership_transaction(self, conn: iterm2.Connection) -> AsyncIterator[None]:
@@ -732,8 +738,9 @@ class ItermBridge:
                 sessions = windows[wid]
                 if not sessions:
                     raise TargetNotOwned("The window has no verifiable AiTerm owner.")
-                for session in sessions:
-                    await self._require_owner(session, owner)
+                # Judged across the window: a legacy terminal's sessions pass only together (owns_window).
+                if not owner.owns_window([await self._owner_tags(session) for session in sessions]):
+                    raise TargetNotOwned(_NOT_OWNED)
             if live:
                 await self._close_ids(conn, windows=live)
 
@@ -762,15 +769,18 @@ class ItermBridge:
         return windows
 
     async def _require_owner(self, session: iterm2.Session, owner: TerminalOwner) -> None:
+        if not owner.matches(await self._owner_tags(session)):
+            raise TargetNotOwned(_NOT_OWNED)
+
+    async def _owner_tags(self, session: iterm2.Session) -> dict[str, str]:
+        """The session's owner tags as iTerm2 holds them now; ItermUnavailable when they cannot be read whole."""
         try:
             values = await self._read_variables(session)
             if len(values) != len(VARIABLES):
                 raise ValueError("incomplete ownership read")
-            tags = {key: value for key, value in zip((TASK_TAG, PROJECT_TAG, TERMINAL_TAG), values[4:7], strict=True) if value}
+            return {key: value for key, value in zip((TASK_TAG, PROJECT_TAG, TERMINAL_TAG), values[4:7], strict=True) if value}
         except (iterm2.rpc.RPCException, ValueError, TypeError) as exc:
             raise ItermUnavailable("Could not verify the terminal's current owner") from exc
-        if not owner.matches(tags):
-            raise TargetNotOwned("The window contains unowned or other work. Move it to its own window or close it first.")
 
     @staticmethod
     async def _close_ids(conn: iterm2.Connection, *, windows: list[str] | None = None,

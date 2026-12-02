@@ -101,7 +101,14 @@ import AiTermCore
         let versions = ports.installedVersions
         let cached: @Sendable () -> String? = { versions([.claude])[.claude] }
         let read = retryFailures ? (ports.operatorVersion ?? cached) : cached
-        let version = await BackgroundWork.run(read)
+        var version = await BackgroundWork.run(read)
+        // An upgrade behind a version manager's shim leaves the stamp the cache is keyed on as it
+        // was, so a launch reads a version below the requirement once more, past the cache, rather
+        // than refusing the Operator until AiTerm restarts. A failed re-read keeps the old answer.
+        if retryFailures, let old = version, ReleaseVersion(old) != nil, !OperatorLaunch.supportsUserDecisionGate(old),
+           let fresh = ports.freshOperatorVersion {
+            version = await BackgroundWork.run(fresh) ?? old
+        }
         guard let version, ReleaseVersion(version) != nil else {
             versionCompatible = false
             throw ActionUnavailable("The Claude Code version could not be read. The Operator needs 2.1.295 or newer. Retry opening the Operator.")

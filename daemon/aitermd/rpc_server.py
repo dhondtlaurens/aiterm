@@ -1,15 +1,18 @@
 from __future__ import annotations
 import asyncio
+import functools
 import logging
 import os
+import struct
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from . import protocol
-from .rpc_auth import AUTHENTICATE, DIAGNOSTICS, LaunchAuthority
+from .rpc_auth import AUTHENTICATE, DIAGNOSTICS, HELPERS, Caller, LaunchAuthority, peer_identity
 
 log = logging.getLogger(__name__)
 Handler = Callable[[Any], Awaitable[Any]]
+HelperHandler = Callable[[Any, Caller], Awaitable[Any]]
 
 
 class AlreadyRunning(RuntimeError):
@@ -30,6 +33,7 @@ class RpcServer:
         self.path = path
         self._authority = authority
         self._handlers: dict[str, Handler] = {}
+        self._helper_handlers: dict[str, HelperHandler] = {}
         self._server: asyncio.AbstractServer | None = None
         self._clients: set[asyncio.StreamWriter] = set()
         self._managers: set[asyncio.StreamWriter] = set()
@@ -45,12 +49,21 @@ class RpcServer:
         return len(self._managers)
 
     def register(self, method: str, handler: Handler) -> None:
+        if method in HELPERS:
+            raise ValueError(f"{method} is a helper method: register_helper gives it its caller")
         self._handlers[method] = handler
+
+    def register_helper(self, method: str, handler: HelperHandler) -> None:
+        """A method a task's own process may call unauthenticated (`rpc_auth.HELPERS`). The handler gets
+        the connection's kernel identity beside the params and decides from it alone."""
+        if method not in HELPERS:
+            raise ValueError(f"{method} is not allowlisted in rpc_auth.HELPERS")
+        self._helper_handlers[method] = handler
 
     @property
     def methods(self) -> list[str]:
         """The names a request may have, in order: the wire contract's list of them."""
-        return sorted((*self._handlers, AUTHENTICATE))
+        return sorted((*self._handlers, *self._helper_handlers, AUTHENTICATE))
 
     async def start(self) -> None:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -181,7 +194,7 @@ class RpcServer:
             writer.close()
 
     async def _answer(self, line: bytes, writer: asyncio.StreamWriter, authenticated: bool) -> None:
-        reply = await self._handle_line(line, authenticated=authenticated)
+        reply = await self._handle_line(line, authenticated=authenticated, caller=lambda: self._caller(writer))
         # Written in the step the handler returned in, before anything else can run: a reply is
         # one write, so two can't interleave, and the workspace.snapshot reply goes out ahead of
         # every event broadcast after its handler read the state it reports.
@@ -195,7 +208,21 @@ class RpcServer:
         if not task.cancelled() and (exc := task.exception()) is not None:
             log.error("answering a request failed", exc_info=exc)
 
-    async def _handle_line(self, line: bytes, *, authenticated: bool = False) -> dict[str, Any]:
+    @staticmethod
+    def _caller(writer: asyncio.StreamWriter) -> Caller | None:
+        """The connection's peer as the kernel reports it; None when it cannot be read, which no
+        helper method accepts."""
+        sock = writer.get_extra_info("socket")
+        if sock is None:
+            return None
+        try:
+            pid, uid = peer_identity(sock)
+        except (OSError, ValueError, struct.error):
+            return None
+        return Caller(pid, uid)
+
+    async def _handle_line(self, line: bytes, *, authenticated: bool = False,
+                           caller: Callable[[], Caller | None] = lambda: None) -> dict[str, Any]:
         try:
             msg = protocol.decode(line)
         except protocol.ProtocolError as exc:
@@ -204,13 +231,24 @@ class RpcServer:
         method = msg.get("method")
         if not isinstance(method, str):
             return protocol.error(request_id, protocol.PROTOCOL, "method must be a string")
-        if not authenticated and method not in DIAGNOSTICS:
-            return protocol.error(request_id, protocol.UNAUTHORIZED, "Authenticated app connection required")
-        handler = self._handlers.get(method)
-        if handler is None:
-            return protocol.error(request_id, protocol.UNKNOWN_METHOD, str(method))
+        if method in HELPERS:
+            # Whatever the connection's authentication: the caller's own task decides, never the app's.
+            helper = self._helper_handlers.get(method)
+            if helper is None:
+                return protocol.error(request_id, protocol.UNKNOWN_METHOD, str(method))
+            if (peer := caller()) is None:
+                return protocol.error(request_id, protocol.UNAUTHORIZED, "The caller could not be identified")
+            call: Callable[[], Awaitable[Any]] = functools.partial(helper, msg.get("params"), peer)
+        else:
+            if not authenticated and method not in DIAGNOSTICS:
+                return protocol.error(request_id, protocol.UNAUTHORIZED, "Authenticated app connection required")
+            handler = self._handlers.get(method)
+            if handler is None:
+                return protocol.error(request_id, protocol.UNKNOWN_METHOD, str(method))
+            # Called inside the try: a handler that checks its params as it is called can raise.
+            call = functools.partial(handler, msg.get("params"))
         try:
-            result = await handler(msg.get("params"))
+            result = await call()
         except RpcError as exc:
             return protocol.error(request_id, exc.code, exc.message)
         except Exception as exc:  # surfaced to the client

@@ -35,6 +35,9 @@ public enum DaemonMethod: String, CaseIterable, Sendable {
     /// Not sent by the app: `aitermd ctl`'s.
     case usageGet = "usage.get"
     case interfaceSetMatchItermBackground = "interface.setMatchItermBackground"
+    /// Each task's worktree, which bounds where a task's own helper tab may open (`helper.openTab`, which the
+    /// app never sends: a workflow running in the task's tab does).
+    case tasksSetWorktrees = "tasks.setWorktrees"
     /// Types text into a session by the daemon's delivery rules (bracketed paste, re-check, Enter).
     case sessionDeliver = "session.deliver"
     case sessionCloseIdle = "session.closeIdle"

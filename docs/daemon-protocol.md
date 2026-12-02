@@ -16,9 +16,12 @@ requires management authority by default, and only authenticated apps receive ev
 an attached app for cookie waits, Operator availability and idle shutdown. A failed authentication
 closes its connection; management calls from diagnostics receive `unauthorized` before dispatch.
 This deliberately removes direct `sessions.list` / `tab.create` access from external skills.
-They must handle denial without reusing the app's credential. The psg 0.16.1 review script falls
-back to a child process; those reviews create no helper tab or reviewer mark. Existing keyed tabs
-and authenticated app-owned Signal operations keep their semantics.
+They must handle denial without reusing the app's credential. Existing keyed tabs and authenticated
+app-owned Signal operations keep their semantics.
+
+A process running in a task's own tab may call `helper.openTab` and `helper.tabExists` without
+authenticating (`rpc_auth.HELPERS`). The caller's kernel identity decides its task, never the
+request; see [Helper tabs](#helper-tabs-a-tasks-own-process-calls).
 
 ## Commands the app sends
 
@@ -33,6 +36,7 @@ and authenticated app-owned Signal operations keep their semantics.
 | `window.setFrame` | re-snap beside the sidebar |
 | `window.close` | one `windowId`, or a nonempty distinct `windowIds` set, and an `owner` naming `taskId` or the terminal's `projectId` and `terminalId`. Fresh raw ownership of every affected pane in every live target must match before a single batch close, in one bounded iTerm transaction. Unowned/mixed/foreign targets return `not_owned` without closing any window; gone targets are idempotent. Runtime failure after a validated batch begins may require snapshot reconciliation. A failed tick after a successful close is logged, not answered |
 | `tab.create` | a tab in an existing window, tagged like it: in `cwd` when given (a review opened in its task, a conversation resumed in a restored window), else where the active tab is. The optional `tabKey` tags that one tab `aiterm_tab` beside its task's tag, never inherited, and the sessions carry it back as `tabKey`. The app keys an Operator's extra worker tab (`open_tab`) `worker:<key>`; an existing workflow tab keyed without that prefix remains a helper of its task (driven or your own); external skills cannot call this method through diagnostics. A request with a `tabKey` already on a tab of its task returns that tab, so a retry runs its command once. With `background`, iTerm2 is asked not to select it: its window is not brought forward and keeps the tab you were on |
+| `tasks.setWorktrees` | every task with a checkout and its worktree, by task id, replacing the last; sent on each attach and whenever the map changes. Paths must be absolute (`bad_params`). The helper keeps it in memory only and checks a helper tab's `cwd` against it; until the first one, every helper request is `unauthorized` |
 | `sessions.list` | the tabs now, after a tick, or the last known ones if the tick fails; no event. What the Operator's chat asks while it opens and closes |
 | `sessions.setTitles` | branch titles for AiTerm tabs, re-sent every couple of seconds; the daemon only applies changes |
 | `sessions.markSeen` | clear a done mark when its row is opened |
@@ -57,6 +61,19 @@ before any later event. `sessions.setTitles`, `interface.setMatchItermBackground
 `window.setFrame`, `window.activate` and `session.activate` each leave a state the next one replaces, so each takes
 effect in the order it was sent.
 
+
+## Helper tabs: a task's own process calls
+
+Not sent by the app. A workflow running in one of a task's tabs (the psg review script) calls these
+unauthenticated. The helper reads the connection's PID and user from the kernel; the nearest AiTerm tab
+whose `jobPid` is among the caller's parent processes is its own, and must be a task's main tab or a
+`worker:` tab of a task named in `tasks.setWorktrees`. Anything else is `unauthorized`. The manifest
+lists them as `externalMethods`.
+
+| Method | What it does |
+|---|---|
+| `helper.openTab` | `{command, cwd?}`: a background tab in the caller's task window, keyed `psg-review-<uuid>` by the helper, running `command; exit` in `cwd` (default the task's worktree; it must resolve inside it, else `unauthorized`). At most eight per task. Answers `{sessionId, tabKey}`. Any other parameter is `bad_params`. The command is typed only once the new tab's task and key are read back. A tab whose tags did not land, or whose command cannot be typed, is closed where it can be and answers `iterm_unavailable`; the command is never typed again |
+| `helper.tabExists` | `{sessionId}`: `{exists}`, true only for a live helper tab of the caller's own task |
 ## Events the daemon sends
 
 | Event | What it means |

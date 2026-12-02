@@ -25,9 +25,13 @@ public actor HarnessService {
     /// Each agent's driver, when this copy of AiTerm can install it: none from a translocated
     /// bundle, or without the bundled resource it writes.
     private var drivers: [AgentKind: any HarnessDriver]
+    /// The client runtime `drivers` and `testClient` were built with. A probe resolves the runtime again and rebuilds
+    /// both when it differs: the Python found first can be removed, and Repair must then use the one there is now
+    /// rather than wait for AiTerm to restart.
+    private var builtRuntime: HookClientRuntime?
     private let resolveClientRuntime: @Sendable () -> HookClientRuntime?
     private let makeDrivers: @Sendable (HookClientRuntime) -> [AgentKind: any HarnessDriver]
-    private let makeTestClient: @Sendable (HookClientRuntime) -> HarnessTestClient
+    private let makeTestClient: @Sendable (HookClientRuntime?) -> HarnessTestClient
     /// The model lists, shared with the creation sheets in the app; it keeps the last list each
     /// agent's probe read, for a probe whose read fails.
     private let catalogue: ModelCatalogue
@@ -73,10 +77,14 @@ public actor HarnessService {
                                                                       explanation: "\(agent.displayName) CLI is unavailable.")])
         }
 
-        if drivers.isEmpty, resources.installationAllowed {
+        if resources.installationAllowed {
+            // The provider keeps its runtime while that stays usable, so this is a check of files already found,
+            // not a new search, unless the interpreter went away.
             let resolve = resolveClientRuntime
-            if let runtime = await BackgroundWork.run({ resolve() }) {
-                drivers = makeDrivers(runtime)
+            let runtime = await BackgroundWork.run({ resolve() })
+            if runtime != builtRuntime {
+                builtRuntime = runtime
+                drivers = runtime.map(makeDrivers) ?? [:]
                 testClient = makeTestClient(runtime)
             }
         }

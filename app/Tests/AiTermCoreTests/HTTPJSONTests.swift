@@ -31,6 +31,20 @@ import Foundation
         }
     }
 
+    /// The redirect check spells a host as the saved credential does: a hop to the same international host written
+    /// percent-encoded or in Unicode keeps the credentials, and a hop to another host drops them.
+    @Test(arguments: [("https://b%C3%BCcher.invalid/moved", true), ("https://bücher.invalid/moved", true),
+                      ("https://XN--BCHER-KVA.invalid./moved", true), ("https://bucher.invalid/moved", false)])
+    func aRedirectToAnotherSpellingOfTheSameHostKeepsCredentials(_ destination: String, _ same: Bool) async throws {
+        let start = URL(string: "https://xn--bcher-kva.invalid/thing")!, end = URL(string: destination)!
+        #expect(end.isSameOrigin(as: start) == same)
+        #expect(start.isSameOrigin(as: end) == same)
+        let stub = RedirectSession(redirects: [start: end], body: Data("bytes".utf8))
+        let request = HTTPJSON.request(start, headers: ["PRIVATE-TOKEN": "token"])
+        #expect(try await HTTPJSON.send(request, session: stub.session).0 == Data("bytes".utf8))
+        #expect(stub.requests.map { $0.value(forHTTPHeaderField: "PRIVATE-TOKEN") } == ["token", same ? "token" : nil])
+    }
+
     @Test func aRequestCarriesItsHeadersAndTheClientsTimeout() {
         let request = HTTPJSON.request(url, headers: ["Accept": "application/json", "X-A": "1"])
         #expect(request.url == url)
