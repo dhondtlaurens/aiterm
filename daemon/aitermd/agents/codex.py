@@ -477,7 +477,7 @@ def rollout_plan(registry: SessionRegistry, status: StatusEngine, threads: Codex
         for sid, reading in readings.items():
             value = reading or CodexReading(None, None, None)
             registry.set_cli_version(sid, value.version)
-            changed += status.apply_metadata(sid, context=value.context)
+            changed += status.apply_metadata(sid, context=value.context, context_conversation=captured[sid])
             if value.turn is not None:
                 changed += status.apply_evidence(sid, rollout_evidence(value.turn))
             changed += status.apply_child_labels(sid, value.child_labels, generations[sid])

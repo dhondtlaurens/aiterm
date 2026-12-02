@@ -482,12 +482,27 @@ import Testing
         controller.focus.browse(.task(Self.taskId))
         let footer = SelectedRowSidebarFooter(controller: controller, vendors: [])
         var event = tab()
+        event.active = true
         event.contextPercent = 40
         #expect(invalidates({ _ = footer.body }) { controller.live.handle(.sessionChanged(event)) })
         #expect(controller.rows.usageRow(for: .task(Self.taskId))?.context?.percent == 40)
         #expect(!invalidates({ _ = footer.body }) {
             controller.workspace.mutate { $0.sidebarFrame = CGRect(x: 0, y: 0, width: 300, height: 800) }
         })
+    }
+
+    /// A fill on a tab behind the active one is not the footer's: it redraws nothing.
+    @Test func theContextRowIgnoresABackgroundTabsFill() throws {
+        let controller = try controller()
+        controller.focus.browse(.task(Self.taskId))
+        let footer = SelectedRowSidebarFooter(controller: controller, vendors: [])
+        var active = tab(); active.active = true; active.contextPercent = 40
+        var behind = tab(); behind.sessionId = "behind"; behind.tabIndex = 1; behind.contextPercent = 10
+        controller.live.handle(.sessionChanged(active))
+        controller.live.handle(.sessionChanged(behind))
+        behind.contextPercent = 70
+        #expect(!invalidates({ _ = footer.body }) { controller.live.handle(.sessionChanged(behind)) })
+        #expect(controller.rows.usageRow(for: .task(Self.taskId))?.context?.percent == 40)
     }
 
 }

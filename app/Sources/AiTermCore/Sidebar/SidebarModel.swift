@@ -688,26 +688,29 @@ public enum SidebarModel {
     }
 
     /// The selected task — or review — as the footer's first row: whatever runs in its active tab,
-    /// that provider's last-known fill from `contexts`. A shell tab has no context. A task whose
+    /// with that tab's fill from `contexts`. A shell tab has no context. A task whose
     /// window is closed shows its own `agent`, with its last fill. A task's helpers are left out (`TaskItem.isHelper`).
+    /// `shown` is the tab `SessionContexts` keeps the fill of, which stands in while none is active.
     public static func usageTaskRow(taskId: UUID, agent: AgentKind, sessions: [SessionInfo],
-                                    contexts: [AgentKind: Int]) -> UsageTaskRow {
+                                    contexts: [AgentKind: Int], shown: String? = nil) -> UsageTaskRow {
         usageRow(sessions.filter { $0.taskUUID == taskId && !TaskItem.isHelper($0) },
-                 fallback: agent.session, contexts: contexts)
+                 fallback: agent.session, contexts: contexts, shown: shown)
     }
 
     /// The selected terminal as the footer's first row, on the same rules as ``usageTaskRow``. Its
     /// tabs carry no task tag, so they are matched by window, as its avatars are. A terminal has no
     /// agent of its own: with its window closed it is a shell.
     public static func usageTerminalRow(windowId: String?, sessions: [SessionInfo],
-                                        contexts: [AgentKind: Int]) -> UsageTaskRow {
+                                        contexts: [AgentKind: Int], shown: String? = nil) -> UsageTaskRow {
         let own = windowId.map { wid in sessions.filter { $0.windowId == wid } } ?? []
-        return usageRow(own, fallback: .shell, contexts: contexts)
+        return usageRow(own, fallback: .shell, contexts: contexts, shown: shown)
     }
 
-    /// Until the daemon has said which tab is current, the first tab stands in for it.
-    private static func usageRow(_ own: [SessionInfo], fallback: SessionAgent, contexts: [AgentKind: Int]) -> UsageTaskRow {
-        let tab = own.first(where: \.active) ?? own.min { $0.tabIndex < $1.tabIndex }
+    /// With no tab of its own current — a helper in front — the tab shown before stands in; until the
+    /// daemon has said which tab is current, the first.
+    private static func usageRow(_ own: [SessionInfo], fallback: SessionAgent, contexts: [AgentKind: Int],
+                                 shown: String?) -> UsageTaskRow {
+        let tab = own.first(where: \.active) ?? own.first { $0.sessionId == shown } ?? own.min { $0.tabIndex < $1.tabIndex }
         let agent = tab?.agent ?? fallback
         return UsageTaskRow(agent: agent, context: agent.agentKind.flatMap { contexts[$0] }.map {
             UsageLine(window: .context, percent: $0, reset: nil, warning: $0 >= warningThreshold)

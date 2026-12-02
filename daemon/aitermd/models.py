@@ -368,8 +368,7 @@ class SessionInfo:
     agent_cwd: str | None = field(default=None, metadata={"process": True})
     # The tab that was current in its window as of the last snapshot.
     active: bool = False
-    # The provider's last-known context fill within this task, 0-100. The status engine shares it
-    # across sibling tabs running the same provider; an unassociated session retains its own value.
+    # This tab's conversation's last-known context fill, 0-100; never a sibling tab's.
     context_percent: int | None = field(default=None, metadata={"process": True})
     # Current input context belongs to this conversation, never a sibling tab's.
     context_tokens: int | None = field(default=None, metadata={"process": True})

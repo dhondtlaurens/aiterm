@@ -432,17 +432,17 @@ struct ViewLayout: Equatable {
     }
 
     func usageRow(for row: RowSelection?) -> UsageTaskRow? {
-        let contexts = live.contextPercents(for: row)
+        let contexts = live.contextPercents(for: row), shown = live.shownTab(for: row)
         switch row {
         case .task(let id):
             guard let agent = taskAgents[id] else { return nil }
-            return SidebarModel.usageTaskRow(taskId: id, agent: agent, sessions: live.rowSessions, contexts: contexts)
+            return SidebarModel.usageTaskRow(taskId: id, agent: agent, sessions: live.rowSessions, contexts: contexts, shown: shown)
         case .terminal(let id):
             guard let terminal = terminals[id] else { return nil }
-            return SidebarModel.usageTerminalRow(windowId: terminal.windowId, sessions: live.rowSessions, contexts: contexts)
+            return SidebarModel.usageTerminalRow(windowId: terminal.windowId, sessions: live.rowSessions, contexts: contexts, shown: shown)
         case .operatorChat:
             guard let session = workspace.state.operatorSession else { return nil }
-            return SidebarModel.usageTaskRow(taskId: session.id, agent: .claude, sessions: live.rowSessions, contexts: contexts)
+            return SidebarModel.usageTaskRow(taskId: session.id, agent: .claude, sessions: live.rowSessions, contexts: contexts, shown: shown)
         case .project, .operatorProject, nil: return nil
         }
     }
