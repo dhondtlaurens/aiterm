@@ -37,10 +37,11 @@ import AiTermCore
 /// the chip stands in for a tooltip. A reading with no clock — `ctx` and the Mac's — raises nothing:
 /// its ring and number already say all its tooltip did (18 Nov 2026).
 ///
-/// A vendor holding usage-limit resets says how many in its third column, which no vendor's readings use (`wk 5h`
-/// for Claude, `wk` for Codex): `3 resets`, a `.quiet` `Badge` — the words in the secondary ink, the wash only under
-/// the pointer, as every badge on a sidebar row (proposal 1A, 1 Dec 2026). Words, not a glyph: a reset arrow would read
-/// as the window clearing. None held, or none known, draws nothing, so on most days the row is as it was and the
+/// A vendor that can say how many usage-limit resets it holds says so in its third column, which no vendor's readings
+/// use (`wk 5h` for Claude, `wk` for Codex): `3 resets`, a boxed `Badge` — the wash at rest, so it reads as the control
+/// it is — and `0 resets`, the same badge at `Opacity.disabled`, so the lanes keep their shape (round 2, 2 Dec 2026,
+/// after the quiet badge of proposal 1A read as plain words). Words, not a glyph: a reset arrow would read as the window
+/// clearing. A vendor that cannot say draws nothing: zero would be a claim. Codex's missing `5h` stays a gap (3C). The
 /// footer keeps its height. A click — or Space and Return — opens the vendor's ``UsageResetsCardView`` above the row.
 ///
 /// Every ring and number is drawn in one of two inks, `Palette.text` or `Palette.amber` past the
@@ -227,9 +228,10 @@ struct SidebarFooter: View {
             case .spanning(let words, let ink):
                 Color.clear.overlay(alignment: .leading) { Text(words).foregroundStyle(ink).fixedSize() }
             case .resets(let resets):
-                Badge(resets.badge, style: .quiet, accessibilityLabel: resets.spoken) {
+                Badge(resets.badge, accessibilityLabel: resets.spoken) {
                     if let openResets, let anchor = anchors.view(for: resets.vendor) { openResets(resets.vendor, anchor) }
                 }
+                .opacity(resets.count == 0 ? Opacity.disabled : 1)
                 .accessibilityHint("Shows each reset's type and expiry")
             case .empty, nil: Color.clear
             }

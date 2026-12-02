@@ -154,12 +154,14 @@ final class UsageResetsCardPresenter {
         let scale = controller.preferences.interfaceSize.scale
         let row = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         let host = NSHostingController(rootView: AnyView(
-            UsageResetsCardHost(controller: controller, vendor: vendor, width: row.width) { [weak self] in
+            UsageResetsCardHost(controller: controller, vendor: vendor, width: row.width, openUsagePage: { [weak self] in
                 NSWorkspace.shared.open(UsageResetsSummary.usagePage(vendor))
                 self?.close()
-            }
+            }, resized: { [weak self] height in self?.fit(height: height) })
             .interfaceScale(scale).preferredColorScheme(.dark)))
-        host.sizingOptions = [.preferredContentSize]
+        // Sized here, not by the hosting controller: a window it grows keeps its top edge, and the card went down over
+        // the row and off the screen below it (3.2.0). Its foot stays `Space.tight` above the row whatever it holds.
+        host.sizingOptions = []
         let panel = UsageResetsPanel(contentRect: NSRect(origin: .zero, size: CGSize(width: row.width, height: 1)),
                                      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
@@ -171,8 +173,9 @@ final class UsageResetsCardPresenter {
         panel.level = window.level
         panel.contentViewController = host
         panel.onCancel = { [weak self] in self?.close() }
-        // Grown by its content, a window keeps its bottom-left corner: the card's foot stays just above the row.
-        panel.setFrameOrigin(NSPoint(x: row.minX, y: row.maxY + scale(Space.tight)))
+        foot = NSPoint(x: row.minX, y: row.maxY + scale(Space.tight))
+        place(panel, size: CGSize(width: row.width,
+                                  height: host.sizeThatFits(in: CGSize(width: row.width, height: .greatestFiniteMagnitude)).height))
         previousKey = NSApp.keyWindow
         window.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
@@ -186,6 +189,26 @@ final class UsageResetsCardPresenter {
                                                           queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
         }
+    }
+
+    /// Where the card's bottom-left corner goes: `Space.tight` above the row's top, on its leading edge.
+    private var foot: NSPoint = .zero
+
+    /// The card at `size`, its foot on `foot`, kept on the screen.
+    private func place(_ panel: NSPanel, size: CGSize) {
+        var frame = NSRect(origin: foot, size: CGSize(width: size.width, height: max(1, size.height)))
+        if let visible = (panel.parent?.screen ?? NSScreen.main)?.visibleFrame {
+            frame.origin.y = min(frame.origin.y, visible.maxY - frame.height)
+            frame.origin.x = max(visible.minX, min(frame.origin.x, visible.maxX - frame.width))
+        }
+        panel.setFrame(frame, display: true)
+        panel.invalidateShadow()
+    }
+
+    /// The card's content changed height — a read landed, a reset expired: grow or shrink it upward from its foot.
+    func fit(height: CGFloat) {
+        guard let panel, abs(panel.frame.height - height) > 0.5 else { return }
+        place(panel, size: CGSize(width: panel.frame.width, height: height))
     }
 
     func close() {
@@ -230,6 +253,7 @@ private struct UsageResetsCardHost: View {
     let vendor: AgentKind
     let width: CGFloat
     let openUsagePage: () -> Void
+    let resized: (CGFloat) -> Void
     @Environment(\.footerClock) private var footerClock
 
     var body: some View {
@@ -238,7 +262,9 @@ private struct UsageResetsCardHost: View {
             let summary = controller.resets.byVendor[vendor].flatMap {
                 SidebarModel.resetsSummary($0, vendor: vendor, now: now, calendar: footerClock?.calendar ?? .current)
             }
+            // Measured on the card, which takes its own height, not on what holds it, which takes the panel's.
             UsageResetsCardView(summary: summary, vendor: vendor, width: width, openUsagePage: openUsagePage)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resized($0) }
         }
     }
 }

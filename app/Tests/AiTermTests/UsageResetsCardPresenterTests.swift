@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import AiTermUI
 @testable import AiTermCore
 @testable import AiTerm
 @testable import AiTermTestSupport
@@ -29,10 +30,13 @@ struct UsageResetsCardPresenterTests {
         let panel = try #require(presenter.panel)
         #expect(panel.isKeyWindow)
         #expect(panel.parent === window)
-        // Above the row, on its leading edge.
+        // Above the row, on its leading edge, at its full height — still so once SwiftUI has laid it out: in 3.2.0
+        // the hosting controller grew it downward, over the row and off the screen.
         let row = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-        #expect(panel.frame.minY >= row.maxY)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        #expect(abs(panel.frame.minY - (row.maxY + Space.tight)) < 0.5)
         #expect(abs(panel.frame.minX - row.minX) < 0.5)
+        #expect(panel.frame.height > 60)
 
         panel.cancelOperation(nil)
         #expect(presenter.panel == nil)

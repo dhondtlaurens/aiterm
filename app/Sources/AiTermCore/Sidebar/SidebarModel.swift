@@ -263,13 +263,13 @@ public struct UsageLine: Equatable, Sendable {
 public struct UsageVendorRow: Equatable, Sendable {
     public var vendor: AgentKind; public var lines: [UsageLine]; public var note: String?
     public var warning = false
-    /// The usage-limit resets the vendor holds, drawn as a count in the row's third column; nil when it
-    /// holds none or cannot say.
+    /// The usage-limit resets the vendor holds, drawn as a count in the row's third column: a count of zero when it
+    /// says it holds none, nil only when it cannot say.
     public var resets: UsageResetsSummary? = nil
 }
 
-/// A vendor's held usage-limit resets as the footer and its card say them (proposal 1A, 2A and 3A, 1 Dec 2026):
-/// `3 resets` on the row; a card headed `Codex usage resets` with `Available 3`, a line per reset — its type
+/// A vendor's held usage-limit resets as the footer and its card say them (proposal 1A, 2A and 3A, 1 Dec 2026; round
+/// 2, 2 Dec 2026): `3 resets` on the row, `0 resets` when the vendor says none are held; a card headed `Codex usage resets` with `Available 3`, a line per reset — its type
 /// and `expires Wed 17:45`, amber within a day — and the vendor's usage page behind one button.
 public struct UsageResetsSummary: Equatable, Sendable {
     public struct Line: Equatable, Sendable {
@@ -295,9 +295,10 @@ public struct UsageResetsSummary: Equatable, Sendable {
     public var badge: String { "\(count) \(count == 1 ? "reset" : "resets")" }
     public var heading: String { "\(SidebarModel.agentName(vendor)) usage resets" }
     public var availability: String { "Available \(count)" }
-    /// The count in words: "3 Codex usage resets, the first expires Wednesday 17:45".
+    /// The count in words: "3 Codex usage resets, the first expires Wednesday 17:45", or "No Codex usage resets".
     public var spoken: String {
-        "\(count) \(SidebarModel.agentName(vendor)) usage \(count == 1 ? "reset" : "resets")" + (firstExpiry.map { ", the first expires \($0)" } ?? "")
+        if count == 0 { return "No \(SidebarModel.agentName(vendor)) usage resets" }
+        return "\(count) \(SidebarModel.agentName(vendor)) usage \(count == 1 ? "reset" : "resets")" + (firstExpiry.map { ", the first expires \($0)" } ?? "")
     }
     /// Where the vendor lets the person use a reset.
     public var usagePage: URL { Self.usagePage(vendor) }
@@ -639,11 +640,11 @@ public enum SidebarModel {
         }
     }
 
-    /// What is left of `resets` at `now`, as the footer and its card say it; nil when nothing is.
+    /// What is left of `resets` at `now`, as the footer and its card say it: none left is still a reading, `0 resets`
+    /// (round 2, 2 Dec 2026). Only a vendor that cannot say has no summary.
     public static func resetsSummary(_ resets: UsageResets, vendor: AgentKind, now: Date, calendar: Calendar) -> UsageResetsSummary? {
         let epoch = Int(now.timeIntervalSince1970)
         let left = resets.remaining(at: epoch)
-        guard left.available > 0 else { return nil }
         let lines = left.items.map { reset in
             UsageResetsSummary.Line(
                 id: reset.id, title: reset.title,
@@ -651,7 +652,8 @@ public enum SidebarModel {
                 spoken: "\(reset.title), " + (reset.expiresAt.map { "expires \(fmtExpiry($0, now: now, calendar: calendar, inFull: true))" } ?? "no expiry"),
                 soon: reset.expiresAt.map { $0 - epoch <= UsageResetsSummary.soonSeconds } ?? false)
         }
-        let note: String? = lines.isEmpty ? "Expiry details unavailable"
+        let note: String? = left.available == 0 ? "No resets available"
+            : lines.isEmpty ? "Expiry details unavailable"
             : lines.count < left.available ? "Showing \(lines.count) of \(left.available) · the rest on the usage page" : nil
         return UsageResetsSummary(vendor: vendor, count: left.available, lines: lines, note: note,
                                   firstExpiry: left.items.first?.expiresAt.map { fmtExpiry($0, now: now, calendar: calendar, inFull: true) })
