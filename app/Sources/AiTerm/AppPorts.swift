@@ -11,6 +11,7 @@ import AiTermCore
 /// `backpackPorts` are everything Backpack Mode touches — `sudo pmset`, Wi-Fi, the battery, Location, the lid — and
 /// `backpackSecrets` where it keeps the hotspot's password; `openLocationSettings` is where its Allow… sends the person
 /// once macOS will not ask. `machineSensor` reads the Mac's load for the footer; the battery is `backpackPorts.power`.
+/// `resetsReader` reads the usage-limit resets Codex holds, by running `codex app-server`: a test's never does.
 /// `launchIterm` starts iTerm2 when AiTerm starts while `itermRunning` says it is not, and when a row is chosen while it is away.
 /// `operatorPorts` are what the Operator reaches: its folder, the agents' home, notifications;
 /// nil is the app's own (`OperatorPorts.live`), from
@@ -36,6 +37,7 @@ struct AppPorts {
     var backpackSecrets: any SecretStore
     var openLocationSettings: @MainActor () -> Void
     var machineSensor: any MachineSensor
+    var resetsReader: any UsageResetsReader
     var git: any GitRunning
     var scan: CheckoutMonitor.Scanner
     var operatorPorts: OperatorPorts?

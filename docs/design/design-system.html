@@ -598,6 +598,25 @@
   .uf-cols .col + .col { margin-left: calc(var(--space-gap) - var(--space-inset)); }
   .uf-cols .col .lb { margin-right: var(--space-tight); }
   .uf-cols .col .nl { margin-left: 3px; }
+  /* A vendor's held usage-limit resets: a quiet Badge (Typography.chip, secondary ink) in its third column, and
+     the card it opens above the row — FloatingCardChrome's Space.base / Space.gap padding and Radius.control on
+     menuChrome, Typography.card heading, Size.chip lines Space.tight apart, a Hairline, a secondary push button. */
+  .uf-cols .rsb { font: 500 10px/1 var(--font); color: var(--muted); }
+  .uf-rs { width: 360px; }
+  .uf-rs .card-rs { width: 324px; box-sizing: border-box; margin: 0 0 var(--space-tight) calc(var(--space-inset) + var(--space-base));
+                    padding: var(--space-base) var(--space-gap); background: var(--menu); border: 1px solid var(--border-strong);
+                    border-radius: var(--radius-control); box-shadow: 0 6px 16px rgba(0,0,0,.45);
+                    font: 11px/1 var(--font); font-variant-numeric: tabular-nums; color: var(--text);
+                    display: flex; flex-direction: column; gap: var(--space-base); }
+  .uf-rs .hd-rs { display: flex; align-items: center; justify-content: space-between; font: 600 13px/1 var(--font); }
+  .uf-rs .hd-rs span { font: 11px/1 var(--font); color: var(--muted); }
+  .uf-rs .ls-rs { display: flex; flex-direction: column; gap: var(--space-tight); }
+  .uf-rs .ln-rs { height: var(--size-chip); display: flex; align-items: center; justify-content: space-between; white-space: nowrap; }
+  .uf-rs .ln-rs span { color: var(--muted); } .uf-rs .ln-rs span.soon { color: var(--amber); }
+  .uf-rs .hl-rs { height: 1px; background: var(--border); }
+  .uf-rs .bt-rs { align-self: flex-start; display: inline-flex; align-items: center; height: var(--size-control); box-sizing: border-box;
+                  padding: 0 var(--space-gap); background: var(--button); border: 1px solid var(--border); border-radius: var(--radius-control);
+                  font: 13px/1 var(--font); color: var(--text); }
 
   /* --- A stepped sheet's footer (Components: Notice) ------------------------------------ */
   /* SteppedSheetFooter on its own: the sheet footer's Space.block × Space.margin padding on the sheet's
@@ -2450,6 +2469,15 @@
         <code>HoverChip</code> (<code>Size.chip</code>, <code>Palette.menu</code> inside <code>Palette.borderStrong</code>), just
         above the center of the visible label, ring and percentage. At rest the row is the numbers alone, and a reading with no clock, <code>ctx</code> or the
         Mac's, raises nothing under the pointer.</p>
+      <p class="why">A vendor holding <b>usage-limit resets</b> says how many in its third column, which no vendor's
+        readings use: <code>3 resets</code>, a <code>.quiet</code> <code>Badge</code>, its words in the secondary ink and its
+        wash under the pointer only. None held, or none known, draws nothing, so the footer keeps its height. Codex's are read
+        from <code>codex app-server</code>; Claude's are not read. A click (or Space and Return) opens
+        <code>UsageResetsCardView</code> above the row, at the row's width: <code>Codex usage resets</code> in
+        <code>Typography.card</code> with <code>Available 3</code> trailing, a <code>Size.chip</code> line per reset — its
+        type, then <code>expires Wed 17:45</code> in <code>Palette.muted</code>, <code>Palette.amber</code> within a day,
+        with day and month past six days — then, under a <code>Hairline</code>, a secondary <code>PushButtonStyle</code>
+        <code>Open usage page</code>. It can take the keyboard; Escape, a second click or a click elsewhere closes it.</p>
       <div class="figs">
         <figure class="fig"><div class="scroll"><div class="mk-foot uf-cols">
   <div class="grp"><div class="hd">System</div><div class="hr"><span class="mk claude"><svg viewBox="0 0 24 24"><use href="#p-claude"/></svg></span><span class="col"><span class="tp lb m2"><span>ctx</span><span class="ghost" aria-hidden="true">ram</span></span><svg class="rg" viewBox="0 0 10 10" aria-hidden="true"><circle class="tk" cx="5" cy="5" r="4.25"/><circle class="fl" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="37 100"/></svg><span class="tp nl t"><span>37%</span><span class="ghost" aria-hidden="true">100%</span></span></span><span class="col"></span><span class="col"></span></div><div class="hr"><span class="mk paper"><i class="gl macbook"></i></span><span class="col"><span class="tp lb m2"><span>cpu</span><span class="ghost" aria-hidden="true">ram</span></span><svg class="rg" viewBox="0 0 10 10" aria-hidden="true"><circle class="tk" cx="5" cy="5" r="4.25"/><circle class="fl" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="23 100"/></svg><span class="tp nl t"><span>23%</span><span class="ghost" aria-hidden="true">100%</span></span></span><span class="col"><span class="tp lb m2"><span>ram</span><span class="ghost" aria-hidden="true">ram</span></span><svg class="rg" viewBox="0 0 10 10" aria-hidden="true"><circle class="tk" cx="5" cy="5" r="4.25"/><circle class="fl" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="61 100"/></svg><span class="tp nl t"><span>61%</span><span class="ghost" aria-hidden="true">100%</span></span></span><span class="col"></span></div></div>
@@ -2466,6 +2494,10 @@
   <div class="rule"></div>
   <div class="grp"><div class="hd">Usage</div><div class="hr"><span class="mk claude"><svg viewBox="0 0 24 24"><use href="#p-claude"/></svg></span><span class="col"><span class="tp lb m2"><span>wk</span><span class="ghost" aria-hidden="true">ram</span></span><svg class="rg" viewBox="0 0 10 10" aria-hidden="true"><circle class="tk" cx="5" cy="5" r="4.25"/><circle class="fl" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="61 100"/></svg><span class="tp nl t"><span>61%</span><span class="ghost" aria-hidden="true">100%</span></span></span><span class="col"><span class="tp lb m2"><span>5h</span><span class="ghost" aria-hidden="true">ram</span></span><svg class="rg" viewBox="0 0 10 10" aria-hidden="true"><circle class="tk" cx="5" cy="5" r="4.25"/><circle class="fl" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="42 100"/></svg><span class="tp nl t"><span>42%</span><span class="ghost" aria-hidden="true">100%</span></span></span><span class="col"></span></div><div class="hr"><span class="mk paper"><svg class="oa" viewBox="0 0 24 24"><use href="#p-openai"/></svg></span><span class="col m2">No usage data yet</span></div></div>
 </div></div><figcaption>a full context; a vendor with no feed yet</figcaption></figure>
+        <figure class="fig"><div class="scroll"><div class="uf-rs">
+  <div class="card-rs"><div class="hd-rs">Codex usage resets<span>Available 3</span></div><div class="ls-rs"><div class="ln-rs">Full reset<span class="soon">expires 17:45</span></div><div class="ln-rs">Full reset<span>expires Sat 12 Dec 23:23</span></div><div class="ln-rs">Full reset<span>expires Sat 26 Dec 07:04</span></div></div><div class="hl-rs"></div><span class="bt-rs">Open usage page</span></div>
+  <div class="mk-foot uf-cols"><div class="grp"><div class="hd">Usage</div><div class="hr"><span class="mk claude"><svg viewBox="0 0 24 24"><use href="#p-claude"/></svg></span><span class="col"><span class="tp lb m2"><span>wk</span><span class="ghost" aria-hidden="true">ram</span></span><svg class="rg" viewBox="0 0 10 10" aria-hidden="true"><circle class="tk" cx="5" cy="5" r="4.25"/><circle class="fl" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="61 100"/></svg><span class="tp nl t"><span>61%</span><span class="ghost" aria-hidden="true">100%</span></span></span><span class="col"><span class="tp lb m2"><span>5h</span><span class="ghost" aria-hidden="true">ram</span></span><svg class="rg" viewBox="0 0 10 10" aria-hidden="true"><circle class="tk" cx="5" cy="5" r="4.25"/><circle class="fl" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="42 100"/></svg><span class="tp nl t"><span>42%</span><span class="ghost" aria-hidden="true">100%</span></span></span><span class="col"></span></div><div class="hr"><span class="mk paper"><svg class="oa" viewBox="0 0 24 24"><use href="#p-openai"/></svg></span><span class="col"><span class="tp lb m2"><span>wk</span><span class="ghost" aria-hidden="true">ram</span></span><svg class="rg w" viewBox="0 0 10 10" aria-hidden="true"><circle class="tk" cx="5" cy="5" r="4.25"/><circle class="fl" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="88 100"/></svg><span class="tp nl w"><span>88%</span><span class="ghost" aria-hidden="true">100%</span></span></span><span class="col"></span><span class="col"><span class="rsb">3 resets</span></span></div></div></div>
+</div></div><figcaption>Codex holding three resets, its card open; the first expires today</figcaption></figure>
       </div>
     </div>
 

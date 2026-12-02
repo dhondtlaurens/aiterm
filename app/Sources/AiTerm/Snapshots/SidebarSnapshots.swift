@@ -38,6 +38,31 @@ enum SidebarSnapshots {
                 footer.hovering = .fiveHour
                 return footer.frame(width: Size.sidebarWidth).background(Palette.sidebar).surface(.sidebar)
             },
+            // Codex holding three usage-limit resets: `3 resets` in its third column (proposal 1A).
+            Snapshot("sidebar-footer-resets.png") {
+                let fixture = Fixture(), controller = fixture.controller()
+                controller.focus.browse(.task(fixture.working.id))
+                return footer(controller, resets: [.codex: resets()]).frame(width: Size.sidebarWidth)
+                    .background(Palette.sidebar).surface(.sidebar)
+            },
+            // The card the count opens, at the footer's ink width: three resets, the first within a day in amber
+            // (2A); a list the vendor capped; a count with no details.
+            Snapshot("usage-resets-card.png") {
+                let width = Size.sidebarWidth - 2 * (Space.inset + Space.base)
+                let now = Snapshots.clock.now, calendar = Snapshots.clock.calendar
+                let full = resets(), capped = UsageResets(available: 3, items: Array(full.items.prefix(2)), detailsKnown: true,
+                                                         readAt: full.readAt)
+                let countOnly = UsageResets(available: 2, items: [], detailsKnown: false, readAt: full.readAt)
+                return VStack(spacing: Space.block) {
+                    ForEach([full, capped, countOnly].indices, id: \.self) { index in
+                        UsageResetsCardView(summary: SidebarModel.resetsSummary([full, capped, countOnly][index], vendor: .codex,
+                                                                                 now: now, calendar: calendar),
+                                            vendor: .codex, width: width, openUsagePage: {})
+                    }
+                }
+                .padding(Space.block)
+                .background(Palette.sidebarFooter)
+            },
             // The Mac's row in every mode — its readings, and Backpack Mode's status on the System
             // heading in its one colour — with macOS's warnings on the last, for judging the inks by eye.
             Snapshot("sidebar-footer-mac.png") {
@@ -306,11 +331,21 @@ enum SidebarSnapshots {
     }
 
     /// The sidebar's footer for the selected row, its Mac at the desk.
-    private static func footer(_ controller: AppController) -> SidebarFooter {
+    private static func footer(_ controller: AppController, resets: [AgentKind: UsageResets] = [:]) -> SidebarFooter {
         SidebarFooter(task: controller.rows.usageRow(for: controller.focus.selection),
                       rows: SidebarModel.usageVendorRows(controller.live.usage, now: Snapshots.clock.now,
-                                                         calendar: Snapshots.clock.calendar),
+                                                         calendar: Snapshots.clock.calendar, resets: resets),
                       machine: machine(.desk))
+    }
+
+    /// Three Codex resets on the snapshot clock: one expiring within a day, two weeks out.
+    static func resets() -> UsageResets {
+        let now = Int(Snapshots.clock.now.timeIntervalSince1970)
+        return UsageResets(available: 3, items: [
+            UsageReset(id: "a", title: "Full reset", expiresAt: now + 20 * 3600 + 45 * 60),
+            UsageReset(id: "b", title: "Full reset", expiresAt: now + 11 * 86_400 + 41 * 60),
+            UsageReset(id: "c", title: "Full reset", expiresAt: now + 25 * 86_400 - 5 * 3600),
+        ], detailsKnown: true, readAt: now)
     }
 
     /// The Mac's readings a snapshot draws, fixed: on mains at the desk; on battery in the bag, and

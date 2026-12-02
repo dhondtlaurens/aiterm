@@ -216,6 +216,7 @@ private struct SidebarListViewport<Content: View>: NSViewRepresentable {
 struct SidebarFooterHost: View {
     let controller: AppController
     @Environment(\.footerClock) private var footerClock
+    @State private var resetsCard = UsageResetsCardPresenter()
 
     var body: some View {
         // The rows depend on the clock — a window that has reset is dropped, and a reset time
@@ -225,7 +226,9 @@ struct SidebarFooterHost: View {
             SelectedRowSidebarFooter(controller: controller,
                                      vendors: SidebarModel.usageVendorRows(controller.live.usage, now: footerClock?.now ?? context.date,
                                                                            calendar: footerClock?.calendar ?? .current,
-                                                                           claudeStatusLineInstalled: controller.agents.claudeStatusLineInstalled))
+                                                                           claudeStatusLineInstalled: controller.agents.claudeStatusLineInstalled,
+                                                                           resets: controller.resets.byVendor),
+                                     openResets: { [resetsCard] vendor, anchor in resetsCard.toggle(vendor, anchor: anchor, controller: controller) })
         }
     }
 }
@@ -235,6 +238,8 @@ struct SidebarFooterHost: View {
 struct SelectedRowSidebarFooter: View {
     let controller: AppController
     let vendors: [UsageVendorRow]
+    /// A click on a vendor's reset count; the snapshots pass none.
+    var openResets: ((AgentKind, NSView) -> Void)? = nil
 
     var body: some View {
         let backpack = controller.backpack
@@ -243,7 +248,8 @@ struct SelectedRowSidebarFooter: View {
                       mac: MacModePresentation.line(mode: MacMode(state: backpack.state, transition: backpack.transition),
                                                     hotspot: backpack.network, wifi: backpack.currentNetwork,
                                                     until: backpack.state.until),
-                      openMacSettings: { controller.sheets.presentSettings(tab: .integrations) })
+                      openMacSettings: { controller.sheets.presentSettings(tab: .integrations) },
+                      openResets: openResets)
     }
 }
 
