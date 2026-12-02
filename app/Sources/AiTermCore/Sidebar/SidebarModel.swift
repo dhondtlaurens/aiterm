@@ -263,6 +263,51 @@ public struct UsageLine: Equatable, Sendable {
 public struct UsageVendorRow: Equatable, Sendable {
     public var vendor: AgentKind; public var lines: [UsageLine]; public var note: String?
     public var warning = false
+    /// The usage-limit resets the vendor holds, drawn as a count in the row's third column; nil when it
+    /// holds none or cannot say.
+    public var resets: UsageResetsSummary? = nil
+}
+
+/// A vendor's held usage-limit resets as the footer and its card say them (proposal 1A, 2A and 3A, 1 Dec 2026):
+/// `3 resets` on the row; a card headed `Codex usage resets` with `Available 3`, a line per reset — its type
+/// and `expires Wed 17:45`, amber within a day — and the vendor's usage page behind one button.
+public struct UsageResetsSummary: Equatable, Sendable {
+    public struct Line: Equatable, Sendable {
+        public var id: String
+        public var title: String
+        /// `expires Wed 17:45`, or `no expiry`.
+        public var expiry: String
+        /// The line as VoiceOver reads it: "Full reset, expires Wednesday 17:45".
+        public var spoken: String
+        /// Expires within a day: its expiry is drawn amber.
+        public var soon: Bool
+    }
+
+    public var vendor: AgentKind
+    public var count: Int
+    public var lines: [Line]
+    /// What the card says under its lines when the vendor listed fewer than it holds, or none.
+    public var note: String?
+    /// The earliest listed expiry in full, for the count's VoiceOver label.
+    public var firstExpiry: String?
+
+    /// The count on the row: `1 reset`, `3 resets`.
+    public var badge: String { "\(count) \(count == 1 ? "reset" : "resets")" }
+    public var heading: String { "\(SidebarModel.agentName(vendor)) usage resets" }
+    public var availability: String { "Available \(count)" }
+    /// The count in words: "3 Codex usage resets, the first expires Wednesday 17:45".
+    public var spoken: String {
+        "\(count) \(SidebarModel.agentName(vendor)) usage \(count == 1 ? "reset" : "resets")" + (firstExpiry.map { ", the first expires \($0)" } ?? "")
+    }
+    /// Where the vendor lets the person use a reset.
+    public var usagePage: URL { Self.usagePage(vendor) }
+
+    public static func usagePage(_ vendor: AgentKind) -> URL {
+        URL(string: vendor == .claude ? "https://claude.ai/settings/usage" : "https://chatgpt.com/settings/usage")!
+    }
+
+    /// How long before its expiry a reset turns amber.
+    public static let soonSeconds = 24 * 60 * 60
 }
 /// The footer's first row: what runs in the selected task's or terminal's active tab and its `ctx` line,
 /// absent for a shell and until the agent has reported it.
@@ -585,22 +630,48 @@ public enum SidebarModel {
     /// no account-quota source AiTerm can read, so it gets no vendor row; it shows `ctx` on the task
     /// row.
     public static func usageVendorRows(_ snap: UsageSnapshot, now: Date, calendar: Calendar,
-                                       claudeStatusLineInstalled: Bool = true) -> [UsageVendorRow] {
+                                       claudeStatusLineInstalled: Bool = true,
+                                       resets: [AgentKind: UsageResets] = [:]) -> [UsageVendorRow] {
         [(AgentKind.claude, snap.claude), (.codex, snap.codex)].map { vendor, usage in
-            guard let usage else {
-                let broken = vendor == .claude && !claudeStatusLineInstalled
-                return UsageVendorRow(vendor: vendor, lines: [], note: broken ? statusLineMissingNote : "No usage data yet", warning: broken)
-            }
-            let epoch = Int(now.timeIntervalSince1970)
-            let windows = [(UsageLine.Window.weekly, usage.sevenDay), (.fiveHour, usage.fiveHour)].compactMap { kind, window -> UsageLine? in
-                guard let window, (window.resetsAt ?? .max) > epoch else { return nil }
-                return UsageLine(window: kind, percent: window.usedPercent,
-                                 reset: window.resetsAt.map { fmtReset($0, now: now, calendar: calendar) },
-                                 warning: window.usedPercent >= warningThreshold,
-                                 resetInFull: window.resetsAt.map { fmtReset($0, now: now, calendar: calendar, inFull: true) })
-            }
-            return UsageVendorRow(vendor: vendor, lines: windows, note: windows.isEmpty ? "No usage data reported" : nil)
+            var row = usageVendorRow(vendor, usage, now: now, calendar: calendar, claudeStatusLineInstalled: claudeStatusLineInstalled)
+            row.resets = resets[vendor].flatMap { resetsSummary($0, vendor: vendor, now: now, calendar: calendar) }
+            return row
         }
+    }
+
+    /// What is left of `resets` at `now`, as the footer and its card say it; nil when nothing is.
+    public static func resetsSummary(_ resets: UsageResets, vendor: AgentKind, now: Date, calendar: Calendar) -> UsageResetsSummary? {
+        let epoch = Int(now.timeIntervalSince1970)
+        let left = resets.remaining(at: epoch)
+        guard left.available > 0 else { return nil }
+        let lines = left.items.map { reset in
+            UsageResetsSummary.Line(
+                id: reset.id, title: reset.title,
+                expiry: reset.expiresAt.map { "expires \(fmtExpiry($0, now: now, calendar: calendar))" } ?? "no expiry",
+                spoken: "\(reset.title), " + (reset.expiresAt.map { "expires \(fmtExpiry($0, now: now, calendar: calendar, inFull: true))" } ?? "no expiry"),
+                soon: reset.expiresAt.map { $0 - epoch <= UsageResetsSummary.soonSeconds } ?? false)
+        }
+        let note: String? = lines.isEmpty ? "Expiry details unavailable"
+            : lines.count < left.available ? "Showing \(lines.count) of \(left.available) · the rest on the usage page" : nil
+        return UsageResetsSummary(vendor: vendor, count: left.available, lines: lines, note: note,
+                                  firstExpiry: left.items.first?.expiresAt.map { fmtExpiry($0, now: now, calendar: calendar, inFull: true) })
+    }
+
+    private static func usageVendorRow(_ vendor: AgentKind, _ usage: Usage?, now: Date, calendar: Calendar,
+                                       claudeStatusLineInstalled: Bool) -> UsageVendorRow {
+        guard let usage else {
+            let broken = vendor == .claude && !claudeStatusLineInstalled
+            return UsageVendorRow(vendor: vendor, lines: [], note: broken ? statusLineMissingNote : "No usage data yet", warning: broken)
+        }
+        let epoch = Int(now.timeIntervalSince1970)
+        let windows = [(UsageLine.Window.weekly, usage.sevenDay), (.fiveHour, usage.fiveHour)].compactMap { kind, window -> UsageLine? in
+            guard let window, (window.resetsAt ?? .max) > epoch else { return nil }
+            return UsageLine(window: kind, percent: window.usedPercent,
+                             reset: window.resetsAt.map { fmtReset($0, now: now, calendar: calendar) },
+                             warning: window.usedPercent >= warningThreshold,
+                             resetInFull: window.resetsAt.map { fmtReset($0, now: now, calendar: calendar, inFull: true) })
+        }
+        return UsageVendorRow(vendor: vendor, lines: windows, note: windows.isEmpty ? "No usage data reported" : nil)
     }
 
     /// Each agent's weekly usage in percent, for the agents whose seven-day window is still open: a
@@ -639,6 +710,17 @@ public enum SidebarModel {
         return UsageTaskRow(agent: agent, context: agent.agentKind.flatMap { contexts[$0] }.map {
             UsageLine(window: .context, percent: $0, reset: nil, warning: $0 >= warningThreshold)
         })
+    }
+
+    /// When a usage-limit reset expires, never ambiguous: `17:45` today, `Wed 17:45` within the next six days, and
+    /// `Sat 26 Dec 07:04` past them, when the weekday alone would name two dates — or `inFull` for VoiceOver.
+    static func fmtExpiry(_ expiresAt: Int, now: Date, calendar: Calendar, inFull: Bool = false) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(expiresAt))
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+        let format = days == 0 ? "HH:mm"
+            : (0..<7).contains(days) ? (inFull ? "EEEE HH:mm" : "EEE HH:mm")
+            : (inFull ? "EEEE d MMMM HH:mm" : "EEE d MMM HH:mm")
+        return formatReset(date, as: format, calendar: calendar)
     }
 
     /// The statusline's `fmt_reset`: 24-hour local time, with a weekday prefix only across a date

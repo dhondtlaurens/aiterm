@@ -97,6 +97,20 @@ struct SidebarFooterGeometryTests {
         #expect(abs(host(rows).fittingSize.height - expected) < 0.5)
     }
 
+    /// A vendor's reset count takes its third column, never a line of its own: at every size the footer is as tall
+    /// with resets as without, a vendor that shows a note included.
+    @Test(arguments: InterfaceScale.all)
+    func resetsAddNoLine(scale: InterfaceScale) {
+        let resets = UsageResetsSummary(vendor: .codex, count: 3, lines: [], note: nil, firstExpiry: nil)
+        var codex = UsageVendorRow(vendor: .codex, lines: [week], note: nil)
+        var quiet = UsageVendorRow(vendor: .codex, lines: [], note: "No usage data reported")
+        let claude = UsageVendorRow(vendor: .claude, lines: [week, fiveHour], note: nil)
+        let without = host([claude, codex], scale: scale).fittingSize.height
+        codex.resets = resets; quiet.resets = resets
+        #expect(abs(host([claude, codex], scale: scale).fittingSize.height - without) < 0.5)
+        #expect(abs(host([claude, quiet], scale: scale).fittingSize.height - without) < 0.5)
+    }
+
     /// With a task selected the context row adds one line to SYSTEM.
     @Test func theTaskRowAddsOneLineAndARule() {
         let rows = [

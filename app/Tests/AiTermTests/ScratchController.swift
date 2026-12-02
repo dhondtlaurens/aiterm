@@ -60,7 +60,8 @@ extension AppController {
                      backpackPorts: BackpackPorts = .inert,
                      backpackSecrets: any SecretStore = MemorySecretStore(),
                      openLocationSettings: @escaping @MainActor () -> Void = {},
-                     machineSensor: any MachineSensor = InertMachineSensor(), peekDelay: Duration = .zero,
+                     machineSensor: any MachineSensor = InertMachineSensor(),
+                     resetsReader: any UsageResetsReader = InertUsageResetsReader(), peekDelay: Duration = .zero,
                      checkoutPollInterval: Duration = .seconds(2), toastLifetime: Duration = .seconds(10),
                      connectionGrace: Duration = .seconds(10),
                      git: any GitRunning = GitRunner.hermetic(),
@@ -84,6 +85,7 @@ extension AppController {
                              prompter: prompter, setBadge: setBadge, activateIterm: activateIterm, launchIterm: launchIterm,
                              itermRunning: itermRunning, backpackPorts: backpackPorts,
                              backpackSecrets: backpackSecrets, openLocationSettings: openLocationSettings, machineSensor: machineSensor,
+                             resetsReader: resetsReader,
                              git: git, scan: scan, operatorPorts: operatorPorts ?? .scratch())
         self.init(preferences: preferences, ports: ports,
                   timings: AppTimings(peekDelay: peekDelay, checkoutPollInterval: checkoutPollInterval, toastLifetime: toastLifetime,

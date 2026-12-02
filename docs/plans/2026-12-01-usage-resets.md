@@ -4,8 +4,8 @@
 Codex grants free **usage-limit resets** (type + expiry, e.g. 3 × "Full reset" expiring 2, 12 and 26 Dec). AiTerm
 shows none of them, so one can lapse unused. Show how many Codex holds in the footer's Usage pane, a card listing
 each reset's type and expiry, and a button to Codex's usage page (AiTerm never uses a reset itself).
-Research: `docs/research/2026-12-01-usage-resets.md`. Design: local Proposals tab `#p-usage-resets` in
-`docs/design/design-system.html`, picks **1A, 2A, 3A**.
+Research: `docs/research/2026-12-01-usage-resets.md` (local). Design: proposal 1A, 2A, 3A, picked on the local
+Proposals tab of `docs/design/design-system.html` and, once built, moved into its Sidebar footer component.
 
 ## Approach (what grilling decided)
 - **Codex only.** Claude deferred (undocumented, experiment-gated endpoint + Claude Code's OAuth token). The model
@@ -37,12 +37,13 @@ AiTermCore
 - create `Sources/AiTermCore/Usage/UsageResets.swift` — `UsageResets {available, items[{id, title, expiresAt?}], readAt}`
   and the pure parse of an `account/rateLimits/read` result (filter, dedupe by id, sort, null/capped rules).
 - create `Sources/AiTermCore/Usage/CodexAppServer.swift` — the stdio conversation behind an injectable port
-  (live: `Process` + pipes, deadline, terminate; reuses `HarnessCommandRunner`'s environment for the CLI's PATH).
+  (live: `Process` + pipes, the requests written before launch so no write can raise SIGPIPE, deadline,
+  terminate; the CLI's PATH from `ProcessRunner.environment(runningCLI:)`).
 - modify `Sources/AiTermCore/Sidebar/SidebarModel.swift` — `UsageVendorRow.resets` (badge words, VoiceOver text,
   card rows with `fmtExpiry`, soon flag, coverage line); `usageVendorRows` takes the resets and drops expired items.
 
 AiTerm
-- modify `Sources/AiTerm/AppPorts.swift` — a `readCodexResets` port (live: `LoginShellLocator.shared` + the
+- modify `Sources/AiTerm/AppPorts.swift` — a `resetsReader` port (`UsageResetsReader`) (live: `LoginShellLocator.shared` + the
   app-server conversation; it is the only path to the CLI), so no test reaches the installed, signed-in Codex.
 - modify `Tests/AiTermTests/ScratchController.swift` — the scratch ports answer "unknown" (no CLI).
 - create `Sources/AiTerm/UsageResetsMonitor.swift` — `@Observable`, `MachineMonitor`'s shape (`PollLoop`,
@@ -55,7 +56,8 @@ AiTerm
 - create `Sources/AiTerm/Views/UsageResetsCard.swift` — the card view and its click-toggled presenter on its own
   non-activating child panel that **can become key** (`BackgroundCardPanel` is final and refuses key): opening
   makes it key so Tab reaches "Open usage page"; Escape (`cancelOperation`), an outside click or a second click
-  closes it and gives key and focus back to the sidebar window and the badge. Opens the URL with `NSWorkspace`.
+  closes it, as do a click elsewhere in AiTerm and AiTerm losing the front (a click in iTerm2), and gives the
+  keyboard back to the window that had it. Opens the URL with `NSWorkspace`.
 - modify `Sources/AiTerm/Snapshots/SidebarSnapshots.swift` (+ `Fixture.swift`) — `sidebar-footer-resets.png`,
   `usage-resets-card.png` (amber row, capped and count-only variants).
 
@@ -77,7 +79,9 @@ No daemon, wire-contract, Signal or saved-workspace change (no update script).
 - AiTermCoreTests: count after expiry: 3 listed, first expired → `2 resets`; all listed expired → nothing; capped
   (3 of which 2 listed, both expired) → `1 reset`.
 - AiTermTests: `UsageResetsCardPresenterTests` (hosted, transparent test window): open → panel is key; Escape
-  closes it and the sidebar window is key again; a second toggle closes.
+  closes it and the window that had the keyboard has it again; a second toggle closes; AiTerm going inactive
+  closes it; a press on the row closes it without its release reopening it; a press elsewhere closes it.
+- AiTermCoreTests: a server that exits without reading its input gives nothing and does not end the test process.
 - AiTermTests: `UsageResetsMonitorTests` (failure keeps last good, 2 h staleness clears, refresh coalesces);
   `SidebarFooterGeometryTests` (badge in column 3, footer height unchanged with/without resets).
 - Visual: `scripts/snapshots.sh build/snapshots-before` on main vs `build/snapshots-after`, read both.

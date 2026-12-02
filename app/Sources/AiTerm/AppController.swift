@@ -78,6 +78,8 @@ final class AppController {
     let backpack: BackpackController
     /// The Mac's CPU, memory and battery, sampled every 5 s for the footer's readings row.
     let machine: MachineMonitor
+    /// The usage-limit resets Codex holds, read every 15 min and when the footer's card opens.
+    let resets: UsageResetsMonitor
     let git: any GitRunning
     /// Writes the Dock tile's badge. Only the app has a Dock tile to write, so the default is none.
     private let setBadge: @MainActor (String?) -> Void
@@ -107,6 +109,7 @@ final class AppController {
         let launchIterm = ports.launchIterm, itermRunning = ports.itermRunning
         let backpackPorts = ports.backpackPorts, backpackSecrets = ports.backpackSecrets
         let openLocationSettings = ports.openLocationSettings, machineSensor = ports.machineSensor, git = ports.git
+        let resetsReader = ports.resetsReader
         let scan = ports.scan
         let peekDelay = timings.peekDelay, checkoutPollInterval = timings.checkoutPollInterval
         let toastLifetime = timings.toastLifetime
@@ -242,6 +245,7 @@ final class AppController {
                                       openLocationSettings: openLocationSettings,
                                       toast: { notices.showToast($0, symbol: BackpackController.symbol) })
         machine = MachineMonitor(sensor: machineSensor, power: backpackPorts.power)
+        resets = UsageResetsMonitor(reader: resetsReader)
         // The rows are derived again whenever something they are made of may have changed, the
         // tasks on their way out among them, and the Dock badge recounted when they did.
         live.onRowSessionsChanged { [weak self] in self?.refreshRows() }
@@ -303,6 +307,7 @@ final class AppController {
         let backpack = self.backpack
         Task { await backpack.launch() }
         machine.start()
+        resets.start()
         reviewThreads.start()
         branchRequests.start()
         ticketsDone.start()
@@ -324,6 +329,7 @@ final class AppController {
     func shutdown() {
         backpack.shutdown()
         machine.stop()
+        resets.stop()
         reviewThreads.stop()
         branchRequests.stop()
         ticketsDone.stop()
@@ -595,6 +601,7 @@ extension AppController {
                      },
                      backpackPorts: BackpackPorts = .live(),
                      machineSensor: any MachineSensor = LiveMachineSensor(),
+                     resetsReader: any UsageResetsReader = LiveCodexResetsReader(),
                      scan: @escaping CheckoutMonitor.Scanner = {
                          WorkspaceScan.run(cwds: $0, projects: $1, tasks: $2, branches: $3, remotes: $4, diffs: $5)
                      }) -> AppController {
@@ -610,7 +617,7 @@ extension AppController {
                              openLocationSettings: {
                                  NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!)
                              },
-                             machineSensor: machineSensor, git: git, scan: scan,
+                             machineSensor: machineSensor, resetsReader: resetsReader, git: git, scan: scan,
                              operatorPorts: nil)
         return AppController(preferences: preferences, ports: ports, timings: .live)
     }

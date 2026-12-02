@@ -37,6 +37,12 @@ import AiTermCore
 /// the chip stands in for a tooltip. A reading with no clock — `ctx` and the Mac's — raises nothing:
 /// its ring and number already say all its tooltip did (18 Nov 2026).
 ///
+/// A vendor holding usage-limit resets says how many in its third column, which no vendor's readings use (`wk 5h`
+/// for Claude, `wk` for Codex): `3 resets`, a `.quiet` `Badge` — the words in the secondary ink, the wash only under
+/// the pointer, as every badge on a sidebar row (proposal 1A, 1 Dec 2026). Words, not a glyph: a reset arrow would read
+/// as the window clearing. None held, or none known, draws nothing, so on most days the row is as it was and the
+/// footer keeps its height. A click — or Space and Return — opens the vendor's ``UsageResetsCardView`` above the row.
+///
 /// Every ring and number is drawn in one of two inks, `Palette.text` or `Palette.amber` past the
 /// warning threshold — for the Mac's readings, when macOS itself warns — whatever the agent is
 /// doing: an idle vendor's last reading is still its reading, and a dimmed ring beside a bright one
@@ -53,7 +59,11 @@ struct SidebarFooter: View {
     /// The snapshots' stand-in for the pointer: the first reading of this window draws its
     /// ``ResetBadge`` as if hovered. Nil in the app.
     var hovering: UsageLine.Window? = nil
+    /// A click on a vendor's reset count, with its row's view to anchor the card to. Without it — the snapshots,
+    /// which cannot draw a native view — the rows carry no anchor and the count opens nothing.
+    var openResets: ((AgentKind, NSView) -> Void)? = nil
     @Environment(\.interfaceScale) private var scale
+    @State private var anchors = UsageResetsAnchors()
 
     /// The first group's heading. It holds more than the context, so the context row names its
     /// gauge with `ctx`.
@@ -70,6 +80,12 @@ struct SidebarFooter: View {
         case reading(UsageLine)
         /// Words in an ink of their own: "No context yet".
         case words(String, Color)
+        /// Words that may run on into the next column, left empty for them: a vendor's note beside its resets.
+        case spanning(String, Color)
+        /// A vendor's held usage-limit resets: `3 resets`.
+        case resets(UsageResetsSummary)
+        /// Nothing, holding its place before a later column.
+        case empty
     }
 
     var body: some View {
@@ -83,20 +99,31 @@ struct SidebarFooter: View {
             Hairline()
             group(SidebarHeading("Usage")) {
                 ForEach(rows, id: \.vendor) { row in
-                    if let note = row.note {
-                        telemetryRow(mark: vendorMark(row.vendor.session)) {
-                            Text(note).foregroundStyle(Self.noteInk(row))
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                    Group {
+                        if let note = row.note, row.resets == nil {
+                            telemetryRow(mark: vendorMark(row.vendor.session)) {
+                                Text(note).foregroundStyle(Self.noteInk(row))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        } else {
+                            columns(mark: vendorMark(row.vendor.session), Self.vendorColumns(row))
                         }
-                    } else {
-                        columns(mark: vendorMark(row.vendor.session), row.lines.map(Column.reading))
                     }
+                    .background { if openResets != nil { UsageResetsAnchor(anchors: anchors, vendor: row.vendor) } }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.sidebarFooter)
         .overlay(alignment: .top) { Hairline() }
+    }
+
+    /// A vendor row's columns: its readings, or its note, and its resets in the third column when it holds any.
+    private static func vendorColumns(_ row: UsageVendorRow) -> [Column] {
+        let parts = row.note.map { [Column.spanning($0, noteInk(row))] } ?? row.lines.map(Column.reading)
+        guard let resets = row.resets else { return parts }
+        let leading = Array(parts.prefix(columns - 1))
+        return leading + Array(repeating: .empty, count: columns - 1 - leading.count) + [.resets(resets)]
     }
 
     /// The context's column, "No context yet" while an agent has not reported, or nothing for a shell.
@@ -197,7 +224,14 @@ struct SidebarFooter: View {
             switch part {
             case .reading(let line): Reading(line: line, hovered: line.window == hovering)
             case .words(let words, let ink): Text(words).foregroundStyle(ink)
-            case nil: Color.clear
+            case .spanning(let words, let ink):
+                Color.clear.overlay(alignment: .leading) { Text(words).foregroundStyle(ink).fixedSize() }
+            case .resets(let resets):
+                Badge(resets.badge, style: .quiet, accessibilityLabel: resets.spoken) {
+                    if let openResets, let anchor = anchors.view(for: resets.vendor) { openResets(resets.vendor, anchor) }
+                }
+                .accessibilityHint("Shows each reset's type and expiry")
+            case .empty, nil: Color.clear
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
