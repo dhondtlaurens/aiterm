@@ -16,6 +16,8 @@ import Testing
     struct Manifest: Decodable {
         var protocolVersion: Int, maxFrameBytes: Int
         var events: [String], methods: [String], errorCodes: [String]
+        /// What a task's own process may call without management (`helper.openTab`); the app sends none of them.
+        var externalMethods: [String]
         /// The raw values of a session's `agent` and `state`.
         var sessionAgents: [String], sessionStates: [String]
         /// The codes a refused delivery can name (`DeliveryCode`).
@@ -44,6 +46,7 @@ import Testing
         #expect(manifest.maxFrameBytes == DaemonProtocol.maximumFrameBytes)
         #expect(Set(manifest.events) == Set(DaemonEventName.allCases.map(\.rawValue)))
         #expect(Set(manifest.methods) == Set(DaemonMethod.allCases.map(\.rawValue)))
+        #expect(Set(manifest.externalMethods).isDisjoint(with: DaemonMethod.allCases.map(\.rawValue)), "the app sends no helper method")
         #expect(Set(manifest.errorCodes) == Set(DaemonError.Code.daemonCodes.map(\.rawValue)))
         // Read leniently — one the app does not know is a shell, or idle — so only this says that
         // the daemon has grown one.
@@ -90,7 +93,7 @@ import Testing
             switch method {
             // The liveness check: any answer is a helper that is there, so nothing in it is read.
             case .connectionAuthenticate, .itermStatus, .windowActivate, .sessionActivate, .windowSetFrame, .windowClose, .interfaceSetMatchItermBackground,
-                 .sessionSetOwnership, .operatorRegister, .operatorRevoke, .operatorReply:
+                 .tasksSetWorktrees, .sessionSetOwnership, .operatorRegister, .operatorRevoke, .operatorReply:
                 _ = try read(DaemonClient.Empty.self)
             case .sessionDeliver, .sessionCloseIdle:
                 let delivery = try read(Delivery.self)

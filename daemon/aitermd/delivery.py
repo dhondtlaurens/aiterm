@@ -366,14 +366,17 @@ class Deliverer:
         if ownership < self._ownership.setdefault(session_id, ownership):
             return _refused(Refusal("ownership", "the task changed hands after this message was written"))
         self._ownership[session_id] = ownership
-        if isinstance(ready := await self._check(session_id, ownership, wake, guarded), Refusal):
-            return _refused(ready)
-        session, policy = ready
-        if not (body := pasteable(text)).strip():
-            return _refused(Refusal("nothing", "there is nothing to deliver"))
-        if wake and (problem := wake_text_problem(body)) is not None:
-            return _refused(Refusal("wakeText", problem))
-        if len(body) > MESSAGE_FILE_THRESHOLD:
+        body = pasteable(text)
+        # Each send runs in the bridge's exclusive section with the check it depends on, so a wait
+        # behind another task's mutation comes before the check: keys typed meanwhile are seen.
+        written: SessionInfo | None = None
+        if len(body) > MESSAGE_FILE_THRESHOLD and body.strip():
+            # Checked before the file is written, so a refused delivery leaves none behind; the
+            # write takes a worker thread's while, too long to hold the bridge for.
+            if isinstance(ready := await self._check(session_id, ownership, wake, guarded), Refusal):
+                return _refused(ready)
+            if wake and (problem := wake_text_problem(body)) is not None:
+                return _refused(Refusal("wakeText", problem))
             if worktree is None:
                 return _refused(Refusal("messageFile", "the message is too long to paste and has no worktree to be left in"))
             try:
@@ -383,27 +386,39 @@ class Deliverer:
                 return _refused(Refusal("messageFile", str(exc)))
             except OSError as exc:
                 return _refused(Refusal("messageFile", f"the message file could not be written: {exc}"))
-            # The write took a worker thread's while: everything checked before it is checked again,
-            # right before the paste. A refusal now leaves the file behind, unread and out of git.
-            if isinstance(again := await self._check(session_id, ownership, wake, guarded, process=session), Refusal):
-                return _refused(again)
-            session, policy = again  # a verdict that changed to paste-only meanwhile keeps the Enter back
+            written = ready[0]
         try:
-            await self.iterm.send_text(session_id, PASTE_START + body + PASTE_END)
-        except SessionNotFound:
-            return _refused(Refusal("sessionClosed", "the session has closed"))
+            async with self.iterm.exclusive():
+                # After a message file, everything checked before it is checked again here, `written`
+                # the session as the first check found it. A refusal now leaves the file behind,
+                # unread and out of git; a verdict that changed to paste-only keeps the Enter back.
+                if isinstance(ready := await self._check(session_id, ownership, wake, guarded, process=written), Refusal):
+                    return _refused(ready)
+                session, policy = ready
+                if written is None and not body.strip():
+                    return _refused(Refusal("nothing", "there is nothing to deliver"))
+                if written is None and wake and (problem := wake_text_problem(body)) is not None:
+                    return _refused(Refusal("wakeText", problem))
+                try:
+                    await self.iterm.send_text(session_id, PASTE_START + body + PASTE_END)
+                except SessionNotFound:
+                    return _refused(Refusal("sessionClosed", "the session has closed"))
+                except ItermUnavailable as exc:
+                    self._pasted[session_id] = self._monotonic()
+                    return _partial(Refusal("itermRefused", f"iTerm2 may have taken the text before the connection failed: {exc}"))
+                self._pasted[session_id] = self._monotonic()
         except ItermUnavailable as exc:
-            self._pasted[session_id] = self._monotonic()
-            return _partial(Refusal("itermRefused", f"iTerm2 may have taken the text before the connection failed: {exc}"))
-        self._pasted[session_id] = self._monotonic()
+            # The section never opened: another mutation held the bridge past a call's deadline.
+            return _refused(Refusal("itermRefused", f"iTerm2 did not take the text: {exc}"))
         if policy == "pasteOnly":
             return _partial(Refusal("pasteOnly", f"pasted without Enter: this {session.agent} version is checked paste-safe only, "
                                                  "so you press Enter"))
         await self._sleep(SUBMIT_DELAY)
-        if (why := await self._changed(session, ownership, wake, guarded)) is not None:
-            return _partial(why)
         try:
-            await self.iterm.send_text(session_id, SUBMIT)
+            async with self.iterm.exclusive():
+                if (why := await self._changed(session, ownership, wake, guarded)) is not None:
+                    return _partial(why)
+                await self.iterm.send_text(session_id, SUBMIT)
         except (SessionNotFound, ItermUnavailable) as exc:
             return _partial(Refusal("itermRefused", f"the Enter could not be sent ({exc}); the text waits unsent in the input"))
         return DeliveryResult("delivered")

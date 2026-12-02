@@ -29,7 +29,7 @@ lists the unverified candidates as follow-ups.
   `rpc_auth.py`. Management-only stays the default for every other method, including new ones.
 - **Every confirmed regression is in scope**, majors first, one slice each, each starting with a test that
   fails before its fix. Two are accepted limits (slice 14). Unverified candidates are follow-ups.
-- **The app is the authority on a task's worktree** (found in review): it sends the map through one new
+- **The app is the authority on a task's worktree**: it sends the map through one new
   management-only method, `tasks.setWorktrees`, instead of the helper guessing from a live directory.
 - **Signal contract goldens stay untouched.** Wire fixtures change only for the two helper methods and
   `tasks.setWorktrees`.
@@ -64,7 +64,10 @@ lists the unverified candidates as follow-ups.
   that tab, which it opened itself and which holds nothing else, and answers `iterm_unavailable` naming
   the failure; it never types the command again. Should the close fail too, the answer is still
   `iterm_unavailable` and the stray tab is left for the person. psg falls back to a child process either
-  way, so at worst a review whose text did arrive runs twice, both read-only.
+  way, so at worst a review whose text did arrive runs twice, both read-only. The command is typed only
+  once the new tab's task and key are read back: iTerm2 can keep a tab whose tagging timed out, and a
+  command there would run where `tabExists` and the cap cannot see it. Such a tab gets nothing typed, is
+  closed when its task tag landed, and the answer is `iterm_unavailable`.
 - **`helper.tabExists {sessionId}`** answers `{exists}`: true only for a live `psg-review-` tab of the
   caller's own task, false for anything else, so it says nothing about other tasks. psg polls it to
   detect a review tab that crashed.
@@ -81,11 +84,11 @@ lists the unverified candidates as follow-ups.
 | 3 | H04 | major | After a relaunch, every pending or dismissed worker decision is saved `.invalidated` for good: the first snapshot's `refresh()` runs before the worker reply cache is filled, so `authority()` reads the binding as changed. | A worker binding has three states: not yet known, absent, or a binding. `SignalWorkerIO` records which workers' transcripts it has read since launch; `SignalOperatorController` exposes the three-state lookup (also unknown until `tabsKnown`). `refresh()` defers judging a decision while its binding is unknown; once read, absent or different invalidates as today. Presentation, approve and `check` keep refusing while unknown. |
 | 4 | H02 | major | A group-writable `~/Library/Application Support/AiTerm` (umask 002, or an existing 0775 folder) stops the helper from starting: the support root must not be group or other writable, and nothing creates or keeps it so. | The app creates the support folder 0700. The helper, before binding, removes group and other write from it when it is a real directory owned by the user. Senders still refuse an unsafe root; foreign-owned roots and symlinks stay refused. |
 | 5 | H05 | minor | Every Save from the Operator tab with the Oracle off rewrites the profile, posting `didSave`: a spurious `settings_changed` wake, and H04's observer invalidates pending and approved decisions. | Confirming the Oracle off writes only when no profile has been saved yet. |
-| 6 | H05 | minor | Confirming the Oracle off in the same Save as a new Claude default in Settings › Agents pins the Operator to the old default: the Operator profile is saved before the agents' defaults. | Agents' defaults are saved first, and a first confirm-off save takes its model from the current default. |
+| 6 | H05 | minor | Confirming the Oracle off in the same Save as a new Claude default in Settings › Agents pins the Operator to the old default: the Operator profile is saved before the agents' defaults. | Agents' defaults are saved first, and the first write of an unsaved profile whose model and reasoning were left alone takes its model from the current default. That covers confirm-off and any other first Save (Instructions only, say), which had the same bug. |
 | 7 | H05 | minor | Behind a version-manager shim, an upgraded Claude Code still reads as the cached old version, and the launch check (needs 2.1.295) refuses the Operator until AiTerm restarts. | A cached version below the requirement is read again without the cache before the Operator is refused. |
 | 8 | H03 | minor | A missing checkout's cleanup refused with `not_owned` (a Cmd+T tab published before its tag landed) never retries: the stored ownership view does not change when the tag is written. | A refused cleanup also retries on a bounded backoff, not only when the view changes. |
 | 9 | H03 | minor | Remove Terminal refuses terminal windows opened before 2026-10-11, which carry `aiterm_project` but no `aiterm_terminal`. | A session with the owner's project tag and no terminal tag matches the terminal owner only while no session in that window carries a terminal tag. |
-| 10 | H02 | minor | A large Operator tool result is answered "helper unavailable": results carry their content twice, so a reply within the 1 MiB RPC frame can exceed the client's 1 MiB response cap. | The text copy is JSON inside JSON, so escaping can multiply it well past twice (a reviewer's probe: an 800 KB frame became a 3.4 MB reply). The client's response cap is derived from the worst-case encoding of a full frame (non-ASCII, control characters and quotes, escaped twice) and stated beside `MAX_FRAME_BYTES`; the tool result's wire shape does not change. |
+| 10 | H02 | minor | A large Operator tool result is answered "helper unavailable": results carry their content twice, so a reply within the 1 MiB RPC frame can exceed the client's 1 MiB response cap. | The text copy is JSON inside JSON, so escaping can multiply it well past twice: an 800 KB frame can become a 3.4 MB reply. The client's response cap is derived from the worst-case encoding of a full frame (non-ASCII, control characters and quotes, escaped twice) and stated beside `MAX_FRAME_BYTES`; the tool result's wire shape does not change. |
 | 11 | H02 | minor | One stdio line over 1 MiB ends the bridge for the rest of the agent session, and every later Stop is lost. | The oversized line is discarded to its end, answered `message too large`, and reading continues. |
 | 12 | H02 | minor | Repair cannot recover once the Python it found was removed, until AiTerm restarts: the harness drivers keep their first runtime. | The drivers and test client are rebuilt when the runtime they hold is no longer usable. |
 | 13 | H01 | minor | A GitLab host typed percent-encoded saves a record that never loads: the stored host is decoded Unicode, the decoder rebuilds punycode and rejects the mismatch; saving a confirmed legacy key for such a host loses the reuse offer too. | A host has one canonical spelling: `URL.comparableHost` yields the ASCII (punycode) form for Unicode and percent-encoded names alike. Storing the record and `CredentialOrigin.matches` then agree on load, and redirect checks use the same form. |
@@ -110,9 +113,8 @@ lists the unverified candidates as follow-ups.
 | `daemon/aitermd/rpc_server.py` | modify | `HELPERS` without authentication; their handlers get the connection's kernel identity; another user refused |
 | `daemon/aitermd/helper_tabs.py` | create | worktree map, owning-session lookup, worktree check, cap, `helper.openTab`, `helper.tabExists`, `tasks.setWorktrees` |
 | `app/Sources/AiTermCore/Daemon/DaemonProtocol.swift`, `DaemonCommands.swift`, `DaemonClient.swift` | modify | `tasks.setWorktrees` |
-| `app/Sources/AiTerm/HelperLink.swift`, `AppController.swift` | modify | send the worktree map on attach and on each workspace change that alters it |
-| `daemon/aitermd/process_agents.py` | modify | expose the parent-process table it already reads |
-| `daemon/aitermd/windows.py` | modify | the helper-tab path on tab creation (background, helper-assigned key, `; exit`) |
+| `app/Sources/AiTerm/HelperLink.swift`, `AppController.swift`, `app/Sources/AiTermCore/Tasks/TaskItem+Checkout.swift` | modify | the map of tasks with a checkout, sent on attach and on each workspace change that alters it |
+| `daemon/aitermd/windows.py` | modify | the helper-tab path on tab creation (background, helper-assigned key, `; exit`), tagged with the caller's task rather than the window's |
 | `daemon/aitermd/service.py` | modify | register the helper methods |
 | `daemon/aitermd/delivery.py`, `iterm_port.py`, `iterm_bridge.py` | modify | exclusive check-and-send section (1); legacy terminal owner (9) |
 | `daemon/aitermd/hook_client.py` | modify | support-root tightening (4), response cap (10), oversized line (11) |
@@ -122,7 +124,7 @@ lists the unverified candidates as follow-ups.
 | `app/Sources/AiTermCore/Agents/AgentVersions.swift`, `app/Sources/AiTerm/Operators/OperatorPorts.swift`, `OperatorChat.swift` | modify | uncached re-read before refusing (7) |
 | `app/Sources/AiTerm/TaskTeardown.swift` | modify | refused cleanup backoff (8) |
 | `app/Sources/AiTermCore/Harnesses/HarnessService.swift` | modify | rebuild drivers on an unusable runtime (12) |
-| `app/Sources/AiTermCore/HTTPJSON.swift`, `IntegrationCredential.swift` | modify | one canonical host spelling (13) |
+| `app/Sources/AiTermCore/HTTPJSON.swift` | modify | one canonical host spelling (13), which `IntegrationCredential.swift` already reads |
 | `app/Sources/AiTermCore/StateStore.swift`, `app/Sources/AiTermCore/Daemon/DaemonSupervisor.swift` | modify | support folder created 0700 (4) |
 | `daemon/tests/test_helper_tabs.py` | create | slice 0's cases |
 | `daemon/tests/test_rpc_auth.py`, `test_wire_contract.py`, `tests/wire/*` | modify | allowlist stays exact, management denied, helper reply fixtures, `externalMethods` |
@@ -143,7 +145,9 @@ lists the unverified candidates as follow-ups.
   included. A caller in another task opens only in its own, and `tabExists` is false for the first
   task's helper and for a `worker:` tab. `bad_params` for `windowId` or `tabKey`; the cap counts only
   `psg-review-` tabs. A command that cannot be typed closes the new tab and answers `iterm_unavailable`,
-  with the command sent once; a failed close still answers `iterm_unavailable`. `tasks.setWorktrees` with
+  with the command sent once; a failed close still answers `iterm_unavailable`. A tab whose tags did not
+  land gets nothing typed and answers `iterm_unavailable`. A tab dragged into another task's window opens
+  helpers of its own task. `tasks.setWorktrees` with
   a relative or empty path is `bad_params`. Through the app's
   composition with `RecordingDaemon`: the map is sent on attach and again on reconnect, follows a task
   added, moved or removed, is not resent when unchanged, and leaves out a task without a checkout.
@@ -182,18 +186,18 @@ failed poll as a live tab.
 
 ## To-dos
 
-- [ ] 0. Own-task helper tabs: allowlist and kernel identity, `tasks.setWorktrees` from the app, owning session, `openTab`, `tabExists`, wire contract
-- [ ] 1. Delivery check and Enter under one lock hold
-- [ ] 2. Worker reply baseline under the tab's agent
-- [ ] 3. Worker decisions survive a relaunch
-- [ ] 4. Support folder 0700, tightened before binding
-- [ ] 5. Confirm Oracle off writes once
-- [ ] 6. Agents' defaults saved before the Operator profile
-- [ ] 7. Uncached version re-read before refusing the Operator
-- [ ] 8. Refused cleanup retries on a backoff
-- [ ] 9. Legacy terminal windows close
-- [ ] 10. Response cap allows a doubled tool result
-- [ ] 11. Oversized stdio line no longer ends the bridge
-- [ ] 12. Harness drivers rebuilt on an unusable runtime
-- [ ] 13. One canonical host spelling for credentials and redirects
-- [ ] 14. README, protocol doc, plan notes, accepted limits; opt-in live test; full gate
+- [x] 0. Own-task helper tabs: allowlist and kernel identity, `tasks.setWorktrees` from the app, owning session, `openTab`, `tabExists`, wire contract
+- [x] 1. Delivery check and Enter under one lock hold
+- [x] 2. Worker reply baseline under the tab's agent
+- [x] 3. Worker decisions survive a relaunch
+- [x] 4. Support folder 0700, tightened before binding
+- [x] 5. Confirm Oracle off writes once
+- [x] 6. Agents' defaults saved before the Operator profile
+- [x] 7. Uncached version re-read before refusing the Operator
+- [x] 8. Refused cleanup retries on a backoff
+- [x] 9. Legacy terminal windows close
+- [x] 10. Response cap allows a doubled tool result
+- [x] 11. Oversized stdio line no longer ends the bridge
+- [x] 12. Harness drivers rebuilt on an unusable runtime
+- [x] 13. One canonical host spelling for credentials and redirects
+- [x] 14. README, protocol doc, plan notes, accepted limits; opt-in live test; full gate

@@ -4,6 +4,10 @@ Status: approach agreed on 2026-11-30; three adversarial review rounds completed
 triaged. Implementation and isolated regression proof are complete; the affected gate passed.
 The task brief supplies the requirements; sensitive audit evidence stays in the private audit report.
 
+> Accepted limit ([hardening regressions](2026-12-02-hardening-regressions.md)): typing a port into a
+> ready card one key at a time clears its token, since each partial port is another origin. Pasting the
+> whole URL keeps it.
+
 ## Goal
 
 Fix H01 from the AiTerm v2.5.0 security audit in `IntegrationSettingsModel`, `JiraSettings` and

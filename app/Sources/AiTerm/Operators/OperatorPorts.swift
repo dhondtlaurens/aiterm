@@ -36,6 +36,10 @@ struct OperatorPorts {
     /// The Operator's launch-only version check can retry an unavailable read. Nil uses the
     /// installed-version port (the isolated fixtures' reader); status and worker reads stay cached.
     var operatorVersion: (@Sendable () -> String?)?
+    /// Claude Code's version read past the cache, which the launch check asks before it refuses a
+    /// version below its requirement: behind a version manager's shim an upgrade leaves the file
+    /// stamp the cache is keyed on as it was. Nil, as in the isolated fixtures, refuses on the first read.
+    var freshOperatorVersion: (@Sendable () -> String?)?
     /// Settings › Operator's current profile (`OperatorProfileStore.load`). Blocking: read
     /// through `BackgroundWork`.
     var profile: @Sendable () -> OperatorProfile = { OperatorProfileStore.load(claudeDefault: OperatorProfileStore.claudeDefault(models: [])) }
@@ -44,10 +48,12 @@ struct OperatorPorts {
     /// Oracle's settings are read again during a signal.
     var preferences: UserDefaults = .standard
 
-    /// One reader supplies ordinary cached versions and the launch's retry of an unavailable read.
+    /// One reader supplies ordinary cached versions, the launch's retry of an unavailable read and
+    /// its fresh read of a version too old, which then becomes the cached one.
     mutating func useVersionReader(_ reader: AgentVersions) {
         installedVersions = { reader.current($0) }
         operatorVersion = { reader.current([.claude], retryUnavailable: true)[.claude] }
+        freshOperatorVersion = { reader.current([.claude], refresh: true)[.claude] }
     }
 
     /// The app's ports: its home, git and Jira, and what Settings › Agents (`agents`) and the app's `preferences` keep.

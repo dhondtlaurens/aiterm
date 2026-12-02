@@ -64,7 +64,7 @@ public final class StateStore: Sendable {
         try validate(state)
         let data = try encoded(state)
         let previous = try previousData()
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createPrivateFolder(at: url.deletingLastPathComponent())
         if let previous {
             WorkMeter.note(.stateWrite)
             try previous.write(to: backupURL, options: .atomic)
@@ -189,4 +189,19 @@ private struct SavedWorkspace: Codable {
 private struct KnownFile: Sendable {
     let data: Data
     let identity: FileStamps.Stamp
+}
+
+extension FileManager {
+    /// Creates AiTerm's support folder (or another folder of its own) readable and writable by this
+    /// user only. The helper refuses a support folder that group or others may write, and the
+    /// default attributes follow the umask, which may be 002. Missing folders above it are created
+    /// with default attributes, and a folder that already exists is left as it is: the helper
+    /// tightens an existing support folder itself before it binds.
+    func createPrivateFolder(at folder: URL) throws {
+        try createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        } catch CocoaError.fileWriteFileExists {
+        }
+    }
 }

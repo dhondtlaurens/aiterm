@@ -12,7 +12,12 @@ import Foundation
 @MainActor
 final class RecordingDaemon: DaemonCommands {
     struct Request { let method: String; let params: [String: Any] }
-    private(set) var requests: [Request] = []
+    /// Every request, the link's background syncs included.
+    private(set) var log: [Request] = []
+    /// The requests a controller made: without the syncs the helper link sends on its own whenever it
+    /// attaches or the workspace changes (`syncs`), which `requests(_:)` still finds by name.
+    var requests: [Request] { log.filter { !Self.syncs.contains($0.method) } }
+    static let syncs: Set<String> = ["sessions.setTitles", "tasks.setWorktrees"]
     var sessionsValue: [SessionInfo] = []
     var onRequest: (String) -> Void = { _ in }
     /// An individual reply can be held after entry, before its current failure/result is read.
@@ -40,7 +45,7 @@ final class RecordingDaemon: DaemonCommands {
         self.holding = holding
     }
 
-    func requests(_ method: String) -> [Request] { requests.filter { $0.method == method } }
+    func requests(_ method: String) -> [Request] { log.filter { $0.method == method } }
 
     /// Waits until `method` has been asked for `count` times; `TestDeadline` passing is an issue.
     func received(_ method: String, count: Int = 1) async throws {
@@ -59,7 +64,7 @@ final class RecordingDaemon: DaemonCommands {
     /// window or session id for this method's first call.
     @discardableResult
     private func answer(_ method: String, _ params: [String: Any], id: String = "") async throws -> String {
-        requests.append(Request(method: method, params: params))
+        log.append(Request(method: method, params: params))
         onRequest(method)
         if let beforeReply { await beforeReply(method) }
         if method == holding, !released { await withCheckedContinuation { held.append($0) } }
@@ -126,6 +131,10 @@ final class RecordingDaemon: DaemonCommands {
 
     func setMatchItermBackground(_ enabled: Bool, scale: Double) async throws {
         try await answer("interface.setMatchItermBackground", ["matchItermBackground": enabled, "interfaceScale": scale])
+    }
+
+    func setTaskWorktrees(_ worktrees: [String: String]) async throws {
+        try await answer("tasks.setWorktrees", ["worktrees": worktrees])
     }
 
     func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, worktree: String?) async throws -> Delivery {

@@ -401,3 +401,136 @@ async def test_a_redirect_cannot_forward_an_operator_body_or_bearer(endpoint, da
     finally:
         listener.close()
         await listener.wait_closed()
+
+
+async def test_a_group_writable_support_root_is_tightened_before_binding(endpoint):
+    """umask 002, or a folder made 0775 before, must not stop the helper from starting."""
+    from aitermd.hook_client import check_endpoint
+    root = endpoint.parent.parent
+    root.chmod(0o775)
+    endpoint.parent.mkdir(mode=0o700)
+    with pytest.raises(PermissionError):
+        check_endpoint(endpoint, listening=False)  # a sender never repairs what it reaches
+    server = HookServer(socket_path=endpoint)
+    await server.start()
+    try:
+        assert stat.S_IMODE(root.lstat().st_mode) == 0o755
+        check_endpoint(endpoint)
+    finally:
+        await server.stop()
+
+
+def test_a_symlinked_support_root_is_refused_and_its_target_left_alone(sock_dir):
+    from aitermd.hook_client import prepare_endpoint
+    target = Path(sock_dir) / "real"
+    target.mkdir()
+    target.chmod(0o775)
+    link = Path(sock_dir) / "link"
+    link.symlink_to(target)
+    with pytest.raises(PermissionError):
+        prepare_endpoint(link / "private" / "hooks.sock")
+    assert stat.S_IMODE(target.lstat().st_mode) == 0o775
+
+
+def test_a_support_root_owned_by_another_user_is_refused_unchanged(endpoint, monkeypatch):
+    from aitermd.hook_client import prepare_endpoint
+    root = endpoint.parent.parent
+    root.chmod(0o775)
+    foreign = root.lstat().st_uid + 1
+    monkeypatch.setattr(os, "getuid", lambda: foreign)
+    monkeypatch.setattr(os, "geteuid", lambda: foreign)
+    with pytest.raises(PermissionError):
+        prepare_endpoint(endpoint)
+    assert stat.S_IMODE(root.lstat().st_mode) == 0o775
+
+
+class AnsweringRoute:
+    """An Operator route that answers every tool call with `value`, through the real MCP encoding."""
+
+    def __init__(self, value=None):
+        self.value = value
+
+    async def serve(self, method, headers, body):
+        from aitermd import mcp
+        return await mcp.serve(body, (), "aiterm", lambda request: _answer(mcp, request, self.value))
+
+    async def gate(self, method, headers, body):
+        return 200, "{}"
+
+
+async def operator_bridge(endpoint):
+    credential = endpoint.parent / "token"
+    credential.write_text("ab" * 32)
+    credential.chmod(0o600)
+    return await asyncio.create_subprocess_exec(
+        sys.executable, "-I", str(Path(__file__).parents[1] / "aitermd/hook_client.py"), "mcp", "--socket", str(endpoint),
+        "--route", "/operator", "--token-file", str(credential), stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=64 << 20)
+
+
+def test_the_client_frame_limit_is_the_protocols():
+    from aitermd import hook_client, protocol
+    assert hook_client.MAX_FRAME_BYTES == protocol.MAX_FRAME_BYTES
+
+
+async def test_a_full_frame_tool_result_of_worst_case_content_passes_the_client(endpoint):
+    """The app's reply frame may fill MAX_FRAME_BYTES; the tool result carries it twice, the text copy
+    JSON inside JSON, so every escape grows again on the way out. The frame is written by hand, as
+    any JSON writer could: raw UTF-8, escaped quotes and control characters, and short numbers that
+    Python writes back much longer."""
+    from aitermd import mcp, protocol
+    from aitermd.hook_client import MAX_RESPONSE_BYTES
+
+    def frame(text: str, numbers: int) -> bytes:
+        result = '{"text":"' + text + '","numbers":[' + ",".join(["1e15"] * numbers) + "]}"
+        return ('{"id":7,"method":"operator.reply","params":{"requestId":"op-x-1","result":' + result + "}}\n").encode()
+
+    text = 'é\\"\\\\\\u0001\\n\U0001F600' * 64 + "é" * (protocol.MAX_FRAME_BYTES // 8)
+    numbers = (protocol.MAX_FRAME_BYTES - len(frame(text, 0))) // 5
+    while len(frame(text, numbers)) > protocol.MAX_FRAME_BYTES:
+        numbers -= 1
+    value = protocol.decode(frame(text, numbers))["params"]["result"]  # what the helper reads from the app
+    assert "\x01" in value["text"] and '"' in value["text"]
+    _, reply = await mcp.serve(b'{"jsonrpc":"2.0","id":3,"method":"tools/call"}', (), "aiterm",
+                               lambda request: _answer(mcp, request, value))
+    assert 7 * protocol.MAX_FRAME_BYTES < len(reply.encode()) <= MAX_RESPONSE_BYTES
+
+    server = HookServer(socket_path=endpoint)
+    server.operator_route = AnsweringRoute(value)
+    await server.start()
+    bridge = await operator_bridge(endpoint)
+    assert bridge.stdin and bridge.stdout
+    try:
+        bridge.stdin.write(b'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"x"}}\n')
+        await bridge.stdin.drain()
+        response = json.loads(await asyncio.wait_for(bridge.stdout.readline(), 10))
+        assert response["id"] == 3 and response["result"]["structuredContent"] == value
+    finally:
+        bridge.stdin.close()
+        await asyncio.wait_for(bridge.wait(), 5)
+        await server.stop()
+
+
+async def _answer(mcp, request, value):
+    return mcp.answer(request["id"], mcp.tool_result(value))
+
+
+async def test_an_oversized_stdio_line_is_refused_and_the_bridge_keeps_reading(endpoint):
+    """One runaway message must not end the bridge, or every later Stop of the session is lost."""
+    from aitermd.hook_client import MAX_BYTES
+    server = HookServer(socket_path=endpoint)
+    server.operator_route = AnsweringRoute({})
+    await server.start()
+    bridge = await operator_bridge(endpoint)
+    assert bridge.stdin and bridge.stdout
+    try:
+        bridge.stdin.write(b'{"jsonrpc":"2.0","id":1,"method":"ping","pad":"' + b"x" * (3 * MAX_BYTES) + b'"}\n')
+        bridge.stdin.write(b'{"jsonrpc":"2.0","id":2,"method":"ping"}\n')
+        await bridge.stdin.drain()
+        refused = json.loads(await asyncio.wait_for(bridge.stdout.readline(), 5))
+        assert refused == {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "message too large"}}
+        assert json.loads(await asyncio.wait_for(bridge.stdout.readline(), 5)) == {"jsonrpc": "2.0", "id": 2, "result": {}}
+    finally:
+        bridge.stdin.close()
+        await asyncio.wait_for(bridge.wait(), 5)
+        await server.stop()

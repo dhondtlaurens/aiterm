@@ -1,8 +1,10 @@
 # daemon/tests/fake_iterm.py
 from __future__ import annotations
 import asyncio
+import contextlib
 import itertools
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
 
 from aitermd.iterm_port import ItermAuthFailed, ItermNotRunning, ItermPort, ItermUnavailable, KeystrokeCallback, TypedScreen
 from aitermd.iterm_port import SessionNotFound, TargetNotOwned, TerminalOwner
@@ -52,6 +54,31 @@ class FakeIterm:
         self._keystroke_cbs: list[KeystrokeCallback] = []
         self._disc_cbs: list[Callable[[], Awaitable[None]]] = []
         self._notifications: set[asyncio.Future[None]] = set()
+        # The bridge's mutation lock (ItermBridge._mutation), which send_text takes as the bridge's
+        # does: re-entrant for the task holding it, so `exclusive` can hold it across a check and the
+        # send that depends on it. `mutation_waiting` counts the calls waiting for it, so a test can
+        # see a delivery parked behind another task's mutation.
+        self._mutation_lock = asyncio.Lock()
+        self._mutation_owner: asyncio.Task[Any] | None = None
+        self.mutation_waiting = 0
+
+    @contextlib.asynccontextmanager
+    async def exclusive(self) -> AsyncIterator[None]:
+        task = asyncio.current_task()
+        if self._mutation_owner is task:
+            yield
+            return
+        self.mutation_waiting += 1
+        try:
+            await self._mutation_lock.acquire()
+        finally:
+            self.mutation_waiting -= 1
+        self._mutation_owner = task
+        try:
+            yield
+        finally:
+            self._mutation_owner = None
+            self._mutation_lock.release()
 
     def _session(self, session_id: str) -> RawSession:
         if (session := self.sessions.get(session_id)) is None:
@@ -141,7 +168,7 @@ class FakeIterm:
         live = [wid for wid in window_ids if wid in self.windows]
         for wid in live:
             sessions = self.windows[wid]["sessions"]
-            if not sessions or any(not owner.matches(self.sessions[sid].user_vars) for sid in sessions):
+            if not sessions or not owner.owns_window([self.sessions[sid].user_vars for sid in sessions]):
                 raise TargetNotOwned("The window contains unowned or other work. Move it to its own window or close it first.")
         # A fake batch, like the transaction: every member is removed before notifications run.
         closed = [sid for wid in live for sid in self.windows.pop(wid)["sessions"]]
@@ -165,10 +192,11 @@ class FakeIterm:
         await self._announce_closed(session_id)
 
     async def send_text(self, session_id: str, text: str) -> None:
-        if self.send_error is not None:
-            raise self.send_error
-        self._session(session_id)
-        self.sent.append((session_id, text))
+        async with self.exclusive():
+            if self.send_error is not None:
+                raise self.send_error
+            self._session(session_id)
+            self.sent.append((session_id, text))
 
     async def set_session_tags(self, session_id: str, tags: dict[str, str]) -> None:
         self._session(session_id).user_vars.update(tags)

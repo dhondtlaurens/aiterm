@@ -220,6 +220,10 @@ final class AppController {
         // After the live sessions and the rows' windows: the operators read the Operator's tab from the sessions.
         helper.onEvent { [weak signalController] in signalController?.handle($0) }
         helper.onAttach { [weak signalController] in signalController?.daemonAttached() }
+        // Where each task's own helper tabs may open: the daemon learns it on each attach and on each change.
+        helper.onAttach { [weak helper, weak workspace] in
+            if let workspace { helper?.sendWorktrees(workspace.state.taskWorktrees) }
+        }
         sheets = SheetCoordinator(projects: projects, workspace: workspace, checkouts: checkouts, agents: agents, git: git, harnessHome: harnessHome,
                                   jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
                                   integrationSettings: ports.integrationSettings,
@@ -262,6 +266,9 @@ final class AppController {
         workspace.onChange { [weak notices] in notices?.dropStale() }
         workspace.onChange { [weak self] in self?.refreshRows() }
         workspace.onChange { [weak teardown] in teardown?.pruneStates() }
+        workspace.onChange { [weak helper, weak workspace] in
+            if let workspace { helper?.sendWorktrees(workspace.state.taskWorktrees) }
+        }
         // A notification's click chooses the Operator's row or a task's, as a click on the row does.
         operatorPorts.notifications.onOpen = { [weak self] target in
             guard let self else { return }

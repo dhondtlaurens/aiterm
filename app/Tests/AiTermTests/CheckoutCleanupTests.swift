@@ -45,6 +45,49 @@ import Testing
         #expect(controller.state.tasks.isEmpty)
     }
 
+    /// A Cmd+T tab published before its tag landed gets the close refused `not_owned`, and the tag landing changes
+    /// nothing the app sees of the window. The refused cleanup is tried again once a wait is over, each wait longer
+    /// than the last, rather than only when the window's sessions change; between waits nothing is sent.
+    @Test func aRefusedCleanupRetriesOnABackoffWhenNothingVisibleChanges() async throws {
+        let fixture = try await TaskFixture(windowOpen: true, pollInterval: .seconds(3600))
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller, clock = TestClock(), id = fixture.task.id
+        // The controller's own teardown reads the wall clock; this one, which takes over the checkout passes, reads
+        // the test's.
+        let teardown = TaskTeardown(workspace: controller.workspace, work: controller.work, workflow: TaskWorkflow(git: fixture.git),
+                                    notices: controller.notices, prompter: controller.prompter, checkouts: controller.checkouts,
+                                    live: controller.live, daemon: { controller.helper.daemon }, now: { clock.now })
+        let server = RecordingDaemon(failing: ["window.close": .notOwned])
+        controller.helper.setDaemonClient(server)
+        controller.live.sessions = [.stub("own", window: "alive", task: fixture.task)]
+        try fixture.git.run(["worktree", "remove", fixture.task.worktreePath], in: fixture.repo.path)
+        func pass() async {
+            await controller.checkouts.refresh().value
+            await eventually { controller.work.operation(onTask: id) == nil }
+        }
+        let first = TaskTeardown.refusedCleanupRetry.first
+
+        for _ in 0..<3 { await pass() }
+        #expect(server.requests("window.close").count == 1, "no tight loop while the wait runs")
+        #expect(teardown.state(of: id) == .stopped(note: "Not closed: window holds other work"))
+        clock.advance(by: first - 1)
+        await pass()
+        #expect(server.requests("window.close").count == 1)
+        clock.advance(by: 1)
+        await pass(); await pass()
+        #expect(server.requests("window.close").count == 2, "tried again once, after the first wait")
+        clock.advance(by: first)
+        await pass()
+        #expect(server.requests("window.close").count == 2, "the second wait is longer than the first")
+
+        server.failing = [:]   // the tab's tag lands
+        clock.advance(by: TaskTeardown.refusedCleanupRetry.longest)
+        await pass()
+        await eventually(describing: "the task closed") { controller.state.tasks.isEmpty }
+        #expect(server.requests("window.close").count == 3)
+        withExtendedLifetime(teardown) {}
+    }
+
     /// Remove asks before deleting a folder git no longer lists: it may hold files AiTerm did not
     /// make. Keep, the default and ⎋, keeps it and the task.
     @Test(arguments: ["Keep", "Delete Folder", "↩", "⎋"])

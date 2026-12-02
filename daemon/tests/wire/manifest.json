@@ -41,6 +41,10 @@
     "window.activated",
     "window.closed"
   ],
+  "externalMethods": [
+    "helper.openTab",
+    "helper.tabExists"
+  ],
   "fixtures": {
     "errors": {
       "bad_params": "error.bad_params.json",
@@ -71,6 +75,12 @@
       ],
       "delivery.policy": [
         "reply.delivery.policy.json"
+      ],
+      "helper.openTab": [
+        "reply.helper.openTab.json"
+      ],
+      "helper.tabExists": [
+        "reply.helper.tabExists.json"
       ],
       "interface.setMatchItermBackground": [
         "reply.interface.setMatchItermBackground.json"
@@ -118,6 +128,9 @@
       "tab.create": [
         "reply.tab.create.json"
       ],
+      "tasks.setWorktrees": [
+        "reply.tasks.setWorktrees.json"
+      ],
       "usage.get": [
         "reply.usage.get.json"
       ],
@@ -162,6 +175,7 @@
     "sessions.markSeen",
     "sessions.setTitles",
     "tab.create",
+    "tasks.setWorktrees",
     "usage.get",
     "window.activate",
     "window.close",

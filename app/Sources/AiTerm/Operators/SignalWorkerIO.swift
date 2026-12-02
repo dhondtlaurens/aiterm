@@ -11,6 +11,9 @@ import AiTermCore
     /// The tasks an Operator effect runs on. `launch`, `message` and `openTab` run under their caller's claim.
     let effects: OperatorInFlight
     private(set) var replies: [UUID: [String: WorkerTranscript.Reply]] = [:]
+    /// The conversation each worker tab's transcript was last read in since AiTerm started, by task and tab. `replies`
+    /// starts empty at launch, so until a tab is read a missing question there says nothing (`questionUnread`).
+    private var read: [UUID: [String: String]] = [:]
     /// The tasks the last `refreshTurns` saw with live work; one that has none at the next gets a `worker_ended` wake.
     private var awaitingLiveWork: Set<UUID> = []
     var enabled: @MainActor () -> Bool = { true }
@@ -62,10 +65,23 @@ import AiTermCore
     /// `workerTab` always gives.
     func hasMainWorker(_ task: TaskItem) -> Bool { task.firstWorker(in: live.sessions) != nil }
     func question(_ id: UUID, tab: String) -> QuestionRounds.Question? {
-        guard workspace.state.task(id: id)?.signalTask?.pendingReplies?[tab] == nil, let task = workspace.state.task(id: id), task.signalTask?.phase == .working,
+        guard let asked = asking(id, tab: tab), let reply = replies[id]?[tab], WorkerTurn.endsWithQuestion(reply.text) else { return nil }
+        return .init(session: asked.session.sessionId, tab: tab, text: WorkerTurn.question(reply.text), message: reply.text,
+                     conversation: asked.worker.conversation, fingerprint: reply.fingerprint)
+    }
+    /// Whether `tab` may be asking a question this launch has not read yet: it stands as `question` needs, and its
+    /// conversation's transcript has not been read since AiTerm started. A tab with no conversation has no transcript to
+    /// wait for.
+    func questionUnread(_ id: UUID, tab: String) -> Bool {
+        guard let conversation = asking(id, tab: tab)?.worker.conversation else { return false }
+        return read[id]?[tab] != conversation
+    }
+    /// The worker tab `tab` names while it can ask: no reply pending, its stage working, its turn ended and not stopped.
+    private func asking(_ id: UUID, tab: String) -> (worker: WorkerTab, session: SessionInfo)? {
+        guard let task = workspace.state.task(id: id), task.signalTask?.pendingReplies?[tab] == nil, task.signalTask?.phase == .working,
               let worker = task.workerTab(tab, in: live.sessions), worker.status?.turnEnded == true,
-              let session = worker.session, session.stoppedOn == nil, let reply = replies[id]?[tab], WorkerTurn.endsWithQuestion(reply.text) else { return nil }
-        return .init(session: session.sessionId, tab: tab, text: WorkerTurn.question(reply.text), message: reply.text, conversation: worker.conversation, fingerprint: reply.fingerprint)
+              let session = worker.session, session.stoppedOn == nil else { return nil }
+        return (worker, session)
     }
     /// A message intent temporarily hides the question. It may preserve this exact question's
     /// binding while delivery awaits I/O, but never a replacement worker or a changed transcript.
@@ -129,7 +145,7 @@ import AiTermCore
                         record = next
                     }
                 } }
-                replies[task.id] = nil; workspace.flush(); onBlocked(task.id); continue
+                replies[task.id] = nil; read[task.id] = nil; workspace.flush(); onBlocked(task.id); continue
             }
             for worker in workers {
                 guard let session = worker.session, worker.status?.turnEnded == true else { continue }
@@ -141,7 +157,7 @@ import AiTermCore
                             }
                         }
                     }
-                    replies[task.id] = nil; workspace.flush(); onBlocked(task.id); break
+                    replies[task.id] = nil; read[task.id] = nil; workspace.flush(); onBlocked(task.id); break
                 }
                 guard let conversation = worker.conversation else { continue }
                 let locator = transcripts, agent = worker.agent, key = worker.reference.name
@@ -158,6 +174,8 @@ import AiTermCore
                         } }
                     } else { continue }
                 }
+                // Recorded with the reply, before anything this pass wakes reads the question.
+                read[task.id, default: [:]][key] = conversation
                 if let reply, replies[task.id]?[key]?.fingerprint != reply.fingerprint {
                     replies[task.id, default: [:]][key] = reply
                     onTurn(task.id)
@@ -174,6 +192,7 @@ import AiTermCore
             }
         }
         replies = replies.filter { ids.contains($0.key) }
+        read = read.filter { ids.contains($0.key) }
     }
     /// Whether the Operator may still act on `task` as it read it: running, and its claim on the task allowed.
     func allows(_ task: TaskItem) -> Bool {
@@ -211,7 +230,7 @@ import AiTermCore
         let command = try await command(for: task, prompt: fullPrompt, slot: "main", conversation: conversation)
         _ = try require(task)
         let window = opensWindow(task, replacing: previous) ? nil : task.windowId
-        let baseline = await replyBaseline(task, conversation: conversation)
+        let baseline = await replyBaseline(agent: task.agent, conversation: conversation)
         _ = try require(task)
         if let window {
             try savePending(task, tab: "main", baseline: baseline, saving: saving)
@@ -290,15 +309,16 @@ import AiTermCore
             throw ActionUnavailable("\(agent.displayName) has not passed Messaging for its installed version. Run its check in Settings › Agents.")
         }
     }
-    private func markPending(_ task: TaskItem, tab: String, conversation: String?, workRequested: Bool = false,
+    private func markPending(_ task: TaskItem, tab: String, agent: AgentKind, conversation: String?, workRequested: Bool = false,
                              saving: (inout SignalTask) -> Void = { _ in }) async throws {
-        let baseline = await replyBaseline(task, conversation: conversation)
+        let baseline = await replyBaseline(agent: agent, conversation: conversation)
         _ = try require(task)
         try savePending(task, tab: tab, baseline: baseline, workRequested: workRequested, saving: saving)
     }
-    /// The fingerprint of the conversation's last reply, which the pending reply waits to see change.
-    private func replyBaseline(_ task: TaskItem, conversation: String?) async -> String? {
-        let locator = transcripts, agent = task.agent
+    /// The fingerprint of the conversation's last reply, which the pending reply waits to see change. `agent` is the one
+    /// running in the tab: an extra tab may run another than its task's, and its transcript is found only under its own.
+    private func replyBaseline(agent: AgentKind, conversation: String?) async -> String? {
+        let locator = transcripts
         return await BackgroundWork.run { conversation.flatMap { locator.lastReply(agent: agent, conversation: $0)?.fingerprint } }
     }
     /// Saves the reply as pending, with no await: a launch saves it straight after its last wait for your pause.
@@ -323,7 +343,7 @@ import AiTermCore
               let session = worker.session, let daemon = daemon() else { throw ActionUnavailable("This worker is not idle and ready for a message.") }
         try await daemon.setOwnership(sessionId: session.sessionId, ownership: task.signalTask?.ownership ?? 0)
         guard allowed() else { throw ActionUnavailable("The task changed before delivery.") }
-        try await markPending(task, tab: tab, conversation: worker.conversation, workRequested: true, saving: saving)
+        try await markPending(task, tab: tab, agent: worker.agent, conversation: worker.conversation, workRequested: true, saving: saving)
         guard allowed() else { throw ActionUnavailable("The task changed before delivery.") }
         let sent = try await daemon.deliver(sessionId: session.sessionId, text: text, ownership: task.signalTask?.ownership ?? 0, wake: false, worktree: task.worktreePath)
         guard sent.result == .delivered else { throw ActionUnavailable(sent.reason ?? "The message was not delivered.") }
@@ -335,7 +355,7 @@ import AiTermCore
               let session = worker.session, let daemon = daemon() else { throw ActionUnavailable("This worker cannot receive a note.") }
         try await daemon.setOwnership(sessionId: session.sessionId, ownership: claim.ownership)
         guard enabled(), claim.holds(in: workspace.state) else { throw ActionUnavailable("The task changed.") }
-        if resuming { try await markPending(task, tab: tab, conversation: worker.conversation) }
+        if resuming { try await markPending(task, tab: tab, agent: worker.agent, conversation: worker.conversation) }
         let sent = try await daemon.deliver(sessionId: session.sessionId, text: text, ownership: claim.ownership, wake: false, worktree: task.worktreePath)
         guard sent.result == .delivered else { throw ActionUnavailable(sent.reason ?? "The note was not delivered.") }
         if resuming { replies[task.id]?[tab] = nil }
@@ -375,7 +395,7 @@ import AiTermCore
         let command = try await command(for: launched, prompt: WorkerPrompt.worktreeLine(branch: task.branch) + "\n\n" + prompt, slot: key)
         _ = try require(task)
         guard allowed() else { throw ActionUnavailable("The task changed before its work tab opened.") }
-        try await markPending(launched, tab: key, conversation: nil, workRequested: true)
+        try await markPending(launched, tab: key, agent: choice.agent, conversation: nil, workRequested: true)
         guard allowed() else { throw ActionUnavailable("The task changed before its work tab opened.") }
         let opening = try await daemon.createTab(windowId: window, cwd: task.worktreePath, agentCommand: command, tabKey: WorkerTab.daemonKey(key), background: true)
         guard opening.commandError == nil else { throw ActionUnavailable(opening.commandError!) }

@@ -4,7 +4,8 @@ import Synchronization
 /// The version each agent CLI installed on this Mac reports: its `--version`, asked in the login shell,
 /// which has the `PATH` a Node-run CLI needs, the way the delivery check reads it
 /// (`daemon/tools/delivery_check.py`). One shell asks every agent at once. Ordinary reads reuse its
-/// answer until an executable changes; a launch can explicitly retry an unavailable result.
+/// answer until an executable changes; a launch can explicitly retry an unavailable result, or read
+/// past the cache altogether when the version it holds is too old.
 public final class AgentVersions: Sendable {
     /// The app's, over the locator Settings and the New Task sheet go by.
     public static let shared = AgentVersions()
@@ -23,14 +24,17 @@ public final class AgentVersions: Sendable {
     }
 
     /// Each of `agents` whose version was read. A launch may retry an unavailable result without
-    /// changing the ordinary status reader's cache. Blocking: call it off the main actor.
-    public func current(_ agents: [AgentKind], retryUnavailable: Bool = false) -> [AgentKind: String] {
+    /// changing the ordinary status reader's cache. `refresh` asks the shell whatever the cache
+    /// holds: a version manager's shim keeps its path and file stamp when the CLI behind it is
+    /// upgraded, so the stamp cannot tell. What a refresh reads is kept for the reads after it.
+    /// Blocking: call it off the main actor.
+    public func current(_ agents: [AgentKind], retryUnavailable: Bool = false, refresh: Bool = false) -> [AgentKind: String] {
         guard let executables = executables() else { return [:] }
         let paths = agents.compactMap { agent in executables[agent.harness.executable].map { (agent, $0) } }
         guard !paths.isEmpty else { return [:] }
         // An update relinks or rewrites the file a path resolves to.
         let stamps = FileStamps(paths.map { URL(fileURLWithPath: $0.1).resolvingSymlinksInPath().path })
-        if let kept = known.withLock({ $0.stamps == stamps ? $0.versions : nil }),
+        if !refresh, let kept = known.withLock({ $0.stamps == stamps ? $0.versions : nil }),
            !retryUnavailable || paths.allSatisfy({ kept[$0.0] != nil }) { return kept }
         let query = paths.map { agent, path in
             "printf '%s\\t' \(agent.rawValue); \(AgentCommand.shellQuote(path)) --version 2>/dev/null | head -n 1; echo"

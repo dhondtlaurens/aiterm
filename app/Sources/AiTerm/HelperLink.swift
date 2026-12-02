@@ -43,6 +43,8 @@ final class HelperLink {
     /// add themselves (`onEvent`, `onAttach`).
     @ObservationIgnored private let eventHooks = HookList<DaemonEvent>()
     @ObservationIgnored private let attachHooks = HookList<Void>()
+    /// The worktrees last sent to the attached daemon (`sendWorktrees`); nil when it has none from this app.
+    @ObservationIgnored private var sentWorktrees: [String: String]?
     /// Where a request that failed with no caller waiting to say so is reported.
     private let notices: Notices
     private let findPython: @Sendable () -> URL?
@@ -140,6 +142,8 @@ final class HelperLink {
         // The iTerm2 background waits for the attach snapshot: the daemon can apply it only with
         // iTerm2 connected, and says so there — or later, with `.itermConnected`.
         awaitingAttachSnapshot = client != nil
+        // A new daemon holds no worktrees: the next send goes whatever this one was last sent.
+        sentWorktrees = nil
         if client != nil { attachHooks() }
     }
 
@@ -226,6 +230,20 @@ final class HelperLink {
         return Task {
             do { try await daemon.setMatchItermBackground(enabled, scale: scale) }
             catch { notices.report(OperationIssue(title: "Couldn’t update the iTerm2 terminals’ look.", error: error)) }
+        }
+    }
+
+    /// Each task's worktree, which the daemon bounds a task's own helper tabs by. Sent whole on each attach and
+    /// whenever it changes; an unchanged map is not sent again. A refused send is forgotten, so the next one goes.
+    @discardableResult
+    func sendWorktrees(_ worktrees: [String: String]) -> Task<Void, Never>? {
+        guard let daemon, worktrees != sentWorktrees else { return nil }
+        sentWorktrees = worktrees
+        return Task {
+            do { try await daemon.setTaskWorktrees(worktrees) } catch {
+                Log.daemon.failed("Naming the tasks' worktrees", error)
+                if sentWorktrees == worktrees { sentWorktrees = nil }
+            }
         }
     }
 

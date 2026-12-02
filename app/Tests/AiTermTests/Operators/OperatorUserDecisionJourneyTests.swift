@@ -86,6 +86,88 @@ import Testing
         #expect(try restarted.userDecisions.check(candidate).allowed)
         #expect(try restarted.userDecisions.check(candidate).allowed == false)
     }
+    /// What became of the worker while AiTerm was closed.
+    enum WhileClosed: CaseIterable { case unchanged, dismissedUnchanged, working, closed, answered, asksAnother }
+    /// A relaunch starts with no worker replies read, and the first snapshot refreshes the decisions before the first tick
+    /// reads them. A worker decision's binding is unknown until then: it stays as saved, refused, and is judged once read.
+    @Test(arguments: WhileClosed.allCases)
+    func aRelaunchKeepsAWorkerDecisionUntilItsWorkerIsRead(whileClosed: WhileClosed) async throws {
+        var world = SignalWorld(); let signal = world.signal(), task = world.workingTask(signal: signal)
+        var session = OperatorSession.open(createdAt: world.now, window: "operator-window", conversation: "operator-conversation")
+        session.session = "operator"; world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        // Settings › Operator saved, as the relaunched app reads it before its profile loads.
+        OperatorProfileStore.save(OperatorServiceFixtures.profile(), ports.preferences)
+        live.sessions = [OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .done, conversation: "operator-conversation"),
+                         OperatorServiceFixtures.session("worker", window: "worker-window", tag: task, state: .done, conversation: "worker-conversation")]
+        let folder = ports.claudeConfig.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func say(_ text: String) throws {
+            let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(text)]]]]
+            try (line.canonicalJSON() + "\n").write(to: folder.appendingPathComponent("worker-conversation.jsonl"), atomically: true, encoding: .utf8)
+        }
+        try say("Question: Which retry cap?")
+        func controller(tabsKnown: Bool) -> SignalOperatorController {
+            let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+            root.sourceRegistrations = { _ in [] }; root.tabsKnown = tabsKnown
+            return root
+        }
+        let first = controller(tabsKnown: true); first.start(); await ports.work.settled()
+        let question = try #require(first.native.question(task, tab: "main"))
+        let item = try #require(h.workspace.state.task(id: task)), record = try #require(item.signalTask)
+        let binding = QuestionRounds.binding(task: task, stage: record.stage, ownership: record.ownership, question: question)
+        let candidate = OperatorUserDecisions.Candidate.worker(task: item, question: question, binding: binding,
+                                                               proposal: "Cap retries at three.", reason: "Review.")
+        let id = try first.userDecisions.check(candidate, consume: false).decision.id
+        let saved: OperatorUserDecision.State = whileClosed == .dismissedUnchanged ? .dismissed : .pending
+        if saved == .dismissed { first.userDecisions.presentation(for: id)?.respond(.dismiss) }
+        func state() -> OperatorUserDecision.State? { h.workspace.state.operatorSession?.userDecisions.first { $0.id == id }?.state }
+        #expect(state() == saved)
+        #expect(h.workspace.flush()); first.stop(); await ports.work.settled()
+        // The quit app's owners outlive it in this process; knowing no tabs, their stale reply cache judges nothing.
+        first.tabsKnown = false
+        try h.workspace.load()
+        switch whileClosed {
+        case .unchanged, .dismissedUnchanged: break
+        case .working: live.sessions[1].state = .working
+        case .closed: live.sessions.removeLast()
+        case .answered: try say("Capped retries at three.")
+        case .asksAnother: try say("Question: Which timeout?")
+        }
+
+        let restarted = controller(tabsKnown: false); restarted.start(); await ports.work.settled()
+        defer { restarted.stop() }
+        #expect(state() == saved, "Until iTerm2's tabs are known, a missing worker says nothing.")
+        restarted.handle(.snapshot(DaemonSnapshot(protocolVersion: 1, connected: true, sessions: live.sessions, usage: .empty)))
+        if whileClosed == .working || whileClosed == .closed {
+            #expect(state() == .invalidated, "A worker at work or gone asks no question, read or not.")
+            #expect(restarted.userDecisions.presentation(for: id)?.canApprove == false)
+            return
+        }
+        // The snapshot's refresh runs before its tick reads the worker's transcript.
+        #expect(state() == saved, "The worker's replies are not read yet, so the question may still stand.")
+        let unread = try #require(restarted.userDecisions.presentation(for: id))
+        #expect(!unread.canApprove)
+        unread.respond(.approve)
+        #expect(restarted.userDecisions.available.isEmpty)
+        #expect(throws: ActionUnavailable.self) { try restarted.userDecisions.check(candidate) }
+        #expect(state() == saved)
+
+        await ports.work.settled()
+        switch whileClosed {
+        case .answered: #expect(state() == .invalidated)
+        case .asksAnother: #expect(state() == .withdrawn)
+        default:
+            #expect(state() == saved)
+            let read = try #require(restarted.userDecisions.presentation(for: id))
+            #expect(read.canApprove, "Approve Once is usable once the worker's replies are read.")
+            read.respond(.approve)
+            #expect(try restarted.userDecisions.check(candidate).allowed)
+        }
+    }
     @Test(arguments: [OperatorUserDecision.Kind.shell, .worker, .completion], [false, true])
     func nativeDecisionsReachAnIdleOperatorAndAuthorizeOneMatchingEffect(kind: OperatorUserDecision.Kind, approve: Bool) async throws {
         let workerReply = "Use café \u{200B}label. Literal escape: \\u{202E}."

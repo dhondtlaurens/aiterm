@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import AiTermCore
+@testable import AiTermTestSupport
 
 @Suite struct IntegrationCredentialTests {
     @Test(arguments: ["https://[2001:db8::1]:8443", "https://[fe80::1%25en0]:8443"])
@@ -36,6 +37,54 @@ import Testing
     func hostSchemeAndEffectivePortAreAuthority(address: String) throws {
         let origin = try #require(CredentialOrigin(URL(string: "https://a.invalid")!))
         #expect(!origin.matches(URL(string: address)!))
+    }
+
+    /// One host typed three ways: percent-encoded, in Unicode, and as its punycode. Foundation reads the first as
+    /// decoded Unicode and the other two as punycode, so each spelling must save a record that loads and that matches
+    /// the other two.
+    static let internationalSpellings = [
+        "https://b%C3%BCcher.invalid", "https://bücher.invalid", "https://xn--bcher-kva.invalid",
+        "https://B%C3%9Ccher.invalid.", "https://XN--BCHER-KVA.invalid:443/path"
+    ]
+
+    @Test(arguments: internationalSpellings)
+    func everySpellingOfAnInternationalHostSavesALoadableRecordThatMatchesTheOthers(address: String) throws {
+        let url = try #require(URL(string: address))
+        let raw = try #require(IntegrationCredential.encoded(token: "synthetic-idn-token", url: url))
+        let record = try #require(IntegrationCredential.decode(raw), "the saved record loads")
+        #expect(record.origin.host == "xn--bcher-kva.invalid")
+        #expect(record.origin.description == "https://xn--bcher-kva.invalid")
+        for other in Self.internationalSpellings {
+            #expect(record.origin.matches(URL(string: other)!), "\(address) matches \(other)")
+            #expect(url.isSameOrigin(as: URL(string: other)!))
+        }
+        #expect(!record.origin.matches(URL(string: "https://bucher.invalid")!))
+        #expect(!record.origin.matches(URL(string: "https://xn--bcher-kva.invalid:8443")!))
+    }
+
+    /// Records saved before hosts had one spelling, from an ASCII or a Unicode-typed host, were already stored in
+    /// ASCII; they still load and match.
+    @Test(arguments: [("https://a.invalid", "a.invalid"), ("https://xn--bcher-kva.invalid", "xn--bcher-kva.invalid")])
+    func recordsSavedWithAnASCIIHostStillLoad(address: String, host: String) throws {
+        let raw = #"{"origin":{"host":"\#(host)","port":443,"scheme":"https"},"token":"synthetic-token","version":1}"#
+        let record = try #require(IntegrationCredential.decode(raw))
+        #expect(record.origin == CredentialOrigin(URL(string: address)!))
+        #expect(record.origin.matches(URL(string: address)!))
+    }
+
+    /// The legacy-key reuse path: a key confirmed for a percent-encoded host, saved, stays current and loads.
+    @Test func aConfirmedLegacyKeySavedForAPercentEncodedHostStaysCurrent() throws {
+        let store = MemorySecretStore(), defaults = ScratchDefaults.make()
+        let host = try #require(URL(string: "https://b%C3%BCcher.invalid"))
+        let raw = "synthetic-legacy-token", origin = try #require(CredentialOrigin(host))
+        guard case .current(let key) = ApprovedSavedKey.approve(.value(raw), fingerprint: SavedKeyFingerprint(raw), origin: origin) else {
+            Issue.record("the same bytes approve"); return
+        }
+        #expect(GitLabSettings.save(GitLabConfig(hostURL: host, token: key.token), store: store, defaults: defaults))
+        #expect(key.check(store.read("gitlab.token")) == .current(key), "Save of this approval keeps it current")
+        let setup = GitLabSettings.loadForSettings(store: store, defaults: defaults)
+        #expect(setup.state == .ready)
+        #expect(setup.config?.token == raw)
     }
 
     @Test(arguments: ["file:///tmp/a", "ftp://a.invalid", "/relative", "https://.", "https://a.invalid:0", "https://a.invalid:65536"])

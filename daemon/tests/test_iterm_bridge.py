@@ -1931,7 +1931,7 @@ async def test_one_screen_read_gives_its_text_and_its_typed_view(monkeypatch):
 @pytest.fixture
 def closing_sdk(monkeypatch):
     """Real SDK hierarchy decoding, with only transaction/list/variable/close I/O faked."""
-    state = types.SimpleNamespace(active=False, calls=[], tags={'s1': 'task', 's2': 'task'},
+    state = types.SimpleNamespace(active=False, calls=[], tags={'s1': 'task', 's2': 'task'}, projects={}, terminals={},
                                   layouts={'w1': {'split': ['s1']}, 'w2': {'split': ['s2']}}, fail=None)
     bridge = ItermBridge()
     bridge._conn = object()
@@ -1973,8 +1973,8 @@ def closing_sdk(monkeypatch):
         if state.fail is not None:
             raise state.fail
         values = {'commandLine': '-zsh', 'jobPid': 123, 'autoName': sid, 'path': '/synthetic',
-                  'user.aiterm_task': state.tags.get(sid), 'user.aiterm_project': None,
-                  'user.aiterm_terminal': None, 'user.aiterm_tab': None, 'user.aiterm_codex_thread': None}
+                  'user.aiterm_task': state.tags.get(sid), 'user.aiterm_project': state.projects.get(sid),
+                  'user.aiterm_terminal': state.terminals.get(sid), 'user.aiterm_tab': None, 'user.aiterm_codex_thread': None}
         result = iterm2.api_pb2.ServerOriginatedMessage()
         result.variable_response.status = iterm2.api_pb2.VariableResponse.Status.Value('OK')
         result.variable_response.values.extend(json.dumps(values[key]) for key in gets)
@@ -2016,6 +2016,76 @@ async def test_owned_windows_are_validated_together_then_closed_once(closing_sdk
     state.calls.clear()
     await bridge.close_windows(['already-gone'], TerminalOwner(task_id='task'))
     assert state.calls == [('begin',), ('list',), ('end',)]
+
+
+def terminal_window(state, window_id, sessions):
+    """`sessions` as one window's panes, each session's project and terminal tag as given."""
+    state.layouts = {window_id: {'split': list(sessions)}}
+    state.tags = {}
+    for sid, (project, terminal) in sessions.items():
+        state.projects[sid], state.terminals[sid] = project, terminal
+
+
+TERMINAL = TerminalOwner(project_id='p1', terminal_id='term1')
+
+
+async def test_a_terminal_window_opened_before_terminal_tags_closes(closing_sdk):
+    # Opened before 2026-10-11: the project tag alone, on every session of the window.
+    bridge, state = closing_sdk
+    terminal_window(state, 'w1', {'s1': ('p1', None), 's2': ('p1', None)})
+    await bridge.close_windows(['w1'], TERMINAL)
+    assert ('close', ['w1'], None) in state.calls
+
+
+@pytest.mark.parametrize('tagged', ['term1', 'term2'])
+async def test_a_session_without_the_terminal_tag_beside_one_with_a_tag_is_refused(closing_sdk, tagged):
+    bridge, state = closing_sdk
+    terminal_window(state, 'w1', {'s1': ('p1', tagged), 's2': ('p1', None)})
+    with pytest.raises(TargetNotOwned):
+        await bridge.close_windows(['w1'], TERMINAL)
+    assert not any(call[0] == 'close' for call in state.calls)
+
+
+@pytest.mark.parametrize('sessions', [
+    {'s1': ('p2', None)},              # another project's legacy terminal
+    {'s1': ('p1', None), 's2': (None, None)},  # a Cmd+T tab in a legacy terminal
+])
+async def test_a_legacy_terminal_window_still_needs_every_session_to_be_the_projects(closing_sdk, sessions):
+    bridge, state = closing_sdk
+    terminal_window(state, 'w1', sessions)
+    with pytest.raises(TargetNotOwned):
+        await bridge.close_windows(['w1'], TERMINAL)
+
+
+@pytest.mark.parametrize('tags,owned', [
+    ([{'aiterm_task': 't1'}], True),
+    ([{'aiterm_task': 't1'}, {'aiterm_task': 't1', 'aiterm_project': 'p1'}], False),
+    ([{'aiterm_task': 't1', 'aiterm_terminal': 'term1'}], False),
+    ([{'aiterm_task': 't1'}, {}], False),
+    ([], False),
+])
+def test_a_task_owns_a_window_only_where_every_session_is_its_own(tags, owned):
+    assert TerminalOwner(task_id='t1').owns_window(tags) is owned
+
+
+@pytest.mark.parametrize('tags,owned', [
+    ([{'aiterm_project': 'p1', 'aiterm_terminal': 'term1'}], True),
+    ([{'aiterm_project': 'p1'}, {'aiterm_project': 'p1'}], True),
+    ([{'aiterm_project': 'p1', 'aiterm_terminal': 'term1'}, {'aiterm_project': 'p1'}], False),
+    ([{'aiterm_project': 'p1', 'aiterm_task': 't1'}], False),
+    ([{'aiterm_project': 'p1'}, {}], False),
+    ([], False),
+])
+def test_a_terminal_owns_a_window_tagged_for_it_or_by_its_project_alone(tags, owned):
+    assert TERMINAL.owns_window(tags) is owned
+
+
+async def test_a_legacy_terminal_session_alone_is_not_closed_by_session(closing_sdk):
+    # Closing one session sees no window to judge the legacy rule by: it keeps needing both tags.
+    bridge, state = closing_sdk
+    terminal_window(state, 'w1', {'s1': ('p1', None)})
+    with pytest.raises(TargetNotOwned):
+        await bridge.close_session('s1', TERMINAL, lambda: None)
 
 
 async def test_close_idle_session_preserves_unowned_siblings(closing_sdk):

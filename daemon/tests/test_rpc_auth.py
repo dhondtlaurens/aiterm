@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from aitermd.rpc_server import RpcServer
-from aitermd.rpc_auth import AUTHENTICATE, LaunchAuthority, read_bootstrap
+from aitermd.rpc_auth import AUTHENTICATE, HELPERS, LaunchAuthority, read_bootstrap
 from tests.conftest import TEST_AUTHORITY, app_connection, call, wait_until
 from aitermd.models import Frame
 
@@ -156,7 +156,8 @@ async def test_the_real_service_denies_every_management_method_before_effects(ma
     unrelated, _ = await svc.iterm.create_window("/unrelated", "plain", {}, Frame(20, 20, 30, 30))
     before = copy.deepcopy((svc.iterm.windows, svc.iterm.sessions))
     await svc.rpc.start()
-    methods = sorted(set(svc.rpc.methods) - {AUTHENTICATE, "iterm.status", "usage.get"})
+    # Helper methods answer for the caller's own task tab; this process runs in none (test_helper_tabs).
+    methods = sorted(set(svc.rpc.methods) - {AUTHENTICATE, "iterm.status", "usage.get", *HELPERS})
     specific = {
         "window.close": {"windowId": owned, "owner": {"taskId": "task"}},
         "window.activate": {"windowId": unrelated},

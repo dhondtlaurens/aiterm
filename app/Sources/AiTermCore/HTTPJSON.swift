@@ -193,9 +193,20 @@ private final class CredentialGuard: NSObject, URLSessionTaskDelegate, Sendable 
 }
 
 extension URL {
-    /// The host as DNS compares it: case-insensitively, a trailing dot ignored.
+    /// The host as DNS compares it, in one spelling: ASCII, case-insensitively, a trailing dot ignored. Foundation
+    /// hands back a host typed in Unicode as its punycode but a percent-encoded one decoded to Unicode, so a name with
+    /// any character outside ASCII is converted to punycode here. Saved credentials, their match on load and the
+    /// redirect check then agree on every spelling of one host. A name that has no ASCII form has no host.
     var comparableHost: String? {
-        guard var name = host?.lowercased() else { return nil }
+        guard var name = host else { return nil }
+        if !name.allSatisfy(\.isASCII) {
+            var components = URLComponents()
+            components.scheme = "https"
+            components.host = name
+            guard let ascii = components.url?.host, ascii.allSatisfy(\.isASCII) else { return nil }
+            name = ascii
+        }
+        name = name.lowercased()
         while name.hasSuffix(".") { name.removeLast() }
         return name
     }
@@ -209,8 +220,11 @@ extension URL {
         }
     }
 
+    /// Two URLs without a comparable host are not one origin: nothing says they name the same server.
     func isSameOrigin(as other: URL) -> Bool {
-        scheme?.lowercased() == other.scheme?.lowercased() && comparableHost == other.comparableHost && comparablePort == other.comparablePort
+        guard let host = comparableHost else { return false }
+        return scheme?.lowercased() == other.scheme?.lowercased() && host == other.comparableHost
+            && comparablePort == other.comparablePort
     }
 }
 

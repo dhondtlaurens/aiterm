@@ -67,6 +67,35 @@ import Testing
         #expect(try decisions.check(candidate).allowed == false)
     }
 
+    /// An unknown worker binding defers only the binding: an approval made before it stays usable once the same binding is
+    /// read, and a change to the rest of the authority still invalidates while the binding is unknown.
+    @Test(arguments: [false, true]) func anUnknownWorkerBindingDefersOnlyTheBinding(settingsChange: Bool) throws {
+        var world = SignalWorld(); let signal = world.signal(), taskID = world.workingTask(signal: signal)
+        world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let task = try #require(h.workspace.state.task(id: taskID))
+        let question = QuestionRounds.Question(session: "worker", tab: "main", text: "Which cap?", message: "Question: Which cap?")
+        let bound = QuestionRounds.binding(task: taskID, stage: 1, ownership: 0, question: question)
+        var settings = "original", binding = OperatorUserDecisions.WorkerBinding.bound(bound)
+        let decisions = OperatorUserDecisions(workspace: h.workspace, now: { world.now }, context: { settings }, binding: { _, _ in binding })
+        let candidate = OperatorUserDecisions.Candidate.worker(task: task, question: question, binding: bound, proposal: "Three retries.", reason: "Review.")
+        let pending = try decisions.check(candidate)
+        try #require(decisions.presentation(for: pending.decision.id)).respond(.approve)
+        binding = .unknown
+        if settingsChange { settings = "changed" }
+        decisions.refresh()
+        let state = { h.workspace.state.operatorSession?.userDecisions.first { $0.id == pending.decision.id }?.state }
+        #expect(state() == (settingsChange ? .invalidated : .pending))
+        #expect(decisions.presentation(for: pending.decision.id)?.canApprove == false)
+        #expect(throws: ActionUnavailable.self) { try decisions.check(candidate) }
+        binding = .bound(bound); decisions.refresh()
+        if settingsChange {
+            #expect(state() == .invalidated)
+            #expect(decisions.presentation(for: pending.decision.id)?.canApprove == false)
+        } else {
+            #expect(try decisions.check(candidate).allowed, "The approval made before the binding was unknown is used once.")
+        }
+    }
     @Test(arguments: [OperatorUserDecision.Kind.worker, .completion])
     func taskDeclinesSurviveOperatorAuthorityRenewal(kind: OperatorUserDecision.Kind) throws {
         var world = SignalWorld(); let signal = world.signal(), taskID = world.workingTask(signal: signal)

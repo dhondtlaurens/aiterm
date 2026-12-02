@@ -87,10 +87,10 @@ task keyed without that prefix is a helper (`TaskItem.isHelper`), on a driven ta
 own alike: every worker reader leaves it out, it leaves its row's status and avatars alone, and the
 card shows it as "Background task".
 Creation over RPC belongs to the authenticated app. External skills cannot call `sessions.list`
-or `tab.create` through the diagnostic socket. The psg 0.16.1 review script falls back to a child
-process when this path is unavailable or refused; that fallback creates no reviewer tab or mark.
-Existing keyed tabs retain the helper behavior above, and app-owned Signal workers retain their
-management operations.
+or `tab.create`; a process running in a task's own tab may instead open a helper tab of that task
+with `helper.openTab` (`helper_tabs.py`), which the kernel-reported caller, not the request, aims.
+The app names each task's worktree for it (`tasks.setWorktrees`, sent by `HelperLink` on attach and on
+each workspace change). App-owned Signal workers retain their management operations.
 
 `RowWindows` clears a row's window when iTerm2 says it is gone, adopts tagged windows through the
 pure `AppState.windowPlan(sessions:)`, and opens a chosen row's window through the opener for its
@@ -213,7 +213,8 @@ Destructive targets carry an expected task or terminal owner. The bridge checks 
 the complete target set inside a bounded iTerm transaction before issuing one batch close; inherited
 registry ownership cannot authorize closing unowned siblings. A single target-owner refusal closes
 none of the windows. The app preserves the original row/window and checkout and reports recovery;
-automatic missing-checkout cleanup waits for changed targets or an explicit retry. Existing
+automatic missing-checkout cleanup tries again when the targets change, on an explicit retry, or
+once a backoff passes (10 seconds, doubling to 5 minutes while the same targets are refused). Existing
 conversation/generation/input guards still govern a single idle-session close. Session tags remain
 association metadata rather than a new authentication credential.
 Window associations are rebuilt from currently tagged sessions on each snapshot, so moving a

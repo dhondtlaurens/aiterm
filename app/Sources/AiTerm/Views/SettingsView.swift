@@ -281,13 +281,16 @@ struct SettingsView: View {
         result = nil
     }
 
-    /// Validates integrations before committing the Operator's profile and the agents' defaults,
-    /// so a refused save changes nothing those read.
-    private func save() -> Bool {
+    /// Validates integrations before committing the agents' defaults and the Operator's profile,
+    /// so a refused save changes nothing those read. The agents' defaults go first: a profile not
+    /// saved yet follows Claude's default, and the Save that first writes it takes that default as
+    /// this Save leaves it, not as it was when Settings opened.
+    /// Internal, not private, for `settingsSavesTheAgentsDefaultsBeforeTheOperatorsProfile`.
+    func save() -> Bool {
         if let failure = integrations.save() { tab = .integrations; result = failure; return false }
         saveInterface()
-        operatorSettings?.save(confirmOracleOff: tab == .operator)
         harnessModel.save()
+        operatorSettings?.save(confirmOracleOff: tab == .operator)
         return true
     }
 

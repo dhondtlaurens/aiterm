@@ -38,9 +38,22 @@ final class OperatorSettingsModel {
     /// Oracle's Agent follows a probe or an install landing while Settings is open.
     @ObservationIgnored private let installed: @MainActor () -> Set<AgentKind>
 
+    /// Whether a profile is saved already (`OperatorProfileStore.saved`). Until one is, the profile
+    /// follows Claude's default and the Oracle-off choice shown is only the preloaded one.
+    @ObservationIgnored private let isSaved: @MainActor () -> Bool
+    /// Claude's default as it stands now, from the catalogue loaded with Settings: Settings saves
+    /// the agents' defaults before this profile, so this reads the one the same Save just picked.
+    @ObservationIgnored private let claudeDefault: @MainActor ([AgentModel]) -> ModelPreference?
+    /// This model wrote a profile, which then holds the Oracle-off choice whatever `isSaved` says.
+    @ObservationIgnored private var wrote = false
+
     init(installed: @escaping @MainActor () -> Set<AgentKind> = { Set(AgentKind.allCases) },
-         load: @escaping @Sendable () -> Loaded, save: @escaping @MainActor (OperatorProfile) -> Void) {
+         load: @escaping @Sendable () -> Loaded, save: @escaping @MainActor (OperatorProfile) -> Void,
+         isSaved: @escaping @MainActor () -> Bool = { false },
+         claudeDefault: @escaping @MainActor ([AgentModel]) -> ModelPreference? = { _ in nil }) {
         self.installed = installed
+        self.isSaved = isSaved
+        self.claudeDefault = claudeDefault
         read = load
         write = save
     }
@@ -86,9 +99,12 @@ final class OperatorSettingsModel {
         isLoaded = true
     }
 
-    /// Save writes a change, or confirms the visible Operator tab's unchanged Oracle-off choice.
-    /// Other unchanged profiles keep following Claude's default in Settings › Agents. An empty
-    /// model is never written: the one loaded stands in for it.
+    /// Save writes a change, or confirms the visible Operator tab's unchanged Oracle-off choice
+    /// while no profile is saved yet. A saved profile already holds that choice, and writing it
+    /// again would post `didSave` for nothing: that wakes the Operator and invalidates the decisions
+    /// waiting on it. Other unchanged profiles keep following Claude's default in Settings › Agents,
+    /// so the Save that first writes a profile takes that default as it is now, unless a model or a
+    /// reasoning was picked here. An empty model is never written: the one loaded stands in for it.
     func save(confirmOracleOff: Bool = false) {
         guard let original else { return }
         var saving = profile
@@ -97,9 +113,18 @@ final class OperatorSettingsModel {
             saving.oracle = OracleSetting(isOn: saving.oracle.isOn, agent: original.oracle.agent,
                                           model: original.oracle.model, reasoning: original.oracle.reasoning)
         }
-        guard saving != original || (confirmOracleOff && !saving.oracle.isOn) else { return }
+        let unsaved = !wrote && !isSaved()
+        guard saving != original || (confirmOracleOff && !saving.oracle.isOn && unsaved) else { return }
+        if unsaved, saving.model == original.model, saving.reasoning == original.reasoning,
+           let current = claudeDefault(models[.claude] ?? []), !current.model.isEmpty {
+            saving.model = current.model
+            saving.reasoning = current.reasoning
+        }
         write(saving)
         self.original = saving
+        model = saving.model
+        reasoning = saving.reasoning
+        wrote = true
     }
 
     // -- picking --------------------------------------------------------------------
@@ -173,6 +198,11 @@ extension OperatorSettingsModel {
             agentDefaults[.claude] = ModelPreference(model: claude.model, reasoning: claude.reasoning)
             return Loaded(profile: OperatorProfileStore.load(store, claudeDefault: claude, installed: installedNow), models: models,
                           agentDefaults: agentDefaults, skills: OperatorSkills.listed(at: [nil]) { agent, _ in skills(agent) })
-        }, save: { OperatorProfileStore.save($0, store) })
+        }, save: { OperatorProfileStore.save($0, store) },
+           isSaved: { OperatorProfileStore.saved(store) != nil },
+           claudeDefault: { models in
+               let claude = OperatorProfileStore.claudeDefault(models: models, defaults: store)
+               return ModelPreference(model: claude.model, reasoning: claude.reasoning)
+           })
     }
 }

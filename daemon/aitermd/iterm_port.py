@@ -1,7 +1,8 @@
 """Typed boundary for iTerm2. This module does not import the SDK or patch its authentication."""
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from typing import NamedTuple, Protocol
 from dataclasses import dataclass
 
@@ -18,11 +19,24 @@ class TerminalOwner:
     project_id: str | None = None
     terminal_id: str | None = None
 
-    def matches(self, tags: dict[str, str]) -> bool:
+    def matches(self, tags: Mapping[str, str], *, untagged_terminal: bool = False) -> bool:
+        """Whether one session is this owner's. `untagged_terminal` lets a session with the project's
+        tag and no terminal tag pass for the terminal owner: only `owns_window` may grant it, having
+        seen the whole window."""
         if self.task_id:
             return (tags.get(TASK_TAG) == self.task_id and not tags.get(PROJECT_TAG) and not tags.get(TERMINAL_TAG))
-        return bool(self.project_id and self.terminal_id and not tags.get(TASK_TAG)
-                    and tags.get(PROJECT_TAG) == self.project_id and tags.get(TERMINAL_TAG) == self.terminal_id)
+        if not self.project_id or not self.terminal_id or tags.get(TASK_TAG) or tags.get(PROJECT_TAG) != self.project_id:
+            return False
+        terminal = tags.get(TERMINAL_TAG)
+        return terminal == self.terminal_id or (untagged_terminal and not terminal)
+
+    def owns_window(self, sessions: Sequence[Mapping[str, str]]) -> bool:
+        """Whether every session of one window, as `sessions` holds their tags, is this owner's. A
+        terminal window opened before 2026-10-11 carries the project tag alone: it passes for the
+        project's terminal owner while no session there carries a terminal tag. Once one does, the window
+        was opened since, and a session without the tag is a tab someone else put there."""
+        untagged = not any(tags.get(TERMINAL_TAG) for tags in sessions)
+        return bool(sessions) and all(self.matches(tags, untagged_terminal=untagged) for tags in sessions)
 
 
 class SessionNotFound(KeyError):
@@ -76,6 +90,11 @@ class ItermPort(Protocol):
     async def close_windows(self, window_ids: list[str], owner: TerminalOwner) -> None: ...
     async def close_session(self, session_id: str, owner: TerminalOwner, revalidate: Callable[[], None]) -> None: ...
     async def send_text(self, session_id: str, text: str) -> None: ...
+    # The bridge's mutation lock, held across a check and the send that depends on it: no other task's
+    # mutation runs inside, and the wait for one comes before the check rather than after it. Re-entrant
+    # for the task holding it, so send_text inside does not wait on itself. ItermUnavailable when the
+    # lock is not free within a call's deadline.
+    def exclusive(self) -> AbstractAsyncContextManager[None]: ...
     async def set_session_tags(self, session_id: str, tags: dict[str, str]) -> None: ...
     async def set_session_titles(self, titles: dict[str, str]) -> list[str]: ...
     async def set_aiterm_look(self, session_ids: list[str], enabled: bool, scale: float = 1) -> None: ...

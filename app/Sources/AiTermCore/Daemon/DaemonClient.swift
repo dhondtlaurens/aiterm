@@ -570,6 +570,10 @@ public final class DaemonClient: Sendable {
         _ = try await request(.interfaceSetMatchItermBackground,
                               params: InterfaceParams(matchItermBackground: enabled, interfaceScale: scale), as: Empty.self)
     }
+    public func setTaskWorktrees(_ worktrees: [String: String]) async throws {
+        struct Params: Encodable { var worktrees: [String: String] }
+        _ = try await request(.tasksSetWorktrees, params: Params(worktrees: worktrees), as: Empty.self)
+    }
     public func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, worktree: String?) async throws -> Delivery {
         try await request(.sessionDeliver, params: DeliverParams(sessionId: sessionId, text: text, ownership: ownership, wake: wake,
                                                                  guardInput: guardInput ? true : nil, worktree: worktree), as: Delivery.self)
