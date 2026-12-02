@@ -81,7 +81,7 @@ import Foundation
         #expect(resets.remaining(at: 1_796_229_930).available == 2)
         #expect(resets.remaining(at: 1_796_229_930).items.map(\.id) == ["c2", "c3"])
         #expect(resets.remaining(at: 1_798_265_075).available == 0)
-        #expect(summary(resets, at: 1_798_265_075) == nil)
+        #expect(summary(resets, at: 1_798_265_075)?.badge == "0 resets")
         // Capped: three held, two listed, both expired: the unlisted one is still held.
         let capped = UsageResets(available: 3, items: [UsageReset(id: "a", title: "Full reset", expiresAt: now + 10),
                                                        UsageReset(id: "b", title: "Full reset", expiresAt: now + 20)],
@@ -130,7 +130,11 @@ import Foundation
         let countOnly = try #require(summary(UsageResets(available: 3, items: [], detailsKnown: false, readAt: now)))
         #expect(countOnly.badge == "3 resets" && countOnly.lines.isEmpty)
         #expect(countOnly.note == "Expiry details unavailable")
-        #expect(summary(UsageResets(available: 0, items: [], detailsKnown: true, readAt: now)) == nil)
+        let none = try #require(summary(UsageResets(available: 0, items: [], detailsKnown: true, readAt: now)))
+        #expect(none.badge == "0 resets" && none.count == 0)
+        #expect(none.note == "No resets available")
+        #expect(none.spoken == "No Codex usage resets")
+        #expect(none.availability == "Available 0")
     }
 
     @Test func theVendorRowsCarryTheResetsOfTheirVendorOnly() throws {

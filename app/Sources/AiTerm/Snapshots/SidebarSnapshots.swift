@@ -45,6 +45,14 @@ enum SidebarSnapshots {
                 return footer(controller, resets: [.codex: resets()]).frame(width: Size.sidebarWidth)
                     .background(Palette.sidebar).surface(.sidebar)
             },
+            // Codex holding none: `0 resets`, the same badge washed out, so the lanes keep their shape (round 2).
+            Snapshot("sidebar-footer-no-resets.png") {
+                let fixture = Fixture(), controller = fixture.controller()
+                controller.focus.browse(.task(fixture.working.id))
+                let none = UsageResets(available: 0, items: [], detailsKnown: true, readAt: Int(Snapshots.clock.now.timeIntervalSince1970))
+                return footer(controller, resets: [.codex: none]).frame(width: Size.sidebarWidth)
+                    .background(Palette.sidebar).surface(.sidebar)
+            },
             // The card the count opens, at the footer's ink width: three resets, the first within a day in amber
             // (2A); a list the vendor capped; a count with no details.
             Snapshot("usage-resets-card.png") {
