@@ -60,11 +60,14 @@ struct SidebarFooter: View {
     /// The snapshots' stand-in for the pointer: the first reading of this window draws its
     /// ``ResetBadge`` as if hovered. Nil in the app.
     var hovering: UsageLine.Window? = nil
-    /// A click on a vendor's reset count, with its row's view to anchor the card to. Without it — the snapshots,
-    /// which cannot draw a native view — the rows carry no anchor and the count opens nothing.
-    var openResets: ((AgentKind, NSView) -> Void)? = nil
+    /// A click on a vendor's reset count, with its row's frame in the SwiftUI global space — the sidebar window's
+    /// content — to open the card above. Without it (the snapshots) the count opens nothing.
+    var openResets: ((AgentKind, CGRect) -> Void)? = nil
+    /// A vendor row measured again, with its new frame: the open card closes when its row moved.
+    var resetsRowChanged: (AgentKind, CGRect) -> Void = { _, _ in }
     @Environment(\.interfaceScale) private var scale
-    @State private var anchors = UsageResetsAnchors()
+    /// Each vendor row's frame, as SwiftUI lays it out.
+    @State private var rowFrames: [AgentKind: CGRect] = [:]
 
     /// The first group's heading. It holds more than the context, so the context row names its
     /// gauge with `ctx`.
@@ -110,7 +113,10 @@ struct SidebarFooter: View {
                             columns(mark: vendorMark(row.vendor.session), Self.vendorColumns(row))
                         }
                     }
-                    .background { if openResets != nil { UsageResetsAnchor(anchors: anchors, vendor: row.vendor) } }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        rowFrames[row.vendor] = $0
+                        resetsRowChanged(row.vendor, $0)
+                    }
                 }
             }
         }
@@ -229,7 +235,12 @@ struct SidebarFooter: View {
                 Color.clear.overlay(alignment: .leading) { Text(words).foregroundStyle(ink).fixedSize() }
             case .resets(let resets):
                 Badge(resets.badge, accessibilityLabel: resets.spoken) {
-                    if let openResets, let anchor = anchors.view(for: resets.vendor) { openResets(resets.vendor, anchor) }
+                    guard let openResets else { return }
+                    guard let frame = rowFrames[resets.vendor] else {
+                        Log.ui.notice("reset count clicked before its row was measured: \(resets.vendor.rawValue, privacy: .public)")
+                        return
+                    }
+                    openResets(resets.vendor, frame)
                 }
                 .opacity(resets.count == 0 ? Opacity.disabled : 1)
                 .accessibilityHint("Shows each reset's type and expiry")

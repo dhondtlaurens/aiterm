@@ -35,3 +35,4 @@ Follows `2026-12-01-usage-resets.md`.
 - [x] Boxed badge; `0 resets` washed; tests and snapshots.
 - [x] Docs synced; proposal removed.
 - [x] Gate, review (one Minor, fixed), commit.
+
