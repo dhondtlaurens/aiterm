@@ -228,7 +228,12 @@ struct SidebarFooterHost: View {
                                                                            calendar: footerClock?.calendar ?? .current,
                                                                            claudeStatusLineInstalled: controller.agents.claudeStatusLineInstalled,
                                                                            resets: controller.resets.byVendor),
-                                     openResets: { [resetsCard] vendor, anchor in resetsCard.toggle(vendor, anchor: anchor, controller: controller) })
+                                     openResets: { [resetsCard] vendor, row in
+                                         // The sidebar's window, which the app hands the tiling at launch.
+                                         resetsCard.toggle(vendor, row: row, in: controller.tiling.sidebarWindow,
+                                                           controller: controller)
+                                     },
+                                     resetsRowChanged: { [resetsCard] vendor, row in resetsCard.rowChanged(vendor, to: row) })
         }
     }
 }
@@ -239,7 +244,8 @@ struct SelectedRowSidebarFooter: View {
     let controller: AppController
     let vendors: [UsageVendorRow]
     /// A click on a vendor's reset count; the snapshots pass none.
-    var openResets: ((AgentKind, NSView) -> Void)? = nil
+    var openResets: ((AgentKind, CGRect) -> Void)? = nil
+    var resetsRowChanged: (AgentKind, CGRect) -> Void = { _, _ in }
 
     var body: some View {
         let backpack = controller.backpack
@@ -249,7 +255,7 @@ struct SelectedRowSidebarFooter: View {
                                                     hotspot: backpack.network, wifi: backpack.currentNetwork,
                                                     until: backpack.state.until),
                       openMacSettings: { controller.sheets.presentSettings(tab: .integrations) },
-                      openResets: openResets)
+                      openResets: openResets, resetsRowChanged: resetsRowChanged)
     }
 }
 

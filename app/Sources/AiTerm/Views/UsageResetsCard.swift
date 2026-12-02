@@ -86,31 +86,6 @@ struct UsageResetsCardView: View {
     }
 }
 
-/// Where a vendor row sits on screen, for its reset card: an empty view behind the row that hands its `NSView` to
-/// the footer's click.
-struct UsageResetsAnchor: NSViewRepresentable {
-    let anchors: UsageResetsAnchors
-    let vendor: AgentKind
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        anchors.set(view, for: vendor)
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) { anchors.set(view, for: vendor) }
-}
-
-/// The footer's vendor rows as views, by vendor; weak, so a row that is gone leaves nothing behind.
-@MainActor
-final class UsageResetsAnchors {
-    private final class Weak { weak var view: NSView?; init(_ view: NSView) { self.view = view } }
-    private var views: [AgentKind: Weak] = [:]
-
-    func view(for vendor: AgentKind) -> NSView? { views[vendor]?.view }
-    func set(_ view: NSView, for vendor: AgentKind) { views[vendor] = Weak(view) }
-}
-
 /// A child panel that, unlike the hover cards', can become key, so Tab reaches the card's button and Escape
 /// reaches the panel — without activating the app or taking main from the sidebar.
 final class UsageResetsPanel: NSPanel {
@@ -128,12 +103,15 @@ final class UsageResetsPanel: NSPanel {
 final class UsageResetsCardPresenter {
     private(set) var panel: UsageResetsPanel?
     private(set) var vendor: AgentKind?
-    private weak var anchor: NSView?
+    /// The open card's row, in its window's coordinates: a press there is its count's, or the row's.
+    private var rowInWindow: NSRect?
     private weak var parent: NSWindow?
     /// The window that had the keyboard before the card took it: the sidebar's, when its count was clicked.
     private weak var previousKey: NSWindow?
     private var clicks: Any?
     private var resigned: (any NSObjectProtocol)?
+    /// The open card's row as the footer measured it when it opened, in SwiftUI's global space.
+    private var openedRow: CGRect?
     /// The vendor whose card a press on its own row just closed, and that press's event number, which AppKit gives
     /// its release too: the count's action comes on that release, and must not open the card again. Any other
     /// click, or Space on the count, opens it as usual.
@@ -141,18 +119,26 @@ final class UsageResetsCardPresenter {
 
     var isOpen: Bool { panel != nil }
 
-    /// Opens `vendor`'s card above `anchor`, or closes it when it is the one open. `event` is what asked: the
-    /// count's release, or a key.
-    func toggle(_ vendor: AgentKind, anchor: NSView, controller: AppController, event: NSEvent? = NSApp.currentEvent) {
+    /// Opens `vendor`'s card above its row, or closes it when it is the one open. `row` is the row's frame in the
+    /// sidebar's SwiftUI global space — its window's content view, top-left origin — as the footer measured it;
+    /// `window` the sidebar's. `event` is what asked: the count's release, or a key.
+    ///
+    /// The row is measured by SwiftUI, not found through an `NSView` behind it: in 3.2.1 such a view, kept weakly by
+    /// vendor, was never there to find in the release build, so a click on the count opened nothing.
+    func toggle(_ vendor: AgentKind, row frame: CGRect, in window: NSWindow?, controller: AppController,
+                event: NSEvent? = NSApp.currentEvent) {
         let closedByThisClick = justClosed.map { $0.vendor == vendor && Self.isRelease(event, of: $0.click) } ?? false
         justClosed = nil
         if closedByThisClick { return }
         if self.vendor == vendor, panel != nil { close(); return }
         close()
-        guard let window = anchor.window else { return }
+        guard let window, let content = window.contentView, frame.width > 0 else {
+            Log.ui.notice("reset card: no sidebar window or row to open above"); return
+        }
         controller.resets.refresh()
         let scale = controller.preferences.interfaceSize.scale
-        let row = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+        let inWindow = content.convert(frame, to: nil)
+        let row = window.convertToScreen(inWindow)
         let host = NSHostingController(rootView: AnyView(
             UsageResetsCardHost(controller: controller, vendor: vendor, width: row.width, openUsagePage: { [weak self] in
                 NSWorkspace.shared.open(UsageResetsSummary.usagePage(vendor))
@@ -180,7 +166,7 @@ final class UsageResetsCardPresenter {
         window.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
         panel.invalidateShadow()
-        self.panel = panel; self.vendor = vendor; self.anchor = anchor; self.parent = window
+        self.panel = panel; self.vendor = vendor; self.rowInWindow = inWindow; self.parent = window; openedRow = frame
         clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             MainActor.assumeIsolated { self?.closeUnlessInside(event) }
             return event
@@ -205,6 +191,16 @@ final class UsageResetsCardPresenter {
         panel.invalidateShadow()
     }
 
+    /// The footer measured `vendor`'s row again. When it is the open card's row and it moved or changed size — the
+    /// sidebar dragged, ⌘+ or ⌘−, with the window resized or held at the screen's edge — the card closes rather than
+    /// float over the wrong place, with stale bounds for the press that would close it.
+    func rowChanged(_ vendor: AgentKind, to frame: CGRect) {
+        guard panel != nil, self.vendor == vendor, let openedRow else { return }
+        let moved = abs(frame.minX - openedRow.minX) > 0.5 || abs(frame.minY - openedRow.minY) > 0.5
+            || abs(frame.width - openedRow.width) > 0.5 || abs(frame.height - openedRow.height) > 0.5
+        if moved { close() }
+    }
+
     /// The card's content changed height — a read landed, a reset expired: grow or shrink it upward from its foot.
     func fit(height: CGFloat) {
         guard let panel, abs(panel.frame.height - height) > 0.5 else { return }
@@ -216,13 +212,14 @@ final class UsageResetsCardPresenter {
         clicks = nil
         if let resigned { NotificationCenter.default.removeObserver(resigned) }
         resigned = nil
+        openedRow = nil
         if let panel {
             panel.parent?.removeChildWindow(panel)
             panel.orderOut(nil)
             panel.contentViewController = nil
         }
         let previousKey = self.previousKey
-        panel = nil; vendor = nil; anchor = nil; parent = nil; self.previousKey = nil
+        panel = nil; vendor = nil; rowInWindow = nil; parent = nil; self.previousKey = nil
         if let previousKey, previousKey.isVisible { previousKey.makeKey() }
     }
 
@@ -231,8 +228,7 @@ final class UsageResetsCardPresenter {
     func closeUnlessInside(_ event: NSEvent) {
         guard let panel else { return }
         if event.window === panel { return }
-        if let anchor, let vendor, event.window === anchor.window,
-           anchor.convert(anchor.bounds, to: nil).contains(event.locationInWindow) {
+        if let rowInWindow, let vendor, event.window === parent, rowInWindow.contains(event.locationInWindow) {
             justClosed = (vendor, event.eventNumber)
         }
         close()

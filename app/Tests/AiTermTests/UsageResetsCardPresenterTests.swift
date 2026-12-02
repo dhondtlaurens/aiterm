@@ -26,7 +26,7 @@ struct UsageResetsCardPresenterTests {
         let controller = AppController(preferences: .scratch())
         let presenter = UsageResetsCardPresenter()
         let wasKey = NSApp.keyWindow
-        presenter.toggle(.codex, anchor: anchor, controller: controller)
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: controller)
         let panel = try #require(presenter.panel)
         #expect(panel.isKeyWindow)
         #expect(panel.parent === window)
@@ -51,9 +51,9 @@ struct UsageResetsCardPresenterTests {
         let controller = AppController(preferences: .scratch())
         let presenter = UsageResetsCardPresenter()
         let wasKey = NSApp.keyWindow
-        presenter.toggle(.codex, anchor: anchor, controller: controller)
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: controller)
         #expect(presenter.isOpen)
-        presenter.toggle(.codex, anchor: anchor, controller: controller)
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: controller)
         #expect(!presenter.isOpen)
         #expect(NSApp.keyWindow === wasKey)
     }
@@ -73,9 +73,23 @@ struct UsageResetsCardPresenterTests {
         let (window, anchor) = sidebar()
         defer { window.orderOut(nil) }
         let presenter = UsageResetsCardPresenter()
-        presenter.toggle(.codex, anchor: anchor, controller: AppController(preferences: .scratch()))
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: AppController(preferences: .scratch()))
         #expect(presenter.isOpen)
         NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        #expect(!presenter.isOpen)
+    }
+
+    /// The open card's row measured again where it was leaves the card; moved or resized — the sidebar dragged, or
+    /// ⌘+ with the window held at the screen's edge — closes it. Another vendor's row does nothing.
+    @Test func itsRowMovingClosesIt() {
+        let (window, anchor) = sidebar()
+        defer { window.orderOut(nil) }
+        let presenter = UsageResetsCardPresenter()
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: AppController(preferences: .scratch()))
+        presenter.rowChanged(.codex, to: anchor.frame)
+        presenter.rowChanged(.claude, to: anchor.frame.insetBy(dx: 0, dy: -4))
+        #expect(presenter.isOpen)
+        presenter.rowChanged(.codex, to: CGRect(x: anchor.frame.minX, y: anchor.frame.minY + 2, width: anchor.frame.width, height: 31))
         #expect(!presenter.isOpen)
     }
 
@@ -86,12 +100,12 @@ struct UsageResetsCardPresenterTests {
         defer { window.orderOut(nil) }
         let controller = AppController(preferences: .scratch())
         let presenter = UsageResetsCardPresenter()
-        presenter.toggle(.codex, anchor: anchor, controller: controller, event: nil)
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: controller, event: nil)
         presenter.closeUnlessInside(try press(at: NSPoint(x: 40, y: 30), in: window, click: 7))
         #expect(!presenter.isOpen)
-        presenter.toggle(.codex, anchor: anchor, controller: controller, event: try mouse(.leftMouseUp, click: 7, in: window))
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: controller, event: try mouse(.leftMouseUp, click: 7, in: window))
         #expect(!presenter.isOpen)
-        presenter.toggle(.codex, anchor: anchor, controller: controller, event: try mouse(.leftMouseUp, click: 8, in: window))
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: controller, event: try mouse(.leftMouseUp, click: 8, in: window))
         #expect(presenter.isOpen)
         presenter.close()
     }
@@ -103,10 +117,10 @@ struct UsageResetsCardPresenterTests {
         defer { window.orderOut(nil) }
         let controller = AppController(preferences: .scratch())
         let presenter = UsageResetsCardPresenter()
-        presenter.toggle(.codex, anchor: anchor, controller: controller, event: nil)
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: controller, event: nil)
         presenter.closeUnlessInside(try press(at: NSPoint(x: 40, y: 30), in: window, click: 7))
         #expect(!presenter.isOpen)
-        presenter.toggle(.codex, anchor: anchor, controller: controller, event: try mouse(.leftMouseUp, click: 9, in: window))
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: controller, event: try mouse(.leftMouseUp, click: 9, in: window))
         #expect(presenter.isOpen)
         presenter.close()
     }
@@ -117,10 +131,10 @@ struct UsageResetsCardPresenterTests {
         defer { window.orderOut(nil) }
         let controller = AppController(preferences: .scratch())
         let presenter = UsageResetsCardPresenter()
-        presenter.toggle(.codex, anchor: anchor, controller: controller)
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: controller)
         presenter.closeUnlessInside(try press(at: NSPoint(x: 40, y: 200), in: window))
         #expect(!presenter.isOpen)
-        presenter.toggle(.codex, anchor: anchor, controller: controller)
+        presenter.toggle(.codex, row: anchor.frame, in: window, controller: controller)
         #expect(presenter.isOpen)
         presenter.close()
     }
