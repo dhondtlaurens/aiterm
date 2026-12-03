@@ -21,6 +21,8 @@ final class AgentIntegrations {
     /// usage feed and anything that edits `~/.claude/settings.json` can take it back out, so the
     /// footer has to be able to say "not installed" instead of promising data that is not coming.
     private(set) var claudeStatusLineInstalled = true
+    /// The same of Antigravity's: whether AiTerm's shim is still its `statusLine` command, the whole of its usage feed.
+    private(set) var agyStatusLineInstalled = true
     /// Reads of Claude's settings start in order but finish on a pool, so a slow earlier read can
     /// land after a later one: only a read newer than the last one applied may assign.
     @ObservationIgnored private var statusLineReadsStarted = 0
@@ -73,6 +75,8 @@ final class AgentIntegrations {
     /// Claude Code's status-line shim in the bundle, looked up once: the footer's probe asks whether
     /// Claude Code still runs it.
     private let claudeShim: String?
+    /// Antigravity's status-line shim in the bundle, looked up once for the same probe.
+    private let agyShim: String?
     /// What the drivers install from the bundle, for the Settings service: looked up when Settings
     /// first asks, not at launch, which need not wait on reading the PI extension.
     @ObservationIgnored private lazy var resources = HarnessResources.bundled(resourceURL: bundledResourcesURL)
@@ -95,7 +99,9 @@ final class AgentIntegrations {
         self.claudeConfig = claudeConfig
         self.harnessHome = harnessHome
         self.bundledResourcesURL = bundledResourcesURL
-        claudeShim = HarnessResources.bundled(resourceURL: bundledResourcesURL, for: [.claude])[.claude]
+        let shims = HarnessResources.bundled(resourceURL: bundledResourcesURL, for: [.claude, .agy])
+        claudeShim = shims[.claude]
+        agyShim = shims[.agy]
         catalogue = ModelCatalogue(home: harnessHome, runner: .live, claudeConfig: claudeConfig)
         self.locateAgents = locateAgents
         self.rememberedModels = rememberedModels
@@ -146,18 +152,20 @@ final class AgentIntegrations {
     /// Off the main actor, both: `settings.json` is the user's file, of any size, and parsing it
     /// must not hold up the app.
     private func readStatusLine() async {
-        let shim = claudeShim, home = harnessHome, isInstalled = statusLineIsInstalled, config = claudeConfig
+        let shim = claudeShim, agyShim = agyShim, home = harnessHome, isInstalled = statusLineIsInstalled, config = claudeConfig
         statusLineReadsStarted += 1
         let read = statusLineReadsStarted
-        let (installed, directory) = await BackgroundWork.run {
+        let (installed, agyInstalled, directory) = await BackgroundWork.run {
             let directory = config.directory(home: home)
             // The harness home this was given, never the default: in a test that is a temporary
             // directory, and the developer's own `~/.claude` says nothing about it.
-            return (shim.map { isInstalled(home, $0, config) } ?? false, directory.path)
+            return (shim.map { isInstalled(home, $0, config) } ?? false,
+                    agyShim.map { AgyStatusLine.isInstalled(home: home, shimPath: $0) } ?? false, directory.path)
         }
         guard !Task.isCancelled, read > statusLineReadsApplied else { return }
         statusLineReadsApplied = read
         claudeStatusLineInstalled = installed
+        agyStatusLineInstalled = agyInstalled
         claudeConfigPath = directory
     }
 
@@ -206,7 +214,7 @@ final class AgentIntegrations {
             defaults: defaults,
             integrationChanged: { [weak self] agent in
                 Task {
-                    if agent == .claude { await self?.refreshStatusLineState() }
+                    if agent == .claude || agent == .agy { await self?.refreshStatusLineState() }
                     await self?.refreshUpgradeNotice()
                 }
             },

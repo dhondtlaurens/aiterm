@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING, Any
 
 from .. import corroboration
 from ..hook_events import HookEvent, StatusLine, TickState
-from ..models import ITERM_SESSION_FIELD, SessionInfo, Transition
-from ..text import nonempty_string
-from ..usage import clamped_percent
+from ..models import ITERM_SESSION_FIELD, SessionInfo, Transition, Usage, UsageWindow
+from ..text import iso_seconds, nonempty_string
+from ..usage import clamped_percent, finite_number
 
 if TYPE_CHECKING:
     from ..status import StatusEngine
@@ -80,8 +80,8 @@ def parse_agy_statusline(p: dict[str, Any], now: int) -> StatusLine:
     """A post of AiTerm's status-line shim: the payload Antigravity gives its status line on every change
     of state. It names the conversation, the context used and what the turn is doing: a tool waiting for
     the person's approval (`tool_confirmation_pending`) is the one sign of needs-input agy gives. Its
-    `transcript_path` names the desktop app's folder, not the CLI's, so the hooks' is the one kept. It
-    reports no account usage AiTerm reads."""
+    `transcript_path` names the desktop app's folder, not the CLI's, so the hooks' is the one kept. On a
+    subscription its `quota` is the account's usage (``parse_agy_quota``)."""
     agent_state = p.get("agent_state")
     state = _TICK_STATES.get(agent_state) if isinstance(agent_state, str) else None
     if state is not None and p.get("tool_confirmation_pending") is True:
@@ -89,7 +89,7 @@ def parse_agy_statusline(p: dict[str, Any], now: int) -> StatusLine:
     window = p.get("context_window")
     tasks = p.get("task_count")
     return StatusLine(
-        None,
+        parse_agy_quota(p.get("quota"), now),
         nonempty_string(p.get("conversation_id")) or nonempty_string(p.get("session_id")),
         nonempty_string(p.get("cwd")),
         nonempty_string(p.get(ITERM_SESSION_FIELD)),
@@ -99,6 +99,34 @@ def parse_agy_statusline(p: dict[str, Any], now: int) -> StatusLine:
         # agy leaves the count out when it is zero.
         task_count=tasks if isinstance(tasks, int) and not isinstance(tasks, bool) and tasks > 0 else 0,
     )
+
+
+# The quota buckets of the Gemini models, the group a subscription is sold on: its `3p-*` buckets (Claude and GPT
+# models) are not the account's usage AiTerm draws.
+_GEMINI_WEEKLY, _GEMINI_FIVE_HOUR = "gemini-weekly", "gemini-5h"
+
+
+def parse_agy_quota(quota: Any, updated_at: int) -> Usage | None:
+    """The status line's `quota` (agy 1.5.22 on a subscription): each bucket's `remaining_fraction` and the RFC 3339
+    `reset_time` it clears at, keyed by bucket id. The Gemini group's weekly and five-hour buckets are the account's
+    usage; None when neither names a window."""
+    if not isinstance(quota, dict):
+        return None
+    five_hour, seven_day = (_quota_window(quota.get(key)) for key in (_GEMINI_FIVE_HOUR, _GEMINI_WEEKLY))
+    return Usage(five_hour, seven_day, None, updated_at) if five_hour or seven_day else None
+
+
+def _quota_window(bucket: Any) -> UsageWindow | None:
+    """One bucket as a window. A reset at the epoch is a window never opened. agy leaves a zero fraction out, so a
+    bucket with a reset and no fraction has nothing left. An unused bucket's reset is now plus the window, moving on
+    every tick: no time it clears, so none is kept."""
+    if not isinstance(bucket, dict) or not (resets := iso_seconds(bucket.get("reset_time"))) or resets <= 0:
+        return None
+    raw = bucket.get("remaining_fraction", 0)
+    if (remaining := finite_number(raw)) is None:
+        return None
+    used = clamped_percent((1 - remaining) * 100)
+    return UsageWindow(used, None if remaining >= 1 else int(resets)) if used is not None else None
 
 
 @dataclass(frozen=True, slots=True)

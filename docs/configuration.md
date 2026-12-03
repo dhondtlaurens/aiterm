@@ -23,8 +23,9 @@ AiTerm supports each agent at one of two levels:
 | Operator workers: the Operator gives it tasks, guards its branch and reads its replies | | ✓ |
 
 Claude Code, Codex and Antigravity CLI have full support; PI has basic support. Other providers,
-such as Grok, run through PI. Account usage shows for the agents that report it: Claude Code and
-Codex. Background work shows for Claude Code, Codex and Antigravity CLI.
+such as Grok, run through PI. Account usage shows for the agents that report it: Claude Code, Codex
+and Antigravity CLI (its Gemini quota, on a subscription). A row shows while its CLI is installed, or
+while it still has a live reading, such as Codex usage that PI's Codex provider reports. Background work shows for Claude Code, Codex and Antigravity CLI.
 
 Settings tests each agent when it opens. On the agent's card:
 

@@ -30,6 +30,16 @@ enum SidebarSnapshots {
                 controller.focus.browse(.task(fixture.working.id))
                 return footer(controller).frame(width: Size.sidebarWidth).background(Palette.sidebar).surface(.sidebar)
             },
+            // Codex not installed, so its row is gone; Antigravity installed without AiTerm's status-line shim (3 Dec 2026).
+            Snapshot("sidebar-footer-installed.png") {
+                let fixture = Fixture(), controller = fixture.controller()
+                controller.focus.browse(.task(fixture.working.id))
+                // A Codex with no live reading: one still reporting keeps its row whatever the lookup says.
+                controller.live.usage.codex = nil
+                controller.live.usage.agy = nil
+                return footer(controller, installed: [.claude, .agy], agyFeed: false).frame(width: Size.sidebarWidth)
+                    .background(Palette.sidebar).surface(.sidebar)
+            },
             // A window's reset, raised under the pointer over the Claude row's weekly reading.
             Snapshot("sidebar-footer-reset.png") {
                 let fixture = Fixture(), controller = fixture.controller()
@@ -339,10 +349,12 @@ enum SidebarSnapshots {
     }
 
     /// The sidebar's footer for the selected row, its Mac at the desk.
-    private static func footer(_ controller: AppController, resets: [AgentKind: UsageResets] = [:]) -> SidebarFooter {
+    private static func footer(_ controller: AppController, resets: [AgentKind: UsageResets] = [:],
+                               installed: Set<AgentKind> = Set(AgentKind.allCases), agyFeed: Bool = true) -> SidebarFooter {
         SidebarFooter(task: controller.rows.usageRow(for: controller.focus.selection),
                       rows: SidebarModel.usageVendorRows(controller.live.usage, now: Snapshots.clock.now,
-                                                         calendar: Snapshots.clock.calendar, resets: resets),
+                                                         calendar: Snapshots.clock.calendar, agyStatusLineInstalled: agyFeed,
+                                                         installed: installed, resets: resets),
                       machine: machine(.desk))
     }
 

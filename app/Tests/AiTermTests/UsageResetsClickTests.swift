@@ -33,11 +33,12 @@ struct UsageResetsClickTests {
         if !sidebarKey { other.makeKeyAndOrderFront(nil) }
         defer { window.orderOut(nil); other.orderOut(nil) }
         settle(host)
-        // The Codex row is the footer's last: its centre `Space.base` + half a row above the window's foot, its ink
+        // The Codex row is the footer's second to last, above Antigravity's: its centre `Space.base` + a row and a half
+        // above the window's foot, its ink
         // `Space.inset` + `Space.base` in from either side; its third column after the mark, `Space.inset`, and two
         // columns and their gaps.
         let edge = Space.inset + Space.base
-        let row = NSRect(x: edge, y: Space.base, width: host.bounds.width - 2 * edge, height: Size.menuRow)
+        let row = NSRect(x: edge, y: Space.base + Size.menuRow, width: host.bounds.width - 2 * edge, height: Size.menuRow)
         let column = (row.width - Size.vendorMark - Space.inset - 2 * Space.gap) / 3
         let point = NSPoint(x: row.minX + Size.vendorMark + Space.inset + 2 * (column + Space.gap) + 12, y: row.midY)
         for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {

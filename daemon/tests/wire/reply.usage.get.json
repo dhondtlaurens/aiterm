@@ -1,6 +1,19 @@
 {
   "id": 26,
   "result": {
+    "agy": {
+      "fiveHour": {
+        "resetsAt": null,
+        "usedPercent": 0
+      },
+      "retrievalFailure": null,
+      "sevenDay": {
+        "resetsAt": 1789984800,
+        "usedPercent": 12
+      },
+      "spend": null,
+      "updatedAt": 1000
+    },
     "claude": {
       "fiveHour": {
         "resetsAt": 1790000000,

@@ -56,7 +56,7 @@ enum AgyHooks {
 /// record). Only `type` and `command` are AiTerm's; `padding` and the rest ride along. With no status
 /// line of the person's, `stack_with_default` keeps Antigravity's own line drawn above the shim's
 /// empty one, unless the person has said otherwise.
-enum AgyStatusLine {
+public enum AgyStatusLine {
     static let path = ".gemini/antigravity-cli/settings.json"
 
     /// Our shim, by its file name as well as its path: a moved app bundle leaves the old path behind.
@@ -82,6 +82,14 @@ enum AgyStatusLine {
         guard let line = line(settings), let command = line["command"] as? String,
               line["type"] as? String == "command", line["enabled"] as? Bool != false else { return false }
         return command == shimPath || (isOurShim(command, shimPath: shimPath) && isRunnable(command))
+    }
+
+    /// Whether Antigravity's settings in `home` run this shim: the footer's answer to "is the usage feed connected?", as
+    /// ``ClaudeSettings/statusLineIsInstalled(home:shimPath:claudeConfig:)`` is Claude's. Unreadable settings run nothing.
+    public static func isInstalled(home: URL, shimPath: String) -> Bool {
+        let file = UserConfigFile(home: home, path)
+        guard case .present(let data) = file.read(), let settings = try? mergeable(data) else { return false }
+        return isInstalled(settings, shimPath: shimPath)
     }
 
     static func isOwned(_ settings: [String: Any], shimPath: String) -> Bool {

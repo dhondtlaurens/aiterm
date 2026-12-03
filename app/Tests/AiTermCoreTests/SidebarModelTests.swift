@@ -595,7 +595,7 @@ import Synchronization
         let snap = UsageSnapshot(
             claude: Usage(fiveHour: UsageWindow(usedPercent: 23, resetsAt: today1640), sevenDay: UsageWindow(usedPercent: 84, resetsAt: monday2100), spend: nil, updatedAt: Int(now.timeIntervalSince1970)),
             codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 23, resetsAt: wednesday1628), spend: nil, updatedAt: Int(now.timeIntervalSince1970)))
-        let rows = SidebarModel.usageVendorRows(snap, now: now, calendar: cal)
+        let rows = SidebarModel.usageVendorRows(snap, now: now, calendar: cal, installed: [.claude, .codex])
         #expect(rows == [
             UsageVendorRow(vendor: .claude, lines: [UsageLine(window: .weekly, percent: 84, reset: "Mon 21:00", warning: true, resetInFull: "Monday 21:00"),
                                                     UsageLine(window: .fiveHour, percent: 23, reset: "16:40", warning: false, resetInFull: "16:40")], note: nil),
@@ -640,6 +640,52 @@ import Synchronization
         #expect(claude(SidebarModel.usageVendorRows(empty, now: now, calendar: cal, claudeStatusLineInstalled: false)).warning)
         #expect(!claude(SidebarModel.usageVendorRows(empty, now: now, calendar: cal)).warning)
         #expect(!codex.warning)
+    }
+
+    /// Antigravity's row is its Gemini quota, after Claude's and Codex's, and says when its status line, its only feed,
+    /// is no longer AiTerm's shim.
+    @Test func antigravityHasARowOfItsOwn() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000), cal = Calendar(identifier: .gregorian)
+        let epoch = Int(now.timeIntervalSince1970)
+        var snap = UsageSnapshot(claude: nil, codex: nil)
+        snap.agy = Usage(fiveHour: UsageWindow(usedPercent: 0, resetsAt: nil), sevenDay: UsageWindow(usedPercent: 12, resetsAt: epoch + 3600),
+                         spend: nil, updatedAt: epoch)
+        let rows = SidebarModel.usageVendorRows(snap, now: now, calendar: cal)
+        #expect(rows.map(\.vendor) == [.claude, .codex, .agy])
+        #expect(rows[2].lines.map(\.window) == [.weekly, .fiveHour])
+        #expect(rows[2].lines.map(\.percent) == [12, 0])
+        let empty = UsageSnapshot(claude: nil, codex: nil)
+        let agy = { (installed: Bool) in
+            SidebarModel.usageVendorRows(empty, now: now, calendar: cal, agyStatusLineInstalled: installed).first { $0.vendor == .agy }!
+        }
+        #expect(agy(true).note == "No usage data yet" && !agy(true).warning)
+        #expect(agy(false).note == "Usage disconnected" && agy(false).warning)
+        #expect(SidebarModel.usageVendorRows(empty, now: now, calendar: cal, agyStatusLineInstalled: false)
+            .first { $0.vendor == .claude }?.note == "No usage data yet", "Claude's feed is its own")
+    }
+
+    /// A vendor whose CLI is not installed has no row, unless its row still has something live to draw; with none
+    /// installed, the footer has no vendor rows at all.
+    @Test func onlyInstalledVendorsHaveARow() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000), cal = Calendar(identifier: .gregorian)
+        let epoch = Int(now.timeIntervalSince1970)
+        let empty = UsageSnapshot(claude: nil, codex: nil)
+        let vendors = { (snap: UsageSnapshot, installed: Set<AgentKind>) in
+            SidebarModel.usageVendorRows(snap, now: now, calendar: cal, installed: installed).map(\.vendor)
+        }
+        #expect(vendors(empty, [.claude, .agy, .pi]) == [.claude, .agy])
+        #expect(vendors(empty, [.pi]).isEmpty)
+        #expect(vendors(empty, []).isEmpty)
+        // A live window outlives a lookup that missed the CLI; an expired one does not.
+        let live = UsageSnapshot(claude: nil, codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 28, resetsAt: epoch + 60),
+                                                           spend: nil, updatedAt: epoch))
+        #expect(vendors(live, [.claude]) == [.claude, .codex])
+        let expired = UsageSnapshot(claude: nil, codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 28, resetsAt: epoch - 60),
+                                                              spend: nil, updatedAt: epoch))
+        #expect(vendors(expired, [.claude]) == [.claude])
+        // So does a vendor's word on its resets.
+        let none = UsageResets(available: 0, items: [], detailsKnown: true, readAt: epoch)
+        #expect(SidebarModel.usageVendorRows(empty, now: now, calendar: cal, installed: [], resets: [.codex: none]).map(\.vendor) == [.codex])
     }
 
     /// A window whose reset time has passed has cleared: whatever it last reported, that limit is at
@@ -762,9 +808,9 @@ import Synchronization
     }
 
     /// PI has no account-quota source, so it never gets a vendor row: its context lives on the task.
-    @Test func testVendorRowsAreClaudeAndCodexOnly() {
+    @Test func testVendorRowsAreClaudeCodexAndAntigravityOnly() {
         let now = Date(timeIntervalSince1970: 1_700_000_000), cal = Calendar(identifier: .gregorian)
-        #expect(SidebarModel.usageVendorRows(.empty, now: now, calendar: cal).map(\.vendor) == [.claude, .codex])
+        #expect(SidebarModel.usageVendorRows(.empty, now: now, calendar: cal).map(\.vendor) == [.claude, .codex, .agy])
     }
 
     private func tab(_ task: UUID, _ agent: SessionAgent, _ index: Int, active: Bool = false) -> SessionInfo {

@@ -617,26 +617,34 @@ public enum SidebarModel {
     /// arrived yet" and "no tick will ever arrive". Claude Code hands `rate_limits` to the status
     /// line command and to nothing else, so when AiTerm's shim is no longer that command the Claude
     /// row is permanently empty, and saying "No usage data yet" would keep promising data that is not
-    /// coming. Codex is unaffected: the daemon reads its rate limits from Codex's own rollout file.
+    /// coming. `agyStatusLineInstalled` says the same of Antigravity, whose `quota` reaches only its
+    /// status line too. Codex is unaffected: the daemon reads its rate limits from Codex's own rollout file.
+    ///
+    /// A vendor whose CLI is not `installed` has no row, unless the row still has something live to
+    /// draw (a window not yet reset, or resets), so a CLI the login shell missed never hides real data
+    /// (3 Dec 2026). `installed` starts as every agent and stays so when the shell cannot tell
+    /// (`AgentIntegrations.availableAgents`): only a lookup that answered takes a row away.
     ///
     /// A window whose `resetsAt` has passed has cleared — whatever percentage it last reported,
     /// that limit is at zero now — so it is dropped rather than drawn. A vendor that has merely
-    /// gone quiet keeps its last numbers, drawn like any other: both feeds only move while their
+    /// gone quiet keeps its last numbers, drawn like any other: the feeds only move while their
     /// agent runs, so silence is idleness, and the reset clock already says how old a window is.
     ///
     /// `wk` leads every row, then `5h`: Codex often reports only its weekly window, and a shared
-    /// first column keeps the two rows aligned.
+    /// first column keeps the rows aligned. Antigravity's row is its Gemini group's quota.
     ///
     /// Context is not here: it belongs to the selected row and is drawn on ``usageTaskRow``. PI has
     /// no account-quota source AiTerm can read, so it gets no vendor row; it shows `ctx` on the task
     /// row.
     public static func usageVendorRows(_ snap: UsageSnapshot, now: Date, calendar: Calendar,
-                                       claudeStatusLineInstalled: Bool = true,
+                                       claudeStatusLineInstalled: Bool = true, agyStatusLineInstalled: Bool = true,
+                                       installed: Set<AgentKind> = Set(AgentKind.allCases),
                                        resets: [AgentKind: UsageResets] = [:]) -> [UsageVendorRow] {
-        [(AgentKind.claude, snap.claude), (.codex, snap.codex)].map { vendor, usage in
-            var row = usageVendorRow(vendor, usage, now: now, calendar: calendar, claudeStatusLineInstalled: claudeStatusLineInstalled)
+        let feeds: [AgentKind: Bool] = [.claude: claudeStatusLineInstalled, .agy: agyStatusLineInstalled]
+        return [(AgentKind.claude, snap.claude), (.codex, snap.codex), (.agy, snap.agy)].compactMap { vendor, usage in
+            var row = usageVendorRow(vendor, usage, now: now, calendar: calendar, feedInstalled: feeds[vendor] ?? true)
             row.resets = resets[vendor].flatMap { resetsSummary($0, vendor: vendor, now: now, calendar: calendar) }
-            return row
+            return installed.contains(vendor) || !row.lines.isEmpty || row.resets != nil ? row : nil
         }
     }
 
@@ -660,9 +668,9 @@ public enum SidebarModel {
     }
 
     private static func usageVendorRow(_ vendor: AgentKind, _ usage: Usage?, now: Date, calendar: Calendar,
-                                       claudeStatusLineInstalled: Bool) -> UsageVendorRow {
+                                       feedInstalled: Bool) -> UsageVendorRow {
         guard let usage else {
-            let broken = vendor == .claude && !claudeStatusLineInstalled
+            let broken = !feedInstalled
             return UsageVendorRow(vendor: vendor, lines: [], note: broken ? statusLineMissingNote : "No usage data yet", warning: broken)
         }
         let epoch = Int(now.timeIntervalSince1970)

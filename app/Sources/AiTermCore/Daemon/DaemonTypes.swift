@@ -174,6 +174,8 @@ public struct Usage: Codable, Equatable, Sendable {
     public var retrievalFailure: UsageRetrievalFailure? = nil
 }
 public struct UsageSnapshot: Codable, Equatable, Sendable { public var claude, codex: Usage?
+    /// Antigravity's Gemini quota, from its status line on a subscription.
+    public var agy: Usage? = nil
     public static let empty = UsageSnapshot(claude: nil, codex: nil) }
 
 /// A request's failure: the daemon's error reply, or this client's own (`Code`). `message` is
