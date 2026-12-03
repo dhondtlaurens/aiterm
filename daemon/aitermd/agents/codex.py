@@ -6,6 +6,9 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
+import re
+import subprocess
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
@@ -17,7 +20,7 @@ from .. import corroboration
 from ..hook_events import SIMPLE_EVENTS, HookEvent, session_start, subagent_event, submitted_prompt
 from ..iterm_port import ItermPort
 from ..jsonl import JsonlCursor, records_newest_first
-from ..models import CODEX_THREAD_TAG, ITERM_SESSION_FIELD, RawSession, SessionInfo, Usage
+from ..models import CODEX_THREAD_TAG, ITERM_SESSION_FIELD, BackgroundJob, RawSession, SessionInfo, Usage
 from ..sessions import SessionRegistry
 from ..status import Evidence, StatusEngine
 from ..text import iso_seconds, nonempty_string
@@ -82,11 +85,289 @@ MAX_CHILD_LABELS = 4096
 Boundary = Literal["working", "done"]
 
 
+class CodexTerminal(NamedTuple):
+    """A background terminal the thread's rollout shows running, and when the rollout first showed it (epoch
+    seconds): what the tab's work card lists, once the read proves it began in the tab's current Codex process."""
+    job: BackgroundJob
+    started_at: float
+
+
 class CodexReading(NamedTuple):
     context: int | None
     version: str | None
     turn: tuple[Boundary, float] | None
     child_labels: tuple[tuple[str, str], ...] = ()
+    # The thread's running background terminals; None when the rollout could not be read.
+    terminals: tuple[CodexTerminal, ...] | None = None
+    # When the tab's Codex process started (epoch seconds), read beside the rollout only when it shows terminals;
+    # None when unknown or not read.
+    process_started: float | None = None
+
+
+# -- background terminals in a rollout -----------------------------------------------------------
+# A command Codex left running past its yield is a background terminal. The rollout never records its start as such:
+# what shows it is an exec result that names its `session_id` and no `exit_code` (a code-mode cell's printed result
+# object, or a direct call's "Process running with session ID N"), or a later `write_stdin` naming the id. Its end is
+# the `CommandExecution` item Codex records once the process exits, by the same id as `process_id`. Ids are random in
+# 1,000-99,999 and freed on exit, so they are reused.
+MAX_TERMINALS = 256
+MAX_CELLS = 256
+MAX_ENDED = 4096
+GENERIC_TERMINAL = "Background terminal"
+# Lines that can carry any of it, so every other line stays unparsed: a cell's source or a direct call naming the exec
+# tools, a `wait` call, an output naming a running process or a yielded cell, a command's completion.
+_TERMINAL_MARKERS = (b"exec_command", b"write_stdin", b'"wait"', b'session_id\\"', b"Script running",
+                     b"Process running", b'"CommandExecution"')
+# A printed exec result whose process still runs: Codex serialises `chunk_id`, `wall_time_seconds`, then `exit_code`
+# for a process that exited or `session_id` for one that runs.
+_RUNNING_RESULT = re.compile(r'\{"chunk_id":\s*"[^"]*",\s*"wall_time_seconds":\s*[-+0-9.eE]+,\s*"session_id":\s*(\d+)\b')
+_PROCESS_RUNNING = re.compile(r"^Process running with session ID (\d+)\s*$", re.M)
+_CELL_RUNNING = re.compile(r"^Script running with cell ID (\S+)")
+_WRITE_STDIN = re.compile(r"write_stdin\(\s*\{[^}]*?\bsession_id[\"']?\s*:\s*(\d+)")
+# A call's opening, found in the blanked source, so it is never one written inside a literal.
+_CELL_COMMAND = re.compile(r"\bexec_command\s*\(")
+_CMD_KEY = re.compile(r"""(?:cmd|"cmd"|'cmd')\s*:""")
+
+
+@dataclass(slots=True)
+class _Cell:
+    """A call that can report terminals: a code-mode cell, or a direct `exec_command`/`write_stdin`. `label` is the
+    command it launched when that is known exactly; `opened` the completion count when it began."""
+    label: str | None
+    opened: int
+    direct: bool = False
+
+
+def _literal_spans(source: str) -> list[tuple[int, int]]:
+    """Where a cell's source holds string literals and comments, as [start, end) spans: text there is data, never a
+    call. A template literal is one span, substitutions included; a regex literal is not told from a division."""
+    spans: list[tuple[int, int]] = []
+    i, n = 0, len(source)
+    while i < n:
+        char = source[i]
+        if char in "\"'`":
+            j = i + 1
+            while j < n and source[j] != char and (char == "`" or source[j] != "\n"):
+                j += 2 if source[j] == "\\" else 1
+            end = min(j + 1, n)
+        elif source.startswith("//", i):
+            end = n if (j := source.find("\n", i)) < 0 else j
+        elif source.startswith("/*", i):
+            end = n if (j := source.find("*/", i + 2)) < 0 else j + 2
+        else:
+            i += 1
+            continue
+        spans.append((i, end))
+        i = end
+    return spans
+
+
+def _code(source: str, spans: list[tuple[int, int]]) -> str:
+    """The source with every literal and comment blanked, at the same offsets, except a quoted property key (`"cmd":`,
+    `"session_id":`): a key is part of the call, not data."""
+    parts, last = [], 0
+    for start, end in spans:
+        key = source[start] in "\"'" and source[end:].lstrip().startswith(":")
+        parts += [source[last:start], source[start:end] if key else " " * (end - start)]
+        last = end
+    return "".join(parts) + source[last:]
+
+
+def _skip_space(text: str, at: int) -> int:
+    while at < len(text) and text[at].isspace():
+        at += 1
+    return at
+
+
+def _cmd_value(code: str, opened: int) -> int | None:
+    """Where the `cmd` property's value starts in the object literal opening at `opened`, when it names `cmd` once at
+    its own level; None otherwise."""
+    depth, found, at = 0, [], opened
+    while at < len(code):
+        char = code[at]
+        if char in "{[(":
+            depth += 1
+        elif char in "}])":
+            depth -= 1
+            if depth == 0:
+                break
+        elif depth == 1 and (key := _CMD_KEY.match(code, at)) is not None and not (
+                code[at - 1].isalnum() or code[at - 1] in "_$"):
+            found.append(key.end())
+            at = key.end()
+            continue
+        at += 1
+    return found[0] if len(found) == 1 else None
+
+
+def _cell_label(source: str) -> str | None:
+    """The command a cell launched, only when it launched exactly one, by one plain string that is the whole `cmd` (a
+    double-quoted string, or a template literal with no substitution and no escape), and polled nothing."""
+    spans = _literal_spans(source)
+    code = _code(source, spans)
+    calls = list(_CELL_COMMAND.finditer(code))
+    if len(calls) != 1 or "write_stdin" in code:
+        return None
+    at = _skip_space(source, calls[0].end())
+    if source.startswith("{", at):
+        if (value := _cmd_value(code, at)) is None:
+            return None
+        at, closers = _skip_space(source, value), ",}"
+    else:
+        closers = ")"
+    literal = next((source[start:end] for start, end in spans if start == at), None)
+    if literal is None or len(literal) < 2 or literal[0] not in "\"`" or literal[-1] != literal[0]:
+        return None
+    after = code[at + len(literal):].lstrip()
+    if not after or after[0] not in closers:
+        return None
+    if literal[0] == "`":
+        command: Any = None if "\\" in literal or "${" in literal else literal[1:-1]
+    else:
+        try:
+            command = json.loads(literal)
+        except ValueError:
+            return None
+    return command if isinstance(command, str) and command.strip() else None
+
+
+def _job(label: str | None) -> BackgroundJob:
+    return (BackgroundJob("shell", label) if label is not None
+            else BackgroundJob("shell", GENERIC_TERMINAL, display_label=GENERIC_TERMINAL))
+
+
+def _texts(output: Any) -> list[str]:
+    """A tool output's text: one string, or a list of `input_text` items."""
+    if isinstance(output, str):
+        return [output]
+    if isinstance(output, list):
+        return [item["text"] for item in output if isinstance(item, dict) and isinstance(item.get("text"), str)]
+    return []
+
+
+@dataclass(slots=True)
+class _Terminals:
+    """The running background terminals a rollout shows, followed record by record.
+
+    An end cancels only a running report from a cell that was already open when the end was recorded: Codex can record
+    a completion just before the cell (or the `wait` that continues it) delivers a result it buffered while the process
+    ran. A running report from a cell opened since is a new process under a reused id. A `write_stdin` naming an id
+    the rollout has not shown ended infers it still runs; a poll never revives an id that ended."""
+    running: dict[str, CodexTerminal] = field(default_factory=dict)
+    ended: dict[str, int] = field(default_factory=dict)
+    cells: dict[str, _Cell] = field(default_factory=dict)
+    cell_ids: dict[str, str] = field(default_factory=dict)
+    waits: dict[str, str] = field(default_factory=dict)
+    completions: int = 0
+
+    def copy(self) -> _Terminals:
+        return _Terminals(dict(self.running), dict(self.ended), dict(self.cells), dict(self.cell_ids), dict(self.waits),
+                          self.completions)
+
+    def take(self, record: dict[str, Any], payload: dict[str, Any]) -> None:
+        at = iso_seconds(record.get("timestamp"))
+        kind = payload.get("type")
+        call = nonempty_string(payload.get("call_id"))
+        if kind == "item_completed":
+            item = payload.get("item")
+            if isinstance(item, dict) and item.get("type") == "CommandExecution":
+                if (process := _process_id(item.get("process_id"))) is not None:
+                    self.completions += 1
+                    self.ended[process] = self.completions
+                    self.ended[process] = self.ended.pop(process)
+                    self.running.pop(process, None)
+        elif call is None:
+            return
+        elif kind == "custom_tool_call" and payload.get("name") == "exec" and isinstance(source := payload.get("input"), str):
+            self.cells[call] = _Cell(_cell_label(source), self.completions)
+            for poll in _WRITE_STDIN.finditer(_code(source, _literal_spans(source))):
+                self.infer(poll.group(1), at)
+        elif kind == "function_call":
+            self.function_call(call, payload, at)
+        elif kind == "custom_tool_call_output":
+            self.cell_output(call, self.cells.get(call), _texts(payload.get("output")), at)
+        elif kind == "function_call_output":
+            if (cell_call := self.waits.pop(call, None)) is not None:
+                self.cell_output(cell_call, self.cells.get(cell_call), _texts(payload.get("output")), at)
+            elif (cell := self.cells.get(call)) is not None and cell.direct:
+                self.cells.pop(call)
+                header = "".join(_texts(payload.get("output"))).split("\nOutput:", 1)[0]
+                if (match := _PROCESS_RUNNING.search(header)) is not None:
+                    self.report(match.group(1), cell, at)
+        self.trim()
+
+    def function_call(self, call: str, payload: dict[str, Any], at: float | None) -> None:
+        name = payload.get("name")
+        if name not in ("wait", "exec_command", "write_stdin"):
+            return
+        try:
+            arguments = json.loads(payload.get("arguments") or "")
+        except (TypeError, ValueError):
+            return
+        if not isinstance(arguments, dict):
+            return
+        if name == "wait":
+            if (cell := self.cell_ids.get(str(arguments.get("cell_id")))) is not None:
+                self.waits[call] = cell
+        elif name == "exec_command":
+            command = arguments.get("cmd")
+            self.cells[call] = _Cell(command if isinstance(command, str) and command.strip() else None,
+                                     self.completions, direct=True)
+        else:
+            if (process := _process_id(arguments.get("session_id"))) is not None:
+                self.infer(process, at)
+            self.cells[call] = _Cell(None, self.completions, direct=True)
+
+    def cell_output(self, call: str, cell: _Cell | None, texts: list[str], at: float | None) -> None:
+        """A cell's output, or a `wait`'s for it: every running result in it, then the cell closes unless it yielded."""
+        for text in texts:
+            for match in _RUNNING_RESULT.finditer(text):
+                self.report(match.group(1), cell, at)
+        if texts and (yielded := _CELL_RUNNING.match(texts[0])) is not None:
+            self.cell_ids[yielded.group(1)] = call
+            self.cell_ids[yielded.group(1)] = self.cell_ids.pop(yielded.group(1))
+        else:
+            self.cells.pop(call, None)
+
+    def report(self, process: str, cell: _Cell | None, at: float | None) -> None:
+        """A result that says `process` runs, from `cell` (None when its cell is unknown)."""
+        if at is None or process in self.running:
+            return
+        ended = self.ended.get(process)
+        if ended is not None and (cell is None or ended > cell.opened):
+            return
+        self.running[process] = CodexTerminal(_job(cell.label if cell is not None else None), at)
+
+    def infer(self, process: str, at: float | None) -> None:
+        if at is not None and process not in self.running and process not in self.ended:
+            self.running[process] = CodexTerminal(_job(None), at)
+
+    def trim(self) -> None:
+        for cache, bound in ((self.running, MAX_TERMINALS), (self.ended, MAX_ENDED), (self.cells, MAX_CELLS),
+                             (self.cell_ids, MAX_CELLS), (self.waits, MAX_CELLS)):
+            while len(cache) > bound:
+                del cache[next(iter(cache))]
+
+
+def _process_id(value: Any) -> str | None:
+    text = str(value) if isinstance(value, int) and not isinstance(value, bool) else value
+    return text if isinstance(text, str) and text.isdecimal() else None
+
+
+def read_process_start(pid: int) -> float | None:
+    """When process `pid` started (epoch seconds, to the second), as `ps` reports it; None when it cannot say."""
+    try:
+        result = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                                errors="replace", env=os.environ | {"LC_ALL": "C"}, timeout=1, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = " ".join(result.stdout.split())
+    if result.returncode != 0 or not text:
+        return None
+    try:
+        return time.mktime(time.strptime(text, "%a %b %d %H:%M:%S %Y"))
+    except (ValueError, OverflowError):
+        return None
 
 
 @dataclass(slots=True)
@@ -95,13 +376,19 @@ class _RolloutCursor(JsonlCursor):
     turn: tuple[Boundary, float] | None = None
     context: int | None = None
     child_labels: dict[str, str] = field(default_factory=dict)
+    terminals: _Terminals = field(default_factory=_Terminals)
     # Whether the first clipped tail line still needs dropping once it is complete.
     clipped: bool = False
 
+    def running(self) -> tuple[CodexTerminal, ...]:
+        return tuple(self.terminals.running.values())
+
     def consume(self, lines: list[bytes], thread_id: str) -> None:
         for line in lines:
-            if not any(marker in line for marker in (_SESSION_META, b'"task_started"', b'"task_complete"',
-                                                     b'"turn_aborted"', b'"SubAgentActivity"', _TOKEN_COUNT)):
+            terminal = any(marker in line for marker in _TERMINAL_MARKERS)
+            if not terminal and not any(marker in line for marker in (
+                    _SESSION_META, b'"task_started"', b'"task_complete"', b'"turn_aborted"', b'"SubAgentActivity"',
+                    _TOKEN_COUNT)):
                 continue
             try:
                 record = json.loads(line)
@@ -110,6 +397,8 @@ class _RolloutCursor(JsonlCursor):
                 continue
             if not isinstance(record, dict) or not isinstance(payload := record.get("payload"), dict):
                 continue
+            if terminal:
+                self.terminals.take(record, payload)
             if record.get("type") == "session_meta" and payload.get("id") == thread_id:
                 if (version := nonempty_string(payload.get("cli_version"))) is not None:
                     self.version = version
@@ -140,9 +429,13 @@ class _RolloutCursor(JsonlCursor):
 
 
 class CodexSessionFiles:
-    def __init__(self, root: Path | None = None, clock: Callable[[], float] = time.monotonic):
+    def __init__(self, root: Path | None = None, clock: Callable[[], float] = time.monotonic,
+                 process_start: Callable[[int], float | None] = read_process_start):
         self.root = root or Path.home() / ".codex" / "sessions"
         self._clock = clock
+        # How the start of a tab's Codex process is read (`read_process_start`), and what it said, by pid.
+        self.process_start = process_start
+        self._process_starts: dict[int, float] = {}
         self._paths: dict[str, Path] = {}
         # Thread id -> when a full listing last failed to find its rollout.
         self._missed: dict[str, float] = {}
@@ -169,6 +462,21 @@ class CodexSessionFiles:
         for path in self._rollouts.keys() - set(self._paths.values()):
             del self._rollouts[path]
 
+    def process_started(self, pid: int) -> float | None:
+        """When the Codex process `pid` started, read once for as long as a tab runs it; an unknown start is asked
+        again next time."""
+        if (known := self._process_starts.get(pid)) is not None:
+            return known
+        started = self.process_start(pid)
+        if started is not None:
+            self._process_starts[pid] = started
+        return started
+
+    def retain_processes(self, pids: set[int]) -> None:
+        """Forgets the starts of processes no tab runs any more: a pid can come back as another process."""
+        for pid in self._process_starts.keys() - pids:
+            del self._process_starts[pid]
+
     def reading(self, thread_id: str) -> CodexReading:
         """Follow one rollout for the thread's version, last turn boundary and context fill."""
         try:
@@ -186,8 +494,8 @@ class CodexSessionFiles:
                     cursor.clipped = True
             else:
                 if old.offset == stat.st_size:
-                    return CodexReading(old.context, old.version, old.turn, tuple(old.child_labels.items()))
-                cursor = replace(old, child_labels=dict(old.child_labels))
+                    return CodexReading(old.context, old.version, old.turn, tuple(old.child_labels.items()), old.running())
+                cursor = replace(old, child_labels=dict(old.child_labels), terminals=old.terminals.copy())
             lines = cursor.read_lines(path, stat.st_size)
         except OSError:
             return CodexReading(None, None, None)
@@ -198,7 +506,7 @@ class CodexSessionFiles:
             cursor.clipped = False
         cursor.consume(lines, thread_id)
         self._rollouts[path] = cursor
-        return CodexReading(cursor.context, cursor.version, cursor.turn, tuple(cursor.child_labels.items()))
+        return CodexReading(cursor.context, cursor.version, cursor.turn, tuple(cursor.child_labels.items()), cursor.running())
 
     def rate_limits(self) -> tuple[dict[str, Any], int | None] | None:
         """The newest `rate_limits` block any Codex session has written, with the record's own
@@ -449,10 +757,21 @@ def tab_threads(threads: CodexThreads, sessions: list[SessionInfo]) -> dict[str,
     return {s.session_id: thread for s in sessions if s.agent == "codex" and (thread := threads.thread(s.session_id))}
 
 
+def current_terminals(reading: CodexReading) -> tuple[BackgroundJob, ...] | None:
+    """The terminals a reading shows that the tab's current Codex process started: a resumed thread's rollout still
+    holds an earlier process's starts, and a process that died never recorded their ends. An unknown start shows none."""
+    if reading.terminals is None:
+        return None
+    started = reading.process_started
+    return tuple(t.job for t in reading.terminals if started is not None and t.started_at >= started)
+
+
 def rollout_plan(registry: SessionRegistry, status: StatusEngine, threads: CodexThreads, files: CodexSessionFiles,
                  tabs: dict[str, str]) -> corroboration.ReadPlan[dict[str, CodexReading | None]]:
-    """Each tab's rollout, by the thread `tabs` names: its context fill, version and last turn boundary."""
+    """Each tab's rollout, by the thread `tabs` names: its context fill, version, last turn boundary and running
+    background terminals, and, when it shows terminals, when the tab's Codex process started."""
     captured = dict(tabs)
+    pids = {sid: session.job_pid for sid in captured if (session := registry.get(sid)) is not None}
     generations = {sid: status.child_generations(sid) for sid in captured}
 
     def key(session: SessionInfo) -> corroboration.SessionKey:
@@ -470,7 +789,14 @@ def rollout_plan(registry: SessionRegistry, status: StatusEngine, threads: Codex
                 log.exception("reading the Codex rollout of thread %s failed", thread)
                 readings[thread] = None
         files.retain(set(captured.values()))
-        return {sid: readings[thread] for sid, thread in captured.items()}
+        files.retain_processes({pid for pid in pids.values() if pid is not None})
+        found: dict[str, CodexReading | None] = {}
+        for sid, thread in captured.items():
+            reading = readings[thread]
+            if reading is not None and reading.terminals and (pid := pids.get(sid)) is not None:
+                reading = reading._replace(process_started=files.process_started(pid))
+            found[sid] = reading
+        return found
 
     def apply(readings: dict[str, CodexReading | None]) -> list[str]:
         changed: list[str] = []
@@ -481,6 +807,8 @@ def rollout_plan(registry: SessionRegistry, status: StatusEngine, threads: Codex
             if value.turn is not None:
                 changed += status.apply_evidence(sid, rollout_evidence(value.turn))
             changed += status.apply_child_labels(sid, value.child_labels, generations[sid])
+            if reading is not None:
+                changed += status.apply_codex_terminals(sid, current_terminals(value))
         return changed
 
     return corroboration.ReadPlan(CODEX_READ, read, dict.fromkeys(captured), apply, keys, key)

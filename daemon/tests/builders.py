@@ -76,6 +76,65 @@ def codex_versioned(thread_id, version):
     return record
 
 
+def codex_at(second):
+    return f"2026-09-22T09:30:{second:02d}.000Z"
+
+
+def codex_cell(call, source, at=0):
+    """A code-mode `exec` cell, as Codex records the model's call."""
+    return {"timestamp": codex_at(at), "type": "response_item",
+            "payload": {"type": "custom_tool_call", "status": "completed", "call_id": call, "name": "exec", "input": source}}
+
+
+def codex_running(session_id):
+    """An exec result printed while its process still runs."""
+    return json.dumps({"chunk_id": "c0ffee", "wall_time_seconds": 1.0, "session_id": session_id,
+                       "original_token_count": 0, "output": ""})
+
+
+def codex_exited(code=0):
+    return json.dumps({"chunk_id": "c0ffee", "wall_time_seconds": 0.1, "exit_code": code,
+                       "original_token_count": 0, "output": ""})
+
+
+def codex_cell_output(call, *texts, at=1, cell_id=None):
+    """A cell's output: completed, or yielded under `cell_id` and continued by a `wait`."""
+    head = f"Script running with cell ID {cell_id}\n" if cell_id is not None else "Script completed\n"
+    return {"timestamp": codex_at(at), "type": "response_item",
+            "payload": {"type": "custom_tool_call_output", "call_id": call,
+                        "output": [{"type": "input_text", "text": head + "Wall time 1.0 seconds\nOutput:\n"}]
+                        + [{"type": "input_text", "text": text} for text in texts]}}
+
+
+def codex_function_call(call, name, arguments, at=0):
+    return {"timestamp": codex_at(at), "type": "response_item",
+            "payload": {"type": "function_call", "status": "completed", "name": name,
+                        "arguments": json.dumps(arguments), "call_id": call}}
+
+
+def codex_wait_output(call, *texts, at=1, cell_id=None):
+    record = codex_cell_output(call, *texts, at=at, cell_id=cell_id)
+    record["payload"]["type"] = "function_call_output"
+    return record
+
+
+def codex_direct_output(call, session_id=None, exit_code=None, at=1):
+    """A direct `exec_command` or `write_stdin` result, in the text Codex writes for a function call."""
+    state = (f"Process running with session ID {session_id}" if session_id is not None
+             else f"Process exited with code {exit_code}")
+    text = f"Chunk ID: c0ffee\nWall time: 1.0000 seconds\n{state}\nOriginal token count: 0\nOutput:\n"
+    return {"timestamp": codex_at(at), "type": "response_item",
+            "payload": {"type": "function_call_output", "call_id": call, "output": text}}
+
+
+def codex_command_done(process_id, command="sleep 30", at=2):
+    """The completion Codex records once a command's process exits."""
+    return {"timestamp": codex_at(at), "type": "event_msg", "payload": {"type": "item_completed", "item": {
+        "type": "CommandExecution", "id": f"exec-{process_id}", "process_id": str(process_id),
+        "command": ["/bin/zsh", "-lc", command], "source": "unified_exec_startup", "status": "completed",
+        "exit_code": 0}}}
+
+
 def write_claude_session(root, pid, **fields):
     (root / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": f"sid-{pid}", "cwd": "/w", "status": "busy",
                                                   "updatedAt": 1, **fields}))

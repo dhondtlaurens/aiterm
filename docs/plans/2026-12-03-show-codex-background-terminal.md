@@ -49,13 +49,16 @@ Extend the incremental Codex rollout cursor (`_RolloutCursor.consume` in
     exit. So an end only cancels a running report from a cell that was still open when the end was
     recorded: the race where the completion lands just before the cell's output delivers its
     buffered "running" result.
-    - A cell is open from its call until an output that ends it. A yielded cell stays open across
-      the `wait`s that continue it.
-    - That memory goes when the cell closes.
-    - A later start under the same id is a new terminal and shows.
-- **Yielded cells:** an `exec` cell can yield before its nested command returns. Its results then
-  arrive in `functions.wait` `function_call_output`s, as in the captured compat rollout under
-  `daemon/tests/fixtures/compat/codex/sessions/2026/11/23/`.
+    - Each cell remembers how many completions were on record when it opened, so a yielded cell
+      keeps that across the `wait`s that continue it.
+    - A running report is dropped only when its id's last completion came after its cell opened,
+      or when its cell is unknown.
+    - A later start under the same id, from a cell opened since, is a new terminal and shows.
+- **Yielded cells:** an `exec` cell can yield before its nested command returns. Real rollouts
+  (Codex 0.166 onwards; the committed compat captures hold none) then show:
+  - the cell's output `Script running with cell ID N`;
+  - a `wait` function call with `{"cell_id": "N"}`;
+  - its results in the `wait`'s `function_call_output`.
   - A wait output belongs to the cell it continues, by the cell id the wait names.
   - Running results in it are starts, labelled from that cell's source.
   - The rule is shape-based in every tool output, so a wait is no special case beyond mapping it
@@ -65,8 +68,13 @@ Extend the incremental Codex rollout cursor (`_RolloutCursor.consume` in
   the tab's Codex process did are dropped. This also holds across a daemon restart. An unknown
   process start shows nothing rather than guessing.
 - **Label:** pending call inputs are kept by `call_id` (bounded) until their output arrives.
-  - A code-mode `exec` cell containing exactly one `exec_command` whose `cmd` is one string literal:
-    that string, exactly as written.
+  - A code-mode `exec` cell containing exactly one `exec_command`, and no `write_stdin`, whose `cmd`
+    is one string literal (double-quoted, or a template literal with no `${…}` and no escape): that
+    string, exactly as written.
+  - The literal must be the whole `cmd` expression: `"npm run " + x` stays generic.
+  - `cmd` may stand anywhere in the call's object, once, at its own level.
+  - Calls and polls are found only outside string literals and comments, so a `write_stdin` inside
+    a patch or a note is no poll. Quoted property keys (`"session_id":`) still count.
   - A direct `exec_command` function call: its JSON `cmd`.
   - Anything else, or a first sighting through `write_stdin`/`wait`:
     `BackgroundJob("shell", "Background terminal", display_label="Background terminal")`, so the
@@ -90,7 +98,7 @@ The data path carries both timestamps:
 The existing corroboration keys guard against a thread or process change between read and
 apply. `work_items` already emits reader shells with
 `holdsTurn: false`. Nothing changes on the wire and no Swift changes: the card already draws
-`kind: shell` lines with the tab's vendor. `reset_turn`/`agent_exited` already clear `shown_shells`
+`kind: shell` lines, each with the terminal's mark (`BackgroundCard.mark`). `reset_turn`/`agent_exited` already clear `shown_shells`
 when the conversation or process goes away.
 
 Out of scope: terminals of Codex subagent threads (separate rollouts), and terminals launched before
@@ -100,14 +108,16 @@ a clipped first read of a rollout over 8 MB.
 
 - `daemon/aitermd/agents/codex.py` — modify: the cursor's terminal table, label extraction,
   `CodexReading.terminals` and the hand-off in `rollout_plan.apply`.
-- `daemon/aitermd/status.py` — modify: `apply_codex_terminals`, which filters by the process
-  boundary.
+- `daemon/aitermd/status.py` — modify: `apply_codex_terminals`, which sets the shells it is
+  given. The process boundary is applied before it, by `codex.current_terminals` in
+  `rollout_plan.apply`.
 - `daemon/aitermd/models.py` — modify: the `shown_shells`/`BackgroundJob` comments now name Codex.
 - `daemon/tests/builders.py` — modify: builders for an exec cell, its output, a `write_stdin` cell
   and a `CommandExecution` completion.
 - `daemon/tests/test_codex_sessions.py` — modify: reader tests.
-- `daemon/tests/test_status.py` — modify: engine test that Codex terminals reach `work` without
-  holding the turn or changing state.
+- `daemon/tests/test_service.py` — modify: through a real tick (rollout read → apply → engine),
+  Codex terminals reach `work` without holding the turn or changing state, and resume filtering
+  by the process start.
 - `docs/status-model.md` — modify: the Codex work paragraph ("Codex and PI send no Stop list…").
 - `docs/research/2026-10-31-live-background-work.md` — modify: a short dated addendum with the
   0.173 evidence above, which supersedes "Codex terminal detail stays deferred".

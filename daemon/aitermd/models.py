@@ -390,7 +390,8 @@ class SessionInfo:
     # this is paused, not finished. Empty once a new turn starts. A subagent stays on it while the status engine counts it.
     stop_work: tuple[BackgroundJob, ...] = field(default=(), metadata={"process": True})
     # What runs beside the turn as read live: the counted subagents of the tab's current conversation, and the
-    # shells the background-shell reader lists. None while that source is unavailable. Neither decides the status.
+    # shells the background-shell reader lists (Claude's and Antigravity's transcripts, the background terminals a
+    # Codex rollout shows its current process running). None while that source is unavailable. Neither decides the status.
     shown_subagents: tuple[BackgroundJob, ...] | None = field(default=None, metadata={"process": True})
     shown_shells: tuple[BackgroundJob, ...] | None = field(default=None, metadata={"process": True})
     # What the tab's transcript says of the teammates its Stop listed (TranscriptWork): an idle one apart from a running
