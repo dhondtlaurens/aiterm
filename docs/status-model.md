@@ -210,7 +210,25 @@ Readers apply labels only to current counted children, under the same process/co
 resumed IDs whose assignment cannot be correlated use their existing fallback. Label caches are
 bounded independently of shell evidence. PI retains its existing labels until its optional
 background extension's payload is verified. Codex and PI send no Stop list, so their work is their
-counted children.
+counted children, and for Codex also its running background terminals, holding nothing.
+
+A Codex background terminal is a command Codex left running past its yield. The rollout reader
+follows it by its process id:
+- **Start:** an exec result that names the running `session_id` and no `exit_code`. That is a
+  code-mode cell's printed result object, also when a `wait` delivers it for a yielded cell, or a
+  direct call's `Process running with session ID N`. A `write_stdin` naming an id the rollout has
+  not shown ended also counts.
+- **End:** the `CommandExecution` item Codex records when the process exits.
+
+Codex reuses ids. So an end cancels only a running report from a cell already open when the end was
+recorded: a result buffered before the exit. A poll never revives an id that ended. The line shows
+the command when the launching cell ran exactly one `exec_command`, by one plain string or
+substitution-free template literal that is the whole `cmd`, and polled nothing (calls and polls
+count only outside string literals and comments); otherwise it reads "Background terminal". A resumed thread's rollout still holds an earlier
+process's starts, and a process that died never recorded their ends. So only terminals started at or
+after the tab's Codex process start (`ps`) are shown, and none when that start is unknown. A
+terminal launched before a clipped first read of a large rollout, or one whose result the model
+neither printed nor polled, stays unseen.
 
 The Claude reader follows the parent transcript from SessionStart. For an already-open conversation,
 it uses the matching PID file’s process start when available. Its fallback is daemon startup for a

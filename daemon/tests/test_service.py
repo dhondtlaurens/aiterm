@@ -9,6 +9,7 @@ import sys
 import textwrap
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,13 @@ from tests.fake_iterm import FakeIterm
 
 from tests.builders import (
     append_transcript as _append,
+    codex_at,
+    codex_cell,
+    codex_cell_output,
+    codex_command_done,
+    codex_meta,
+    codex_running,
+    write_rollout,
     shell_completed,
     shell_launch,
     write_claude_session,
@@ -750,6 +758,68 @@ async def test_new_codex_process_cannot_reuse_the_previous_threads_context(stack
 
     assert svc.codex_threads.thread(sid) is None
     assert svc.registry.get(sid).context_percent is None
+
+
+async def codex_tab(svc, r, w, thread, pid=104):
+    """A task tab whose Codex process `pid` runs `thread`, mid-turn."""
+    _, sid = await task_tab(svc, r, w)
+    await svc.iterm.user_runs(sid, "codex", job_pid=pid, title="⠋ Codex")
+    await svc.tick()
+    await svc.hook_router.handle_hook("/hook/codex", {
+        "hook_event_name": "SessionStart", "session_id": thread, "cwd": "/wt", "_aiterm_iterm_session_id": sid})
+    await svc.hook_router.handle_hook("/hook/codex", {
+        "hook_event_name": "UserPromptSubmit", "session_id": thread, "cwd": "/wt", "prompt": "go",
+        "_aiterm_iterm_session_id": sid})
+    return sid
+
+
+def rollout_at(second):
+    return datetime.fromisoformat(codex_at(second).replace("Z", "+00:00")).timestamp()
+
+
+async def test_a_codex_background_terminal_is_on_the_tabs_work_while_it_runs(stack):
+    svc, it, files, r, w = stack
+    sid = await codex_tab(svc, r, w, "thread-term")
+    asked = []
+    svc.codex_files.process_start = lambda pid: asked.append(pid) or rollout_at(0) - 60
+    path = write_rollout(svc.codex_files.root, "thread-term", [codex_meta("thread-term")], day="2026/09/22")
+    await svc.tick()
+    state = svc.registry.get(sid).state
+    assert (svc.registry.get(sid).to_json()["work"], asked) == ([], [])
+
+    with path.open("a") as stream:
+        for record in (codex_cell("c1", 'text(await tools.exec_command({cmd:"npm test"}));', at=1),
+                       codex_cell_output("c1", codex_running(4242), at=2)):
+            stream.write(json.dumps(record) + "\n")
+    await svc.tick()
+    session = svc.registry.get(sid)
+    assert session.to_json()["work"] == [{"kind": "shell", "text": "npm test", "holdsTurn": False, "idle": False}]
+    assert session.state == state and asked == [104]
+
+    with path.open("a") as stream:
+        stream.write(json.dumps(codex_command_done(4242, at=9)) + "\n")
+    await svc.tick()
+    assert svc.registry.get(sid).to_json()["work"] == []
+
+
+@pytest.mark.parametrize(("process_started", "shown"), [
+    (rollout_at(5), ["make serve"]),
+    (None, []),
+])
+async def test_a_resumed_thread_shows_only_the_terminals_its_current_process_started(stack, process_started, shown):
+    svc, it, files, r, w = stack
+    sid = await codex_tab(svc, r, w, "thread-resumed")
+    svc.codex_files.process_start = lambda pid: process_started
+    # The earlier process died with "npm test" running: Codex never recorded its completion.
+    write_rollout(svc.codex_files.root, "thread-resumed", [
+        codex_meta("thread-resumed"),
+        codex_cell("c1", 'text(await tools.exec_command({cmd:"npm test"}));', at=1),
+        codex_cell_output("c1", codex_running(4242), at=2),
+        codex_cell("c2", 'text(await tools.exec_command({cmd:"make serve"}));', at=7),
+        codex_cell_output("c2", codex_running(5151), at=8),
+    ], day="2026/09/22")
+    await svc.tick()
+    assert [item["text"] for item in svc.registry.get(sid).to_json()["work"]] == shown
 
 
 async def test_new_codex_hook_before_snapshot_binds_to_the_replacement_process(stack):

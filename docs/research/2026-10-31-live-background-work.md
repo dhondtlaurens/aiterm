@@ -223,3 +223,20 @@ The initial recommendation to leave unverified terminal outcomes unavailable sti
 to unknown formats. It no longer justifies treating the now-verified failed/killed/stopped
 notifications as unknown. This expanded evidence supersedes that part of the initial sample's
 limitations. Codex terminal and general active-monitor limits are unchanged.
+
+## Addendum, 3 December 2026: Codex 0.172–0.173 rollouts
+
+A fresh read-only scan of three weeks of local rollouts changes the Codex picture. 1,969 of 1,982
+commands that ran 11 s or longer (99.3%) showed a running result before they ended: a printed result
+object naming `session_id` without `exit_code`, or a `write_stdin` poll of the id. Every start found
+was followed by a `CommandExecution` completion with that `process_id`. The apparent orphans were
+completions written just before the launching cell's buffered result. The command is not in the start
+record. About 55% of starts came from a cell that launched exactly one `exec_command`, whose source
+names it. Replaying 953 rollouts through the shipped reader labelled 1,269 of 3,496 terminals (36%)
+with their command. The others came from cells that launched several commands, also polled, or
+built the command in code.
+
+Laurens accepted that subset: a generic "Background terminal" line where the command cannot be told,
+and display only. Codex terminal detail is no longer deferred; the plan is
+`docs/plans/2026-12-03-show-codex-background-terminal.md`, and `docs/status-model.md` states the rules.
+

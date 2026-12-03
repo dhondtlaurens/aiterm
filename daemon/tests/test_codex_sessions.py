@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -12,6 +13,15 @@ from aitermd.status import Evidence
 
 
 from tests.builders import (
+    codex_at,
+    codex_cell,
+    codex_cell_output,
+    codex_command_done,
+    codex_direct_output,
+    codex_exited,
+    codex_function_call,
+    codex_running,
+    codex_wait_output,
     write_rollout,
     token_count,
     codex_meta as meta,
@@ -83,8 +93,8 @@ def test_an_unparsable_line_is_skipped_and_logged_once(tmp_path, caplog):
         {"type": "event_msg", "timestamp": "1970-01-01T00:01:41Z", "payload": {"type": "task_complete"}}])
     files = CodexSessionFiles(tmp_path)
 
-    assert files.reading("t") == (50, "0.160.0", ("done", 101.0), ())
-    assert files.reading("t") == (50, "0.160.0", ("done", 101.0), ())
+    assert files.reading("t")[:4] == (50, "0.160.0", ("done", 101.0), ())
+    assert files.reading("t")[:4] == (50, "0.160.0", ("done", 101.0), ())
     warnings = [record for record in caplog.records if record.levelname == "WARNING"]
     assert len(warnings) == 1
     assert "thread t" in warnings[0].getMessage()
@@ -540,7 +550,7 @@ def test_large_rollout_first_sight_read_budget(tmp_path, monkeypatch, meta_first
     files = CodexSessionFiles(tmp_path)
     monkeypatch.setattr(type(path), "open", counted)
     reading = files.reading("t")
-    assert reading == (None, "0.160.0", ("done", 101.0), ())
+    assert reading[:4] == (None, "0.160.0", ("done", 101.0), ())
     # The first line uses readline; all other facts share the bounded tail read.
     assert len(opened) <= 2
     assert sum(read_bytes) <= READ_BYTES
@@ -550,7 +560,7 @@ def test_large_rollout_first_sight_read_budget(tmp_path, monkeypatch, meta_first
 def test_one_thread_read_looks_up_its_path_once(tmp_path, monkeypatch):
     path = write_rollout(tmp_path, "t", [versioned("t", "0.160.0"), token_count(30, 100)])
     files, checked = CodexSessionFiles(tmp_path), []
-    assert files.reading("t") == (30, "0.160.0", None, ())
+    assert files.reading("t")[:4] == (30, "0.160.0", None, ())
     original = type(path).is_file
 
     def is_file(candidate):
@@ -559,7 +569,7 @@ def test_one_thread_read_looks_up_its_path_once(tmp_path, monkeypatch):
         return original(candidate)
 
     monkeypatch.setattr(type(path), "is_file", is_file)
-    assert files.reading("t") == (30, "0.160.0", None, ())
+    assert files.reading("t")[:4] == (30, "0.160.0", None, ())
     assert checked == [path]  # Before: three known-path checks, one for each field.
 
 
@@ -607,9 +617,9 @@ def test_a_rollout_created_after_the_tick_listing_reports_context_in_the_same_ti
     write_rollout(tmp_path, "late", [versioned("late", "0.160.0"), token_count(50, 100),
         {"type": "event_msg", "timestamp": "1970-01-01T00:01:41Z", "payload": {"type": "task_started"}}],
         day=datetime.now().strftime("%Y/%m/%d"))
-    assert files.reading("late") == (50, "0.160.0", ("working", 101.0), ())
+    assert files.reading("late")[:4] == (50, "0.160.0", ("working", 101.0), ())
     files.begin_tick()
-    assert files.reading("late") == (50, "0.160.0", ("working", 101.0), ())
+    assert files.reading("late")[:4] == (50, "0.160.0", ("working", 101.0), ())
 
 
 def test_a_version_stat_failure_after_the_path_check_returns_no_version(tmp_path, monkeypatch):
@@ -627,3 +637,188 @@ def test_a_version_stat_failure_after_the_path_check_returns_no_version(tmp_path
 
     monkeypatch.setattr(type(path), "stat", stat)
     assert cli_version(files, "t") is None
+
+
+# -- background terminals ------------------------------------------------------------------------
+def terminals(files: CodexSessionFiles, thread: str = "t"):
+    """The thread's running terminals as the card would list them: (text, display label, started at)."""
+    found = files.reading(thread).terminals
+    return None if found is None else [(t.job.text, t.job.display_label, t.started_at) for t in found]
+
+
+def started(second):
+    return datetime.fromisoformat(codex_at(second).replace("Z", "+00:00")).timestamp()
+
+
+ONE = 'const r = await tools.exec_command({cmd:"npm run test -- --watch=false",yield_time_ms:1000});text(r);'
+GENERIC = "Background terminal"
+
+
+def test_a_single_command_cell_shows_its_command_until_its_completion(tmp_path):
+    path = write_rollout(tmp_path, "t", [codex_cell("c1", ONE, at=0), codex_cell_output("c1", codex_running(4242), at=1)])
+    files = CodexSessionFiles(tmp_path)
+    assert terminals(files) == [("npm run test -- --watch=false", None, started(1))]
+    with path.open("a") as stream:
+        stream.write(json.dumps(codex_command_done(4242, at=5)) + "\n")
+    assert terminals(files) == []
+
+
+@pytest.mark.parametrize(("source", "command"), [
+    ('text(await tools.exec_command({cmd:"echo \\"hi\\""}));', 'echo "hi"'),
+    ('text(await tools.exec_command("ls -la"));', "ls -la"),
+    ("text(await tools.exec_command({cmd:`python3 - <<'PY'\nprint($HOME)\nPY`,yield_time_ms:1000}));",
+     "python3 - <<'PY'\nprint($HOME)\nPY"),
+    ('text(await tools.exec_command({workdir:"/w",cmd:"npm test",yield_time_ms:1000}));', "npm test"),
+    ('text(await tools.exec_command({"workdir":"/w","cmd":"npm test"}));', "npm test"),
+])
+def test_a_command_written_as_one_plain_literal_is_the_line(tmp_path, source, command):
+    write_rollout(tmp_path, "t", [codex_cell("c1", source), codex_cell_output("c1", codex_running(4242))])
+    assert terminals(CodexSessionFiles(tmp_path)) == [(command, None, started(1))]
+
+
+@pytest.mark.parametrize("source", [
+    'text(await tools.exec_command({env:{cmd:"x"},cmd:c}));',
+    'const script = "test"; text(await tools.exec_command({cmd:"npm run " + script}));',
+    'text(await tools.exec_command({cmd:"npm run test".trim()}));',
+    'text(await tools.exec_command({cmd:`echo ${dir}`}));',
+    'const rs = await Promise.allSettled([tools.exec_command({cmd:"a"}), tools.exec_command({cmd:"b"})]);text(rs);',
+    'text(await tools.exec_command({cmd:"a"}));text(await tools.write_stdin({session_id:7,chars:""}));',
+    'const c = "a"; text(await tools.exec_command({cmd:c}));',
+])
+def test_a_cell_whose_command_cannot_be_told_shows_a_generic_line(tmp_path, source):
+    write_rollout(tmp_path, "t", [codex_cell("c1", source), codex_cell_output("c1", codex_running(4242))])
+    # A polled id the rollout never showed ended is inferred running too, by the call's time.
+    polled = [(GENERIC, GENERIC, started(0))] if "write_stdin" in source else []
+    assert terminals(CodexSessionFiles(tmp_path)) == polled + [(GENERIC, GENERIC, started(1))]
+
+
+def test_a_finished_command_and_unrelated_session_ids_are_no_terminals(tmp_path):
+    mcp = json.dumps({"session_id": 99, "status": "open"})
+    write_rollout(tmp_path, "t", [codex_cell("c1", ONE), codex_cell_output("c1", codex_exited(0), mcp)])
+    assert terminals(CodexSessionFiles(tmp_path)) == []
+
+
+def test_a_completion_recorded_before_the_open_cell_delivers_its_result_hides_it(tmp_path):
+    write_rollout(tmp_path, "t", [codex_cell("c1", ONE, at=0), codex_command_done(4242, at=1),
+                                  codex_cell_output("c1", codex_running(4242), at=2)])
+    assert terminals(CodexSessionFiles(tmp_path)) == []
+
+
+def test_a_reused_id_is_a_new_terminal(tmp_path):
+    write_rollout(tmp_path, "t", [codex_cell("c1", ONE, at=0), codex_cell_output("c1", codex_running(4242), at=1),
+                                  codex_command_done(4242, at=2),
+                                  codex_cell("c2", 'text(await tools.exec_command({cmd:"make serve"}));', at=3),
+                                  codex_cell_output("c2", codex_running(4242), at=4)])
+    files = CodexSessionFiles(tmp_path)
+    assert terminals(files) == [("make serve", None, started(4))]
+
+
+def test_a_final_poll_after_the_completion_does_not_revive_the_terminal(tmp_path):
+    poll = 'text(await tools.write_stdin({session_id:4242,chars:"",yield_time_ms:1000}));'
+    write_rollout(tmp_path, "t", [codex_cell("c1", ONE, at=0), codex_cell_output("c1", codex_running(4242), at=1),
+                                  codex_command_done(4242, at=2),
+                                  codex_cell("c2", poll, at=3), codex_cell_output("c2", codex_exited(0), at=4)])
+    assert terminals(CodexSessionFiles(tmp_path)) == []
+
+
+@pytest.mark.parametrize("poll", [
+    'text((await tools.write_stdin({session_id:4242,chars:""})).output);',
+    'text((await tools.write_stdin({"session_id":4242,"chars":""})).output);',
+])
+def test_a_poll_of_a_terminal_whose_launch_printed_nothing_infers_it(tmp_path, poll):
+    write_rollout(tmp_path, "t", [codex_cell("c1", 'text((await tools.exec_command({cmd:"sleep 30"})).output);', at=0),
+                                  codex_cell_output("c1", "", at=1), codex_cell("c2", poll, at=3)])
+    assert terminals(CodexSessionFiles(tmp_path)) == [(GENERIC, GENERIC, started(3))]
+
+
+def test_a_yielded_cell_delivers_its_terminal_through_a_wait(tmp_path):
+    path = write_rollout(tmp_path, "t", [codex_cell("c1", ONE, at=0), codex_cell_output("c1", at=1, cell_id="76"),
+                                         codex_function_call("w1", "wait", {"cell_id": "76", "yield_time_ms": 1000}, at=2),
+                                         codex_wait_output("w1", codex_running(4242), at=3)])
+    files = CodexSessionFiles(tmp_path)
+    assert terminals(files) == [("npm run test -- --watch=false", None, started(3))]
+    with path.open("a") as stream:
+        stream.write(json.dumps(codex_command_done(4242, at=9)) + "\n")
+    assert terminals(files) == []
+
+
+def test_a_completion_between_a_yield_and_its_wait_hides_the_buffered_result(tmp_path):
+    write_rollout(tmp_path, "t", [codex_cell("c1", ONE, at=0), codex_cell_output("c1", at=1, cell_id="76"),
+                                  codex_command_done(4242, at=2),
+                                  codex_function_call("w1", "wait", {"cell_id": "76"}, at=3),
+                                  codex_wait_output("w1", codex_running(4242), at=4)])
+    assert terminals(CodexSessionFiles(tmp_path)) == []
+
+
+def test_a_direct_exec_command_shows_its_command(tmp_path):
+    path = write_rollout(tmp_path, "t", [codex_function_call("d1", "exec_command", {"cmd": "cargo build"}, at=0),
+                                         codex_direct_output("d1", session_id=31, at=1)])
+    files = CodexSessionFiles(tmp_path)
+    assert terminals(files) == [("cargo build", None, started(1))]
+    with path.open("a") as stream:
+        stream.write(json.dumps(codex_command_done(31, at=4)) + "\n")
+    assert terminals(files) == []
+
+
+def test_a_direct_command_that_exited_is_no_terminal(tmp_path):
+    write_rollout(tmp_path, "t", [codex_function_call("d1", "exec_command", {"cmd": "ls"}),
+                                  codex_direct_output("d1", exit_code=0)])
+    assert terminals(CodexSessionFiles(tmp_path)) == []
+
+
+def test_a_rewritten_rollout_forgets_its_terminals_and_an_unreadable_one_knows_none(tmp_path, monkeypatch):
+    path = write_rollout(tmp_path, "t", [codex_cell("c1", ONE), codex_cell_output("c1", codex_running(4242))])
+    files = CodexSessionFiles(tmp_path)
+    assert len(terminals(files)) == 1
+    path.write_text(json.dumps(versioned("t", "0.173.0")) + "\n")
+    assert terminals(files) == []
+    with path.open("a") as stream:
+        stream.write(json.dumps(token_count(5, 100)) + "\n")
+    original = type(path).open
+    monkeypatch.setattr(type(path), "open", lambda candidate, *args, **kwargs: (
+        (_ for _ in ()).throw(OSError("gone")) if candidate == path else original(candidate, *args, **kwargs)))
+    assert terminals(files) is None
+
+
+def test_terminal_tracking_is_bounded(tmp_path, monkeypatch):
+    monkeypatch.setattr(codex, "MAX_TERMINALS", 2)
+    monkeypatch.setattr(codex, "MAX_CELLS", 2)
+    records = []
+    for i in range(4):
+        records += [codex_cell(f"c{i}", f'text(await tools.exec_command({{cmd:"job {i}"}}));', at=i),
+                    codex_cell_output(f"c{i}", codex_running(1000 + i), at=i)]
+    write_rollout(tmp_path, "t", records)
+    assert [text for text, _, _ in terminals(CodexSessionFiles(tmp_path))] == ["job 2", "job 3"]
+
+
+def test_a_process_start_is_read_from_ps_and_an_unknown_process_has_none():
+    started = codex.read_process_start(os.getpid())
+    assert started is not None and started <= time.time() and time.time() - started < 24 * 3600
+    assert codex.read_process_start(-1) is None
+
+
+def test_a_process_start_is_asked_once_per_pid_and_forgotten_with_its_tab(tmp_path):
+    asked = []
+    files = CodexSessionFiles(tmp_path, process_start=lambda pid: asked.append(pid) or (None if pid == 2 else 50.0))
+    assert [files.process_started(1), files.process_started(1), files.process_started(2), files.process_started(2)] == [
+        50.0, 50.0, None, None]
+    files.retain_processes(set())
+    files.process_started(1)
+    assert asked == [1, 2, 2, 1]
+
+
+@pytest.mark.parametrize("source", [
+    'text(await tools.apply_patch("+ text(await tools.write_stdin({session_id:4242,chars:\\"\\"}));"));',
+    "// text(await tools.write_stdin({session_id:4242}));\ntext('done');",
+    "/* tools.write_stdin({session_id:4242}) */ text(`tools.write_stdin({session_id:4242})`);",
+])
+def test_a_poll_written_inside_a_string_or_comment_is_no_poll(tmp_path, source):
+    write_rollout(tmp_path, "t", [codex_cell("c1", source), codex_cell_output("c1", "")])
+    assert terminals(CodexSessionFiles(tmp_path)) == []
+
+
+def test_a_command_named_inside_a_string_does_not_count_as_another_launch(tmp_path):
+    source = ('const note = "rerun tools.exec_command({cmd:\\"x\\"}) later";'
+              'text(await tools.exec_command({cmd:"npm test"}));')
+    write_rollout(tmp_path, "t", [codex_cell("c1", source), codex_cell_output("c1", codex_running(4242))])
+    assert terminals(CodexSessionFiles(tmp_path)) == [("npm test", None, started(1))]

@@ -566,6 +566,13 @@ class StatusEngine:
                     counted.display_label = child.role
         return [session_id] if self._show_children(session_id) or changed else []
 
+    def apply_codex_terminals(self, session_id: str, shells: tuple[BackgroundJob, ...] | None) -> list[str]:
+        """Shows the background terminals a Codex tab's rollout has running (SessionInfo.shown_shells), None while the
+        rollout cannot be read. They hold nothing: neither the turn's state nor the Operator reads them."""
+        if self.reg.get(session_id) is None:
+            return []
+        return [session_id] if self.reg.set_shown_shells(session_id, shells) else []
+
     def child_ids(self, session_id: str) -> frozenset[str]:
         """The subagents counted now for the session's turn."""
         turn = self._turns.get(session_id)
