@@ -9,7 +9,7 @@ def test_store_reports_change_and_snapshot():
     u = Usage(UsageWindow(23, 1), None, None, 10)
     assert store.set("claude", u) is True
     assert store.set("claude", Usage(UsageWindow(23, 1), None, None, 11)) is False  # only updatedAt differs
-    assert store.snapshot() == {"claude": u.to_json() | {"updatedAt": 11}, "codex": None}
+    assert store.snapshot() == {"claude": u.to_json() | {"updatedAt": 11}, "codex": None, "agy": None}
 
 
 def test_store_reports_an_unchanged_usage_once_its_age_moves_a_minute():

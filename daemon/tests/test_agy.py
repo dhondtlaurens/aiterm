@@ -117,6 +117,63 @@ def test_the_status_line_names_the_conversation_its_context_and_its_tab():
     assert parse_agy_statusline({**TICK, "conversation_id": "", "session_id": ""}, 1000).session_id is None
 
 
+
+# -- the status line's quota ----------------------------------------------------------------------
+from aitermd.agents.agy import parse_agy_quota  # noqa: E402
+from aitermd.models import Usage, UsageWindow  # noqa: E402
+
+WEEK_RESET, FIVE_HOUR_RESET = 1796902176, 1796315376  # 2026-12-10T11:29:36Z, 2026-12-03T16:29:36Z
+
+# Captured from agy 1.5.23's statusLine stdin on a subscription account, one low-model prompt into the Gemini windows.
+QUOTA = {
+    "3p-5h": {"remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z", "reset_in_seconds": 0},
+    "3p-weekly": {"remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z", "reset_in_seconds": 0},
+    "gemini-5h": {"remaining_fraction": 0.99988085, "reset_time": "2026-12-03T16:29:36Z", "reset_in_seconds": 17930},
+    "gemini-weekly": {"remaining_fraction": 0.99997026, "reset_time": "2026-12-10T11:29:36Z", "reset_in_seconds": 604730},
+}
+
+
+def test_the_gemini_group_is_the_accounts_usage():
+    assert parse_agy_quota(QUOTA, 1000) == Usage(UsageWindow(0, FIVE_HOUR_RESET), UsageWindow(0, WEEK_RESET), None, 1000)
+
+
+def test_the_used_part_is_what_remains_taken_from_the_whole():
+    quota = {**QUOTA, "gemini-weekly": {**QUOTA["gemini-weekly"], "remaining_fraction": 0.39}}
+    assert parse_agy_quota(quota, 1000).seven_day == UsageWindow(61, WEEK_RESET)
+
+
+def test_an_unused_window_has_no_reset_time():
+    # Before its first use a window's reset is now plus the window, moving on every tick: not a time it clears.
+    quota = {**QUOTA, "gemini-5h": {"remaining_fraction": 1, "reset_time": "2026-12-03T16:30:02Z"}}
+    assert parse_agy_quota(quota, 1000).five_hour == UsageWindow(0, None)
+
+
+def test_the_status_line_carries_the_quota():
+    assert parse_agy_statusline({**TICK, "quota": QUOTA}, 1000).usage == parse_agy_quota(QUOTA, 1000)
+
+
+def test_a_used_up_window_leaves_its_fraction_out():
+    # agy omits a zero `remaining_fraction` (omitempty): a bucket with a reset and no fraction has none left.
+    quota = {**QUOTA, "gemini-5h": {"reset_time": "2026-12-03T16:29:36Z", "reset_in_seconds": 17930}}
+    assert parse_agy_quota(quota, 1000).five_hour == UsageWindow(100, FIVE_HOUR_RESET)
+
+
+@pytest.mark.parametrize("bucket", [
+    {"remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+    {"remaining_fraction": 0.5, "reset_time": "soon"},
+    {"remaining_fraction": 0.5},
+    {"remaining_fraction": "half", "reset_time": "2026-12-03T16:29:36Z"},
+    "gemini",
+])
+def test_a_bucket_that_names_no_window_is_none(bucket):
+    assert parse_agy_quota({**QUOTA, "gemini-5h": bucket}, 1000).five_hour is None
+
+
+@pytest.mark.parametrize("quota", [None, {}, [], {"3p-weekly": QUOTA["3p-weekly"]}])
+def test_no_gemini_window_is_no_usage(quota):
+    assert parse_agy_quota(quota, 1000) is None
+
+
 class _Clock:
     def __init__(self):
         self.now = 1000.0

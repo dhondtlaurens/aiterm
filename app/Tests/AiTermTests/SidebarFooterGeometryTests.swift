@@ -321,7 +321,7 @@ extension SidebarFooterGeometryTests {
     }
 
     /// SYSTEM is always there: with nothing selected it still holds the Mac's readings, one
-    /// `Size.menuRow` line in the group's padding, then the rule and USAGE. At the desk that is all
+    /// `Size.menuRow` line in the group's padding, then the rule and USAGE when a vendor has a row. At the desk that is all
     /// the Mac draws (proposal 3A).
     @Test func withNothingSelectedSystemHoldsTheMacsReadings() {
         let rows = [UsageVendorRow(vendor: .claude, lines: [week, fiveHour], note: nil)]
@@ -334,9 +334,8 @@ extension SidebarFooterGeometryTests {
     /// footer is the desk's height in every mode: turning the mode on or off moves nothing above it.
     @Test(arguments: [MacMode.desk, .turningOn, .on, .needsYou(.lostHotspot), .needsYou(.lowBattery(level: 13)), .turningOff])
     func everyModeKeepsTheDesksHeight(mode: MacMode) {
-        let usage = Space.tight + Size.menuRow + Space.base
         let system = Space.tight + Size.menuRow * 2 + Space.base
-        #expect(abs(host([], mode: mode).fittingSize.height - (system + 1 + usage)) < 0.5)
+        #expect(abs(host([], mode: mode).fittingSize.height - system) < 0.5)
     }
 
     /// On battery the battery is the readings row's third column, so it adds no row: in every mode
@@ -345,8 +344,28 @@ extension SidebarFooterGeometryTests {
     func theBatteryJoinsTheReadingsRow(mode: MacMode) {
         let machine = [UsageLine(window: .cpu, percent: 23, warning: false), UsageLine(window: .ram, percent: 61, warning: false),
                        UsageLine(window: .battery, percent: 74, warning: false)]
-        let usage = Space.tight + Size.menuRow + Space.base
         let system = Space.tight + Size.menuRow * 2 + Space.base
-        #expect(abs(host([], machine: machine, mode: mode).fittingSize.height - (system + 1 + usage)) < 0.5)
+        #expect(abs(host([], machine: machine, mode: mode).fittingSize.height - system) < 0.5)
+    }
+
+    /// With no vendor row (no agent CLI installed, or PI alone) there is no Usage group: no heading, and no rule
+    /// above it (3 Dec 2026).
+    @Test func noVendorRowDrawsNoUsageGroup() {
+        let system = Space.tight + Size.menuRow * 2 + Space.base
+        #expect(abs(host([]).fittingSize.height - system) < 0.5)
+    }
+
+    /// Antigravity's row is one more `Size.menuRow` under Claude's and Codex's.
+    @Test func eachVendorIsOneRow() {
+        let rows = [
+            UsageVendorRow(vendor: .claude, lines: [week, fiveHour], note: nil),
+            UsageVendorRow(vendor: .codex, lines: [week], note: nil),
+            UsageVendorRow(vendor: .agy, lines: [week, fiveHour], note: nil),
+        ]
+        let system = Space.tight + Size.menuRow * 2 + Space.base
+        for count in 1...3 {
+            let usage = Space.tight + Size.menuRow * CGFloat(count + 1) + Space.base
+            #expect(abs(host(Array(rows.prefix(count))).fittingSize.height - (system + 1 + usage)) < 0.5)
+        }
     }
 }

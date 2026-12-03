@@ -4,8 +4,9 @@ import AiTermCore
 
 /// The sidebar's foot, on the list's grid: System, then Usage, split by a rule. System is the
 /// selected task's or terminal's context, under its active tab's mark, then the Mac under its
-/// `macbook` mark. Usage is one row per vendor with its account windows. With nothing selected
-/// System holds the Mac alone.
+/// `macbook` mark. Usage is one row per vendor with its account windows: Claude, Codex and
+/// Antigravity, each while its CLI is installed or its row still has a live reading or resets (3 Dec 2026). With nothing selected System
+/// holds the Mac alone, and with no vendor row Usage and the rule above it are not drawn at all.
 ///
 /// Every row is its mark and three columns of equal width, `Space.gap` apart (16 Nov 2026, after
 /// "Equal halves" of 15 Nov), and every column is one reading built the same way: its label, its
@@ -100,29 +101,36 @@ struct SidebarFooter: View {
                 }
                 macRows
             }
-            Hairline()
-            group(SidebarHeading("Usage")) {
-                ForEach(rows, id: \.vendor) { row in
-                    Group {
-                        if let note = row.note, row.resets == nil {
-                            telemetryRow(mark: vendorMark(row.vendor.session)) {
-                                Text(note).foregroundStyle(Self.noteInk(row))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        } else {
-                            columns(mark: vendorMark(row.vendor.session), Self.vendorColumns(row))
-                        }
-                    }
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                        rowFrames[row.vendor] = $0
-                        resetsRowChanged(row.vendor, $0)
-                    }
-                }
+            if !rows.isEmpty {
+                Hairline()
+                usage
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.sidebarFooter)
         .overlay(alignment: .top) { Hairline() }
+    }
+
+    /// The Usage group: one row per vendor.
+    private var usage: some View {
+        group(SidebarHeading("Usage")) {
+            ForEach(rows, id: \.vendor) { row in
+                Group {
+                    if let note = row.note, row.resets == nil {
+                        telemetryRow(mark: vendorMark(row.vendor.session)) {
+                            Text(note).foregroundStyle(Self.noteInk(row))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else {
+                        columns(mark: vendorMark(row.vendor.session), Self.vendorColumns(row))
+                    }
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    rowFrames[row.vendor] = $0
+                    resetsRowChanged(row.vendor, $0)
+                }
+            }
+        }
     }
 
     /// A vendor row's columns: its readings, or its note, and its resets in the third column when it holds any.

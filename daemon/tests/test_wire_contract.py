@@ -182,6 +182,10 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
             "seven_day": {"used_percentage": 61, "resets_at": 1_790_400_000},
             "spend_limit": {"used_percentage": 5}}})
         events[protocol.USAGE_CHANGED] = await app.event(protocol.USAGE_CHANGED, mark)
+        # Antigravity's status line on a subscription: its Gemini group's buckets, one of them not yet used.
+        await svc.hook_router.handle_hook("/statusline/agy", {"quota": {
+            "gemini-weekly": {"remaining_fraction": 0.88, "reset_time": "2026-09-21T10:00:00Z"},
+            "gemini-5h": {"remaining_fraction": 1, "reset_time": "2026-09-16T15:00:00Z"}}})
 
         mark = app.mark()
         await iterm.user_activates_window(terminal_window)

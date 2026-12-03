@@ -88,7 +88,8 @@ HARNESSES: tuple[Harness, ...] = (
             input_box=("›",)),
     # Command hooks in its hooks.json, and a status-line shim whose `agent_state` checks them. Its
     # folder-trust dialog comes before any hook loads, as PI's does.
-    Harness("agy", "/hook/agy", support="full", statusline_route="/statusline/agy", trust_prompt=AGY_TRUST_PROMPT,
+    Harness("agy", "/hook/agy", support="full", statusline_route="/statusline/agy", reports_usage=True,
+            trust_prompt=AGY_TRUST_PROMPT,
             # 1.5.18's approval, its trust dialog, and the footer every one of its selection lists draws.
             permission_prompt=("Requesting permission for:", "Run this command?"),
             startup_prompt=AGY_TRUST_PROMPT, menu_prompt=("↑/↓ Navigate",),

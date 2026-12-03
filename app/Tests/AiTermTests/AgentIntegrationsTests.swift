@@ -170,6 +170,35 @@ struct AgentIntegrationsTests {
 
         await eventually(describing: "the footer to stop saying the status line is gone") { claudeNote() == "No usage data yet" }
     }
+
+    /// Antigravity's usage reaches AiTerm only through its status line, as Claude's does: the probe reads whether its
+    /// settings still run AiTerm's shim, and the footer's Antigravity row says "Usage disconnected" when they do not.
+    @Test func theProbeReadsWhetherAntigravityRunsTheShim() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appendingPathComponent("home"), resources = root.appendingPathComponent("resources")
+        let shim = resources.appendingPathComponent("hooks/agy-statusline-shim.sh")
+        try FileManager.default.createDirectory(at: shim.deletingLastPathComponent(), withIntermediateDirectories: true)
+        for name in ["agy-statusline-shim.sh", "hook-transport.sh"] {
+            try FileManager.default.copyItem(at: HookClientRuntime.fixture.hookCommand.deletingLastPathComponent().appendingPathComponent(name),
+                                             to: shim.deletingLastPathComponent().appendingPathComponent(name))
+        }
+        let controller = AppController(store: StateStore(url: root.appendingPathComponent("state.json")), preferences: .scratch(),
+                                       harnessHome: home, bundledResourcesURL: resources)
+        func agyNote() -> String? {
+            SidebarModel.usageVendorRows(UsageSnapshot.empty, now: Date(), calendar: .current,
+                                         agyStatusLineInstalled: controller.agents.agyStatusLineInstalled)
+                .first { $0.vendor == .agy }?.note
+        }
+        await controller.agents.refreshStatusLineState()
+        #expect(agyNote() == "Usage disconnected")
+
+        let settings = home.appendingPathComponent(".gemini/antigravity-cli/settings.json")
+        try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"statusLine":{"type":"command","command":"\#(shim.path)"}}"#.utf8).write(to: settings)
+        await controller.agents.refreshStatusLineState()
+        #expect(agyNote() == "No usage data yet")
+    }
 }
 
 extension AgentIntegrationsTests {

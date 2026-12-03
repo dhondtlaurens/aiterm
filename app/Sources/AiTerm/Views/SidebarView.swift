@@ -227,6 +227,8 @@ struct SidebarFooterHost: View {
                                      vendors: SidebarModel.usageVendorRows(controller.live.usage, now: footerClock?.now ?? context.date,
                                                                            calendar: footerClock?.calendar ?? .current,
                                                                            claudeStatusLineInstalled: controller.agents.claudeStatusLineInstalled,
+                                                                           agyStatusLineInstalled: controller.agents.agyStatusLineInstalled,
+                                                                           installed: controller.agents.availableAgents,
                                                                            resets: controller.resets.byVendor),
                                      openResets: { [resetsCard] vendor, row in
                                          // The sidebar's window, which the app hands the tiling at launch.

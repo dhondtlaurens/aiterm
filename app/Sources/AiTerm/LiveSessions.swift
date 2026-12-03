@@ -90,6 +90,7 @@ final class LiveSessions {
         var merged = usage
         merged.claude = keep(.claude, reported.claude, usage.claude)
         merged.codex = keep(.codex, reported.codex, usage.codex)
+        merged.agy = keep(.agy, reported.agy, usage.agy)
         usage = merged
     }
 

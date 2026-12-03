@@ -100,12 +100,12 @@ No Signal contract, saved-workspace (no update script) or Operator change.
   agy tab on `gemini-4-hydrogen-low`, and check that the Antigravity row shows `wk`/`5h` matching `agy usage`.
 
 ## To-dos
-- [ ] Proposal: the footer with three vendor rows and the installed rule, on the local Proposals tab; agreed.
-- [ ] Daemon: `parse_agy_quota` and its tests, with `parse_agy_statusline` still returning no usage.
-- [ ] Wire, in one slice: `reports_usage=True`, `test_models`/`test_usage`, every usage golden,
+- [x] Proposal: the footer with three vendor rows and the installed rule, on the local Proposals tab; agreed.
+- [x] Daemon: `parse_agy_quota` and its tests (the status line's usage joins in the wire slice).
+- [x] Wire, in one slice: `reports_usage=True`, `test_models`/`test_usage`, every usage golden,
       `UsageSnapshot.agy`, `receiveUsage` and its test, `WireContractTests`.
-- [ ] Footer: agy row, the installed rule, the agy disconnected note, no empty Usage group; model and geometry tests,
+- [x] Footer: agy row, the installed rule, the agy disconnected note, no empty Usage group; model and geometry tests,
       snapshots, README picture.
-- [ ] Docs: architecture row, `docs/configuration.md`, agy docstring, footer comment, design page synced, proposal
+- [x] Docs: architecture row, `docs/configuration.md`, agy docstring, footer comment, design page synced, proposal
       removed.
 - [ ] Gate green; snapshots compared; live check handed to the maintainer.
