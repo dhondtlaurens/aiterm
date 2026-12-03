@@ -27,7 +27,7 @@ Both sections group tasks by project. The Operator's section draws its row, then
 runs, with only those tasks, under the divider the project has in Projects; a project or divider with nothing of
 the Operator's is left out. Its project heading is the same `HeadingRow` on a derived id
 (`OperatorSession.projectRowID`), so a project selected in one section is not selected in the other: no + and no
-menu, its click and Return fold it there alone (`AppState.operatorFolded`, apart from `Project.collapsed`). Its
+menu, though it wears the project's Jira badge where it sits under Projects, beside the trailing column, its click and Return fold it there alone (`AppState.operatorFolded`, apart from `Project.collapsed`). Its
 `DividerRow` has no menu. A signal's priority is its place in its section's signals sheet (Move Up and Move Down in
 a row's menu), project signals before Operator signals.
 

@@ -6,6 +6,10 @@ import AiTermCore
 /// grid. In the Operator's section it is a label over the tasks the Operator runs there: no "+", no menu, and its
 /// click and ↩ fold it there alone (`AppController.toggleOperatorFold`), and its trailing slot carries its piece of the
 /// Operator's status line: passed through, or a folded project's stop.
+///
+/// Right of the name, in either section (`trailingParts`): the counts while folded, the project's Jira badge, then the
+/// "+" or the status line's slot. The badge sits beside the "+" whatever the name's length, so a list's badges share
+/// one column, and folding adds the counts left of it without moving it.
 struct HeadingRow: View, Equatable {
     let value: HeadingValue
     let controller: AppController
@@ -23,18 +27,20 @@ struct HeadingRow: View, Equatable {
         #endif
         let selected = controller.focus.isSelected(value.id)
         let commands = commands()
+        let details = controller.preferences.badgeDetails
+        let parts = Self.trailingParts(of: value, showsJiraCount: details.jiraProject)
         HStack(spacing: scale(Space.base)) {
             HStack(spacing: scale(Space.base)) {
                 HeaderChevron(collapsed: value.collapsed).frame(width: SidebarRowLayout.chevronWidth(scale))
                     .opacity(value.empty ? 0 : 1)
                 ProviderIcon(value.mark)
-                titleArea
+                HeaderTitle(text: value.title)
                 Spacer(minLength: scale(Space.tight))
-                if value.collapsed { StatusCountChips(counts: value.counts, finished: value.finished) }
+                ForEach(parts.filter(\.folds), id: \.id) { part($0, markInk: details.markInk, commands: commands) }
             }
             .modifier(FoldOnTap(enabled: collapses, selected: selected, action: toggleCollapsed))
             .modifier(RowCommandActions(groups: commands))
-            trailing(commands: commands)
+            ForEach(parts.filter { !$0.folds }, id: \.id) { part($0, markInk: details.markInk, commands: commands) }
         }
         .frame(height: scale(Size.projectRow))
         .modifier(StatusLineOverlay(id: value.id, rows: value.isOperatorProject ? controller.rows : nil, reach: StatusLineReach.halfGap))
@@ -49,31 +55,69 @@ struct HeadingRow: View, Equatable {
         }
     }
 
-    @ViewBuilder private var titleArea: some View {
-        switch value.kind {
-        case .project(let project, _, _):
-            HStack(spacing: scale(Space.gap)) {
-                HeaderTitle(text: value.title)
-                let details = controller.preferences.badgeDetails
-                if let badge = ProjectJiraBadge.badge(for: project, showsCount: details.jiraProject) {
-                    ProjectJiraBadgeView(badge: badge, markInk: details.markInk, canChangeWorkspace: controller.canChangeWorkspace) {
-                        controller.sheets.presentJiraProjects(for: project)
-                    }
-                }
+    /// One thing a heading draws right of its name.
+    enum TrailingPart: Equatable {
+        /// The status counts of a folded heading's rows (`StatusCountChips`).
+        case counts
+        /// The project's linked Jira projects, in either section.
+        case jira(ProjectJiraBadge)
+        /// A project's "+" under Projects.
+        case add
+        /// The Operator's section's empty "+"-wide slot, which carries the status line.
+        case statusLineSlot
+
+        /// Inside the heading's fold: its click folds, and VoiceOver reads it with the title.
+        var folds: Bool {
+            switch self {
+            case .counts, .jira: true
+            case .add, .statusLineSlot: false
             }
-        case .operatorProject:
-            HeaderTitle(text: value.title)
+        }
+
+        var id: String {
+            switch self {
+            case .counts: "counts"
+            case .jira: "jira"
+            case .add: "add"
+            case .statusLineSlot: "slot"
+            }
         }
     }
 
-    @ViewBuilder private func trailing(commands: [[RowCommand]]) -> some View {
+    /// The parts right of the name, leading to trailing; each only when it has something to draw.
+    nonisolated static func trailingParts(of value: HeadingValue, showsJiraCount: Bool = true) -> [TrailingPart] {
+        let project: Project, end: TrailingPart
         switch value.kind {
-        case .project:
+        case .project(let owner, _, _): (project, end) = (owner, .add)
+        case .operatorProject(let owner): (project, end) = (owner, .statusLineSlot)
+        }
+        var parts: [TrailingPart] = []
+        if value.collapsed, !value.counts.isEmpty || value.finished > 0 { parts.append(.counts) }
+        if let badge = ProjectJiraBadge.badge(for: project, showsCount: showsJiraCount) { parts.append(.jira(badge)) }
+        return parts + [end]
+    }
+
+    @ViewBuilder private func part(_ part: TrailingPart, markInk: Badge.MarkInk, commands: [[RowCommand]]) -> some View {
+        switch part {
+        case .counts:
+            StatusCountChips(counts: value.counts, finished: value.finished)
+        case .jira(let badge):
+            ProjectJiraBadgeView(badge: badge, markInk: markInk, canChangeWorkspace: controller.canChangeWorkspace) {
+                if let current = controller.state.project(id: projectId) { controller.sheets.presentJiraProjects(for: current) }
+            }
+        case .add:
             AddMenu(help: "New task, review or terminal", enabled: controller.canChangeWorkspace) {
                 RowCommandMenu(groups: Array(commands.prefix(1)))
             }
-        case .operatorProject:
+        case .statusLineSlot:
             Color.clear.frame(width: SidebarRowLayout.trailingSlot(scale), height: SidebarRowLayout.trailingSlot(scale))
+        }
+    }
+
+    /// The project the heading stands for, under Projects or in the Operator's section.
+    private var projectId: UUID {
+        switch value.kind {
+        case .project(let project, _, _), .operatorProject(let project): project.id
         }
     }
 
