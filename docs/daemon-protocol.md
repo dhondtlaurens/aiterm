@@ -66,8 +66,8 @@ effect in the order it was sent.
 
 Not sent by the app. A workflow running in one of a task's tabs (the psg review script) calls these
 unauthenticated. The helper reads the connection's PID and user from the kernel; the nearest AiTerm tab
-whose `jobPid` is among the caller's parent processes is its own, and must be a task's main tab or a
-`worker:` tab of a task named in `tasks.setWorktrees`. Anything else is `unauthorized`. The manifest
+whose `jobPid` is among the caller's parent processes is its own, and must be a non-helper tab
+(unkeyed or `worker:`) of a task named in `tasks.setWorktrees`. Anything else is `unauthorized`. The manifest
 lists them as `externalMethods`.
 
 | Method | What it does |
