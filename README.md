@@ -109,10 +109,140 @@ To start work automatically from Jira or a code host, [create a signal](docs/ope
 - **Keep work running with the lid closed:** **Backpack Mode** (⌘B) joins your phone's hotspot and needs
   Lid sleep permission and Location access for network discovery. It stops at 10% battery and can
   stop after your agents finish. [Backpack Mode setup](docs/configuration.md#mac-and-backpack-mode).
+- **Open background tabs from your own tools:** scripts and reviewers running inside a task tab can
+  ask AiTerm to open a background tab in that same task.
+  [Background tabs from other tools](#background-tabs-from-other-tools).
 
 See [configuration](docs/configuration.md) for settings, integration permissions and agent checks;
 the [keyboard reference](docs/keyboard.md), [window guide](docs/windows.md) and
 [status guide](docs/status-model.md) cover everyday controls and behaviour.
+
+## Background tabs from other tools
+
+Requires **AiTerm 3.2.3 or later**. A script, reviewer or agent running inside a task tab can open a
+background helper tab in that same task over AiTerm's local Unix socket without authenticating.
+(AiTerm 3.0.0 locked the socket behind app authentication, so 3.0.0–3.2.2 answer `unauthorized`;
+versions older than 3.0.0 answer `unknown_method`.)
+
+### Socket and methods
+
+Connect to `~/Library/Application Support/AiTerm/aitermd.sock` and send newline-delimited JSON.
+Each request is `{"id", "method", "params"}` followed by `\n`; the reply is one line with the same
+`id` and either `result` or `error` (`{"code", "message"}`).
+
+Keep the socket open until the reply line arrives, then close it. `aitermd` closes the connection
+as soon as the client sends EOF and drops any in-flight reply, so piping directly into macOS
+`nc -U` prints nothing for these methods.
+
+- **`helper.openTab`** with `{"command": "...", "cwd": "/abs/path"}` (`cwd` is optional and
+  defaults to the task's worktree; when given, it must be an absolute path inside that worktree).
+  No other parameters are accepted. AiTerm identifies the calling task tab from the connecting
+  process's kernel identity and parent processes — not `ITERM_SESSION_ID` — opens an unselected
+  background tab in that task's window, keys it `psg-review-<uuid>`, types `command; exit` into the
+  new tab's fresh shell so it closes when finished, and returns `{"sessionId", "tabKey"}`. Pass a
+  single line with no embedded newlines, and do not rely on environment variables from the calling
+  process; quoting follows the user's shell.
+- **`helper.tabExists`** with `{"sessionId": "..."}` returns `{"exists": true|false}` (`true` only
+  while that id is a live helper tab of the caller's own task). It runs the same caller check and
+  can return an error (for example while the daemon restarts); treat a `tabExists` error as
+  unknown and keep polling rather than assuming the tab closed.
+
+See [helper tabs in the daemon protocol](docs/daemon-protocol.md#helper-tabs-a-tasks-own-process-calls)
+for the full authorisation and safety rules.
+
+### Refusals and fallback
+
+Skip the socket early when `aitermd.sock` is absent or `ITERM_SESSION_ID` is unset (running outside
+iTerm2), noting that AiTerm itself verifies process ancestry rather than `ITERM_SESSION_ID`.
+
+`helper.openTab` is refused when the caller is not inside a tab of a task with a checkout (other
+than a helper tab — plain iTerm2 windows, project terminals, the Operator's chat and helper tabs
+are refused), when `cwd` resolves outside the worktree, when iTerm2 is unavailable, or on AiTerm
+older than 3.2.3. Fall back to running the work in place on **any** error, connection failure or
+timeout, and print the reason so a broken tab launch is noticed. Use a generous request timeout
+(such as 15 s): `helper.openTab` refreshes iTerm2 before opening the tab, and giving up early can
+leave the work running both in the tab and in place.
+
+### Waiting for completion
+
+A clean pattern for tools that want to wait on the tab's result:
+
+1. Give the tool a flag such as `--here` that runs the work directly in the current process.
+2. Delete any previous status file before opening the tab, using a fresh temporary file or a path
+   under `$(git rev-parse --absolute-git-dir)` (which works in Git worktrees where `.git` is a file
+   and keeps the file untracked).
+3. Call `helper.openTab` to re-run the same command with `--here` (quoted for the shell) in the
+   worktree. Inside the tab, write `ok` or an error line to the status file before exiting, which
+   closes the tab via `; exit`.
+4. In the caller, poll the status file every few seconds and call `helper.tabExists` periodically
+   (for example every tenth poll), treating errors as unknown. If `helper.tabExists` returns
+   `false`, check the status file once more before treating the tab as closed without finishing (the
+   tab may have written the file and exited while `tabExists` was in flight).
+
+### Examples
+
+Minimal Node.js client (no dependencies):
+
+```js
+import { existsSync } from 'node:fs'
+import net from 'node:net'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+const SOCKET = join(homedir(), 'Library', 'Application Support', 'AiTerm', 'aitermd.sock')
+
+function aiterm(method, params) {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection(SOCKET)
+    let buffer = ''
+    let settled = false
+    const finish = (fn, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      fn(value)
+    }
+    const timer = setTimeout(() => socket.destroy(new Error('AiTerm did not answer')), 15_000)
+    socket.on('connect', () => socket.write(`${JSON.stringify({ id: 1, method, params })}\n`))
+    socket.on('data', (chunk) => {
+      buffer += chunk
+      const lines = buffer.split('\n')
+      buffer = lines.pop()
+      for (const line of lines.filter(Boolean)) {
+        const reply = JSON.parse(line)
+        if (reply.id !== 1) continue
+        socket.end()
+        return reply.error
+          ? finish(reject, new Error(reply.error.message))
+          : finish(resolve, reply.result)
+      }
+    })
+    socket.on('error', error => finish(reject, error))
+    socket.on('close', () => finish(reject, new Error('AiTerm closed the connection')))
+  })
+}
+
+async function openHelperTab(command, cwd) {
+  if (!process.env.ITERM_SESSION_ID || !existsSync(SOCKET)) return null
+  try {
+    const { sessionId } = await aiterm('helper.openTab', { command, cwd })
+    return sessionId
+  } catch (error) {
+    console.error(`AiTerm opened no background tab (${error.message}); running here`)
+    return null
+  }
+}
+
+// While polling your status file, check periodically that the tab is still open (errors mean unknown):
+const tabExists = sessionId => aiterm('helper.tabExists', { sessionId }).then(reply => reply.exists, () => true)
+```
+
+Shell one-liner (uses Python 3, which AiTerm already requires, and keeps the socket open until the
+reply line arrives):
+
+```sh
+python3 -c 'import json,os,socket; s=socket.socket(socket.AF_UNIX); s.settimeout(15); s.connect(os.path.expanduser("~/Library/Application Support/AiTerm/aitermd.sock")); s.sendall((json.dumps({"id":1,"method":"helper.openTab","params":{"command":"echo hello","cwd":os.getcwd()}})+"\n").encode()); print(s.makefile().readline(),end=""); s.close()'
+```
 
 ## Local data
 
