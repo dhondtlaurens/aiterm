@@ -71,7 +71,10 @@ keep their intrinsic width.
 
 ## To-dos
 
-- [ ] `HeadingRow.trailingParts` and `HeadingRowBadgeTests`; the view draws from it, badge moved for both kinds; tests and gate green.
-- [ ] Snapshots before/after compared; only the expected captures differ.
-- [ ] README inventory line and `ui-patterns.md` updated.
-- [ ] Design system page synced locally: proposal removed, Components and Operator captures updated.
+- [x] `HeadingRow.trailingParts` and `HeadingRowBadgeTests`; the view draws from it, badge moved for both kinds; tests and gate green.
+- [x] Snapshots before/after compared; only the expected captures differ.
+- [x] README inventory line and `ui-patterns.md` updated.
+- [x] Design system page synced locally: proposal removed, Components and Operator captures updated.
+  Ten Operator captures were swapped for the same crop of their new capture. The divider figure
+  ("Each project under the divider it has in Projects") stays as it was: no current capture draws
+  that view (the hosted `signals-by-project-divider` now scrolls), so it has no badge on its heading.
