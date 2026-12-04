@@ -606,6 +606,263 @@ import Synchronization
         if plannedAgent { #expect(h.workspace.state.task(id: id)?.windowId == "existing-window") }
         #expect(daemon.requests.isEmpty, "Recovery observes the tagged worker; it never sends another prompt or closes it")
     }
+
+    @Test func aWorkerHoldingItsTurnWithBackgroundWorkCannotBeAskedReadMessagedOrClosed() async throws {
+        var world = SignalWorld(); let signal = world.signal(); let id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(id) { $0.worktreePath = h.folder.path } }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.claudeConfig.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let text = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Question: Should retries be capped?"}]}}"# + "\n"
+        try text.write(to: folder.appendingPathComponent("holding-question.jsonl"), atomically: true, encoding: .utf8)
+
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        var wakes: [UUID] = []; io.onTurn = { wakes.append($0) }
+        var worker = OperatorServiceFixtures.session("worker", tag: id, state: .done, conversation: "holding-question")
+        worker.work = [WorkItem(kind: .shell, text: "npm test", holdsTurn: true)]
+        live.sessions = [worker]
+
+        await io.refreshTurns()
+        #expect(io.question(id, tab: "main") == nil, "A worker holding its turn is not asking.")
+        #expect(io.questionUnread(id, tab: "main") == false)
+        #expect(wakes.isEmpty)
+
+        let task = try #require(h.workspace.state.task(id: id))
+        await #expect(throws: ActionUnavailable.self) {
+            try await io.message(task, text: "Answer.", tab: "main", allowed: { true })
+        }
+        await #expect(throws: ActionUnavailable.self) {
+            try await io.launch(task, prompt: "Next stage.")
+        }
+        #expect(daemon.requests("session.deliver").isEmpty && daemon.requests("session.closeIdle").isEmpty)
+
+        // Even if a reply was already read earlier, background work holding the turn hides asking().
+        live.sessions[0].work = []
+        await io.refreshTurns()
+        #expect(io.question(id, tab: "main") != nil)
+        live.sessions[0].work = [WorkItem(kind: .shell, text: "npm test", holdsTurn: true)]
+        #expect(io.question(id, tab: "main") == nil)
+
+        live.sessions[0].work = []
+        try await io.message(task, text: "Use the cap.", tab: "main", allowed: { true })
+        #expect(daemon.requests("session.deliver").count == 1)
+        #expect(daemon.requests("session.deliver").first?.params["requireIdle"] as? Bool == true)
+    }
+
+    @Test func messageAbortsWhenHoldAppearsDuringSetOwnershipAwait() async throws {
+        var world = SignalWorld(); let signal = world.signal(); let id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(id) { $0.worktreePath = h.folder.path } }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [OperatorServiceFixtures.session("worker", tag: id, state: .done, conversation: "c-race")]
+        daemon.beforeReply = { method in
+            if method == "session.setOwnership" {
+                live.sessions[0].work = [WorkItem(kind: .shell, text: "npm test", holdsTurn: true)]
+            }
+        }
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let task = try #require(h.workspace.state.task(id: id))
+        await #expect(throws: ActionUnavailable.self) {
+            try await io.message(task, text: "Merge hand-back.", tab: "main", allowed: { true })
+        }
+        #expect(daemon.requests("session.deliver").isEmpty)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.pendingReplies == nil)
+    }
+
+    @Test func refusedMessageRestoresPendingReplyStageFieldsAndHandBackOwed() async throws {
+        var world = SignalWorld(); let signal = world.signal(); let id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(id) {
+            $0.worktreePath = h.folder.path
+            $0.signalTask?.phase = .done
+            $0.signalTask?.thenApplied = true
+            $0.signalTask?.blockedReason = "Kept open after archive refusal."
+            $0.signalTask?.merge = SignalMerge(request: SignalRequestRef(remote: "https://git.example/shop/web", number: 7), head: "abc123")
+        } }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        daemon.deliveries = [Delivery(result: .refused, reason: "the worker still has background work running", code: .prompt)]
+        live.sessions = [OperatorServiceFixtures.session("worker", tag: id, state: .done, conversation: "c-refused")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let task = try #require(h.workspace.state.task(id: id))
+        await #expect(throws: ActionUnavailable.self) {
+            try await io.message(task, text: "Merge hand-back.", tab: "main", allowed: { true },
+                                 saving: { $0.merge?.handBackOwed = false })
+        }
+        let after = try #require(h.workspace.state.task(id: id)?.signalTask)
+        #expect(after.phase == .done)
+        #expect(after.thenApplied == true)
+        #expect(after.blockedReason == "Kept open after archive refusal.")
+        #expect(after.pendingReplies == nil)
+        #expect(after.merge?.handBackOwed == true)
+    }
+
+    @Test func uncorroboratedRestartedAgyWorkerDoesNotBlockOverduePendingReplyInRefreshTurns() async throws {
+        var world = SignalWorld(); let signal = world.signal(); let id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let overdue = world.now.addingTimeInterval(-(OperatorTiming.openingGrace + 60))
+        h.workspace.mutate { $0.updateSignalItem(id) {
+            $0.agent = .agy
+            $0.conversations = [TaskConversation(agent: .agy, id: "saved-agy-conv")]
+            $0.signalTask?.pendingReplies = ["main": SignalWorkerReply(at: overdue, fingerprint: "old-fp")]
+        } }
+        let live = LiveSessions(workspace: h.workspace), clock = TestClock(world.now)
+        var ports = OperatorPorts.scratch(); ports.clock.now = { clock.now }
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [OperatorServiceFixtures.session("agy-worker", tag: id, agent: .agy, state: .idle, conversation: nil)]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { nil }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        await io.refreshTurns()
+        let after = try #require(h.workspace.state.task(id: id)?.signalTask)
+        #expect(after.phase == .working, "Uncorroborated restarted agy tab must not trip overdue reply block.")
+        #expect(after.blockedReason == nil)
+        #expect(after.pendingReplies?["main"] != nil)
+        #expect(io.questionUnread(id, tab: "main") == false, "Pending reply suppresses questionUnread.")
+
+        // Without a pending reply, an uncorroborated restarted agy worker with a saved conversation reports
+        // questionUnread == true so saved worker decisions stay `.unknown` instead of `.invalidated`.
+        h.workspace.mutate { $0.updateSignalTask(id) { $0.pendingReplies = nil } }
+        #expect(io.questionUnread(id, tab: "main"), "Uncorroborated agy worker with saved conversation must keep decision unknown.")
+
+        // Newly launched agy worker with NO saved conversation and an overdue pending reply gets one openingGrace
+        // window after restart, then trips failedOpening if it remains stuck (e.g. at sign-in) past openingGrace.
+        h.workspace.mutate { $0.updateSignalItem(id) {
+            $0.conversations = []
+            $0.signalTask?.pendingReplies = ["main": SignalWorkerReply(at: overdue, fingerprint: nil)]
+        } }
+        await io.refreshTurns()
+        let afterNoConv = try #require(h.workspace.state.task(id: id)?.signalTask)
+        #expect(afterNoConv.phase == .working, "Uncorroborated restarted agy worker without saved conversation must not immediately trip failedOpening.")
+        #expect(afterNoConv.blockedReason == nil)
+
+        clock.advance(by: OperatorTiming.openingGrace + 1)
+        await io.refreshTurns()
+        let afterStuck = try #require(h.workspace.state.task(id: id)?.signalTask)
+        #expect(afterStuck.phase == .blocked, "Worker stuck uncorroborated past openingGrace must block instead of hanging forever.")
+    }
+
+    @Test func refusedMessageDoesNotOverwriteConcurrentBlockOrSiblingPendingReply() async throws {
+        var world = SignalWorld(); let signal = world.signal(); let id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(id) {
+            $0.worktreePath = h.folder.path
+            $0.signalTask?.phase = .working
+            $0.signalTask?.pendingReplies = ["extra": SignalWorkerReply(at: world.now, fingerprint: "sib-fp")]
+        } }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        daemon.deliveries = [Delivery(result: .refused, reason: "busy", code: .prompt)]
+        daemon.beforeReply = { method in
+            if method == "session.deliver" {
+                h.workspace.mutate { $0.updateSignalTask(id) { record in
+                    record.phase = .blocked
+                    record.blockedReason = "Extra worker stopped."
+                    record.pendingReplies?.removeValue(forKey: "extra")
+                } }
+            }
+        }
+        live.sessions = [OperatorServiceFixtures.session("worker", tag: id, state: .done, conversation: "c-conc")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let task = try #require(h.workspace.state.task(id: id))
+        await #expect(throws: ActionUnavailable.self) {
+            try await io.message(task, text: "Follow up.", tab: "main", allowed: { true })
+        }
+        let after = try #require(h.workspace.state.task(id: id)?.signalTask)
+        #expect(after.phase == .blocked)
+        #expect(after.blockedReason == "Extra worker stopped.")
+        #expect(after.pendingReplies == nil, "Must remove only main's unsent pending reply, not reinstate sibling's.")
+    }
+
+    @Test func launchAbortsIfCompanionTabStartsWorkDuringPauseWait() async throws {
+        var world = SignalWorld(); let signal = world.signal(); let id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(id) { $0.worktreePath = h.folder.path; $0.windowId = nil } }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        var idleSeconds: TimeInterval = 0
+        ports.pause = PauseGate(pause: 5, idle: { idleSeconds }, sleep: { _ in
+            // While launch waits for a typing pause, a companion tab starts background work on the task.
+            var companion = OperatorServiceFixtures.session("companion", window: "w-comp", tag: id, agent: .agy, state: .done, conversation: "c-comp")
+            companion.tabIndex = 1
+            companion.work = [WorkItem(kind: .shell, text: "npm test", holdsTurn: true)]
+            live.sessions = [companion]
+            idleSeconds = 10
+        })
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        h.workspace.mutate { $0.updateSignalTask(id) { $0.phase = .launching } }
+        let task = try #require(h.workspace.state.task(id: id))
+        await #expect(throws: SignalWorkerIO.LaunchDeferred.self) {
+            _ = try await io.launch(task, prompt: "Start next stage.")
+        }
+        #expect(daemon.requests("window.createTask").isEmpty)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.pendingReplies == nil)
+
+        // Through StageRunner, LaunchDeferred leaves the stage `.launching` with `workerPending = false`,
+        // so a subsequent `recoverLaunches()` neither blocks nor wrongly adopts the busy companion tab.
+        idleSeconds = 0
+        live.sessions = []
+        let stages = StageRunner(workspace: h.workspace, journal: h.journal, now: { world.now }, ports: .init(
+            workerIsWorking: io.busy, prepare: { t, _ in t },
+            launch: { t, p in try await io.launch(t, prompt: p) }, restore: { $0 }))
+        await stages.run(id)
+        let afterStage = try #require(h.workspace.state.task(id: id)?.signalTask)
+        #expect(afterStage.phase == .launching, "Temporary sibling hold must keep stage launching, not blocked.")
+        #expect(afterStage.blockedReason == nil)
+        #expect(afterStage.launch?.workerPending == false)
+        io.recoverLaunches()
+        let afterRecover = try #require(h.workspace.state.task(id: id)?.signalTask)
+        #expect(afterRecover.phase == .launching && afterRecover.blockedReason == nil,
+                "recoverLaunches must not block or adopt the companion tab after LaunchDeferred.")
+
+        // Operator resume carry-on loop must also wait while a restarted agy worker is uncorroborated.
+        h.workspace.mutate { state in
+            state.updateSignalTask(id) { $0.phase = .working }
+            var op = OperatorSession(createdAt: world.now)
+            op.pausedWorkers = [PausedWorker(task: id, tab: "main", ownership: afterStage.ownership)]
+            state.operatorSession = op
+        }
+        live.sessions = [OperatorServiceFixtures.session("agy-main", tag: id, agent: .agy, state: .idle, conversation: nil)]
+        let pauseSignaller = SignalPauseSignaller(workspace: h.workspace, live: live, native: io,
+                                                  enabled: { true }, now: { world.now })
+        await pauseSignaller.reconcile()
+        #expect(daemon.requests("session.deliver").isEmpty, "Carry-on resume must wait for agy corroboration.")
+        #expect(h.workspace.state.operatorSession?.pausedWorkers?.count == 1)
+    }
+
+    @Test func uncorroboratedRestartedAgyWorkerKeepsStageBusyUntilStatusLineCorroborates() async throws {
+        var world = SignalWorld(); let signal = world.signal(); let id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [OperatorServiceFixtures.session("agy-worker", tag: id, agent: .agy, state: .idle, conversation: nil)]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { nil }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        var wakes: [UUID] = []; io.onTurn = { wakes.append($0) }
+        let stages = StageRunner(workspace: h.workspace, journal: h.journal, now: { world.now }, ports: .init(
+            workerIsWorking: io.busy, prepare: { task, _ in task }, launch: { _, _ in "worker" }, restore: { $0 }))
+        #expect(io.busy(id), "Uncorroborated restarted agy tab must keep its stage busy.")
+        await #expect(throws: SignalTransitionError.self) { try await stages.finish(id, action: .finish) }
+        await io.refreshTurns()
+        #expect(wakes.isEmpty)
+
+        // Once status line corroborates the tab idle with its conversation, the stage wakes and can finish.
+        live.sessions[0].conversationId = "agy-conv"
+        live.sessions[0].contextPercent = 12
+        #expect(!io.busy(id))
+        await io.refreshTurns()
+        #expect(wakes == [id])
+        try await stages.finish(id, action: .finish)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .done)
+    }
 }
 
 /// A host read held until released, so a Take Over can land while the stage waits for it.

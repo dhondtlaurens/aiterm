@@ -96,6 +96,9 @@ class StatusLine(NamedTuple):
     # How many background commands the status line says run (Antigravity's `task_count`, 0 when absent); None for a
     # status line that does not count them.
     task_count: int | None = None
+    # Labels of running subagents the status line reports (Antigravity's `subagents` with status == "running", () when
+    # none); None for a status line that does not report them.
+    running_subagents: tuple[str, ...] | None = None
 
 
 HookParser = Callable[[dict[str, Any]], HookEvent | None]

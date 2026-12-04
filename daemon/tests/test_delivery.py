@@ -1325,13 +1325,18 @@ async def test_close_idle_worker_preserves_other_tabs_and_types_nothing(rig):
     assert rig.iterm.sent == []
 
 
-@pytest.mark.parametrize("change", ["working", "ownership", "conversation", "typing", "permission"])
+@pytest.mark.parametrize("change", ["working", "holds_turn", "test_activity", "ownership", "conversation", "typing", "permission"])
 async def test_close_idle_worker_refuses_changed_or_person_owned_input(rig, change):
+    from aitermd.models import BackgroundJob, TestActivity
     rig.registry.set_conversation(rig.sid, "old-conversation")
     rig.registry.set_state(rig.sid, "done")
     rig.deliverer.set_ownership(rig.sid, 1)
     if change == "working":
         rig.registry.set_state(rig.sid, "working")
+    elif change == "holds_turn":
+        rig.registry.set_stop_work(rig.sid, (BackgroundJob("shell", "sleep 60", task_id="t1"),))
+    elif change == "test_activity":
+        rig.registry.get(rig.sid).test_activity = TestActivity("r1", "swift", "running")
     elif change == "ownership":
         rig.deliverer.set_ownership(rig.sid, 2)
     elif change == "conversation":
@@ -1342,6 +1347,8 @@ async def test_close_idle_worker_refuses_changed_or_person_owned_input(rig, chan
         rig.iterm.screens[rig.sid] = CLAUDE_PERMISSION
     result = await rig.deliverer.close_idle(rig.sid, 1, "old-conversation", TerminalOwner(task_id="t1"))
     assert result.result == "refused"
+    if change in ("working", "holds_turn", "test_activity"):
+        assert result.code == "prompt"
     assert rig.sid in rig.iterm.sessions
     assert rig.iterm.sent == []
 
@@ -1397,8 +1404,9 @@ async def test_input_state_of_an_unread_screen_is_unknown_and_of_a_closed_sessio
     assert await rig.deliverer.input_state(rig.sid) == "empty"
 
 
-@pytest.mark.parametrize('change', ['ownership', 'conversation', 'working', 'typing', 'process'])
+@pytest.mark.parametrize('change', ['ownership', 'conversation', 'working', 'holds_turn', 'typing', 'process'])
 async def test_close_idle_rechecks_takeover_and_worker_state_after_the_owner_read(rig, monkeypatch, change):
+    from aitermd.models import BackgroundJob
     rig.registry.set_conversation(rig.sid, 'old-conversation')
     rig.registry.set_state(rig.sid, 'done')
     rig.deliverer.set_ownership(rig.sid, 1)
@@ -1420,6 +1428,8 @@ async def test_close_idle_rechecks_takeover_and_worker_state_after_the_owner_rea
             rig.registry.set_conversation(rig.sid, 'new-conversation')
         elif change == 'working':
             rig.registry.set_state(rig.sid, 'working')
+        elif change == 'holds_turn':
+            rig.registry.set_stop_work(rig.sid, (BackgroundJob('task', 'Background task', task_id='__agy_background__'),))
         elif change == 'typing':
             rig.guard.note_key(rig.sid, rig.clock(), 'x')
         else:
@@ -1435,3 +1445,70 @@ async def test_close_idle_rechecks_takeover_and_worker_state_after_the_owner_rea
         if not closing.done():
             closing.cancel()
         await asyncio.gather(closing, return_exceptions=True)
+
+
+async def test_close_idle_refuses_uncorroborated_agy(rig):
+    """Uncorroborated agy sessions must not be closed by session.closeIdle even when state is done."""
+    await rig.iterm.user_runs(rig.sid, "agy", job_pid=999)
+    rig.iterm.screens[rig.sid] = "> \n"
+    rig.registry.apply_snapshot(await rig.iterm.snapshot())
+    assert rig.registry.get(rig.sid).agent == "agy"
+    rig.registry.set_conversation(rig.sid, "conv-1")
+    rig.registry.set_state(rig.sid, "done")
+    rig.deliverer.set_ownership(rig.sid, 1)
+    rig.deliverer._agy_state_known = lambda _sid: False
+
+    result = await rig.deliverer.close_idle(rig.sid, 1, "conv-1", TerminalOwner(task_id="t1"))
+    assert (result.result, result.code) == ("refused", "prompt")
+    assert rig.sid in rig.iterm.sessions
+
+    rig.deliverer._agy_state_known = lambda _sid: True
+    ok = await rig.deliverer.close_idle(rig.sid, 1, "conv-1", TerminalOwner(task_id="t1"))
+    assert ok.result == "delivered"
+    assert rig.sid not in rig.iterm.sessions
+
+
+async def test_deliver_require_idle_refuses_holding_before_paste_and_before_enter(rig):
+    """deliver(require_idle=True) refuses while holds_turn is active before paste and holds Enter if a hold
+    arrives during the paste settle window; require_idle=False still delivers control/pause notes."""
+    from aitermd.models import BackgroundJob
+    rig.registry.set_state(rig.sid, "done")
+    rig.deliverer.set_ownership(rig.sid, 1)
+    rig.registry.set_stop_work(rig.sid, (BackgroundJob("shell", "sleep 60", task_id="t1"),))
+
+    refused = await rig.deliverer.deliver(rig.sid, PROMPT, 1, require_idle=True)
+    assert (refused.result, refused.code) == ("refused", "prompt")
+    assert rig.iterm.sent == []
+
+    # Control notes (require_idle=False) still deliver while holding.
+    control = await rig.deliverer.deliver(rig.sid, PROMPT, 1, require_idle=False)
+    assert control.result == "delivered"
+
+    # A hold appearing during the paste settle window holds Enter back (`partial`, code `prompt`).
+    rig.registry.set_stop_work(rig.sid, ())
+    rig.iterm.sent.clear()
+
+    async def hold_during_settle(_seconds: float) -> None:
+        rig.registry.set_stop_work(rig.sid, (BackgroundJob("shell", "sleep 60", task_id="t2"),))
+
+    rig.deliverer._sleep = hold_during_settle
+    partial = await rig.deliverer.deliver(rig.sid, PROMPT, 1, require_idle=True)
+    assert (partial.result, partial.code) == ("partial", "prompt")
+
+
+async def test_close_idle_refuses_between_polls_process_replacement(rig):
+    """If a replacement agent starts in the pane between polls (same or new PID), close_session's live
+    (jobPid, commandLine) check refuses with `replaced` even when the screen shows an input box."""
+    await rig.iterm.user_runs(rig.sid, "agy", job_pid=901)
+    rig.iterm.screens[rig.sid] = "> \n"
+    rig.registry.apply_snapshot(await rig.iterm.snapshot())
+    rig.registry.set_conversation(rig.sid, "conv-old")
+    rig.registry.set_state(rig.sid, "done")
+    rig.deliverer.set_ownership(rig.sid, 1)
+    rig.deliverer._agy_state_known = lambda _sid: True
+
+    # New agy process starts without a poll updating the registry.
+    await rig.iterm.user_runs(rig.sid, "agy", job_pid=902)
+    refused = await rig.deliverer.close_idle(rig.sid, 1, "conv-old", TerminalOwner(task_id="t1"))
+    assert (refused.result, refused.code) == ("refused", "replaced")
+    assert rig.sid in rig.iterm.sessions

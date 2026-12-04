@@ -162,7 +162,8 @@ class FakeIterm:
         for sid in closed:
             await self._announce_closed(sid)
 
-    async def close_windows(self, window_ids: list[str], owner: TerminalOwner) -> None:
+    async def close_windows(self, window_ids: list[str], owner: TerminalOwner,
+                            revalidate: Callable[[list[tuple[str, int | None, str | None]]], None] | None = None) -> None:
         if self.snapshot_error is not None:
             raise self.snapshot_error
         live = [wid for wid in window_ids if wid in self.windows]
@@ -170,6 +171,14 @@ class FakeIterm:
             sessions = self.windows[wid]["sessions"]
             if not sessions or not owner.owns_window([self.sessions[sid].user_vars for sid in sessions]):
                 raise TargetNotOwned("The window contains unowned or other work. Move it to its own window or close it first.")
+        if live and revalidate is not None:
+            revalidate([
+                (sid,
+                 s.iterm_job_pid if s.iterm_job_pid is not None else s.job_pid,
+                 s.iterm_command_line if s.iterm_command_line is not None else s.command_line)
+                for wid in live for sid in self.windows[wid]["sessions"]
+                for s in (self.sessions[sid],)
+            ])
         # A fake batch, like the transaction: every member is removed before notifications run.
         closed = [sid for wid in live for sid in self.windows.pop(wid)["sessions"]]
         for sid in closed:
@@ -177,13 +186,17 @@ class FakeIterm:
         for sid in closed:
             await self._announce_closed(sid)
 
-    async def close_session(self, session_id: str, owner: TerminalOwner, revalidate: Callable[[], None]) -> None:
+    async def close_session(self, session_id: str, owner: TerminalOwner,
+                            revalidate: Callable[[int | None, str | None], None] | None = None) -> None:
         session = self._session(session_id)
         if self.snapshot_error is not None:
             raise self.snapshot_error
         if not owner.matches(session.user_vars):
             raise TargetNotOwned("The session no longer belongs to the expected worker.")
-        revalidate()
+        if revalidate is not None:
+            live_pid = session.iterm_job_pid if session.iterm_job_pid is not None else session.job_pid
+            live_cmd = session.iterm_command_line if session.iterm_command_line is not None else session.command_line
+            revalidate(live_pid, live_cmd)
         window = self._window(session.window_id)
         window["sessions"].remove(session_id)
         self.sessions.pop(session_id)

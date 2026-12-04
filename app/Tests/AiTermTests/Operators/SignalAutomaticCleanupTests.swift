@@ -143,6 +143,51 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: task.worktreePath + "/wip.txt"))
     }
 
+    @Test(arguments: [true, false])
+    func unattendedTeardownWaitsWhileBackgroundWorkHoldsTheTurn(archiving: Bool) async throws {
+        let fixture = try await RaceFixture()
+        let server = RecordingDaemon()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        fixture.controller.helper.setDaemonClient(server)
+        let task = try await fixture.addTask(windowId: "alive")
+        var holding = SessionInfo.stub("s1", window: "alive", task: task, state: .done)
+        holding.work = [WorkItem(kind: .shell, text: "sleep 30", holdsTurn: true)]
+        fixture.controller.live.sessions = [holding]
+
+        await #expect(throws: ClosingWait.agentTurn) {
+            try await self.takeDown(task, in: fixture, archiving: archiving)
+        }
+        #expect(server.requests("window.close").isEmpty)
+        #expect(fixture.controller.state.task(id: task.id)?.windowId == "alive")
+        #expect(FileManager.default.fileExists(atPath: task.worktreePath))
+    }
+
+    @Test(arguments: [true, false])
+    func unattendedTeardownPassesRequireIdleAndMapsDeferredCloseToAgentTurn(archiving: Bool) async throws {
+        let fixture = try await RaceFixture()
+        let server = RecordingDaemon()
+        server.deferClose = true
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        fixture.controller.helper.setDaemonClient(server)
+        let task = try await fixture.addTask(windowId: "alive")
+        fixture.controller.live.sessions = [SessionInfo.stub("s1", window: "alive", task: task, state: .done)]
+
+        await #expect(throws: ClosingWait.agentTurn) {
+            try await self.takeDown(task, in: fixture, archiving: archiving)
+        }
+        let close = try #require(server.requests("window.close").first)
+        #expect(close.params["requireIdle"] as? Bool == true)
+        #expect(fixture.controller.state.task(id: task.id)?.windowId == "alive", "windowId restored for retry")
+        #expect(fixture.controller.state.archive.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: task.worktreePath))
+
+        server.deferClose = false
+        try await self.takeDown(task, in: fixture, archiving: archiving)
+        #expect(server.requests("window.close").count == 2)
+        if archiving { #expect(fixture.controller.state.archived(id: task.id) != nil) }
+        else { #expect(fixture.controller.state.task(id: task.id) == nil) }
+    }
+
     private func takeDown(_ task: TaskItem, in fixture: RaceFixture, archiving: Bool) async throws {
         if archiving { try await fixture.controller.teardown.archive(task, consent: .refuse(stillAllowed: { true })) }
         else { try await fixture.controller.teardown.remove(task, consent: .refuse(stillAllowed: { true })) }

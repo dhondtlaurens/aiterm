@@ -194,6 +194,9 @@ class RawSession:
     user_vars: dict[str, str] = field(default_factory=dict)
     # True for the session iTerm2 reports as current in its window, at the moment of the snapshot.
     active: bool = False
+    # Pre-resolution foreground process from iTerm2 (preserved when `resolve_agents` maps a runner to its child).
+    iterm_job_pid: int | None = None
+    iterm_command_line: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,6 +366,11 @@ class SessionInfo:
     title: str = field(compare=False)
     cwd: str
     job_pid: int | None
+    # iTerm2's own foreground (jobPid, commandLine) as of the last snapshot, before `resolve_agents` maps a runner
+    # to its child agent. Used by close transactions to detect between-polls process replacements (including
+    # same-PID `exec` and runner-wrapped agents). Neither compared nor sent on the wire.
+    iterm_job_pid: int | None = field(default=None, compare=False)
+    iterm_command_line: str | None = field(default=None, compare=False)
     # The directory the *agent* is in. iTerm2 only ever reports the shell's (`cwd`), and a
     # Claude that has entered a worktree chdirs its own process without moving the shell, so
     # this is filled in from the agent's own session file (Claude) or its hook posts (Codex).

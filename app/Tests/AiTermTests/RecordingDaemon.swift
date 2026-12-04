@@ -35,6 +35,8 @@ final class RecordingDaemon: DaemonCommands {
     /// What `commandError` the window and tab creation calls answer, by method (`window.createTask`, `tab.create`): an
     /// agent command the daemon could not type.
     var commandErrors: [String: String] = [:]
+    /// When true, `window.close` with `requireIdle: true` answers `{"deferred": true}` (returns `false`).
+    var deferClose = false
     private let holding: String?
     private var released = false
     private var held: [CheckedContinuation<Void, Never>] = []
@@ -111,12 +113,14 @@ final class RecordingDaemon: DaemonCommands {
         try await answer("window.setFrame", ["windowId": windowId, "frame": Self.frame(frame)])
     }
 
-    func close(windowIds: [String], owner: TerminalOwner) async throws {
-        guard !windowIds.isEmpty else { return }
+    @discardableResult func close(windowIds: [String], owner: TerminalOwner, requireIdle: Bool) async throws -> Bool {
+        guard !windowIds.isEmpty else { return true }
         var params: [String: Any] = ["owner": owner.parameters]
         if windowIds.count == 1 { params["windowId"] = windowIds[0] }
         else { params["windowIds"] = windowIds }
+        if requireIdle { params["requireIdle"] = true }
         try await answer("window.close", params)
+        return !(requireIdle && deferClose)
     }
 
     func setSessionTitles(_ titles: [SessionTitle]) async throws -> Int {
@@ -137,9 +141,10 @@ final class RecordingDaemon: DaemonCommands {
         try await answer("tasks.setWorktrees", ["worktrees": worktrees])
     }
 
-    func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, worktree: String?) async throws -> Delivery {
+    func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, requireIdle: Bool, worktree: String?) async throws -> Delivery {
         var params: [String: Any] = ["sessionId": sessionId, "text": text, "ownership": ownership, "wake": wake]
         if guardInput { params["guardInput"] = true }
+        if requireIdle { params["requireIdle"] = true }
         params["worktree"] = worktree
         try await answer("session.deliver", params)
         guard let first = deliveries.first else { return Delivery(result: .delivered, reason: nil) }

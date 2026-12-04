@@ -206,7 +206,7 @@ final class AppController {
             // Guarded, with ownership 0: a project signal's task is the person's, and its prompt waits for their keys.
             deliver: { session, text, worktree in
                 guard let daemon = daemon() else { throw ActionUnavailable(OperationIssue.disconnected("again").title) }
-                return try await daemon.deliver(sessionId: session, text: text, ownership: 0, wake: false, guardInput: true, worktree: worktree)
+                return try await daemon.deliver(sessionId: session, text: text, ownership: 0, wake: false, guardInput: true, requireIdle: true, worktree: worktree)
             },
             defaultBranch: { [git] project in await BackgroundWork.run { Repository(project.path, git: git).defaultBranch() } })
         launcher.connections = { [weak signalController] in await signalController?.connections() ?? SignalConnections() }

@@ -42,7 +42,7 @@ OPERATOR_ID = "5B8A2C1D-9E7F-4A6B-8C3D-2E1F0A9B8C7D"
 OPERATOR_TOKEN = "3f9a" * 16
 OTHER_TASK_ID = "8E1D2C3B-4A5F-4E6D-9C8B-7A6F5E4D3C2B"
 # A reply's variants beside its plain fixture: `<method>.<variant>`.
-VARIANTS = (".refused", ".commandError")
+VARIANTS = (".refused", ".commandError", ".deferred")
 
 
 def _method(name: str) -> str:
@@ -301,6 +301,9 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
         replies["helper.openTab"] = await app.call("helper.openTab", {"command": "codex review"})
         replies["helper.tabExists"] = await app.call(
             "helper.tabExists", {"sessionId": replies["helper.openTab"]["result"]["sessionId"]})
+        # Additive: an unattended window.close(requireIdle=True) defers when a tab still holds its turn.
+        replies["window.close.deferred"] = await app.call("window.close", {
+            "windowId": task_window, "owner": {"taskId": TASK_ID}, "requireIdle": True})
         mark = app.mark()
         await iterm.disconnect()
         events[protocol.ITERM_DISCONNECTED] = await app.event(protocol.ITERM_DISCONNECTED, mark)

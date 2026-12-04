@@ -576,13 +576,14 @@ extension ProjectSignals {
     private static let waits: Set<DeliveryCode> = [.typing, .unsentInput, .prompt, .screenUnread, .sessionClosed, .replaced,
                                                    .itermDisconnected, .itermRefused]
 
-    /// Where task `id`'s delivery goes, as its tabs are listed: any agent of its at work, asking, holding its turn or
-    /// running your own prompt waits; a first worker whose turn ended is typed into; no agent listed opens one.
+    /// Where task `id`'s delivery goes, as its tabs are listed: any agent of its at work, asking, holding its turn,
+    /// awaiting Antigravity corroboration, or running your own prompt waits; a first worker whose turn ended is typed
+    /// into; no agent listed opens one.
     private func route(_ id: UUID) -> Route {
         guard let task = workspace.state.task(id: id) else { return .wait }
         let agents = live.sessions.filter { $0.taskUUID == id && $0.agent.agentKind != nil }
-        if agents.contains(where: { $0.state == .working || $0.state == .needsInput || $0.work.contains(where: \.holdsTurn)
-            || $0.yourPrompt != nil || $0.testActivity?.isActive == true }) { return .wait }
+        if agents.contains(where: { $0.state == .working || $0.state == .needsInput || $0.holdsTurn
+            || $0.isUncorroboratedAgy || $0.yourPrompt != nil }) { return .wait }
         if let worker = task.firstWorker(in: live.sessions) { return worker.state.turnEnded ? .type(worker) : .wait }
         return .open
     }
@@ -706,10 +707,12 @@ extension ProjectSignals {
     }
 
     /// What a seen turn's agents say now: one asking, or all with their turn ended and nothing holding it; else nothing yet.
+    /// An Antigravity session that has not yet reported its own status line (neither conversation nor context fill) waits.
     private static func turnEnd(_ agents: [SessionInfo]) -> SignalTurnNotification.Reason? {
         if agents.contains(where: { $0.state == .needsInput }) { return .asks }
-        guard !agents.isEmpty, agents.allSatisfy({ $0.state.turnEnded && !$0.work.contains(where: \.holdsTurn)
-            && $0.testActivity?.isActive != true }) else { return nil }
+        guard !agents.isEmpty, agents.allSatisfy({
+            $0.state.turnEnded && !$0.holdsTurn && !$0.isUncorroboratedAgy
+        }) else { return nil }
         return .ready
     }
 

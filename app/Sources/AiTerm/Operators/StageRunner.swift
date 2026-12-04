@@ -104,6 +104,12 @@ import AiTermCore
             workspace.flush()
             changed(id, "Its stage started.")
             return false
+        } catch is SignalWorkerIO.LaunchDeferred {
+            // Clear `workerPending` while leaving `.launching` so `recoverLaunches()` does not mistake a busy
+            // companion tab for an interrupted launch; the stage retries automatically once that work ends.
+            workspace.mutate { $0.updateSignalTask(id) { if $0.launch?.openedAt == nil { $0.launch?.workerPending = false } } }
+            workspace.flush()
+            return false
         } catch {
             guard !isStopped, generation == launchGeneration, claim.allows(in: workspace),
                   let record = workspace.state.signalItem(id: id)?.signalTask,

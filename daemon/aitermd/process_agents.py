@@ -67,5 +67,7 @@ def resolve_agents(sessions: list[RawSession]) -> list[RawSession]:
                 pending.extend(children.get(child.pid, []))
         if len(agents) == 1:
             resolved[session.session_id] = agents[0]
-    return [replace(s, job_pid=p.pid, command_line=shlex.quote(p.command))
+    return [replace(s, job_pid=p.pid, command_line=shlex.quote(p.command),
+                    iterm_job_pid=s.iterm_job_pid if s.iterm_job_pid is not None else s.job_pid,
+                    iterm_command_line=s.iterm_command_line if s.iterm_command_line is not None else s.command_line)
             if (p := resolved.get(s.session_id)) else s for s in sessions]

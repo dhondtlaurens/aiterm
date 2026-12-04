@@ -203,7 +203,7 @@ final class TaskTeardown: CheckoutRemovals {
             guard unchanged() else { throw ActionUnavailable("The stage changed while its worktree was checked.") }
             try requireIdle(task, consent)
         }
-        try await closeWindow(of: task)
+        try await closeWindow(of: task, requireIdle: consent.refuses)
         // The branch it is on now: a task's worktree can have moved since it was created, or while its window closed.
         // Detached by now, its commits would go with the worktree, so it is refused, and the row stays a task without a
         // window until it is chosen. A folder gone by now is archived on the branch it had.
@@ -287,7 +287,7 @@ final class TaskTeardown: CheckoutRemovals {
         do {
             guard let prepared = try await prepare(current, in: project, verb: .remove, consent: .ask),
                   let branch = await branchDeletion(of: prepared.task, in: project, asked: answer.checked) else { return }
-            try await closeWindow(of: prepared.task)
+            try await closeWindow(of: prepared.task, requireIdle: false)
             let removed = try await run(prepared, verb: .remove, consent: .ask) { task, force in
                 try await workflow.remove(task: task, project: project, deleteBranch: branch.delete,
                                           discardingUnmerged: branch.discardingUnmerged, force: force,
@@ -334,7 +334,7 @@ final class TaskTeardown: CheckoutRemovals {
                 throw ActionUnavailable("One of its tabs is outside its task window. Close it yourself, then retry Remove.")
             }
             try requireIdle(task, consent)
-            try await closeWindow(of: task)
+            try await closeWindow(of: task, requireIdle: true)
             let removed = try await run(.init(task: task, force: false, allowUnlisted: false, head: .missing),
                                         verb: .remove, consent: consent) { task, force in
                 try await workflow.remove(task: task, project: project, deleteBranch: false, force: force,
@@ -464,7 +464,8 @@ final class TaskTeardown: CheckoutRemovals {
             if !windows.isEmpty {
                 do {
                     guard let daemon = daemon() else { throw TeardownStop.noDaemon }
-                    try await daemon.closeWindowsIfOpen(windows, owner: .task(task.id.uuidString))
+                    let closed = try await daemon.closeWindowsIfOpen(windows, owner: .task(task.id.uuidString), requireIdle: true)
+                    guard closed else { return }
                 } catch let error as DaemonError where error.code == .notOwned {
                     blockCleanup(task, view: view, after: refused, reason: error.userMessage)
                     checkouts.dropDiff(for: task.id)
@@ -623,7 +624,7 @@ final class TaskTeardown: CheckoutRemovals {
     /// row that takes another of them meanwhile holds a window this closes too. A window that will not close is given
     /// back, and nothing is deleted. A task with no window has nothing to close and needs no helper; one with a window
     /// and no helper stops teardown, as does any target holding unowned tabs or another row's work.
-    private func closeWindow(of task: TaskItem) async throws {
+    private func closeWindow(of task: TaskItem, requireIdle: Bool) async throws {
         guard let i = workspace.state.tasks.firstIndex(where: { $0.id == task.id }) else { return }
         let windows = self.windows(of: workspace.state.tasks[i])
         guard !windows.isEmpty else { return }
@@ -635,13 +636,23 @@ final class TaskTeardown: CheckoutRemovals {
         // Windowless at once, so the window's own `window.closed` finds it so; a snapshot no longer drops a row, so this
         // need not be on disk before the window closes.
         workspace.mutate { $0.tasks[i].windowId = nil }
-        do { try await daemon.closeWindowsIfOpen(windows, owner: .task(task.id.uuidString)) }
-        catch {
+        func restoreWindowId(notOwned: Bool = false) {
             if let j = workspace.state.tasks.firstIndex(where: { $0.id == task.id }),
                workspace.state.tasks[j].windowId == nil
-                || ((error as? DaemonError)?.code == .notOwned && windows.contains(workspace.state.tasks[j].windowId ?? "")) {
+                || (notOwned && windows.contains(workspace.state.tasks[j].windowId ?? "")) {
                 workspace.mutate { $0.tasks[j].windowId = original }
             }
+        }
+        do {
+            let closed = try await daemon.closeWindowsIfOpen(windows, owner: .task(task.id.uuidString), requireIdle: requireIdle)
+            guard closed else {
+                restoreWindowId()
+                throw ClosingWait.agentTurn
+            }
+        } catch let wait as ClosingWait {
+            throw wait
+        } catch {
+            restoreWindowId(notOwned: (error as? DaemonError)?.code == .notOwned)
             throw TeardownStop.windowStayedOpen(ActionUnavailable("Its iTerm2 window did not close, so nothing was deleted. "
                                                                   + OperationIssue.reason(of: error)))
         }
@@ -672,9 +683,13 @@ final class TaskTeardown: CheckoutRemovals {
         guard !Self.turnInFlight(task.id, in: live) else { throw .agentTurn }
     }
 
-    /// Whether any of the task's tabs has its agent mid-turn: working, or asking for input.
+    /// Whether any of the task's tabs has its agent mid-turn: working, asking for input, holding its turn with
+    /// background work, or an Antigravity process awaiting its first corroborated status line.
     private static func turnInFlight(_ taskId: UUID, in live: LiveSessions) -> Bool {
-        live.sessions.contains { $0.taskUUID == taskId && ($0.state == .working || $0.state == .needsInput) }
+        live.sessions.contains {
+            $0.taskUUID == taskId && ($0.state == .working || $0.state == .needsInput || $0.holdsTurn
+                || $0.isUncorroboratedAgy)
+        }
     }
 
     /// A refusal in words the Operator's Then can say: a stop before git deleted anything is its own sentence.
@@ -694,7 +709,12 @@ extension DaemonCommands {
     }
 
     func closeWindowsIfOpen(_ windowIds: [String], owner: TerminalOwner) async throws {
-        do { try await close(windowIds: windowIds, owner: owner) }
-        catch let error as DaemonError where error.isNotFound { }
+        _ = try await closeWindowsIfOpen(windowIds, owner: owner, requireIdle: false)
+    }
+
+    /// Closes windows, treating ones already gone as closed. Returns false when `requireIdle` deferred the close.
+    func closeWindowsIfOpen(_ windowIds: [String], owner: TerminalOwner, requireIdle: Bool) async throws -> Bool {
+        do { return try await close(windowIds: windowIds, owner: owner, requireIdle: requireIdle) }
+        catch let error as DaemonError where error.isNotFound { return true }
     }
 }

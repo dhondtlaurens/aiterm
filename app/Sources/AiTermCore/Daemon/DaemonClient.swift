@@ -469,8 +469,8 @@ public final class DaemonClient: Sendable {
     struct CreateTabResult: Decodable { var sessionId: String; var commandError: String? }
     struct ChangedResult: Decodable { var changed: Int }
     struct CreateTaskParams: Encodable { var taskId, cwd, title: String; var agentCommand: String?; var frame: Frame; var background: Bool }
-    /// `guardInput` is sent only when set, so an unguarded request reads as before.
-    struct DeliverParams: Encodable { var sessionId, text: String; var ownership: Int; var wake: Bool; var guardInput: Bool?; var worktree: String? }
+    /// `guardInput` and `requireIdle` are sent only when set, so an unguarded request reads as before.
+    struct DeliverParams: Encodable { var sessionId, text: String; var ownership: Int; var wake: Bool; var guardInput: Bool?; var requireIdle: Bool?; var worktree: String? }
     struct SessionParams: Encodable { var sessionId: String }
     struct OwnershipParams: Encodable { var sessionId: String; var ownership: Int }
     struct RegisterParams: Encodable { var operatorId, token: String; var generation: Int }
@@ -506,6 +506,7 @@ public final class DaemonClient: Sendable {
     }
     struct AcceptedResult: Decodable { var accepted: Bool }
     struct InputStateResult: Decodable { var input: InputState }
+    struct CloseResult: Decodable { var deferred: Bool? }
 
     /// The daemon's state, which is also yielded as `.snapshot` in the event stream: the daemon
     /// writes it with no pause after reading its state, so it is a barrier between the events
@@ -549,11 +550,12 @@ public final class DaemonClient: Sendable {
     public func activate(windowId: String) async throws { _ = try await request(.windowActivate, params: WindowParams(windowId: windowId, frame: nil), as: Empty.self) }
     public func activate(sessionId: String) async throws { _ = try await request(.sessionActivate, params: SessionParams(sessionId: sessionId), as: Empty.self) }
     public func setFrame(windowId: String, frame: Frame) async throws { _ = try await request(.windowSetFrame, params: WindowParams(windowId: windowId, frame: frame), as: Empty.self) }
-    public func close(windowIds: [String], owner: TerminalOwner) async throws {
-        guard !windowIds.isEmpty else { return }
-        struct Params: Encodable { let windowId: String?; let windowIds: [String]?; let owner: TerminalOwner }
-        _ = try await request(.windowClose, params: Params(windowId: windowIds.count == 1 ? windowIds[0] : nil,
-            windowIds: windowIds.count == 1 ? nil : windowIds, owner: owner), as: Empty.self)
+    @discardableResult public func close(windowIds: [String], owner: TerminalOwner, requireIdle: Bool = false) async throws -> Bool {
+        guard !windowIds.isEmpty else { return true }
+        struct Params: Encodable { let windowId: String?; let windowIds: [String]?; let owner: TerminalOwner; let requireIdle: Bool? }
+        let result = try await request(.windowClose, params: Params(windowId: windowIds.count == 1 ? windowIds[0] : nil,
+            windowIds: windowIds.count == 1 ? nil : windowIds, owner: owner, requireIdle: requireIdle ? true : nil), as: CloseResult.self)
+        return result.deferred != true
     }
     @discardableResult public func setSessionTitles(_ titles: [SessionTitle]) async throws -> Int {
         try await request(.sessionsSetTitles, params: SessionTitlesParams(titles: titles), as: ChangedResult.self).changed
@@ -574,9 +576,10 @@ public final class DaemonClient: Sendable {
         struct Params: Encodable { var worktrees: [String: String] }
         _ = try await request(.tasksSetWorktrees, params: Params(worktrees: worktrees), as: Empty.self)
     }
-    public func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, worktree: String?) async throws -> Delivery {
+    public func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, requireIdle: Bool, worktree: String?) async throws -> Delivery {
         try await request(.sessionDeliver, params: DeliverParams(sessionId: sessionId, text: text, ownership: ownership, wake: wake,
-                                                                 guardInput: guardInput ? true : nil, worktree: worktree), as: Delivery.self)
+                                                                 guardInput: guardInput ? true : nil, requireIdle: requireIdle ? true : nil,
+                                                                 worktree: worktree), as: Delivery.self)
     }
     public func closeIdle(sessionId: String, ownership: Int, conversation: String, owner: TerminalOwner) async throws -> Delivery {
         struct Params: Encodable { var sessionId: String; var ownership: Int; var conversation: String; var owner: TerminalOwner }
