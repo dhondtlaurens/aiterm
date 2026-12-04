@@ -19,6 +19,9 @@ import SwiftUI
 /// The corner is `Size.cornerBadge` wide, overhangs by `Space.hairline`
 /// and has an unscaled ring of the surface’s occluding background.
 ///
+/// A `mark` is a view drawn where the icon goes, at the icon's size: a state the badge stands for that no
+/// `IconSource` draws, such as a project heading's SSH connection's ring or disc.
+///
 /// `hoverChip` raises a `HoverChip` of those words above the badge the moment the pointer is on it,
 /// as the footer's usage reading raises when it resets: no tooltip delay, and nothing else in it.
 ///
@@ -41,6 +44,7 @@ import SwiftUI
 public struct Badge: View {
     private let label: String?
     private let icon: IconSource?
+    private let mark: AnyView?
     private let help: String?
     private let action: (() -> Void)?
     private let menu: AnyView?
@@ -56,6 +60,7 @@ public struct Badge: View {
     private let suffix: Suffix?
     /// The words raised above the badge under the pointer, if any.
     private let hoverChip: String?
+    private let hoverChipAlignment: HorizontalAlignment
     private let style: Style
     private let markInk: MarkInk
 
@@ -119,8 +124,23 @@ public struct Badge: View {
                 markInk: MarkInk = .own,
                 accessibilityLabel: String? = nil,
                 action: (() -> Void)? = nil) {
-        self.init(label, icon: icon, help: help, iconTint: iconTint, diff: diff, suffix: suffix, corner: corner,
+        self.init(label, icon: icon, mark: nil, help: help, iconTint: iconTint, diff: diff, suffix: suffix, corner: corner,
                   hoverChip: hoverChip, style: style, markInk: markInk, accessibilityLabel: accessibilityLabel,
+                  action: action, menu: nil)
+    }
+
+    /// A badge led by `mark` in place of an icon, drawn in the icon's square. `hoverChipAlignment: .trailing` ends
+    /// its hover chip at the badge's trailing edge, for a badge near a row's end.
+    public init<Mark: View>(_ label: String,
+                            help: String? = nil,
+                            hoverChip: String? = nil,
+                            hoverChipAlignment: HorizontalAlignment = .center,
+                            style: Style = .boxed,
+                            accessibilityLabel: String? = nil,
+                            action: @escaping () -> Void,
+                            @ViewBuilder mark: () -> Mark) {
+        self.init(label, icon: nil, mark: AnyView(mark()), help: help, iconTint: nil, diff: nil, suffix: nil, corner: nil,
+                  hoverChip: hoverChip, hoverChipAlignment: hoverChipAlignment, style: style, markInk: .own, accessibilityLabel: accessibilityLabel,
                   action: action, menu: nil)
     }
 
@@ -132,21 +152,23 @@ public struct Badge: View {
                              markInk: MarkInk = .own,
                              accessibilityLabel: String? = nil,
                              @ViewBuilder menu items: () -> Items) {
-        self.init(label, icon: icon, help: help, iconTint: nil, diff: nil, suffix: nil, corner: nil, hoverChip: nil,
+        self.init(label, icon: icon, mark: nil, help: help, iconTint: nil, diff: nil, suffix: nil, corner: nil, hoverChip: nil,
                   style: style, markInk: markInk, accessibilityLabel: accessibilityLabel, action: nil, menu: AnyView(items()))
     }
 
-    private init(_ label: String?, icon: IconSource?, help: String?, iconTint: Color?, diff: Diff?, suffix: Suffix?,
-                 corner: SettledMark.Kind?, hoverChip: String?, style: Style, markInk: MarkInk, accessibilityLabel: String?,
+    private init(_ label: String?, icon: IconSource?, mark: AnyView?, help: String?, iconTint: Color?, diff: Diff?, suffix: Suffix?,
+                 corner: SettledMark.Kind?, hoverChip: String?, hoverChipAlignment: HorizontalAlignment = .center, style: Style, markInk: MarkInk, accessibilityLabel: String?,
                  action: (() -> Void)?, menu: AnyView?) {
         self.label = label
         self.icon = icon
+        self.mark = mark
         self.help = help
         self.iconTint = iconTint
         self.diff = diff.flatMap { $0.isEmpty ? nil : $0 }
         self.suffix = suffix
         self.corner = corner
         self.hoverChip = hoverChip.flatMap { $0.isEmpty ? nil : $0 }
+        self.hoverChipAlignment = hoverChipAlignment
         self.style = style
         self.markInk = markInk
         self.accessibilityText = accessibilityLabel
@@ -187,14 +209,14 @@ public struct Badge: View {
                 .buttonStyle(.plain)
                 .fixedSize()
                 .onHover { hovered = $0 }
-                .raisingHoverChip(raised, shown: hovered)
+                .raisingHoverChip(raised, shown: hovered, alignment: hoverChipAlignment)
                 .ifHelp(help)
                 .ifAccessibilityLabel(accessibilityText ?? label ?? help)
         } else if hoverChip != nil {
             // Not a button, but it still answers the pointer with its chip, and its wash with it.
             shape.fixedSize()
                 .onHover { hovered = $0 }
-                .raisingHoverChip(raised, shown: hovered)
+                .raisingHoverChip(raised, shown: hovered, alignment: hoverChipAlignment)
                 .ifHelp(help)
                 .ifAccessibilityLabel(accessibilityText ?? label ?? help)
         } else {
@@ -234,9 +256,10 @@ public struct Badge: View {
         if let icon, label == nil, diff == nil, suffix == nil {
             iconView(icon)
                 .frame(width: style == .quiet ? scale(Self.iconSize) : scale(Size.avatar), height: scale(Size.chip))
-        } else if icon != nil || label != nil || diff != nil || suffix != nil {
+        } else if icon != nil || mark != nil || label != nil || diff != nil || suffix != nil {
             HStack(spacing: scale(Space.tight)) {
-                if let icon { iconView(icon) }
+                if let mark { mark.frame(width: scale(Self.iconSize), height: scale(Self.iconSize)) }
+                else if let icon { iconView(icon) }
                 if let label { labelView(label) }
                 if let diff { diffView(diff) }
                 if let suffix { suffixView(suffix) }

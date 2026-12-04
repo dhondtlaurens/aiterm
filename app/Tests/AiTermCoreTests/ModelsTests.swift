@@ -38,7 +38,7 @@ import Foundation
                               collapsed: false, jiraProjects: keys.map { JiraProjectRef(id: $0, key: $0, name: $0, siteURL: site) })
         let data = try JSONEncoder().encode(project)
         let written = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        #expect(Set(try #require(written).keys) == ["id", "name", "path", "provider", "addedAt", "collapsed", "jiraProjects"])
+        #expect(Set(try #require(written).keys) == ["id", "name", "path", "provider", "addedAt", "collapsed", "jiraProjects", "sshConnections"])
         #expect(try JSONDecoder().decode(Project.self, from: data).jiraProjects.map(\.key) == keys)
     }
 

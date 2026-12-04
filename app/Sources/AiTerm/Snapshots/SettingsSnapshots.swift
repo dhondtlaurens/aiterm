@@ -13,6 +13,8 @@ enum SettingsSnapshots {
             Snapshot("edit-project.png") {
                 projectSheet(editing: true, open: true)
             },
+            // Its SSH connections: dev by the SSH config, prd by a password already in the Keychain.
+            Snapshot("edit-project-ssh.png") { projectSheet(editing: true, open: false) },
             Snapshot("add-project.png") { projectSheet(editing: false, open: false) },
         // Operator’s full role groups are drawn by SignalSettingsSnapshots.
         ] + SettingsTab.allCases.filter { $0 != .operator }.map { tab in
@@ -65,11 +67,16 @@ enum SettingsSnapshots {
     private static func projectSheet(editing: Bool, open: Bool) -> ProjectSheet {
         var project = Fixture().project
         project.path = "/Users/sam/Sites/acme-storefront"
+        if editing {
+            project.sshConnections = [SSHConnection(id: UUID(), name: "dev", host: "search-dev", auth: .config),
+                                      SSHConnection(id: UUID(), name: "prd", host: "search-prd", auth: .password)]
+        }
         let preparation = ProjectPreparation(project: project,
             worktrees: [Worktree(path: project.path + "/.worktrees/topic", branch: "feat/topic", lockReason: Worktree.taskLockReason)], defaultBranch: "main")
         let model = ProjectSheetModel(preparation: preparation, editing: editing, git: Fixture.git, canChange: { true }, inspect: { _ in preparation },
-                                     chooseFolder: { nil }, loadProjects: { jiraProjects }, commit: { _, _, _ in })
+                                     chooseFolder: { nil }, loadProjects: { jiraProjects }, commit: { _, _ in })
         model.seedProjects(jiraProjects)
+        model.seedHosts(["search-dev", "search-acc", "search-prd"])
         return ProjectSheet(model: model).seeded(open: open)
     }
 

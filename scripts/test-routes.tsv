@@ -22,7 +22,7 @@
 # `# daemon readers outside daemon/:` line, where a row above must route that path to daemon.
 # Add the name when a new test only reads its own target's files; add a row when it reads another's.
 # reads only its own target: PaletteDistinctionTests WorkerTurnTests SignalSavedFormatTests Update2_0_0Tests
-# opt-in, reads outside its target: OperatorEvalRunner SignalOperatorEvalRunner WorkerGuardCodexTests WorkerGuardAgyTests
+# opt-in, reads outside its target: OperatorEvalRunner SignalOperatorEvalRunner WorkerGuardCodexTests WorkerGuardAgyTests SSHLiveTests
 # daemon readers outside daemon/: test_statusline_shim.py=hooks/claude-statusline-shim.sh test_pi_extension.py=hooks/pi-aiterm-status.ts test_test_activity.py=scripts/test-queue.py test_compat_preflight.py=scripts/compat-check.sh test_agy_statusline_shim.py=hooks/agy-statusline-shim.sh test_helper_receiver_trust.py=hooks/aiterm-hook.sh test_hook_client.py=compat/drivers/codex-hooks.toml
 
 # The daemon, and what the Swift suites read from it.
@@ -34,6 +34,7 @@ daemon/aitermd/signal_tools.json	daemon suite:AiTermCoreTests.SignalOperatorCont
 daemon/aitermd/operator_mcp.py	daemon suite:AiTermCoreTests.SignalOperatorContractTests suite:AiTermTests.SignalControllerTests
 # HookClientRuntime.fixture reads these resources from both Core and app adapter tests.
 hooks/*	daemon target:AiTermCoreTests target:AiTermTests
+hooks/ssh-askpass.sh	suite:AiTermCoreTests.SSHAskpassTests
 daemon/aitermd/hook_client.py	daemon target:AiTermCoreTests target:AiTermTests
 daemon/tests/operator_client_probe.py	daemon suite:AiTermCoreTests.SignalOperatorLaunchTests
 # The compatibility check: the captures (read by both contract suites) and the app's templates and

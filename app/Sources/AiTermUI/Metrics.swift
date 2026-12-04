@@ -279,6 +279,9 @@ public enum Sheet {
     public static let queryEditorHeight: CGFloat = 56
     /// Settings has a slightly taller preferred viewport for its forms.
     public static let settingsHeight: CGFloat = 580
+    /// An SSH connection's name field in Edit Project: room for `dev`, `acc`, `prd` and a little more, as the
+    /// heading's chip says it; the host takes the rest of the row.
+    public static let connectionNameWidth: CGFloat = 72
 }
 
 /// How far a control fades while it can't be used: a segment `SegmentedControl`'s or a tab `TabBar`'s `isSelectable` rejects, Settings ›

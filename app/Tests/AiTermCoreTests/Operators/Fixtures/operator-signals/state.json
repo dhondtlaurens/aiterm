@@ -135,7 +135,10 @@
         "name" : "Shop",
         "path" : "\/synthetic\/shop",
         "provider" : "gitlab",
-        "remoteUrl" : "https:\/\/git.example\/shop\/web"
+        "remoteUrl" : "https:\/\/git.example\/shop\/web",
+        "sshConnections" : [
+
+        ]
       }
     }
   ],
@@ -562,5 +565,5 @@
   "terminals" : [
 
   ],
-  "version" : "3.0.0"
+  "version" : "3.7.0"
 }

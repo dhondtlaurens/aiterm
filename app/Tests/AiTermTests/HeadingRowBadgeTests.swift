@@ -32,6 +32,8 @@ import Testing
         parts.map {
             switch $0 {
             case .counts: "counts"
+            case .connection(let connection): connection.name
+            case .moreConnections(let rest): "+\(rest.count)"
             case .jira: "jira"
             case .add: "add"
             case .statusLineSlot: "slot"
@@ -75,5 +77,21 @@ import Testing
         #expect(names(HeadingRow.trailingParts(of: value)) == ["jira", "add"])
         value.finished = 2
         #expect(names(HeadingRow.trailingParts(of: value)) == ["counts", "jira", "add"], "finished tasks alone still draw their chip")
+    }
+
+    /// Under Projects a project's SSH connections sit before its Jira badge, past three behind `+n`; the Operator's
+    /// section draws none.
+    @Test func connectionsSitBeforeTheBadgeUnderProjectsOnly() {
+        let connections = ["dev", "acc", "prd", "dr"].map { SSHConnection(id: UUID(), name: $0, host: "search-" + $0, auth: .config) }
+        func heading(_ count: Int, operator inOperator: Bool = false, folded: Bool = false) -> HeadingValue {
+            let section = ProjectSection(project: Project.make(name: "acme", jiraProjects: Self.linked,
+                                                               sshConnections: Array(connections.prefix(count))), tasks: [], terminals: [])
+            var value = inOperator ? HeadingValue(operatorSection: section) : HeadingValue(section)
+            value.collapsed = folded; value.counts = folded ? Self.counts : []
+            return value
+        }
+        #expect(names(HeadingRow.trailingParts(of: heading(3))) == ["dev", "acc", "prd", "jira", "add"])
+        #expect(names(HeadingRow.trailingParts(of: heading(4, folded: true))) == ["counts", "dev", "acc", "prd", "+1", "jira", "add"])
+        #expect(names(HeadingRow.trailingParts(of: heading(4, operator: true))) == ["jira", "slot"])
     }
 }

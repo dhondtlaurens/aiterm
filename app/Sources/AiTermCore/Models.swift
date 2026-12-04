@@ -68,10 +68,12 @@ public struct Project: Codable, Identifiable, Equatable, Sendable {
     /// The Jira projects whose tickets belong to this one, in the order they were linked. Empty
     /// means none: New Task then searches every project the account can see.
     public var jiraProjects: [JiraProjectRef]
+    /// The SSH connections switched from its heading, in the order they were added. Empty means none.
+    public var sshConnections: [SSHConnection]
     public init(id: UUID, name: String, path: String, provider: Provider, remoteUrl: String?, addedAt: Date,
-                collapsed: Bool, jiraProjects: [JiraProjectRef] = []) {
+                collapsed: Bool, jiraProjects: [JiraProjectRef] = [], sshConnections: [SSHConnection] = []) {
         self.id = id; self.name = name; self.path = path; self.provider = provider; self.remoteUrl = remoteUrl; self.addedAt = addedAt; self.collapsed = collapsed
-        self.jiraProjects = jiraProjects
+        self.jiraProjects = jiraProjects; self.sshConnections = sshConnections
     }
 }
 

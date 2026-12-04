@@ -24,10 +24,14 @@ final class ProjectActions {
     /// project's Pull greys while either runs.
     private let defaultBranchRows: PerRow<Bool>
     private let defaultBranchNames: PerRow<String?>
+    /// The SSH connections' tunnels, stopped when their connection changes or goes, and the Keychain their passwords
+    /// are kept in.
+    private let tunnels: SSHTunnels
 
     init(workspace: WorkspaceStore, work: WorkInFlight, notices: Notices, prompter: Prompter, checkouts: CheckoutMonitor,
          agents: AgentIntegrations, git: any GitRunning, workflow: TaskWorkflow,
-         jiraSettings: @escaping @Sendable () -> JiraConfig?) {
+         jiraSettings: @escaping @Sendable () -> JiraConfig?, tunnels: SSHTunnels) {
+        self.tunnels = tunnels
         self.workspace = workspace
         self.work = work
         self.notices = notices
@@ -114,21 +118,43 @@ final class ProjectActions {
                           loadProjects: { [weak self] in
                               guard let self else { throw CancellationError() }
                               return try await self.loadJiraProjects()
-                          }, commit: { [weak self] prepared, linked, imports in
+                          }, loadHosts: { [weak self] in await self?.tunnels.hosts() ?? [] },
+                          commit: { [weak self] prepared, save in
                               guard let self, self.canChangeWorkspace else { throw ActionUnavailable("The workspace can’t change right now.") }
                               if editing {
                                   guard self.state.project(id: prepared.project.id) != nil else { throw ActionUnavailable("The project was removed.") }
-                                  self.setJiraProjects(linked, on: prepared.project)
-                                  guard self.workspace.flush() else { throw ActionUnavailable("The project couldn’t be saved.") }
-                              } else { try await self.commitProject(prepared, linked: linked, imports: imports) }
+                                  let previous = try await self.savePasswords(save.passwords)
+                                  guard self.canChangeWorkspace, let before = self.state.project(id: prepared.project.id) else {
+                                      await self.restorePasswords(previous)
+                                      throw ActionUnavailable("The project was removed.")
+                                  }
+                                  self.setJiraProjects(save.linked, on: prepared.project)
+                                  let unused = self.setConnections(save.connections, changedPasswords: Set(save.passwords.keys),
+                                                                   on: prepared.project)
+                                  guard self.workspace.flush() else {
+                                      // Back to the project as it was, its passwords too, so a Quit Without Saving
+                                      // finds each saved connection with its own password.
+                                      self.workspace.mutate {
+                                          $0.updateProject(id: before.id) {
+                                              $0.jiraProjects = before.jiraProjects; $0.sshConnections = before.sshConnections
+                                          }
+                                      }
+                                      await self.restorePasswords(previous)
+                                      throw ActionUnavailable("The project couldn’t be saved.")
+                                  }
+                                  self.forgetPasswords(of: unused)
+                              } else { try await self.commitProject(prepared, save: save) }
                           })
     }
-    private func commitProject(_ prepared: ProjectPreparation, linked: [JiraProjectRef], imports: Bool) async throws {
+    private func commitProject(_ prepared: ProjectPreparation, save: ProjectSave) async throws {
         guard canChangeWorkspace else { throw ActionUnavailable("The workspace can’t change right now.") }
-        var project = prepared.project; project.jiraProjects = linked.linkedOnce
+        _ = try await savePasswords(save.passwords)
+        guard canChangeWorkspace else { throw ActionUnavailable("The workspace can’t change right now.") }
+        let imports = save.imports
+        var project = prepared.project; project.jiraProjects = save.linked.linkedOnce; project.sshConnections = save.connections
         if let existing = state.projects.first(where: { $0.path == project.path && $0.id != project.id }) { throw AlreadyAdded(project: existing) }
         if state.project(id: project.id) == nil { workspace.mutate { $0.append(project: project) } }
-        else { workspace.mutate { $0.updateProject(id: project.id) { $0.jiraProjects = project.jiraProjects } } }
+        else { workspace.mutate { $0.updateProject(id: project.id) { $0.jiraProjects = project.jiraProjects; $0.sshConnections = project.sshConnections } } }
         guard workspace.flush() else { throw ActionUnavailable("The project couldn’t be saved.") }
         checkouts.refresh()
         if prepared.pickedPath != project.path { notices.showToast("Added \(project.name), the repository around the folder you picked.") }
@@ -174,6 +200,63 @@ final class ProjectActions {
         guard canChangeWorkspace, let current = state.project(id: project.id),
               current.jiraProjects != linked else { return }
         workspace.mutate { $0.updateProject(id: project.id) { $0.jiraProjects = linked } }
+    }
+
+    // -- SSH connections ------------------------------------------------------------------------
+    /// Replaces the project's SSH connections. One that is running and goes, or changes its host, its auth or its
+    /// password (`changedPasswords`), is switched off first: it would otherwise run as it was before the save. Returns
+    /// the connections whose password is no longer used — gone, or signing in by the SSH config now — for the caller
+    /// to forget once the workspace is saved, so a save that fails loses no password.
+    func setConnections(_ connections: [SSHConnection], changedPasswords: Set<UUID>, on project: Project) -> [SSHConnection] {
+        guard canChangeWorkspace, let current = state.project(id: project.id) else { return [] }
+        let kept = Dictionary(uniqueKeysWithValues: connections.map { ($0.id, $0) })
+        let changed = current.sshConnections.filter { old in
+            guard let new = kept[old.id] else { return true }
+            return new.host != old.host || new.auth != old.auth || changedPasswords.contains(old.id)
+        }
+        tunnels.stop(Set(changed.map(\.id)), in: project.id)
+        if current.sshConnections != connections {
+            workspace.mutate { $0.updateProject(id: project.id) { $0.sshConnections = connections } }
+        }
+        return current.sshConnections.filter { $0.auth == .password && kept[$0.id]?.auth != .password }
+    }
+
+    /// Writes each typed password to the Keychain, off the main actor, before the connections that use it are saved.
+    /// Returns what each key held before, nil for nothing, for `restorePasswords` should the save fail; a key the
+    /// Keychain refused to read is left out, and keeps what was written.
+    private func savePasswords(_ passwords: [UUID: String]) async throws -> [String: String?] {
+        guard !passwords.isEmpty else { return [:] }
+        let secrets = tunnels.secrets
+        let (saved, previous) = await BackgroundWork.run { () -> (Bool, [String: String?]) in
+            var previous: [String: String?] = [:]
+            for id in passwords.keys {
+                let key = SSHConnection.secretKey(id)
+                switch secrets.read(key) {
+                case .value(let value): previous.updateValue(value, forKey: key)
+                case .missing: previous.updateValue(nil, forKey: key)
+                case .unavailable: break
+                }
+            }
+            return (passwords.allSatisfy { secrets.set(SSHConnection.secretKey($0.key), $0.value) }, previous)
+        }
+        guard saved else {
+            await restorePasswords(previous)
+            throw ActionUnavailable("The SSH password couldn’t be saved in the Keychain.")
+        }
+        return previous
+    }
+
+    /// Puts back what `savePasswords` overwrote.
+    private func restorePasswords(_ previous: [String: String?]) async {
+        guard !previous.isEmpty else { return }
+        let secrets = tunnels.secrets
+        await BackgroundWork.run { for (key, value) in previous { secrets.set(key, value) } }
+    }
+
+    private func forgetPasswords(of connections: [SSHConnection]) {
+        guard !connections.isEmpty else { return }
+        let secrets = tunnels.secrets, keys = connections.map(\.secretKey)
+        Task.detached(priority: .utility) { for key in keys { secrets.set(key, nil) } }
     }
 
     // -- the default branch -----------------------------------------------------------------
@@ -294,7 +377,12 @@ final class ProjectActions {
         // again — and the answer acted on in the same turn, with nothing able to start in between.
         guard answer.confirmed, canChangeWorkspace else { return }
         if let busy = busyReason(of: project) { return await refuseRemoval(of: project, because: busy) }
+        let connections = state.project(id: project.id)?.sshConnections ?? []
+        tunnels.stop(Set(connections.map(\.id)), in: project.id)
         workspace.mutate { $0.removeProject(id: project.id) }
+        // Forgotten only once the workspace without the project is saved: a Quit Without Saving brings it back.
+        let passwords = connections.filter { $0.auth == .password }
+        if !passwords.isEmpty, workspace.flush() { forgetPasswords(of: passwords) }
     }
 
     /// The Remove Project alert says which tasks and Archive rows AiTerm forgets and what stays on disk.

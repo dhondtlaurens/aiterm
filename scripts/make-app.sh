@@ -32,7 +32,10 @@ cp "$ROOT/daemon/tools/"{__init__.py,delivery_check.py,compat_preflight.py} "$OU
 find "$OUT/Contents/Resources/daemon" -name '__pycache__' -type d -prune -exec rm -rf {} +
 cp "$ROOT/hooks/claude-statusline-shim.sh" "$ROOT/hooks/agy-statusline-shim.sh" "$ROOT/hooks/aiterm-hook.sh" "$ROOT/hooks/hook-transport.sh" "$OUT/Contents/Resources/hooks/"
 cp "$ROOT/hooks/pi-aiterm-status.ts" "$OUT/Contents/Resources/hooks/"
-chmod +x "$OUT/Contents/Resources/hooks/claude-statusline-shim.sh" "$OUT/Contents/Resources/hooks/agy-statusline-shim.sh"
+# The askpass helper a password SSH connection hands ssh (`SSHTunnelPorts.live`).
+cp "$ROOT/hooks/ssh-askpass.sh" "$OUT/Contents/Resources/hooks/"
+chmod +x "$OUT/Contents/Resources/hooks/claude-statusline-shim.sh" "$OUT/Contents/Resources/hooks/agy-statusline-shim.sh" \
+    "$OUT/Contents/Resources/hooks/ssh-askpass.sh"
 # The CLI versions this build was checked with (scripts/compat-check.sh): each Settings › Agents
 # card says whether the installed one is among them (`CompatVerified`).
 mkdir -p "$OUT/Contents/Resources/compat"

@@ -45,6 +45,39 @@ public enum AgentProcess {
     }
 }
 
+extension AgentProcess {
+    /// A child that runs until it ends or is ended, with no deadline: an SSH tunnel. It leads a process
+    /// group of its own, as `run`'s does, and every line it writes to stderr reaches `onErrorLine` as it
+    /// arrives, on a thread of the drain's.
+    public final class Running: Sendable {
+        public var pid: Int32 { child.pid }
+        private let child: Spawned
+
+        fileprivate init(_ child: Spawned) { self.child = child }
+
+        /// SIGTERM to the group, SIGKILL after `termGrace`. Returns at once; does nothing once it has ended.
+        public func terminate() { child.terminate(timedOut: false) }
+
+        /// Its exit status, once the leader has exited, the rest of its group is gone and stderr is read.
+        public func ended() async -> Int32 {
+            await child.exited()
+            await child.groupGone()
+            await child.drained()
+            return child.output().status
+        }
+    }
+
+    /// Starts `executable` with `environment` added to the inherited one, in `directory`, stdin on `/dev/null`.
+    public static func start(_ executable: String, _ arguments: [String], environment: [String: String], in directory: String,
+                             onErrorLine: @escaping @Sendable (String) -> Void) throws -> Running {
+        var env = ProcessRunner.inheritedEnvironment
+        for key in strippedEnvironment { env.removeValue(forKey: key) }
+        for (k, v) in environment { env[k] = v }
+        return Running(try Spawned(executable, arguments, environment: env, directory: directory, outputLimit: 64 << 10,
+                                   onErrorLine: onErrorLine))
+    }
+}
+
 /// One spawned child: `posix_spawn` as the leader of a new process group, its two pipes drained on
 /// threads of their own (see `ProcessRunner` for why not the shared queue), its exit observed by a
 /// `DispatchSource`.
@@ -65,7 +98,7 @@ private final class Spawned: Sendable {
     private let state = Mutex(State())
 
     init(_ executable: String, _ arguments: [String], environment: [String: String], directory: String,
-         outputLimit: Int) throws {
+         outputLimit: Int, onErrorLine: (@Sendable (String) -> Void)? = nil) throws {
         var outPipe: [Int32] = [0, 0], errPipe: [Int32] = [0, 0]
         guard pipe(&outPipe) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EMFILE) }
         guard pipe(&errPipe) == 0 else {
@@ -111,7 +144,7 @@ private final class Spawned: Sendable {
         let onEnd: @Sendable () -> Void = { [drains] in drains.countOne() }
         let outFD = outPipe[0], errFD = errPipe[0]
         stdout = PipeDrain(fd: outPipe[0], limit: outputLimit, onEnd: { close(outFD); onEnd() })
-        stderr = PipeDrain(fd: errPipe[0], limit: outputLimit, onEnd: { close(errFD); onEnd() })
+        stderr = PipeDrain(fd: errPipe[0], limit: outputLimit, onLine: onErrorLine, onEnd: { close(errFD); onEnd() })
 
         let source = DispatchSource.makeProcessSource(identifier: spawned, eventMask: .exit, queue: .global(qos: .utility))
         let held = Mutex<(any DispatchSourceProcess)?>(source)

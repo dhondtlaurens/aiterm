@@ -17,6 +17,7 @@ import Foundation
         var context = UpdateContext(state: state, defaults: ScratchDefaults.make(),
             supportDirectory: FileManager.default.temporaryDirectory, home: FileManager.default.temporaryDirectory)
         try UpdateScript.update3_0_0.run(&context)
+        try UpdateScript.update3_7_0.run(&context)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(AppState.self, from: JSONEncoder().encode(context.state))
@@ -80,7 +81,7 @@ import Foundation
         let updater = WorkspaceUpdater(url: url)
         #expect(try updater.plan() == .update(from: ReleaseVersion(major: 1, minor: 5, patch: 0),
                                               steps: [ReleaseVersion(major: 2, minor: 0, patch: 0), ReleaseVersion(major: 2, minor: 1, patch: 0),
-                                                      ReleaseVersion(major: 3, minor: 0, patch: 0)]))
+                                                      ReleaseVersion(major: 3, minor: 0, patch: 0), ReleaseVersion(major: 3, minor: 7, patch: 0)]))
 
         try updater.run(defaults: ScratchDefaults.make(), home: dir)
 
