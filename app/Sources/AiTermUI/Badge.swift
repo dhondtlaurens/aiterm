@@ -25,6 +25,8 @@ import SwiftUI
 /// `hoverChip` raises a `HoverChip` of those words above the badge the moment the pointer is on it,
 /// as the footer's usage reading raises when it resets: no tooltip delay, and nothing else in it.
 ///
+/// A `.faint` badge is a quiet one whose text rests in the tertiary ink.
+///
 /// A `.quiet` badge drops the box at rest: its text sits on the row in secondary ink, and the wash
 /// only appears under the pointer, outset by `Space.tight` so the text does not move. The sidebar's
 /// project headers and task and terminal rows draw their badges this way, where four boxes in a row
@@ -61,6 +63,8 @@ public struct Badge: View {
     /// The words raised above the badge under the pointer, if any.
     private let hoverChip: String?
     private let hoverChipAlignment: HorizontalAlignment
+    /// The widest the hover chip may stand, its words cut at the tail past it; `nil` for its own width.
+    private let hoverChipMaxWidth: CGFloat?
     private let style: Style
     private let markInk: MarkInk
 
@@ -70,6 +74,12 @@ public struct Badge: View {
         case boxed
         /// No wash until the pointer is over it; the label in the surface's secondary ink.
         case quiet
+        /// A quiet badge that rests further back: the label in the surface's tertiary ink. A project heading's
+        /// tunnel that is off, a name with nothing to report.
+        case faint
+
+        /// No box at rest and no padding of its own: `.quiet` and `.faint`.
+        var isQuiet: Bool { self != .boxed }
     }
 
     /// What inks the badge's mark off the accent.
@@ -130,17 +140,20 @@ public struct Badge: View {
     }
 
     /// A badge led by `mark` in place of an icon, drawn in the icon's square. `hoverChipAlignment: .trailing` ends
-    /// its hover chip at the badge's trailing edge, for a badge near a row's end.
+    /// its hover chip at the badge's trailing edge, for a badge near a row's end; `.leading` starts it at the
+    /// badge's leading edge, for one near a row's start. `hoverChipMaxWidth` caps the chip, its words cut at the tail.
     public init<Mark: View>(_ label: String,
                             help: String? = nil,
                             hoverChip: String? = nil,
                             hoverChipAlignment: HorizontalAlignment = .center,
+                            hoverChipMaxWidth: CGFloat? = nil,
                             style: Style = .boxed,
                             accessibilityLabel: String? = nil,
                             action: @escaping () -> Void,
                             @ViewBuilder mark: () -> Mark) {
         self.init(label, icon: nil, mark: AnyView(mark()), help: help, iconTint: nil, diff: nil, suffix: nil, corner: nil,
-                  hoverChip: hoverChip, hoverChipAlignment: hoverChipAlignment, style: style, markInk: .own, accessibilityLabel: accessibilityLabel,
+                  hoverChip: hoverChip, hoverChipAlignment: hoverChipAlignment, hoverChipMaxWidth: hoverChipMaxWidth,
+                  style: style, markInk: .own, accessibilityLabel: accessibilityLabel,
                   action: action, menu: nil)
     }
 
@@ -157,7 +170,8 @@ public struct Badge: View {
     }
 
     private init(_ label: String?, icon: IconSource?, mark: AnyView?, help: String?, iconTint: Color?, diff: Diff?, suffix: Suffix?,
-                 corner: SettledMark.Kind?, hoverChip: String?, hoverChipAlignment: HorizontalAlignment = .center, style: Style, markInk: MarkInk, accessibilityLabel: String?,
+                 corner: SettledMark.Kind?, hoverChip: String?, hoverChipAlignment: HorizontalAlignment = .center,
+                 hoverChipMaxWidth: CGFloat? = nil, style: Style, markInk: MarkInk, accessibilityLabel: String?,
                  action: (() -> Void)?, menu: AnyView?) {
         self.label = label
         self.icon = icon
@@ -169,6 +183,7 @@ public struct Badge: View {
         self.corner = corner
         self.hoverChip = hoverChip.flatMap { $0.isEmpty ? nil : $0 }
         self.hoverChipAlignment = hoverChipAlignment
+        self.hoverChipMaxWidth = hoverChipMaxWidth
         self.style = style
         self.markInk = markInk
         self.accessibilityText = accessibilityLabel
@@ -181,14 +196,18 @@ public struct Badge: View {
     /// pointer.
     static func fill(surface: Surface, hovered: Bool, style: Style = .boxed) -> Color {
         if hovered { return surface.badgeWashHovered }
-        return style == .quiet ? .clear : surface.badgeWash
+        return style.isQuiet ? .clear : surface.badgeWash
     }
 
     /// The label's ink, isolated the same way `fill` is: the surface's ink in a box. A quiet badge
     /// inks its label in the surface's secondary ink instead: with no box to hold it, the text has
-    /// to sit back from the row's title on its own.
+    /// to sit back from the row's title on its own; a faint badge, further back still, the tertiary ink.
     static func labelInk(surface: Surface, style: Style = .boxed) -> Color {
-        style == .quiet ? surface.secondaryInk : surface.ink
+        switch style {
+        case .boxed: surface.ink
+        case .quiet: surface.secondaryInk
+        case .faint: surface.tertiaryInk
+        }
     }
 
     public var body: some View {
@@ -224,7 +243,7 @@ public struct Badge: View {
         }
     }
 
-    private var raised: HoverChip? { hoverChip.map { HoverChip($0) } }
+    private var raised: HoverChip? { hoverChip.map { HoverChip($0, maxWidth: hoverChipMaxWidth) } }
 
     private var shape: some View {
         // A quiet badge has no padding of its own, so its text lines up with the row's title; its
@@ -234,7 +253,7 @@ public struct Badge: View {
             .contentShape(Rectangle())
             .background {
                 Color.clear.chipChrome(fill: Self.fill(surface: surface, hovered: hovered, style: style))
-                    .padding(.horizontal, style == .quiet ? -scale(Space.tight) : 0)
+                    .padding(.horizontal, style.isQuiet ? -scale(Space.tight) : 0)
             }
     }
 
@@ -252,10 +271,10 @@ public struct Badge: View {
     // Every token below is read through `scale`; the badge is a chip at whatever scale it sits in.
     @ViewBuilder
     private var content: some View {
-        let inset = style == .quiet ? 0 : scale(Space.tight)
+        let inset = style.isQuiet ? 0 : scale(Space.tight)
         if let icon, label == nil, diff == nil, suffix == nil {
             iconView(icon)
-                .frame(width: style == .quiet ? scale(Self.iconSize) : scale(Size.avatar), height: scale(Size.chip))
+                .frame(width: style.isQuiet ? scale(Self.iconSize) : scale(Size.avatar), height: scale(Size.chip))
         } else if icon != nil || mark != nil || label != nil || diff != nil || suffix != nil {
             HStack(spacing: scale(Space.tight)) {
                 if let mark { mark.frame(width: scale(Self.iconSize), height: scale(Self.iconSize)) }

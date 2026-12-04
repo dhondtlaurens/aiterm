@@ -132,6 +132,9 @@ public enum Size {
     /// hairline, so it reads as the selection rather than as a second rule. A stroke, so it does
     /// not scale.
     public static let tabIndicator: CGFloat = 2
+    /// The least of a project heading's name kept on a narrow sidebar before its SSH tunnels go behind `+n`: the first
+    /// few characters and the ellipsis, enough to tell the project by. A shorter name keeps its own width (4 Dec 2026).
+    public static let headingNameMinimum: CGFloat = 48
     /// The stop the Operator's status line makes on a folded project's heading, standing in for the marks of the
     /// tasks it hides: a filled dot in the line's ink, half a ``trailingGlyph`` across. The line stops this far from
     /// its centre, as it stops ``Space/base`` from a mark's (the picked drawing, 25 Nov 2026).

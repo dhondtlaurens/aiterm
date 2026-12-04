@@ -102,6 +102,31 @@ struct BadgeTests {
         #expect(Badge.labelInk(surface: .accent, style: .quiet) == Surface.accent.secondaryInk)
     }
 
+    /// A faint badge is a quiet one that rests further back: no wash at rest and the ordinary hovered wash under the
+    /// pointer, as a quiet badge, but its label in the surface's tertiary ink. A project heading's tunnel that is off.
+    @Test func aFaintBadgeIsAQuietOneInTheTertiaryInk() {
+        for surface in [Surface.sidebar, .hover, .selected, .accent] {
+            for hovered in [false, true] {
+                #expect(Badge.fill(surface: surface, hovered: hovered, style: .faint)
+                        == Badge.fill(surface: surface, hovered: hovered, style: .quiet), "\(surface), hovered \(hovered)")
+            }
+            #expect(Badge.labelInk(surface: surface, style: .faint) == surface.tertiaryInk, "\(surface)")
+        }
+        #expect(ColorProbe.rgba(Badge.labelInk(surface: .sidebar, style: .faint)) == ColorProbe.rgba(Palette.tertiary))
+        #expect(ColorProbe.rgba(Badge.labelInk(surface: .selected, style: .faint)) == ColorProbe.rgba(Palette.tertiary))
+    }
+
+    /// A faint badge keeps a quiet badge's geometry: no padding of its own, so its text lines up where a quiet one's would.
+    @Test func aFaintBadgeIsAsWideAsAQuietOne() {
+        func width(_ style: Badge.Style) -> CGFloat {
+            let host = NSHostingView(rootView: Badge("dev", style: style).fixedSize())
+            host.layoutSubtreeIfNeeded()
+            return host.fittingSize.width
+        }
+        #expect(width(.faint) == width(.quiet))
+        #expect(width(.faint) < width(.boxed))
+    }
+
     /// A badge in a scaled sidebar is a scaled chip: its height, padding and icon all grow together.
     @Test func aBadgeIsAChipAtItsScale() {
         for scale in InterfaceScale.all {

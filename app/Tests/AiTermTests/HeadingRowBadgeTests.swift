@@ -1,12 +1,16 @@
+import AppKit
+import SwiftUI
 import Foundation
 import Testing
+import AiTermUI
 @testable import AiTermCore
 @testable import AiTerm
 @testable import AiTermTestSupport
 
-/// What a project heading draws right of its name, in order: the folded counts, the Jira badge, then the "+" under
-/// Projects or the status line's slot in the Operator's section. The badge sits beside the "+" whatever the name, and
-/// holds its place when the project folds. Where the parts land in points is the snapshots' proof: `FoldOnTap` combines
+/// What a project heading draws beside its name: right after it, the project's SSH connections (under Projects); on the
+/// right, in order, the folded counts, the Jira badge, then the "+" under Projects or the status line's slot in the
+/// Operator's section. The badge sits beside the "+" whatever the name, the counts directly left of it, and it holds its
+/// place when the project folds. Where the parts land in points is the snapshots' proof: `FoldOnTap` combines
 /// the row's children into one accessibility element, so they have no frames of their own to read.
 @Suite struct HeadingRowBadgeTests {
     private static let site = URL(string: "https://example.atlassian.net")!
@@ -14,13 +18,16 @@ import Testing
                                  JiraProjectRef(id: "10002", key: "PAY", name: "Payments", siteURL: site)]
     private static let counts = [StatusCount(status: .working, count: 1), StatusCount(status: .needsInput, count: 1)]
 
-    private func section(jira: [JiraProjectRef]) -> ProjectSection {
-        ProjectSection(project: Project.make(name: "acme-storefront", jiraProjects: jira), tasks: [], terminals: [])
+    private static let tunnels = ["dev", "acc", "prd", "dr"].map { SSHConnection(id: UUID(), name: $0, host: "search-" + $0, auth: .config) }
+
+    private func section(jira: [JiraProjectRef], ssh: [SSHConnection] = []) -> ProjectSection {
+        ProjectSection(project: Project.make(name: "acme-storefront", jiraProjects: jira, sshConnections: ssh), tasks: [], terminals: [])
     }
 
     /// A heading as `HeadingValue` draws it: open, or folded with counts.
-    private func heading(operator inOperator: Bool, jira: [JiraProjectRef], folded: Bool, finished: Int = 0) -> HeadingValue {
-        let section = section(jira: jira)
+    private func heading(operator inOperator: Bool, jira: [JiraProjectRef], folded: Bool, finished: Int = 0,
+                         ssh: [SSHConnection] = []) -> HeadingValue {
+        let section = section(jira: jira, ssh: ssh)
         var value = inOperator ? HeadingValue(operatorSection: section) : HeadingValue(section)
         value.collapsed = folded
         value.counts = folded ? Self.counts : []
@@ -28,7 +35,7 @@ import Testing
         return value
     }
 
-    private func names(_ parts: [HeadingRow.TrailingPart]) -> [String] {
+    private func names(_ parts: [HeadingRow.Part]) -> [String] {
         parts.map {
             switch $0 {
             case .counts: "counts"
@@ -79,19 +86,84 @@ import Testing
         #expect(names(HeadingRow.trailingParts(of: value)) == ["counts", "jira", "add"], "finished tasks alone still draw their chip")
     }
 
-    /// Under Projects a project's SSH connections sit before its Jira badge, past three behind `+n`; the Operator's
-    /// section draws none.
-    @Test func connectionsSitBeforeTheBadgeUnderProjectsOnly() {
-        let connections = ["dev", "acc", "prd", "dr"].map { SSHConnection(id: UUID(), name: $0, host: "search-" + $0, auth: .config) }
-        func heading(_ count: Int, operator inOperator: Bool = false, folded: Bool = false) -> HeadingValue {
-            let section = ProjectSection(project: Project.make(name: "acme", jiraProjects: Self.linked,
-                                                               sshConnections: Array(connections.prefix(count))), tasks: [], terminals: [])
-            var value = inOperator ? HeadingValue(operatorSection: section) : HeadingValue(section)
-            value.collapsed = folded; value.counts = folded ? Self.counts : []
-            return value
+    /// A project's tunnels follow its name, so the right holds only what reports on its work: the counts stand directly
+    /// left of the Jira badge, open or folded, however many tunnels the project has.
+    @Test func theTunnelsFollowTheNameAndTheCountsStandBesideTheBadge() {
+        let folded = heading(operator: false, jira: Self.linked, folded: true, ssh: Array(Self.tunnels.prefix(2)))
+        #expect(names(HeadingRow.connectionParts(of: folded)) == ["dev", "acc"])
+        #expect(names(HeadingRow.trailingParts(of: folded)) == ["counts", "jira", "add"])
+        let open = heading(operator: false, jira: Self.linked, folded: false, ssh: Array(Self.tunnels.prefix(2)))
+        #expect(names(HeadingRow.trailingParts(of: open)) == ["jira", "add"])
+    }
+
+    /// Past three, the rest go behind one `+n`; a narrow heading shows fewer, down to none, and `+n` holds the rest. The
+    /// connections keep their saved order.
+    @Test func pastTheShownTunnelsTheRestGoBehindAPlusChip() {
+        let value = heading(operator: false, jira: [], folded: false, ssh: Self.tunnels)
+        #expect(names(HeadingRow.connectionParts(of: value)) == ["dev", "acc", "prd", "+1"])
+        #expect(names(HeadingRow.connectionParts(of: value, shown: 1)) == ["dev", "+3"])
+        #expect(names(HeadingRow.connectionParts(of: value, shown: 0)) == ["+4"])
+        let three = heading(operator: false, jira: [], folded: false, ssh: Array(Self.tunnels.prefix(3)))
+        #expect(names(HeadingRow.connectionParts(of: three)) == ["dev", "acc", "prd"])
+        #expect(names(HeadingRow.connectionParts(of: three, shown: 2)) == ["dev", "acc", "+1"])
+    }
+
+    /// A narrow heading keeps enough of its name to tell it by before a tunnel goes behind `+n`: a short name whole, a
+    /// long one down to `Size.headingNameMinimum`, at every size.
+    @Test(arguments: InterfaceScale.all)
+    func theNameKeepsAFloorBeforeTheTunnelsFold(scale: InterfaceScale) {
+        let floor = scale(Size.headingNameMinimum)
+        #expect(HeaderTitle.minimumWidth(of: "acme-storefront", scale: scale) == floor)
+        let short = HeaderTitle.minimumWidth(of: "ui", scale: scale)
+        #expect(short < floor && short > 0, "a short name keeps its own width, \(short) pt")
+        #expect(HeaderTitle.minimumWidth(of: "", scale: scale) == 0)
+    }
+
+    /// The Operator's section draws no tunnels: they are switched under Projects.
+    @Test func theOperatorsSectionDrawsNoTunnels() {
+        let value = heading(operator: true, jira: Self.linked, folded: true, ssh: Self.tunnels)
+        #expect(HeadingRow.connectionParts(of: value).isEmpty)
+        #expect(names(HeadingRow.trailingParts(of: value)) == ["counts", "jira", "slot"])
+    }
+
+    /// A failed connection behind `+n` keeps its reason in the chip's tooltip, its menu item and VoiceOver; the others
+    /// are named as they are.
+    @Test func aFailureBehindThePlusChipKeepsItsReason() {
+        let rest = Array(Self.tunnels.suffix(2))
+        let more = HeadingRow.moreConnections(rest, states: [rest[0].id: .failed("Permission denied (publickey)."), rest[1].id: .on])
+        #expect(more.help == "More SSH connections\nprd failed: Permission denied (publickey).")
+        #expect(more.spoken == "2 more SSH connections, 1 failed")
+        #expect(more.items == ["prd (failed)", "dr"])
+        let quiet = HeadingRow.moreConnections(rest, states: [:])
+        #expect(quiet.help == "More SSH connections" && quiet.spoken == "2 more SSH connections" && quiet.items == ["prd", "dr"])
+    }
+
+    /// At the narrowest sidebar, a folded heading with a chip for every status, the Jira count on and a tunnel on has no
+    /// room for the name's floor even with the tunnel behind `+1`: the name cuts past its floor and the heading still fits
+    /// the List's row, at every size. Open with long tunnel names, it fits too. (Add the finished chip and at ×1.15 the
+    /// `+1` alone takes the row 3.5 pt past its edge with an empty name; the full chip that stood there before went further.)
+    @MainActor @Test(arguments: InterfaceScale.all)
+    func aFullHeadingStillFitsTheNarrowestRow(scale: InterfaceScale) {
+        let preferences = InterfacePreferences.scratch()
+        preferences.badgeDetails.jiraProject = true
+        let controller = AppController(preferences: preferences)
+        defer { controller.shutdown() }
+        let long = ["staging-eu-west", "production-eu-west", "disaster-recovery"]
+            .map { SSHConnection(id: UUID(), name: $0, host: "search-" + $0, auth: .config) }
+        var full = heading(operator: false, jira: Self.linked, folded: true, ssh: [Self.tunnels[0]])
+        full.title = "acme-storefront-platform"
+        full.counts = [TaskStatus.idle, .working, .needsInput, .waiting, .done].map { StatusCount(status: $0, count: 2) }
+        let open = heading(operator: false, jira: Self.linked, folded: false, ssh: long)
+        for (value, connection) in [(full, Self.tunnels[0]), (open, long[1])] {
+            if case .project(let project, _, _) = value.kind {
+                controller.tunnels.seedSnapshotState(.on, of: connection.id, in: project.id)
+            }
         }
-        #expect(names(HeadingRow.trailingParts(of: heading(3))) == ["dev", "acc", "prd", "jira", "add"])
-        #expect(names(HeadingRow.trailingParts(of: heading(4, folded: true))) == ["counts", "dev", "acc", "prd", "+1", "jira", "add"])
-        #expect(names(HeadingRow.trailingParts(of: heading(4, operator: true))) == ["jira", "slot"])
+        let row = scale(Size.sidebarMinWidth) - 2 * scale(Space.inset)
+        for value in [full, open] {
+            let size = NSHostingController(rootView: HeadingRow(value: value, controller: controller).interfaceScale(scale))
+                .sizeThatFits(in: CGSize(width: row, height: 200))
+            #expect(size.width <= row + 0.5, "\(value.title) at ×\(scale.factor) is \(size.width) pt in a \(row) pt row")
+        }
     }
 }

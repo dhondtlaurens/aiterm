@@ -31,6 +31,12 @@ menu, though it wears the project's Jira badge where it sits under Projects, bes
 `DividerRow` has no menu. A signal's priority is its place in its section's signals sheet (Move Up and Move Down in
 a row's menu), project signals before Operator signals.
 
+A project heading shows its state at rest. Under Projects, its SSH tunnels follow its name: an off tunnel is its name
+alone in the tertiary ink, and every other state is a ring (connecting dashed, on green and boxed, failed amber). On
+the right sit the folded counts, directly left of the Jira mark (its count off until Settings › Interface asks for
+it), then the +. A narrow heading cuts its name first, down to its first few characters (`Size.headingNameMinimum`), then puts tunnels
+behind `+n`.
+
 Restoring an archived row keeps the existing date-based insertion rule, so it may return at the
 top of a manually reordered group. Existing rows keep their chosen relative order; the archived
 row's previous manual position is not remembered.
