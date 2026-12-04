@@ -119,6 +119,20 @@ enum SidebarSnapshots {
     }
 
     /// A project's heading alone, as the sidebar draws it.
+    /// The project's heading folded with a chip for every status and the finished chip: the widest its right side gets.
+    @ViewBuilder private static func everyStatus(of projectId: UUID, in controller: AppController) -> some View {
+        ForEach(controller.rows.entries.indices, id: \.self) { index in
+            if case .project(let section) = controller.rows.entries[index], section.project.id == projectId {
+                HeadingRow(value: {
+                    var value = HeadingValue(section)
+                    value.counts = [TaskStatus.idle, .working, .needsInput, .waiting, .done].map { StatusCount(status: $0, count: 2) }
+                    value.finished = 3
+                    return value
+                }(), controller: controller)
+            }
+        }
+    }
+
     @ViewBuilder private static func heading(of projectId: UUID, in controller: AppController) -> some View {
         ForEach(controller.rows.entries.indices, id: \.self) { index in
             if case .project(let section) = controller.rows.entries[index], section.project.id == projectId {
@@ -165,6 +179,33 @@ enum SidebarSnapshots {
                     SectionHeading(controller: controller, kind: .projects)
                     heading(of: project.id, in: controller)
                     heading(of: project.id, in: folded)
+                    Spacer()
+                }
+            },
+            // Headings at the narrowest sidebar (the List's rows, inside its inset) with long tunnel names: open, the name
+            // whole and one tunnel; folded, `+4` beside the whole name; and folded with a chip for every status, the
+            // Jira count switched on and a tunnel on, where even `+1` leaves no room for the name's floor, so the name
+            // cuts past it and the row still fits.
+            Snapshot("sidebar-ssh-narrow.png") {
+                let fixture = Fixture(), project = fixture.project
+                let connections = ["staging-eu-west", "production-eu-west", "disaster-recovery", "dev"]
+                    .map { SSHConnection(id: UUID(), name: $0, host: "search-" + $0, auth: .config) }
+                let open = fixture.controller()
+                open.workspace.mutate { $0.updateProject(id: project.id) { $0.sshConnections = connections } }
+                open.tunnels.seedSnapshotState(.on, of: connections[1].id, in: project.id)
+                let folded = fixture.controller()
+                folded.workspace.mutate { $0.updateProject(id: project.id) { $0.sshConnections = connections; $0.collapsed = true } }
+                folded.tunnels.seedSnapshotState(.failed("ssh: Could not resolve hostname search-dev: nodename nor servname provided, or not known"),
+                                                 of: connections[0].id, in: project.id)
+                let preferences = InterfacePreferences(defaults: ScratchDefaults.make())
+                preferences.badgeDetails.jiraProject = true
+                let full = fixture.controller(preferences: preferences)
+                full.workspace.mutate { $0.updateProject(id: project.id) { $0.sshConnections = [connections[3]]; $0.collapsed = true } }
+                full.tunnels.seedSnapshotState(.on, of: connections[3].id, in: project.id)
+                return SnapshotColumn(width: Size.sidebarMinWidth, height: 96) {
+                    heading(of: project.id, in: open)
+                    heading(of: project.id, in: folded)
+                    everyStatus(of: project.id, in: full)
                     Spacer()
                 }
             },

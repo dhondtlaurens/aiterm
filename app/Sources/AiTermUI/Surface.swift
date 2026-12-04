@@ -39,6 +39,9 @@ public enum Surface: Equatable, Sendable {
 
     public var ink: Color { isOnAccent || isSelected ? Palette.onAccent : Palette.text }
     public var secondaryInk: Color { isOnAccent ? Palette.onAccentSecondary : Palette.muted }
+    /// What sits furthest back: `tertiary`, a faint badge's label (a project heading's tunnel that is off). On the
+    /// accent it is the secondary ink, since nothing there recedes further.
+    public var tertiaryInk: Color { isOnAccent ? Palette.onAccentSecondary : Palette.tertiary }
     public var badgeWash: Color { isOnAccent || isSelected ? Palette.badgeSelected : Palette.badge }
     public var badgeWashHovered: Color { isOnAccent || isSelected ? Palette.badgeSelectedHovered : Palette.badgeHovered }
 

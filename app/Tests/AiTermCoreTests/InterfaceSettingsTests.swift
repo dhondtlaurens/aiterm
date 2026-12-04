@@ -14,10 +14,12 @@ import Foundation
         #expect(InterfaceSettings.matchItermBackground(defaults: defaults))
     }
 
-    @Test func everyBadgeDetailDefaultsOnAndRoundTripsOnItsOwn() {
+    /// Every detail is on until turned off, but the Jira project count on a project heading: it never changes while you
+    /// work, so the heading draws the mark alone until someone asks for the count (4 Dec 2026).
+    @Test func everyBadgeDetailButTheProjectCountDefaultsOnAndRoundTripsOnItsOwn() {
         let defaults = ScratchDefaults.make()
         #expect(InterfaceSettings.badgeDetails(defaults: defaults) == BadgeDetails())
-        #expect(BadgeDetails() == BadgeDetails(jiraProject: true, jiraTicket: true, mergeRequest: true, diff: true))
+        #expect(BadgeDetails() == BadgeDetails(jiraProject: false, jiraTicket: true, mergeRequest: true, diff: true))
 
         let trimmed = BadgeDetails(jiraProject: false, jiraTicket: true, mergeRequest: false, diff: true)
         InterfaceSettings.saveBadgeDetails(trimmed, defaults: defaults)
@@ -66,5 +68,14 @@ import Foundation
         #expect(InterfaceSize.extraLarge.smaller == .large)
         #expect(InterfaceSize.standard.smaller == nil)
         #expect(InterfaceSize.allCases.map(\.title) == ["Actual Size", "Large", "Extra Large"])
+    }
+
+    /// A count someone switched on, or kept on by saving any other badge setting before the default changed, stays on.
+    @Test func aWrittenProjectCountIsKept() {
+        let defaults = ScratchDefaults.make()
+        InterfaceSettings.saveBadgeDetails(BadgeDetails(jiraProject: true), defaults: defaults)
+        #expect(InterfaceSettings.badgeDetails(defaults: defaults).jiraProject)
+        InterfaceSettings.saveBadgeDetails(BadgeDetails(jiraProject: false), defaults: defaults)
+        #expect(!InterfaceSettings.badgeDetails(defaults: defaults).jiraProject)
     }
 }

@@ -2,9 +2,10 @@ import Foundation
 
 /// Which sidebar badges print their detail beside their mark, and how those marks are inked. A badge
 /// whose detail is off keeps its mark, its click and its tooltip; it only stops spending width on
-/// the text. The details are all on by default; the brand colours are off.
+/// the text. The details are on by default but the Jira project count; the brand colours are off.
 public struct BadgeDetails: Equatable, Sendable {
-    /// The linked Jira project count on a project header, `2`.
+    /// The linked Jira project count on a project header, `2`. Off by default: it never changes while you work, so the
+    /// header draws the mark alone until someone asks for it (4 Dec 2026).
     public var jiraProject: Bool
     /// The ticket key on a task row, `SHOP-412`.
     public var jiraTicket: Bool
@@ -16,7 +17,7 @@ public struct BadgeDetails: Equatable, Sendable {
     /// of the words beside it, so the only colour on a row is its status.
     public var brandColours: Bool
 
-    public init(jiraProject: Bool = true, jiraTicket: Bool = true, mergeRequest: Bool = true, diff: Bool = true,
+    public init(jiraProject: Bool = false, jiraTicket: Bool = true, mergeRequest: Bool = true, diff: Bool = true,
                 brandColours: Bool = false) {
         self.jiraProject = jiraProject
         self.jiraTicket = jiraTicket
@@ -74,11 +75,11 @@ public enum InterfaceSettings {
         defaults.set(enabled, forKey: matchItermBackgroundKey)
     }
 
-    /// A detail whose key was never written reads as on, so every badge prints its text until one
-    /// is turned off. The brand colours read as off until they are asked for.
+    /// A detail whose key was never written reads as its default: on, so every badge prints its text until one is
+    /// turned off, but the Jira project count. The brand colours read as off until they are asked for.
     public static func badgeDetails(defaults: UserDefaults) -> BadgeDetails {
-        func read(_ key: String) -> Bool { defaults.object(forKey: key) as? Bool ?? true }
-        return BadgeDetails(jiraProject: read(badgeDetailKeys.jiraProject), jiraTicket: read(badgeDetailKeys.jiraTicket),
+        func read(_ key: String, default value: Bool = true) -> Bool { defaults.object(forKey: key) as? Bool ?? value }
+        return BadgeDetails(jiraProject: read(badgeDetailKeys.jiraProject, default: false), jiraTicket: read(badgeDetailKeys.jiraTicket),
                             mergeRequest: read(badgeDetailKeys.mergeRequest), diff: read(badgeDetailKeys.diff),
                             brandColours: defaults.bool(forKey: badgeBrandColoursKey))
     }

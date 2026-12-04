@@ -7,18 +7,22 @@ import AiTermCore
 /// click and ↩ fold it there alone (`AppController.toggleOperatorFold`), and its trailing slot carries its piece of the
 /// Operator's status line: passed through, or a folded project's stop.
 ///
-/// Right of the name, in either section (`trailingParts`): the counts while folded, under Projects the project's SSH
-/// connections, the project's Jira badge, then the "+" or the status line's slot. The badge sits beside the "+" whatever
-/// the name's length, so a list's badges share one column, and folding adds the counts left of it without moving it.
+/// Right after the name, under Projects, the project's SSH connections (`connectionParts`): where it connects, beside
+/// which project it is. On the right, in either section (`trailingParts`): the counts while folded, the project's Jira
+/// badge, then the "+" or the status line's slot. The badge sits beside the "+" whatever the name's length, so a list's
+/// badges share one column, and folding adds the counts directly left of it without moving it (picked 4 Dec 2026).
 ///
 /// Each SSH connection is a chip that switches it (`ConnectionChip`), past three the rest behind a `+n` chip whose menu
-/// lists them; the context menu lists them all, each checked while on. Their states are read from the project's own
-/// `SSHTunnels` cell, so a tunnel's change redraws this heading alone.
+/// lists them; the context menu lists them all, each checked while on. A narrow heading cuts its name first, then shows
+/// fewer chips, down to the `+n` alone (`ConnectionGroup`); the counts, the badge and the "+" keep their width. Their
+/// states are read from the project's own `SSHTunnels` cell, so a tunnel's change redraws this heading alone.
 struct HeadingRow: View, Equatable {
     let value: HeadingValue
     let controller: AppController
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.value == rhs.value && lhs.controller === rhs.controller }
     @Environment(\.interfaceScale) private var scale
+    /// The heading's own width, so a connection's hover chip can stop at its trailing edge.
+    @State private var width: CGFloat = 0
     #if DEBUG
     @Environment(\.rowBodyCounter) private var bodyCounter
     #endif
@@ -38,7 +42,18 @@ struct HeadingRow: View, Equatable {
                 HeaderChevron(collapsed: value.collapsed).frame(width: SidebarRowLayout.chevronWidth(scale))
                     .opacity(value.empty ? 0 : 1)
                 ProviderIcon(value.mark)
-                HeaderTitle(text: value.title)
+                if Self.connectionParts(of: value).isEmpty {
+                    HeaderTitle(text: value.title)
+                } else {
+                    // The most chips that fit beside the name at its floor; failing all, `+n` alone beside the name with
+                    // no floor, so a heading whose right side is full still fits its row.
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(Self.shownOptions(of: value), id: \.self) { shown in
+                            nameAndTunnels(shown: shown, floor: true, markInk: details.markInk, commands: commands)
+                        }
+                        nameAndTunnels(shown: 0, floor: false, markInk: details.markInk, commands: commands)
+                    }
+                }
                 Spacer(minLength: scale(Space.tight))
                 ForEach(parts.filter(\.folds), id: \.id) { part($0, markInk: details.markInk, commands: commands) }
             }
@@ -47,6 +62,8 @@ struct HeadingRow: View, Equatable {
             ForEach(parts.filter { !$0.folds }, id: \.id) { part($0, markInk: details.markInk, commands: commands) }
         }
         .frame(height: scale(Size.projectRow))
+        .coordinateSpace(.named(Self.space))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .modifier(StatusLineOverlay(id: value.id, rows: value.isOperatorProject ? controller.rows : nil, reach: StatusLineReach.halfGap))
         .modifier(SidebarHeadingInset())
         .modifier(RowPill(selected: selected))
@@ -59,13 +76,25 @@ struct HeadingRow: View, Equatable {
         }
     }
 
-    /// One thing a heading draws right of its name.
-    enum TrailingPart: Equatable {
+    /// The name, then the first `shown` connections and `+n` for the rest. The chips keep their width ahead of the name,
+    /// which cuts at its tail, down to its floor (`HeaderTitle.minimumWidth`) when `floor`.
+    private func nameAndTunnels(shown: Int, floor: Bool, markInk: Badge.MarkInk, commands: [[RowCommand]]) -> some View {
+        HStack(spacing: scale(Space.base)) {
+            HeaderTitle(text: value.title, floor: floor)
+            HStack(spacing: scale(Space.base)) {
+                ForEach(Self.connectionParts(of: value, shown: shown), id: \.id) { part($0, markInk: markInk, commands: commands) }
+            }
+            .layoutPriority(1)
+        }
+    }
+
+    /// One thing a heading draws beside its name: a connection right after it, the rest on the right.
+    enum Part: Equatable {
         /// The status counts of a folded heading's rows (`StatusCountChips`).
         case counts
-        /// One of a project's first SSH connections, under Projects.
+        /// One of a project's first SSH connections, under Projects, after the name.
         case connection(SSHConnection)
-        /// The SSH connections past the first ones, behind one `+n` chip.
+        /// The SSH connections past the shown ones, behind one `+n` chip after them.
         case moreConnections([SSHConnection])
         /// The project's linked Jira projects, in either section.
         case jira(ProjectJiraBadge)
@@ -94,42 +123,73 @@ struct HeadingRow: View, Equatable {
         }
     }
 
-    /// The parts right of the name, leading to trailing; each only when it has something to draw.
-    nonisolated static func trailingParts(of value: HeadingValue, showsJiraCount: Bool = true) -> [TrailingPart] {
-        let project: Project, end: TrailingPart
+    /// The parts on the right of the heading, leading to trailing; each only when it has something to draw.
+    nonisolated static func trailingParts(of value: HeadingValue, showsJiraCount: Bool = true) -> [Part] {
+        let project: Project, end: Part
         switch value.kind {
         case .project(let owner, _, _): (project, end) = (owner, .add)
         case .operatorProject(let owner): (project, end) = (owner, .statusLineSlot)
         }
-        var parts: [TrailingPart] = []
+        var parts: [Part] = []
         if value.collapsed, !value.counts.isEmpty || value.finished > 0 { parts.append(.counts) }
-        if end == .add {
-            let connections = project.sshConnections
-            parts += connections.prefix(shownConnections).map(TrailingPart.connection)
-            if connections.count > shownConnections { parts.append(.moreConnections(Array(connections.dropFirst(shownConnections)))) }
-        }
         if let badge = ProjectJiraBadge.badge(for: project, showsCount: showsJiraCount) { parts.append(.jira(badge)) }
         return parts + [end]
+    }
+
+    /// The project's SSH connections after its name, under Projects: the first `shown` as chips in their saved order,
+    /// the rest behind one `+n`. None in the Operator's section, where they are not switched.
+    nonisolated static func connectionParts(of value: HeadingValue, shown: Int = shownConnections) -> [Part] {
+        guard case .project(let project, _, _) = value.kind else { return [] }
+        let connections = project.sshConnections
+        return connections.prefix(shown).map(Part.connection)
+            + (connections.count > shown ? [.moreConnections(Array(connections.dropFirst(shown)))] : [])
+    }
+
+    /// How many chips a heading tries, most first, until its connections fit: the narrower the heading, the more go
+    /// behind `+n`, down to `+n` alone.
+    nonisolated static func shownOptions(of value: HeadingValue) -> [Int] {
+        guard case .project(let project, _, _) = value.kind else { return [] }
+        return Array((0...min(shownConnections, project.sshConnections.count)).reversed())
+    }
+
+    /// What `+n` says of the connections behind it: a failed one keeps its reason in the tooltip, its menu item and
+    /// VoiceOver, where its own chip would have shown it.
+    nonisolated static func moreConnections(_ rest: [SSHConnection], states: [UUID: TunnelState])
+        -> (help: String, spoken: String, items: [String]) {
+        let failures = rest.compactMap { connection -> (String, String)? in
+            if case .failed(let reason) = states[connection.id] { (connection.name, reason) } else { nil }
+        }
+        let help = (["More SSH connections"] + failures.map { "\($0.0) failed: \($0.1)" }).joined(separator: "\n")
+        let spoken = "\(rest.count) more SSH connections" + (failures.isEmpty ? "" : ", \(failures.count) failed")
+        let items = rest.map { connection in
+            if case .failed = states[connection.id] { connection.name + " (failed)" } else { connection.name }
+        }
+        return (help, spoken, items)
     }
 
     /// The SSH connections a heading shows as chips before the rest go behind `+n`.
     nonisolated static let shownConnections = 3
 
-    @ViewBuilder private func part(_ part: TrailingPart, markInk: Badge.MarkInk, commands: [[RowCommand]]) -> some View {
+    /// The heading's coordinate space, in which a connection finds how far it stands from the heading's trailing edge.
+    nonisolated static let space = "HeadingRow"
+
+    @ViewBuilder private func part(_ part: Part, markInk: Badge.MarkInk, commands: [[RowCommand]]) -> some View {
         switch part {
         case .counts:
             StatusCountChips(counts: value.counts, finished: value.finished)
         case .connection(let connection):
-            ConnectionChip(connection: connection, state: controller.tunnels.state(of: connection.id, in: projectId)) {
+            ConnectionChip(connection: connection, state: controller.tunnels.state(of: connection.id, in: projectId),
+                           headingWidth: width) {
                 toggle(connection.id)
             }
         case .moreConnections(let rest):
             let states = controller.tunnels.states(of: projectId)
-            Badge("+\(rest.count)", help: "More SSH connections", style: rest.contains { states[$0.id]?.isRunning == true } ? .boxed : .quiet,
-                  accessibilityLabel: "\(rest.count) more SSH connections") {
-                ForEach(rest) { connection in
-                    Toggle(connection.name, isOn: Binding(get: { states[connection.id]?.isRunning == true },
-                                                          set: { _ in toggle(connection.id) }))
+            let more = Self.moreConnections(rest, states: states)
+            Badge("+\(rest.count)", help: more.help, style: rest.contains { states[$0.id]?.isRunning == true } ? .boxed : .quiet,
+                  accessibilityLabel: more.spoken) {
+                ForEach(Array(zip(rest, more.items)), id: \.0.id) { connection, item in
+                    Toggle(item, isOn: Binding(get: { states[connection.id]?.isRunning == true },
+                                               set: { _ in toggle(connection.id) }))
                 }
             }
         case .jira(let badge):
@@ -388,41 +448,77 @@ struct HeaderChevron: View {
     }
 }
 
-/// A project header's name, in its surface's ink — white on the selection.
+/// A project header's name, in its surface's ink — white on the selection. It cuts at its tail. With `floor`, beside its
+/// tunnels, it stops at `minimumWidth` and counts as no wider than that when `ViewThatFits` asks, so a narrow heading
+/// puts a tunnel behind `+n` before the name is past telling; without it, it can cut to nothing, as a heading whose
+/// right side fills the row needs.
 struct HeaderTitle: View {
     let text: String
+    var floor = false
     @Environment(\.surface) private var surface
-
-    var body: some View {
-        Text(text).font(Typography.bodyEmphasis).foregroundStyle(surface.ink)
-            .lineLimit(1).truncationMode(.tail)
-    }
-}
-
-/// A project's SSH connection on its heading: its name after its state's mark, quiet while off, connecting or failed and
-/// boxed while on. Off is the idle ring, connecting the background mark's dashed ring, on a green disc, failed an amber
-/// ring whose hover chip, ending at the chip's trailing edge, carries ssh's reason, and its tooltip the same in full
-/// where the line runs past the sidebar. A click switches it.
-private struct ConnectionChip: View {
-    let connection: SSHConnection
-    let state: TunnelState
-    let toggle: () -> Void
     @Environment(\.interfaceScale) private var scale
 
     var body: some View {
-        Badge(connection.name, help: help, hoverChip: reason.map { connection.name + " · " + $0 },
-              hoverChipAlignment: .trailing, style: state == .on ? .boxed : .quiet,
-              accessibilityLabel: "SSH \(connection.name), \(spoken)", action: toggle) {
-            mark
+        let title = Text(text).font(Typography.bodyEmphasis).foregroundStyle(surface.ink)
+            .lineLimit(1).truncationMode(.tail)
+        if floor {
+            let least = Self.minimumWidth(of: text, scale: scale)
+            title.frame(minWidth: least, idealWidth: least, alignment: .leading)
+        } else {
+            title
         }
     }
+
+    /// The name's own width or `Size.headingNameMinimum`, whichever is less, at `scale`.
+    static func minimumWidth(of text: String, scale: InterfaceScale) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        let font = Typography.bodyEmphasis.scaled(by: scale).nsFont
+        let own = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        return min(own, scale(Size.headingNameMinimum))
+    }
+}
+
+/// A project's SSH connection on its heading, after the name. Off it is its name alone, faint: nothing to report. Otherwise
+/// its name follows its state's ring, so every mark a tunnel draws is a ring: connecting the background mark's dashed
+/// ring, on a green ring and boxed, failed an amber ring whose hover chip carries ssh's reason, starting at the chip and
+/// cut at the heading's trailing edge, and its tooltip the same in full. A click switches it.
+private struct ConnectionChip: View {
+    let connection: SSHConnection
+    let state: TunnelState
+    /// The heading's width, in its coordinate space (`HeadingRow.space`).
+    let headingWidth: CGFloat
+    let toggle: () -> Void
+    @Environment(\.interfaceScale) private var scale
+    /// Where the chip starts in the heading.
+    @State private var leading: CGFloat = 0
+
+    var body: some View {
+        Group {
+            if state == .off {
+                Badge(connection.name, help: help, style: .faint, accessibilityLabel: label, action: toggle)
+            } else {
+                Badge(connection.name, help: help, hoverChip: reason.map { connection.name + " · " + $0 },
+                      hoverChipAlignment: .leading, hoverChipMaxWidth: room, style: state == .on ? .boxed : .quiet,
+                      accessibilityLabel: label, action: toggle) {
+                    mark
+                }
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(HeadingRow.space)).minX } action: { leading = $0 }
+    }
+
+    private var label: String { "SSH \(connection.name), \(spoken)" }
+
+    /// From the chip's start to the heading's trailing edge, once both are measured.
+    private var room: CGFloat? { headingWidth > leading ? headingWidth - leading : nil }
 
     @ViewBuilder private var mark: some View {
         let size = scale(Size.trailingGlyph)
         switch state {
-        case .off: StatusMark(status: .idle, size: size)
+        case .off: EmptyView()
         case .connecting: StatusMark(status: .background, size: size)
-        case .on: Circle().fill(Palette.green).frame(width: size, height: size)
+        case .on: Circle().inset(by: RingGeometry.inset(size)).stroke(Palette.green, lineWidth: RingGeometry.strokeWidth(size))
+            .frame(width: size, height: size)
         case .failed: StatusMark(status: .needsInput, size: size)
         }
     }

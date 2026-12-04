@@ -43,6 +43,11 @@ struct MetricsTests {
         #expect(Typography.mono.tabular.nsFont.fontDescriptor.symbolicTraits.contains(.monoSpace))
     }
 
+    /// A project heading's name keeps its first few characters before its tunnels go behind `+n` (4 Dec 2026).
+    @Test func aHeadingNamesFloor() {
+        #expect(Size.headingNameMinimum == 48)
+    }
+
     /// A control that can't be used now is faded to the opacity `SegmentedControl` gives a segment it rejects.
     @Test func aDisabledControlsOpacity() {
         #expect(Opacity.disabled == 0.4)

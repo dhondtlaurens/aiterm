@@ -13,6 +13,15 @@ struct SurfaceTests {
         #expect(Surface.accent.isOnAccent)
     }
 
+    /// The third ink, for what sits furthest back: `tertiary` on every ground but the accent, where it is the
+    /// accent's secondary ink, since nothing on the accent is drawn further back than that.
+    @Test func theTertiaryInkIsTertiaryOffTheAccent() {
+        for surface in Self.every where !surface.isOnAccent {
+            #expect(ColorProbe.rgba(surface.tertiaryInk) == ColorProbe.rgba(Palette.tertiary), "\(surface)")
+        }
+        #expect(ColorProbe.rgba(Surface.accent.tertiaryInk) == ColorProbe.rgba(Palette.onAccentSecondary))
+    }
+
     /// A selected row is neutral (the layered foundation, 13 Nov 2026): its title lifts to full
     /// white, its secondary ink stays the resting `muted`, and it is not the accent, so every mark on
     /// it keeps its own colour.

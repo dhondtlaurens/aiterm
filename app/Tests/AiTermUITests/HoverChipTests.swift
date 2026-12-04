@@ -81,4 +81,17 @@ struct HoverChipTests {
         #expect(abs(CGFloat(right + 1) / factor - (leading + width)) <= 1, "right \(CGFloat(right + 1) / factor), left \(CGFloat(left) / factor), \(bitmap.pixelsWide) px")
         #expect(CGFloat(left) / factor < leading, "the chip grows towards the leading side")
     }
+
+    /// Capped, a chip whose words run longer cuts them at the tail and stands no wider than its cap; uncapped, or with
+    /// room to spare, it keeps its own width. A failed SSH tunnel's reason beside a project's name.
+    @Test(arguments: InterfaceScale.all)
+    func aCappedChipCutsItsWordsAtItsCap(scale: InterfaceScale) {
+        let words = "ssh: Could not resolve hostname search-dev: nodename nor servname provided, or not known"
+        let free = NSHostingView(rootView: HoverChip(words).interfaceScale(scale)).fittingSize.width
+        let capped = NSHostingView(rootView: HoverChip(words, maxWidth: 120).interfaceScale(scale)).fittingSize.width
+        #expect(free > 120)
+        #expect(capped <= 120 && capped > 100, "capped at \(capped) pt")
+        let short = NSHostingView(rootView: HoverChip("dev", maxWidth: 120).interfaceScale(scale)).fittingSize.width
+        #expect(short == NSHostingView(rootView: HoverChip("dev").interfaceScale(scale)).fittingSize.width)
+    }
 }
