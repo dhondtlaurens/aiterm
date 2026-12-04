@@ -181,6 +181,16 @@ startup also records trust for its own private Operator folder in the resolved C
 global JSON. It preserves unrelated state and a backup, uses Claude's config lock and an atomic
 private write, and skips the write when that exact folder is already trusted.
 
+`SSHTunnels` owns each project's SSH connections while AiTerm runs. A switched-on connection runs
+`/usr/bin/ssh -N` for a `~/.ssh/config` alias (`TunnelCommand`) as a process group of its own, with
+connection sharing and backgrounding overridden on the command line so the group holds every
+forward; `TunnelReading` turns its stderr into connecting, on, off or failed. Every connection
+starts off, nothing reconnects, and quitting ends every group. The running groups are recorded so
+the launch after a crash ends any still running, after checking each still runs the ssh AiTerm
+started. A password connection's password is handed to ssh through the bundled askpass helper and
+ssh's environment, never its command line. Each project's states are a `PerRow` cell, so a change
+redraws its heading alone.
+
 `BackpackController` owns Backpack Mode permissions, network/lid-sleep transitions and cleanup.
 `MachineMonitor` samples in-process platform readings. `UpdateController` owns release lookup,
 validated download and replacement; development builds disable self-update. These platform owners
@@ -259,13 +269,14 @@ an old launch file cannot give that client a newer generation's authority.
 | Data | Owner/location |
 | --- | --- |
 | Workspace, recovery and logs | `~/Library/Application Support/AiTerm/`; `StateStore`, `WorkspaceStore`, logging and daemon supervisor. |
-| Credentials | Keychain service `com.laurensdhondt.aiterm`, account `secrets`: service credentials and hotspot password. JiraSettings and GitLabSettings store each token with its approved scheme, normalized host and effective port in one protected record; preferences cannot rebind it. Token-only, invalid and mismatched records yield no configured client. A token-only key becomes usable only through Settings: Use Saved Key… asks natively for the displayed origin, binds the approval to that origin and the stored bytes' fingerprint, rechecks both after the Keychain read, before each test and before Save, and Save writes the protected record. Settings prepares editing metadata off the main actor, clears tokens on origin changes, validates before sending or saving, and restores complete records/preferences after failed changes. Unavailable snapshot reads stop Save before writing. |
+| Credentials | Keychain service `com.laurensdhondt.aiterm`, account `secrets`: service credentials, hotspot password, and each password SSH connection's password under `ssh.password.<connection id>`, written on Edit Project's Save and deleted when the connection, its project or its password auth goes. JiraSettings and GitLabSettings store each token with its approved scheme, normalized host and effective port in one protected record; preferences cannot rebind it. Token-only, invalid and mismatched records yield no configured client. A token-only key becomes usable only through Settings: Use Saved Key… asks natively for the displayed origin, binds the approval to that origin and the stored bytes' fingerprint, rechecks both after the Keychain read, before each test and before Save, and Save writes the protected record. Settings prepares editing metadata off the main actor, clears tokens on origin changes, validates before sending or saving, and restores complete records/preferences after failed changes. Unavailable snapshot reads stop Save before writing. |
 | Task worktrees | `<repo>/.worktrees/<slug>`; task operations reserve archived paths and check branch/worktree ownership before deletion. A folder git still lists counts as taken, and cleanup prunes git's record of a worktree deleted outside AiTerm. `.worktreeinclude` copies selected ignored files. |
 | Agent drivers | Claude's resolved config directory, `~/.codex/`, `~/.pi/agent/extensions/`, and Antigravity's `~/.gemini/config/hooks.json` (the `aiterm` named hook) and `~/.gemini/antigravity-cli/settings.json` (its status line); explicit Install/Repair keeps backups and foreign entries. Hook resources ship in the app bundle. |
 | Codex tab identity | iTerm user variable `aiterm_codex_thread`, containing the proven thread and foreground process ID, owned by the daemon's `CodexThreads`. Written after corroboration and reused only for that process; subagent hooks and inferred directory matches cannot supply it. |
 | Operator artifacts | One private `operators/operator` folder under application support: `session.json` binds the current token to the session's id and generation; `credentials/<id>/<generation>/` holds that generation's token, MCP/gate settings and deferred launch script. The shared folder holds `brief.md`, `activity.jsonl` and `journals/`. Large worker messages go under the task's `.aiterm/messages/`. |
 | Preferences | Interface and integration choices, hotspot name and engagement marker. Tests use scratch defaults. |
 | Lid sleep permission | `/etc/sudoers.d/aiterm`, installed/removed only through the Mac permission action. |
+| SSH tunnels | `ssh-tunnels.json` in application support: the process group and alias of each running tunnel, removed once none runs, read and removed at the next launch. A project's connections (name, alias, auth) are saved in the workspace. |
 | Local transports | Application-support RPC Unix socket; hook/Operator HTTP over `helper/hooks.sock` in a 0700 runtime directory, with a 0600 socket. Clients validate this account-owned namespace before sending. No TCP fallback. |
 
 Archiving saves the record before removing the worktree and keeps its branch/conversations. Restoring

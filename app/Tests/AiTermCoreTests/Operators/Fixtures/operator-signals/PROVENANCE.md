@@ -272,3 +272,8 @@ current task referrals retain explicit native declines across an Operator renewa
 
 The brief and its source also explain refreshing a declined action’s exact proposal after an
 authority change without reopening the decline or asking the person again.
+
+On 4 Dec 2026 workspace format 3.7.0 (`docs/plans/2026-12-03-ssh-connections.md`) gave every
+project a list of SSH connections. `state.json` was re-recorded with
+`AITERM_RECORD_SIGNAL_STATE=1 scripts/test.sh swift -- --filter SignalSavedFormatTests`; the only
+changes are the project's empty `sshConnections` and the version stamp, 3.0.0 to 3.7.0.

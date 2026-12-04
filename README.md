@@ -100,6 +100,10 @@ To start work automatically from Jira or a code host, [create a signal](docs/ope
 - **Organise your projects:** add GitHub, GitLab or local repositories and plain folders. Group
   them under named dividers and optionally link Jira projects.
 - **Open a shell:** **New Terminal…** (⌘T) starts in the project folder without creating a worktree.
+- **Switch SSH tunnels on and off:** give a project SSH connections in **Edit Project…**: a name,
+  a `Host` from `~/.ssh/config` (its forwards and jump hosts stay there) and whether it signs in by
+  that configuration or with a password kept in the Keychain. Each is a chip on the project's
+  heading; a click runs `ssh -N` in the background until you click again or quit AiTerm.
 - **Bring local files along:** `.worktreeinclude` selects ignored files, such as `.env`, to copy
   into new task worktrees. [Worktree files](docs/configuration.md#files-in-task-worktrees).
 - **Use other providers:** Antigravity CLI has full support, as Claude Code and Codex do; PI supports
@@ -247,7 +251,7 @@ python3 -c 'import json,os,socket; s=socket.socket(socket.AF_UNIX); s.settimeout
 ## Local data
 
 AiTerm keeps workspace state and logs under `~/Library/Application Support/AiTerm/`, task worktrees
-under each repository, and service tokens in the Keychain. Installing agent drivers writes their
+under each repository, and service tokens and SSH connection passwords in the Keychain. Installing agent drivers writes their
 integration files with backups. Agent requests use your chosen provider's services and configuration.
 See [data ownership](docs/architecture.md#what-aiterm-writes-and-where) for exact files, local
 transports and the optional lid-sleep rule.

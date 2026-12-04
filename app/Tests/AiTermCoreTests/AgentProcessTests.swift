@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import Synchronization
 #if canImport(Darwin)
 import Darwin
 #endif
@@ -59,6 +60,23 @@ import Darwin
         await #expect(throws: CancellationError.self) { try await task.value }
         let grandchild = try #require(pid(in: pidFile))
         #expect(!alive(grandchild))
+    }
+
+    /// A long-lived child's stderr lines arrive as written, its environment is the one given, and terminating it ends
+    /// its whole group before `ended` returns.
+    @Test func aStartedChildStreamsStderrAndEndsWithItsGroup() async throws {
+        let (script, pidFile) = try forkingScript()
+        let lines = Mutex<[String]>([])
+        let running = try AgentProcess.start("/bin/sh", ["-c", "echo \"one $GREETING\" >&2; echo two >&2; exec /bin/sh '\(script)'"],
+                                             environment: ["GREETING": "hi"], in: "/") { line in lines.withLock { $0.append(line) } }
+        await eventually(describing: "the script's grandchild pid") { pid(in: pidFile) != nil }
+        await eventually(describing: "both stderr lines") { lines.withLock { $0 } == ["one hi", "two"] }
+        running.terminate()
+        let status = await running.ended()
+        #expect(status != 0)
+        #expect(lines.withLock { $0 } == ["one hi", "two"])
+        let grandchild = try #require(pid(in: pidFile))
+        #expect(!alive(grandchild), "the grandchild went with the group")
     }
 
     @Test func theTerminalsIdentityIsNotPassedOn() async throws {

@@ -38,6 +38,8 @@ final class AppController {
     let launcher: TaskLauncher
     /// A project's terminals: a new one, and a terminal closed.
     let terminals: TerminalActions
+    /// The projects' SSH connections while AiTerm runs.
+    let tunnels: SSHTunnels
     /// The banner above the list and the completion toast, and which report wins the banner.
     let notices: Notices
 
@@ -164,8 +166,10 @@ final class AppController {
         self.launchIterm = launchIterm
         self.itermRunning = itermRunning
         rows = SidebarProjection(workspace: workspace, live: live, checkouts: checkouts)
+        let tunnels = SSHTunnels(workspace: workspace, ports: ports.ssh)
+        self.tunnels = tunnels
         projects = ProjectActions(workspace: workspace, work: work, notices: notices, prompter: prompter, checkouts: checkouts,
-                                  agents: agents, git: git, workflow: workflow, jiraSettings: jiraSettings)
+                                  agents: agents, git: git, workflow: workflow, jiraSettings: jiraSettings, tunnels: tunnels)
         terminals = TerminalActions(workspace: workspace, work: work, notices: notices, checkouts: checkouts, focus: focus,
                                     tiling: tiling, daemon: daemon, activateIterm: activateIterm)
         // The live sessions hear each helper event first: every other hook reads the tabs as that event left them.
@@ -335,6 +339,7 @@ final class AppController {
     /// anything, so no turn-on can follow it — and the helper last: see `HelperLink.shutdown()`. A
     /// later `start()` starts it all again.
     func shutdown() {
+        tunnels.shutdown()
         backpack.shutdown()
         machine.stop()
         resets.stop()
@@ -610,6 +615,7 @@ extension AppController {
                      backpackPorts: BackpackPorts = .live(),
                      machineSensor: any MachineSensor = LiveMachineSensor(),
                      resetsReader: any UsageResetsReader = LiveCodexResetsReader(),
+                     ssh: SSHTunnelPorts? = nil,
                      scan: @escaping CheckoutMonitor.Scanner = {
                          WorkspaceScan.run(cwds: $0, projects: $1, tasks: $2, branches: $3, remotes: $4, diffs: $5)
                      }) -> AppController {
@@ -625,7 +631,8 @@ extension AppController {
                              openLocationSettings: {
                                  NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!)
                              },
-                             machineSensor: machineSensor, resetsReader: resetsReader, git: git, scan: scan,
+                             machineSensor: machineSensor, resetsReader: resetsReader,
+                             ssh: ssh ?? .live(bundledResourcesURL: bundledResourcesURL), git: git, scan: scan,
                              operatorPorts: nil)
         return AppController(preferences: preferences, ports: ports, timings: .live)
     }

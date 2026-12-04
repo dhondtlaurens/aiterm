@@ -6,9 +6,13 @@ struct RowCommand {
     let title: String
     var role: Role = .normal
     var enabled = true
+    /// A switch's state: the menu checks it while on, and VoiceOver hears `spoken`. Nil for a plain command.
+    var checked: Bool? = nil
+    /// What VoiceOver calls the action, when the title alone would not say what it does: a switch's name.
+    var spoken: String? = nil
     let action: () -> Void
 
-    var accessibilityTitle: String { title.hasSuffix("…") ? String(title.dropLast()) : title }
+    var accessibilityTitle: String { spoken ?? (title.hasSuffix("…") ? String(title.dropLast()) : title) }
 
     /// Whether a menu of `groups` has anything to choose: without, its gear greys.
     static func anyEnabled(in groups: [[Self]]) -> Bool { groups.contains { $0.contains(where: \.enabled) } }
@@ -36,8 +40,13 @@ struct RowCommandMenu: View {
             if index > 0 { Divider() }
             ForEach(groups[index].indices, id: \.self) { item in
                 let command = groups[index][item]
-                Button(command.title, role: command.role == .destructive ? .destructive : nil, action: command.action)
-                    .disabled(!command.enabled)
+                if let checked = command.checked {
+                    Toggle(command.title, isOn: Binding(get: { checked }, set: { _ in command.action() }))
+                        .disabled(!command.enabled)
+                } else {
+                    Button(command.title, role: command.role == .destructive ? .destructive : nil, action: command.action)
+                        .disabled(!command.enabled)
+                }
             }
         }
     }

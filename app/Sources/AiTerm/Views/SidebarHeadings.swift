@@ -7,9 +7,13 @@ import AiTermCore
 /// click and ↩ fold it there alone (`AppController.toggleOperatorFold`), and its trailing slot carries its piece of the
 /// Operator's status line: passed through, or a folded project's stop.
 ///
-/// Right of the name, in either section (`trailingParts`): the counts while folded, the project's Jira badge, then the
-/// "+" or the status line's slot. The badge sits beside the "+" whatever the name's length, so a list's badges share
-/// one column, and folding adds the counts left of it without moving it.
+/// Right of the name, in either section (`trailingParts`): the counts while folded, under Projects the project's SSH
+/// connections, the project's Jira badge, then the "+" or the status line's slot. The badge sits beside the "+" whatever
+/// the name's length, so a list's badges share one column, and folding adds the counts left of it without moving it.
+///
+/// Each SSH connection is a chip that switches it (`ConnectionChip`), past three the rest behind a `+n` chip whose menu
+/// lists them; the context menu lists them all, each checked while on. Their states are read from the project's own
+/// `SSHTunnels` cell, so a tunnel's change redraws this heading alone.
 struct HeadingRow: View, Equatable {
     let value: HeadingValue
     let controller: AppController
@@ -59,6 +63,10 @@ struct HeadingRow: View, Equatable {
     enum TrailingPart: Equatable {
         /// The status counts of a folded heading's rows (`StatusCountChips`).
         case counts
+        /// One of a project's first SSH connections, under Projects.
+        case connection(SSHConnection)
+        /// The SSH connections past the first ones, behind one `+n` chip.
+        case moreConnections([SSHConnection])
         /// The project's linked Jira projects, in either section.
         case jira(ProjectJiraBadge)
         /// A project's "+" under Projects.
@@ -69,7 +77,7 @@ struct HeadingRow: View, Equatable {
         /// Inside the heading's fold: its click folds, and VoiceOver reads it with the title.
         var folds: Bool {
             switch self {
-            case .counts, .jira: true
+            case .counts, .connection, .moreConnections, .jira: true
             case .add, .statusLineSlot: false
             }
         }
@@ -77,6 +85,8 @@ struct HeadingRow: View, Equatable {
         var id: String {
             switch self {
             case .counts: "counts"
+            case .connection(let connection): "ssh-" + connection.id.uuidString
+            case .moreConnections: "ssh-more"
             case .jira: "jira"
             case .add: "add"
             case .statusLineSlot: "slot"
@@ -93,14 +103,35 @@ struct HeadingRow: View, Equatable {
         }
         var parts: [TrailingPart] = []
         if value.collapsed, !value.counts.isEmpty || value.finished > 0 { parts.append(.counts) }
+        if end == .add {
+            let connections = project.sshConnections
+            parts += connections.prefix(shownConnections).map(TrailingPart.connection)
+            if connections.count > shownConnections { parts.append(.moreConnections(Array(connections.dropFirst(shownConnections)))) }
+        }
         if let badge = ProjectJiraBadge.badge(for: project, showsCount: showsJiraCount) { parts.append(.jira(badge)) }
         return parts + [end]
     }
+
+    /// The SSH connections a heading shows as chips before the rest go behind `+n`.
+    nonisolated static let shownConnections = 3
 
     @ViewBuilder private func part(_ part: TrailingPart, markInk: Badge.MarkInk, commands: [[RowCommand]]) -> some View {
         switch part {
         case .counts:
             StatusCountChips(counts: value.counts, finished: value.finished)
+        case .connection(let connection):
+            ConnectionChip(connection: connection, state: controller.tunnels.state(of: connection.id, in: projectId)) {
+                toggle(connection.id)
+            }
+        case .moreConnections(let rest):
+            let states = controller.tunnels.states(of: projectId)
+            Badge("+\(rest.count)", help: "More SSH connections", style: rest.contains { states[$0.id]?.isRunning == true } ? .boxed : .quiet,
+                  accessibilityLabel: "\(rest.count) more SSH connections") {
+                ForEach(rest) { connection in
+                    Toggle(connection.name, isOn: Binding(get: { states[connection.id]?.isRunning == true },
+                                                          set: { _ in toggle(connection.id) }))
+                }
+            }
         case .jira(let badge):
             ProjectJiraBadgeView(badge: badge, markInk: markInk, canChangeWorkspace: controller.canChangeWorkspace) {
                 if let current = controller.state.project(id: projectId) { controller.sheets.presentJiraProjects(for: current) }
@@ -119,6 +150,12 @@ struct HeadingRow: View, Equatable {
         switch value.kind {
         case .project(let project, _, _), .operatorProject(let project): project.id
         }
+    }
+
+    /// Switches the project's connection as it is saved now, if it still is.
+    private func toggle(_ connectionId: UUID) {
+        guard let connection = controller.state.project(id: projectId)?.sshConnections.first(where: { $0.id == connectionId }) else { return }
+        controller.tunnels.toggle(connection, in: projectId)
     }
 
     private func toggleCollapsed() {
@@ -148,6 +185,14 @@ struct HeadingRow: View, Equatable {
                     if let current = controller.state.project(id: id) { controller.sheets.presentJiraProjects(for: current) }
                 }]
             ]
+            if !project.sshConnections.isEmpty {
+                let states = controller.tunnels.states(of: id)
+                groups.append(project.sshConnections.map { connection in
+                    let on = states[connection.id]?.isRunning == true
+                    return RowCommand(title: connection.name, checked: on,
+                                      spoken: (on ? "Switch Off SSH " : "Switch On SSH ") + connection.name) { toggle(connection.id) }
+                })
+            }
             if project.provider == .gitlab || project.provider == .github {
                 groups.append([RowCommand(title: "Pull \(controller.projects.defaultBranchName(id) ?? "Default Branch")",
                                           enabled: !controller.projects.isChangingDefaultBranch(id)) {
@@ -351,6 +396,55 @@ struct HeaderTitle: View {
     var body: some View {
         Text(text).font(Typography.bodyEmphasis).foregroundStyle(surface.ink)
             .lineLimit(1).truncationMode(.tail)
+    }
+}
+
+/// A project's SSH connection on its heading: its name after its state's mark, quiet while off, connecting or failed and
+/// boxed while on. Off is the idle ring, connecting the background mark's dashed ring, on a green disc, failed an amber
+/// ring whose hover chip, ending at the chip's trailing edge, carries ssh's reason, and its tooltip the same in full
+/// where the line runs past the sidebar. A click switches it.
+private struct ConnectionChip: View {
+    let connection: SSHConnection
+    let state: TunnelState
+    let toggle: () -> Void
+    @Environment(\.interfaceScale) private var scale
+
+    var body: some View {
+        Badge(connection.name, help: help, hoverChip: reason.map { connection.name + " · " + $0 },
+              hoverChipAlignment: .trailing, style: state == .on ? .boxed : .quiet,
+              accessibilityLabel: "SSH \(connection.name), \(spoken)", action: toggle) {
+            mark
+        }
+    }
+
+    @ViewBuilder private var mark: some View {
+        let size = scale(Size.trailingGlyph)
+        switch state {
+        case .off: StatusMark(status: .idle, size: size)
+        case .connecting: StatusMark(status: .background, size: size)
+        case .on: Circle().fill(Palette.green).frame(width: size, height: size)
+        case .failed: StatusMark(status: .needsInput, size: size)
+        }
+    }
+
+    private var reason: String? { if case .failed(let reason) = state { reason } else { nil } }
+
+    private var spoken: String {
+        switch state {
+        case .off: "off"
+        case .connecting: "connecting"
+        case .on: "on"
+        case .failed(let reason): "failed: " + reason
+        }
+    }
+
+    /// The tooltip; a failure's is its reason, whole.
+    private var help: String {
+        switch state {
+        case .off: "Switch on \(connection.name) (\(connection.host))"
+        case .failed(let reason): "\(reason)\nClick to try \(connection.name) (\(connection.host)) again."
+        case .connecting, .on: "Switch off \(connection.name) (\(connection.host))"
+        }
     }
 }
 

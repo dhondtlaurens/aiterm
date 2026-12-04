@@ -15,9 +15,9 @@ enum Build {
 extension Project {
     static func make(id: UUID = UUID(), name: String = "Shop", path: String = "/tmp/aiterm-none", provider: Provider = .git,
                      remoteUrl: String? = nil, addedAt: Date = Build.epoch, collapsed: Bool = false,
-                     jiraProjects: [JiraProjectRef] = []) -> Project {
+                     jiraProjects: [JiraProjectRef] = [], sshConnections: [SSHConnection] = []) -> Project {
         Project(id: id, name: name, path: path, provider: provider, remoteUrl: remoteUrl, addedAt: addedAt,
-                collapsed: collapsed, jiraProjects: jiraProjects)
+                collapsed: collapsed, jiraProjects: jiraProjects, sshConnections: sshConnections)
     }
 }
 

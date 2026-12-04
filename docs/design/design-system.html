@@ -701,74 +701,6 @@
   .native-reference { display:block; max-width:none; height:auto; }
 
 
-
-  /* --- 3 Dec 2026 SSH connections proposal --------------------------------------------- */
-  /* Scoped sh-: the page's unscoped .card/.chip/.sf rules must not reach these mocks. A heading is HeadingRow at
-     InterfaceScale ×1: Size.projectRow tall, Space.base leading, trailingInset (Space.base − (Size.slot −
-     Size.trailingGlyph) / 2 = 3) trailing, Space.base between parts, the Size.chevron fold, a 16 pt provider mark,
-     Typography.bodyEmphasis title, the + in its Size.slot. Connection chips are Badge at Size.chip with a
-     Size.trailingGlyph (10 pt) state mark as their icon, its ring 0.15 of the diameter (RingGeometry). */
-  .sh-opts { display: flex; flex-wrap: wrap; gap: var(--space-section); margin-top: var(--space-block); align-items: flex-start; }
-  .sh-opt { width: 412px; max-width: 100%; box-sizing: border-box; padding: var(--space-gap);
-            border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
-  .sh-opt.sh-wide { width: 100%; max-width: 844px; }
-  .sh-opt.sh-pick { box-shadow: inset 0 0 0 1px var(--amber); border-color: var(--amber); }
-  .sh-opt h4 { font: 600 12px/1.3 var(--font); color: var(--text); margin: 0 0 var(--space-base); }
-  .sh-opt h4 .sh-tag { font: 600 10px/1 var(--mono); color: var(--amber); margin-left: var(--space-base);
-                       text-transform: uppercase; letter-spacing: 0.06em; }
-  .sh-opt p { font: 11px/1.5 var(--font); color: var(--muted); margin: var(--space-base) 0 0; }
-  .sh-opt p b { color: var(--text); font-weight: 600; }
-  .sh-side { width: 386px; max-width: 100%; box-sizing: border-box; background: var(--sidebar);
-             padding: var(--space-snug) var(--space-inset); border-radius: var(--radius-chip); }
-  .sh-cap { font: 10px/1.4 var(--mono); color: var(--tertiary); margin: var(--space-base) 0 var(--space-tight); }
-  .sh-cap:first-child { margin-top: 0; }
-  .sh-head { display: flex; align-items: center; gap: var(--space-base); height: 28px; box-sizing: border-box;
-             padding: 0 3px 0 var(--space-base); border-radius: var(--radius-control); }
-  .sh-head .sh-chev { width: 10px; height: 10px; color: var(--muted); flex: none; }
-  .sh-head .sh-prov { width: 16px; height: 16px; flex: none; }
-  .sh-head .sh-name { font: 500 13px/1 var(--font); color: var(--text); white-space: nowrap; overflow: hidden;
-                      text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
-  .sh-head .sh-sp { flex: 1; min-width: 4px; }
-  .sh-head .sh-parts { display: flex; align-items: center; gap: var(--space-base); flex: none; }
-  .sh-slot { width: 20px; height: 20px; display: grid; place-items: center; flex: none; color: var(--muted); }
-  .sh-slot svg { width: 10px; height: 10px; }
-  .sh-conn { display: inline-flex; align-items: center; gap: var(--space-tight); height: 16px; box-sizing: border-box;
-             padding-inline: var(--space-tight); border-radius: var(--radius-chip); font: 500 10px/1 var(--font);
-             color: var(--text); background: var(--badge); white-space: nowrap; }
-  .sh-conn.sh-off { background: transparent; padding-inline: 0; color: var(--muted); }
-  .sh-conn svg { width: 10px; height: 10px; flex: none; display: block; overflow: visible; }
-  .sh-jira { display: inline-flex; align-items: center; gap: var(--space-tight); font: 500 10px/1 var(--font); color: var(--muted); }
-  .sh-jira i { width: 10px; height: 10px; border-radius: 2px; background: var(--jira); display: block; }
-  .sh-raise { position: relative; display: inline-flex; }
-  .sh-raise .ai-hover-chip { position: absolute; right: 0; bottom: calc(100% + var(--space-hairline)); }
-  .sh-gap-for-chip { margin-top: 22px; }
-  .sh-line { display: flex; align-items: center; gap: var(--space-base); height: 16px; padding: 0 3px 0 calc(var(--space-base) + 10px + var(--space-base)); margin-bottom: var(--space-tight); }
-  .sh-line .sh-glyph { width: 16px; height: 10px; color: var(--tertiary); display: grid; place-items: center; flex: none; }
-  .sh-card { width: 260px; max-width: 100%; box-sizing: border-box; background: var(--menu); border-radius: var(--radius-control);
-             box-shadow: 0 0 0 1px var(--border-strong); padding: 8px 12px; display: flex; flex-direction: column; gap: var(--space-tight);
-             margin: var(--space-tight) 0 0 auto; }
-  .sh-card .sh-h { font: 11px/16px var(--font); color: var(--muted); }
-  .sh-card .sh-l { display: flex; align-items: center; gap: var(--space-base); height: 20px; font: 11px/16px var(--font); color: var(--text); }
-  .sh-card .sh-l .sh-host { font: 11px/16px var(--mono); color: var(--muted); flex: 1; }
-  .sh-switch { width: 26px; height: 15px; border-radius: 8px; background: var(--control-active); position: relative; flex: none; }
-  .sh-switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--text); }
-  .sh-switch.on { background: var(--accent); }
-  .sh-switch.on::after { left: 13px; background: var(--on-accent); }
-  .sh-sheet { width: 560px; max-width: 100%; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border);
-              border-radius: var(--radius-panel); padding: var(--space-margin); display: flex; flex-direction: column; gap: var(--space-block); }
-  .sh-sheet .sh-lblrow { display: flex; align-items: center; justify-content: space-between; }
-  .sh-sheet .sh-small { height: 24px; padding-inline: var(--space-base); font: 12px/1 var(--font); }
-  .sh-crow { display: grid; grid-template-columns: 72px 1fr 128px 28px; gap: var(--space-base); align-items: center; }
-  .sh-crow + .sh-crow { margin-top: var(--space-snug); }
-  .sh-crow .ai-field, .sh-crow .ai-select { min-width: 0; }
-  .sh-sub { display: grid; grid-template-columns: 72px 1fr 128px 28px; gap: var(--space-base); align-items: center; margin-top: var(--space-snug); }
-  .sh-sub > :nth-child(1) { grid-column: 2; }
-  .sh-sub > :nth-child(2) { grid-column: 3 / span 2; }
-  .sh-minus { width: 28px; height: 28px; display: grid; place-items: center; color: var(--muted); border-radius: var(--radius-control); }
-  .sh-check { display: inline-flex; align-items: center; gap: var(--space-snug); font: 12px/1 var(--font); color: var(--text); white-space: nowrap; }
-  .sh-check i { width: 14px; height: 14px; border-radius: 4px; background: var(--accent); display: grid; place-items: center; }
-  .sh-check i.off { background: var(--field); box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .sh-note { font: 10px/1.5 var(--mono); color: var(--muted); margin-top: var(--space-base); }
 </style>
 </head>
 <body>
@@ -1789,7 +1721,8 @@
             nothing extra. An optional <code>suffix</code> (<code>Badge.Suffix(icon:text:)</code>) closes the badge
             with an icon and a short text, <code>Space.hairline</code> apart and both in the label's ink — a
             merge request's resolved review threads, a bubble and <code>2/5</code>; a badge that is only an
-            icon and a suffix is drawn with both. <code>corner</code> puts a <code>SettledMark</code> on the
+            icon and a suffix is drawn with both. A <code>mark</code> view takes the icon's place, in the icon's 10 pt square, for a state no
+            <code>IconSource</code> draws: a project heading's SSH connection leads with its state's mark. <code>corner</code> puts a <code>SettledMark</code> on the
             icon's bottom-trailing corner, <code>Size.cornerBadge</code> wide: <code>.finished</code>, the
             <code>Palette.green</code> disc with a white check (a Jira ticket in a Done lane, a request approved
             with every thread resolved), or <code>.attention</code>, the same check in <code>Palette.amber</code>
@@ -2484,7 +2417,7 @@
 <tr><td><code>SectionHeading</code></td><td>The Operator and Projects headings: the paused title, the signals icon left of the +, the + menus (New Signal… alone under the Operator; Add Project… and Add Divider…, then a separator and New Signal… under Projects) and Pause Operator / Resume Operator in the Operator heading's context menu.</td><td>SidebarHeadings.swift</td></tr>
 <tr><td><code>SectionSignalsButton</code></td><td>The signals glyph and the section's signal count in Typography.chip.tabular, in the +'s ink, Palette.amber while a source fails or an item is skipped (its help names the first); opens the section's signals sheet; VoiceOver says “3 Operator signals”.</td><td>SidebarHeadings.swift</td></tr>
 <tr><td><code>SectionFoldLabel</code>, <code>SectionFoldChevron</code></td><td>Operator and Projects fold into each other: the heading's click switches, the chevron sits before the +, and folded, the section's status counts, as a folded project's, each chip opening the section at its first row in that status.</td><td>SidebarHeadings.swift</td></tr>
-<tr><td><code>HeadingRow</code></td><td>One heading row for a project on the same grid: fold, mark, title and help, then right of the name the counts while folded, the project's Jira badge and the + or the status line's slot, so the badges share one column; under Projects its + and menu, in the Operator's section none, folding there alone, its trailing slot carrying the status line or a folded project's stop.</td><td>SidebarHeadings.swift</td></tr>
+<tr><td><code>HeadingRow</code></td><td>One heading row for a project on the same grid: fold, mark, title and help, then right of the name the counts while folded, under Projects the project's SSH connections (a <code>Badge</code> each, led by its state's mark at <code>Size.trailingGlyph</code>: the idle ring off, the background mark's dashed ring connecting, a <code>Palette.green</code> disc on and boxed, a <code>Palette.amber</code> ring failed with ssh's reason in its hover chip, which ends at the chip's trailing edge, and whole in its tooltip; one click switches it; past three, the rest behind a <code>+n</code> chip whose menu checks those on), the project's Jira badge and the + or the status line's slot, so the badges share one column; under Projects its + and menu, in the Operator's section none, folding there alone, its trailing slot carrying the status line or a folded project's stop.</td><td>SidebarHeadings.swift</td></tr>
 <tr><td><code>DividerRow</code></td><td>A named rule between projects; in the Operator's section it has no menu and its rule ends before the trailing slot, which carries the status line.</td><td>DividerRow.swift</td></tr>
 <tr><td><code>HeadingValue</code></td><td>What a heading row draws; counts only while folded, child rows absent.</td><td>../HeadingValue.swift</td></tr>
 <tr><td><code>SignalOperatorRow</code></td><td>Active-workload chat row titled “Running 3 tasks”, event-driven activity, pause, waiting count and window recovery.</td><td>Operators/SignalRows.swift</td></tr>
@@ -2817,69 +2750,7 @@
     </div>
 
 
-    <!-- ================================================================================== -->
-    <!-- Proposal · SSH connections on a project · 3 Dec 2026                                  -->
-    <!-- ================================================================================== -->
-    <div class="section" id="p-ssh-connections">
-      <p class="eyebrow proposal-flag">Proposal · SSH connections on a project · 3 Dec 2026</p>
-      <h2>Switching a project's SSH tunnels on and off</h2>
-      <p class="why">A project can list SSH connections: a <code>Host</code> from <code>~/.ssh/config</code> (its
-        <code>LocalForward</code>s and jump host stay there), a short name such as <code>dev</code>, <code>acc</code> or
-        <code>prd</code>, and how it authenticates: the SSH config as it stands, or a password AiTerm keeps in the Keychain.
-        Switched on, AiTerm runs <code>ssh -N</code> for it in the background, with no window; it ends when switched off or
-        when AiTerm quits, and every connection starts off.</p>
-      <p class="why"><strong>What is missing today:</strong> a tunnel to a test or production system is a terminal you
-        keep open by hand, and nothing in the sidebar says which ones are up. Three decisions, below. In every option the
-        heading's context menu also lists the connections with a check beside each one that is on, so the keyboard reaches
-        them.</p>
-
-      <h3 class="group">1 · Where you switch a connection</h3>
-      <p class="why">One state mark per connection, at <code>Size.trailingGlyph</code>: off is the idle ring, connecting the
-        dashed background ring, on a green disc, failed an amber ring whose hover chip carries ssh's last line. Drawn under
-        Projects at ×1 with the Jira badge, so the crowding is real.</p>
-      <div class="sh-opts">
-        <div class="sh-opt sh-pick"><h4>1A · Chips on the heading<span class="sh-tag">picked 3 Dec</span></h4>
-          <div class="sh-side"><p class="sh-cap">all off</p><div class="sh-head"><svg class="sh-chev"><use href="#p-chev"/></svg><svg class="sh-prov" viewBox="0 0 24 24"><use href="#p-gitlab"/></svg><span class="sh-name">acme</span><span class="sh-sp"></span><span class="sh-parts"><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>dev</span></span><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>acc</span></span><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>prd</span></span><span class="sh-jira"><i></i><span>2</span></span><span class="sh-slot"><svg viewBox="0 0 10 10"><use href="#p-plus"/></svg></span></span></div><p class="sh-cap">dev connecting · prd on</p><div class="sh-head"><svg class="sh-chev"><use href="#p-chev"/></svg><svg class="sh-prov" viewBox="0 0 24 24"><use href="#p-gitlab"/></svg><span class="sh-name">acme</span><span class="sh-sp"></span><span class="sh-parts"><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="1.9 1.44"/></svg><span>dev</span></span><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>acc</span></span><span class="sh-conn"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="var(--green)"/></svg><span>prd</span></span><span class="sh-jira"><i></i><span>2</span></span><span class="sh-slot"><svg viewBox="0 0 10 10"><use href="#p-plus"/></svg></span></span></div><p class="sh-cap">acc failed, resting on it</p><div class="sh-gap-for-chip"></div><div class="sh-head"><svg class="sh-chev"><use href="#p-chev"/></svg><svg class="sh-prov" viewBox="0 0 24 24"><use href="#p-gitlab"/></svg><span class="sh-name">acme</span><span class="sh-sp"></span><span class="sh-parts"><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>dev</span></span><span class="sh-raise"><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--amber)" stroke-width="1.5"/></svg><span>acc</span></span><span class="ai-hover-chip">acc · Permission denied (publickey)</span></span><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>prd</span></span><span class="sh-jira"><i></i><span>2</span></span><span class="sh-slot"><svg viewBox="0 0 10 10"><use href="#p-plus"/></svg></span></span></div></div>
-          <p>Each connection is a <code>Badge</code> left of the Jira badge: quiet while off, boxed while on. <b>One click
-            switches it, and a live tunnel is visible on the heading whether the project is open or folded.</b> The name cuts
-            first when the sidebar is narrow; past three connections the rest go behind a <code>+n</code> chip whose menu lists them, each checked while on.</p></div>
-        <div class="sh-opt"><h4>1B · One badge, a card of switches</h4>
-          <div class="sh-side"><p class="sh-cap">all off</p><div class="sh-head"><svg class="sh-chev"><use href="#p-chev"/></svg><svg class="sh-prov" viewBox="0 0 24 24"><use href="#p-gitlab"/></svg><span class="sh-name">acme</span><span class="sh-sp"></span><span class="sh-parts"><span class="sh-conn sh-off"><span class="sh-glyph" style="color:var(--muted)"><svg viewBox="0 0 16 10" width="16" height="10"><path d="M1 3h12M10 .5 13 3 10 5.5M15 7H3M6 4.5 3 7 6 9.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>3</span></span><span class="sh-jira"><i></i><span>2</span></span><span class="sh-slot"><svg viewBox="0 0 10 10"><use href="#p-plus"/></svg></span></span></div><p class="sh-cap">prd on, the card open</p><div class="sh-head"><svg class="sh-chev"><use href="#p-chev"/></svg><svg class="sh-prov" viewBox="0 0 24 24"><use href="#p-gitlab"/></svg><span class="sh-name">acme</span><span class="sh-sp"></span><span class="sh-parts"><span class="sh-conn"><span style="display:inline-flex"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="var(--green)"/></svg></span><span>1/3</span></span><span class="sh-jira"><i></i><span>2</span></span><span class="sh-slot"><svg viewBox="0 0 10 10"><use href="#p-plus"/></svg></span></span></div><div class="sh-card"><div class="sh-h">SSH connections</div><div class="sh-l"><span class="sh-switch"></span><span>dev</span><span class="sh-host">search-dev</span></div><div class="sh-l"><span class="sh-switch"></span><span>acc</span><span class="sh-host">search-acc</span></div><div class="sh-l"><span class="sh-switch on"></span><span>prd</span><span class="sh-host">search-prd</span></div></div></div>
-          <p>The heading carries one quiet badge with the count; any connection on turns it into a boxed badge with a green
-            disc and <code>on/all</code>. Clicking opens a <code>FloatingCardChrome</code> card with AppKit switches. Tidy at
-            any number of connections, but <b>two clicks to switch, and which one is on hides behind the count</b>.</p></div>
-        <div class="sh-opt"><h4>1C · A line under the heading</h4>
-          <div class="sh-side"><p class="sh-cap">open project, prd on</p><div class="sh-head"><svg class="sh-chev"><use href="#p-chev"/></svg><svg class="sh-prov" viewBox="0 0 24 24"><use href="#p-gitlab"/></svg><span class="sh-name">acme</span><span class="sh-sp"></span><span class="sh-parts"><span class="sh-jira"><i></i><span>2</span></span><span class="sh-slot"><svg viewBox="0 0 10 10"><use href="#p-plus"/></svg></span></span></div><div class="sh-line"><span class="sh-glyph"><svg viewBox="0 0 16 10" width="16" height="10"><path d="M1 3h12M10 .5 13 3 10 5.5M15 7H3M6 4.5 3 7 6 9.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>dev</span></span><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>acc</span></span><span class="sh-conn"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="var(--green)"/></svg><span>prd</span></span></div><p class="sh-cap">folded: the line folds away with the rows</p><div class="sh-head" style="opacity:1"><svg class="sh-chev"><use href="#p-chev"/></svg><svg class="sh-prov" viewBox="0 0 24 24"><use href="#p-gitlab"/></svg><span class="sh-name">acme</span><span class="sh-sp"></span><span class="sh-parts"><span class="sh-jira"><i></i><span>2</span></span><span class="sh-slot"><svg viewBox="0 0 10 10"><use href="#p-plus"/></svg></span></span></div></div>
-          <p>The chips of 1A on a <code>Size.chip</code> line of their own, before the project's rows, aligned with its
-            title. The heading stays as it is, but <b>a folded project hides its tunnels</b>, and every project with a
-            connection gives up a line.</p></div>
-      </div>
-
-      <h3 class="group">2 · A production connection</h3>
-      <div class="sh-opts">
-        <div class="sh-opt sh-pick"><h4>2A · Like any other<span class="sh-tag">picked 3 Dec</span></h4>
-          <div class="sh-side"><p class="sh-cap">prd on</p><div class="sh-head"><svg class="sh-chev"><use href="#p-chev"/></svg><svg class="sh-prov" viewBox="0 0 24 24"><use href="#p-gitlab"/></svg><span class="sh-name">acme</span><span class="sh-sp"></span><span class="sh-parts"><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>dev</span></span><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>acc</span></span><span class="sh-conn"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="var(--green)"/></svg><span>prd</span></span><span class="sh-jira"><i></i><span>2</span></span><span class="sh-slot"><svg viewBox="0 0 10 10"><use href="#p-plus"/></svg></span></span></div></div>
-          <p>On is green for every connection. Simplest, and production reads only from its name.</p></div>
-        <div class="sh-opt"><h4>2B · Marked Production</h4>
-          <div class="sh-side"><p class="sh-cap">prd on, marked Production</p><div class="sh-head"><svg class="sh-chev"><use href="#p-chev"/></svg><svg class="sh-prov" viewBox="0 0 24 24"><use href="#p-gitlab"/></svg><span class="sh-name">acme</span><span class="sh-sp"></span><span class="sh-parts"><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>dev</span></span><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>acc</span></span><span class="sh-conn"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="var(--destructive)"/></svg><span>prd</span></span><span class="sh-jira"><i></i><span>2</span></span><span class="sh-slot"><svg viewBox="0 0 10 10"><use href="#p-plus"/></svg></span></span></div><p class="sh-cap">dev on, prd on</p><div class="sh-head"><svg class="sh-chev"><use href="#p-chev"/></svg><svg class="sh-prov" viewBox="0 0 24 24"><use href="#p-gitlab"/></svg><span class="sh-name">acme</span><span class="sh-sp"></span><span class="sh-parts"><span class="sh-conn"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="var(--green)"/></svg><span>dev</span></span><span class="sh-conn sh-off"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--idle-ring)" stroke-width="1.5"/></svg><span>acc</span></span><span class="sh-conn"><svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="var(--destructive)"/></svg><span>prd</span></span><span class="sh-jira"><i></i><span>2</span></span><span class="sh-slot"><svg viewBox="0 0 10 10"><use href="#p-plus"/></svg></span></span></div></div>
-          <p>A Production checkbox per connection. While on, its disc is <code>destructive</code> rather than green, so
-            <b>a live production tunnel never reads like a dev one</b>. Off, connecting and failed look the same as any other.
-            Red here means "live on production", not an error: an error stays amber.</p></div>
-      </div>
-
-      <h3 class="group">3 · Defining them: Edit Project</h3>
-      <p class="why">Where the Jira projects are, since the Jira badge already opens this sheet. One row per connection: name,
-        host (a <code>Select</code> of the <code>Host</code> aliases in <code>~/.ssh/config</code>, wildcards left out), and
-        auth (<code>SSH config</code> or <code>Password</code>). The password field sits on the row below when auth is
-        Password; there is no Production checkbox (2A). Add Connection sits on the label row as <code>FormField</code>'s accessory.</p>
-      <div class="sh-opts">
-        <div class="sh-opt sh-wide"><h4>The SSH connections field</h4>
-          <div class="sh-sheet"><div style="font:600 17px/1.2 var(--font)">Edit Project</div><div class="ai-formfield"><span class="lbl">Jira projects (optional)</span><span class="ai-field">ACME · Acme platform</span></div><div class="ai-formfield"><div class="sh-lblrow"><span class="lbl" style="font:500 12px/1 var(--font);color:var(--muted)">SSH connections (optional)</span><span class="ai-push sh-small">Add Connection</span></div><div><div class="sh-crow"><span class="ai-field">dev</span><span class="ai-select mono"><span>search-dev</span><span class="chev"><svg width="8" height="10" viewBox="0 0 8 10"><path d="M1.5 3.5 4 1l2.5 2.5M1.5 6.5 4 9l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span><span class="ai-select"><span>SSH config</span><span class="chev"><svg width="8" height="10" viewBox="0 0 8 10"><path d="M1.5 3.5 4 1l2.5 2.5M1.5 6.5 4 9l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span><span class="sh-minus" title="Remove"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 5h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span></div><div class="sh-crow"><span class="ai-field">prd</span><span class="ai-select mono"><span>search-prd</span><span class="chev"><svg width="8" height="10" viewBox="0 0 8 10"><path d="M1.5 3.5 4 1l2.5 2.5M1.5 6.5 4 9l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span><span class="ai-select"><span>Password</span><span class="chev"><svg width="8" height="10" viewBox="0 0 8 10"><path d="M1.5 3.5 4 1l2.5 2.5M1.5 6.5 4 9l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span><span class="sh-minus" title="Remove"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 5h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span></div><div class="sh-sub"><span class="ai-field">••••••••••</span></div></div><span class="ai-help" style="max-width:none">Hosts come from ~/.ssh/config, so their forwards and jump hosts stay there. A switched-on connection runs <code>ssh -N</code> in the background until you switch it off or quit AiTerm.</span></div></div>
-          <p>Saved with the project. The password goes to the Keychain under the connection's id, never into
-            <code>state.json</code>, and is handed to ssh through <code>SSH_ASKPASS</code>, never on its command line.</p></div>
-      </div>
-      <p class="sh-note">Not drawn: a window or tab per tunnel (picked out: ssh runs in the background), and reconnecting at launch (picked out: every connection starts off).</p>
-    </div>
+    <p class="no-proposals">No open proposals.</p>
 
   </section>
 

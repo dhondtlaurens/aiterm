@@ -40,7 +40,7 @@ import Testing
         // as `NewReviewSheetTests` does for the branch picker.
         let preparation = ProjectPreparation(project: .make(name: "aiterm", jiraProjects: linked))
         let model = ProjectSheetModel(preparation: preparation, editing: true, git: .hermetic(), canChange: { true }, inspect: { _ in preparation },
-                                      chooseFolder: { nil }, loadProjects: { Self.projects }, commit: { _, links, _ in submissions.calls.append(links) })
+                                      chooseFolder: { nil }, loadProjects: { Self.projects }, commit: { _, save in submissions.calls.append(save.linked) })
         if seedProjects { model.seedProjects(Self.projects) }
         let sheet = ProjectSheet(model: model).seeded(open: listOpen)
         let host = testHost(sheet, size: CGSize(width: Sheet.width, height: Sheet.height))

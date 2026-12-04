@@ -25,11 +25,12 @@ extension SecretStore {
     public func readCurrent(_ key: String) -> SecretRead { read(key) }
 }
 
-public final class MemorySecretStore: SecretStore {
-    var values: [String: String] = [:]
+public final class MemorySecretStore: SecretStore, Sendable {
+    private let held = Mutex<[String: String]>([:])
     public init() {}
-    public func get(_ key: String) -> String? { values[key] }
-    @discardableResult public func set(_ key: String, _ value: String?) -> Bool { values[key] = value; return true }
+    var values: [String: String] { held.withLock { $0 } }
+    public func get(_ key: String) -> String? { held.withLock { $0[key] } }
+    @discardableResult public func set(_ key: String, _ value: String?) -> Bool { held.withLock { $0[key] = value }; return true }
 }
 
 /// What reading one Keychain item came to. `refused` is not `missing`: the person denied access,

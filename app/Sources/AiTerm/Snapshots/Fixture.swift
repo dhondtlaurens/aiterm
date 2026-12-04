@@ -134,7 +134,7 @@ struct Fixture {
         let store = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("aiterm-snapshots-\(UUID().uuidString).json"))
         return AppController.live(store: store, preferences: preferences, nativeSkills: .filesystem, harnessHome: home, claudeConfig: ClaudeConfig(), locateAgents: { nil },
                                   setBadge: { _ in }, activateIterm: {}, backpackPorts: .inert,
-                                  machineSensor: InertMachineSensor(), resetsReader: InertUsageResetsReader(),
+                                  machineSensor: InertMachineSensor(), resetsReader: InertUsageResetsReader(), ssh: .inert,
                                   scan: { _, _, _, _, _, _ in scan })
     }
 

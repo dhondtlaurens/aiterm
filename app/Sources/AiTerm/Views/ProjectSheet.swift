@@ -52,6 +52,14 @@ struct ProjectSheet: View {
                     if model.loading { HelpText("Loading Jira projects…") }
                     else if let error = model.loadingError { HelpText(error, tone: .warning) }
                 }
+                FormField("SSH connections (optional)", accessory: {
+                    Button("Add Connection") { model.addConnection() }.buttonStyle(.push(.secondary)).controlSize(.small)
+                        .disabled(model.saving)
+                }) {
+                    ForEach($model.connections) { $draft in connectionRow($draft) }
+                    HelpText("Hosts come from ~/.ssh/config, so their forwards and jump hosts stay there. A switched-on connection runs ssh -N in the background until you switch it off or quit AiTerm.")
+                    if let issue = model.connectionIssue { HelpText(issue, tone: .warning) }
+                }
                 if !model.editing, model.preparation.canImport {
                     DescriptionToggle(model.preparation.worktrees.count == 1 ? "Import its worktree as a task" : "Import its \(model.preparation.worktrees.count) worktrees as tasks", isOn: $model.importWorktrees,
                                       help: "They show under \(model.preparation.project.name). No agent starts.")
@@ -69,6 +77,34 @@ struct ProjectSheet: View {
         .interactiveDismissDisabled(model.saving)
         .task { await model.loadProjects() }
         .task { await model.loadDefaultBranchName() }
+        .task { await model.loadConnectionHosts() }
+    }
+
+    /// Name, host and auth on one line; a password connection's password on the line below, under the host.
+    @ViewBuilder private func connectionRow(_ draft: Binding<ConnectionDraft>) -> some View {
+        let choices = model.hostChoices(for: draft.wrappedValue)
+        VStack(alignment: .leading, spacing: Space.snug) {
+            HStack(spacing: Space.gap) {
+                Input(placeholder: "Name", text: draft.name).frame(width: Sheet.connectionNameWidth)
+                Select(values: choices.isEmpty ? [""] : choices, selection: draft.host,
+                       label: { $0.isEmpty ? "No hosts in ~/.ssh/config" : $0 }, monospaced: true)
+                Select(values: SSHConnection.Auth.allCases, selection: draft.auth,
+                       label: { $0 == .config ? "SSH config" : "Password" })
+                PickerClearButton(help: "Remove this connection",
+                                  accessibilityLabel: "Remove \(draft.wrappedValue.name.isEmpty ? "connection" : draft.wrappedValue.name)") {
+                    model.removeConnection(draft.wrappedValue.id)
+                }
+            }
+            if draft.wrappedValue.auth == .password {
+                // Between the name's column and the remove button's, which a hidden one holds.
+                HStack(spacing: Space.gap) {
+                    Color.clear.frame(width: Sheet.connectionNameWidth, height: 0)
+                    Input(placeholder: draft.wrappedValue.hasSavedPassword ? "Saved in the Keychain" : "Password",
+                          text: draft.password, secure: true)
+                    PickerClearButton(help: "", action: {}).hidden().accessibilityHidden(true)
+                }
+            }
+        }
     }
 }
 

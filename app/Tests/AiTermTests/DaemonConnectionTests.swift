@@ -430,7 +430,8 @@ while True:
             try? FileManager.default.removeItem(at: log)
         }
         connection.start()
-        await eventually { FileManager.default.fileExists(atPath: log.path) }
+        // A whole line: the listener's `open` creates the file before its `write` lands.
+        await eventually { (try? String(contentsOf: log, encoding: .utf8))?.hasSuffix("\n") == true }
         #expect(try String(contentsOf: log, encoding: .utf8) == "0\n")
         #expect(!attached && cookies == 0)
     }

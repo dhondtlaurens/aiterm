@@ -118,6 +118,15 @@ enum SidebarSnapshots {
         }
     }
 
+    /// A project's heading alone, as the sidebar draws it.
+    @ViewBuilder private static func heading(of projectId: UUID, in controller: AppController) -> some View {
+        ForEach(controller.rows.entries.indices, id: \.self) { index in
+            if case .project(let section) = controller.rows.entries[index], section.project.id == projectId {
+                HeadingRow(value: HeadingValue(section), controller: controller)
+            }
+        }
+    }
+
     /// The sidebar's other states, each on a workspace changed for it alone.
     static var states: [Snapshot] {
         [
@@ -137,6 +146,25 @@ enum SidebarSnapshots {
                 return SnapshotColumn(height: 76) {
                     SectionHeading(controller: controller, kind: .projects)
                     SidebarView.rows(of: controller.rows.entries[0], in: controller.rows, controller: controller)
+                    Spacer()
+                }
+            },
+            // A project's SSH connections on its heading, open and folded: dev on, acc failed, prd connecting, and dr
+            // off behind +1.
+            Snapshot("sidebar-ssh-connections.png") {
+                let fixture = Fixture(), controller = fixture.controller(), project = fixture.project
+                let connections = ["dev", "acc", "prd", "dr"].map { SSHConnection(id: UUID(), name: $0, host: "search-" + $0, auth: .config) }
+                controller.workspace.mutate { $0.updateProject(id: project.id) { $0.sshConnections = connections } }
+                for (connection, state) in zip(connections, [TunnelState.on, .failed("Permission denied (publickey)."), .connecting]) {
+                    controller.tunnels.seedSnapshotState(state, of: connection.id, in: project.id)
+                }
+                let folded = fixture.controller()
+                folded.workspace.mutate { $0.updateProject(id: project.id) { $0.sshConnections = connections; $0.collapsed = true } }
+                folded.tunnels.seedSnapshotState(.on, of: connections[0].id, in: project.id)
+                return SnapshotColumn(height: 96) {
+                    SectionHeading(controller: controller, kind: .projects)
+                    heading(of: project.id, in: controller)
+                    heading(of: project.id, in: folded)
                     Spacer()
                 }
             },

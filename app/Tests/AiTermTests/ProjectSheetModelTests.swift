@@ -11,7 +11,7 @@ import Testing
         var saved: [JiraProjectRef] = []
         let model = ProjectSheetModel(preparation: prepared, editing: false, git: .hermetic(), canChange: { true },
                                       inspect: { _ in prepared }, chooseFolder: { nil }, loadProjects: { [link] },
-                                      commit: { _, links, _ in saved = links })
+                                      commit: { _, save in saved = save.linked })
         await model.loadProjects()
         model.linked = [link]
         #expect(saved.isEmpty && model.canSave)
@@ -28,7 +28,7 @@ import Testing
         let model = ProjectSheetModel(preparation: first, editing: false, git: .hermetic(), canChange: { true },
                                       inspect: { path in
                                           inspected.append(path); entered.signal(); await release.wait(); return last
-                                      }, chooseFolder: { URL(fileURLWithPath: "/projects/b") }, loadProjects: { [] }, commit: { _, _, _ in })
+                                      }, chooseFolder: { URL(fileURLWithPath: "/projects/b") }, loadProjects: { [] }, commit: { _, _ in })
         model.importWorktrees = false
         let choice = Task { await model.chooseFolder() }
         await entered.wait()
@@ -43,7 +43,7 @@ import Testing
         let prepared = ProjectPreparation(project: .make(path: "/projects/a"))
         let model = ProjectSheetModel(preparation: prepared, editing: false, git: .hermetic(), canChange: { true },
                                       inspect: { _ in Issue.record("A cancelled panel must not inspect"); return prepared },
-                                      chooseFolder: { nil }, loadProjects: { [] }, commit: { _, _, _ in })
+                                      chooseFolder: { nil }, loadProjects: { [] }, commit: { _, _ in })
         model.importWorktrees = true
         await model.chooseFolder()
         #expect(model.preparation.project.path == prepared.project.path && model.importWorktrees)
@@ -56,7 +56,7 @@ import Testing
         let model = ProjectSheetModel(preparation: prepared, editing: false, git: .hermetic(), canChange: { true },
                                       inspect: { _ in throw ActionUnavailable("Missing folder") },
                                       chooseFolder: { URL(fileURLWithPath: "/missing") }, loadProjects: { [] },
-                                      commit: { preparation, _, _ in savedPath = preparation.project.path })
+                                      commit: { preparation, _ in savedPath = preparation.project.path })
         await model.chooseFolder()
         #expect(model.error == "Missing folder" && model.canSave && !model.preparing)
         #expect(model.preparation.project.path == prepared.project.path)
@@ -64,7 +64,7 @@ import Testing
         #expect(savedPath == prepared.project.path)
         savedPath = nil
         let locked = ProjectSheetModel(preparation: prepared, editing: true, git: .hermetic(), canChange: { false }, inspect: { _ in prepared },
-                                       chooseFolder: { nil }, loadProjects: { [] }, commit: { preparation, _, _ in savedPath = preparation.project.path })
+                                       chooseFolder: { nil }, loadProjects: { [] }, commit: { preparation, _ in savedPath = preparation.project.path })
         #expect(!(await locked.save()) && savedPath == nil)
     }
 
@@ -72,12 +72,52 @@ import Testing
         let prepared = ProjectPreparation(project: .make(path: "/projects/a"))
         var failing = true
         let model = ProjectSheetModel(preparation: prepared, editing: false, git: .hermetic(), canChange: { true }, inspect: { _ in prepared },
-                                      chooseFolder: { nil }, loadProjects: { [] }, commit: { _, _, _ in
+                                      chooseFolder: { nil }, loadProjects: { [] }, commit: { _, _ in
                                           if failing { throw ActionUnavailable("Save failed") }
                                       })
         #expect(!(await model.save()))
         failing = false
         #expect(await model.save())
+    }
+
+    /// Save waits until every connection is named once, has a host, and a new password one has its password; only
+    /// passwords typed in this sheet are handed on.
+    @Test func connectionsAreCheckedBeforeSave() async {
+        let saved = SSHConnection(id: UUID(), name: "prd", host: "search-prd", auth: .password)
+        let prepared = ProjectPreparation(project: .make(path: "/projects/a", sshConnections: [saved]))
+        var handed: ProjectSave?
+        let model = ProjectSheetModel(preparation: prepared, editing: true, git: .hermetic(), canChange: { true },
+                                      inspect: { _ in prepared }, chooseFolder: { nil }, loadProjects: { [] },
+                                      loadHosts: { ["search-dev", "search-prd"] }, commit: { _, save in handed = save })
+        await model.loadConnectionHosts()
+        #expect(model.connectionIssue == nil)
+        model.addConnection()
+        #expect(model.connections[1].host == "search-dev" && model.connections[1].auth == .config)
+        #expect(model.connectionIssue == "Name every SSH connection." && !model.canSave)
+        model.connections[1].name = "PRD"
+        #expect(model.connectionIssue == "Two SSH connections are called PRD.")
+        model.connections[1].name = "dev"; model.connections[1].auth = .password
+        #expect(model.connectionIssue == "Enter the password for dev.")
+        model.connections[1].password = "s3cret"
+        #expect(model.connectionIssue == nil && model.canSave)
+        #expect(await model.save())
+        #expect(handed?.connections.map(\.name) == ["prd", "dev"])
+        #expect(handed?.passwords == [model.connections[1].id: "s3cret"])
+    }
+
+    /// A connection whose host left ~/.ssh/config still offers it; a config without hosts leaves a new row unsaveable.
+    @Test func aHostTheConfigNoLongerHasStaysOffered() async {
+        let gone = SSHConnection(id: UUID(), name: "old", host: "retired", auth: .config)
+        let prepared = ProjectPreparation(project: .make(path: "/projects/a", sshConnections: [gone]))
+        let model = ProjectSheetModel(preparation: prepared, editing: true, git: .hermetic(), canChange: { true },
+                                      inspect: { _ in prepared }, chooseFolder: { nil }, loadProjects: { [] },
+                                      loadHosts: { ["search-dev"] }, commit: { _, _ in })
+        await model.loadConnectionHosts()
+        #expect(model.hostChoices(for: model.connections[0]) == ["retired", "search-dev"])
+        let empty = ProjectSheetModel(preparation: prepared, editing: true, git: .hermetic(), canChange: { true },
+                                      inspect: { _ in prepared }, chooseFolder: { nil }, loadProjects: { [] }, commit: { _, _ in })
+        empty.addConnection(); empty.connections[1].name = "new"
+        #expect(empty.connectionIssue == "Choose a host for new. ~/.ssh/config names none.")
     }
 }
 

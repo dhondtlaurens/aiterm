@@ -34,11 +34,13 @@ import Testing
         }
     }
 
-    private func hostedSidebar() throws -> Sidebar {
+    /// `connections`: each project has an SSH connection, dev, on its heading.
+    private func hostedSidebar(connections: Bool = false) throws -> Sidebar {
         let controller = AppController(preferences: .scratch())
         try controller.workspace.load()
         let projects = ["Repo", "Other repo"].map { name in
-            Project.make(name: name, path: "/\(name)", addedAt: Date())
+            Project.make(name: name, path: "/\(name)", addedAt: Date(),
+                         sshConnections: connections ? [SSHConnection(id: UUID(), name: "dev", host: "search-dev", auth: .config)] : [])
         }
         let tasks = (0..<7).map { index in
             TaskItem.make(project: projects[index < 4 ? 0 : 1].id, title: "Task \(index)", branch: "feat/\(index)",
@@ -224,6 +226,21 @@ import Testing
             #expect(Set(sidebar.counter.counts.keys) == [counted],
                     "\(String(describing: threads)): redrawn \(sidebar.counter.counts.count) of \(sidebar.allRows.count) rows")
         }
+    }
+
+    /// A project's SSH connection switching redraws that project's heading and no other row.
+    @Test func aConnectionsStateRedrawsOnlyItsHeading() async throws {
+        let sidebar = try hostedSidebar(connections: true)
+        defer { sidebar.window.orderOut(nil); sidebar.controller.shutdown() }
+        let connection = try #require(sidebar.project.sshConnections.first)
+        sidebar.counter.reset()
+        // The inert ports cannot start ssh: connecting, then failed.
+        sidebar.controller.tunnels.toggle(connection, in: sidebar.project.id)
+        let tunnels = sidebar.controller.tunnels, id = sidebar.project.id
+        await eventually(describing: "failed") { if case .failed = tunnels.state(of: connection.id, in: id) { true } else { false } }
+        sidebar.settleRows { sidebar.counter.counts[id] != nil }
+        #expect(Set(sidebar.counter.counts.keys) == [sidebar.project.id],
+                "redrawn: \(sidebar.counter.counts.count) of \(sidebar.allRows.count) rows")
     }
 
     /// A driven task the Operator acts on decodes its words in their own view: its row's body is not run
