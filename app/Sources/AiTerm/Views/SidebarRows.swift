@@ -291,7 +291,7 @@ struct TaskRowView: View {
                     if !row.helperAvatars.marks.isEmpty {
                         AvatarGroupView(group: row.helperAvatars, markSize: Size.vendorMark, alignment: .trailing)
                     }
-                    TaskRowMarkView(mark: mark, size: SidebarRowLayout.trailingGlyph(scale))
+                    TaskRowMarkView(mark: mark, size: SidebarRowLayout.trailingGlyph(scale), beckons: true)
                         .opensBackgroundCard(slot: SidebarRowLayout.trailingSlot(scale))
                 }
             }
@@ -415,7 +415,7 @@ struct TerminalRowView: View {
                     }
                 }
             } mark: {
-                StatusMark(status: row.status, size: SidebarRowLayout.trailingGlyph(scale))
+                StatusMark(status: row.status, size: SidebarRowLayout.trailingGlyph(scale), beckons: true)
                     .opensBackgroundCard(slot: SidebarRowLayout.trailingSlot(scale))
             }
             .backgroundCard(row.background, source: .terminal(row.id), activate: activate, commands: commands)
@@ -486,13 +486,15 @@ extension EnvironmentValues {
 /// `TaskRowMark` drawn: a ring for a state that can still move (`StatusMark`), a disc for one that holds
 /// (`SettledMark`): the green check once the Operator's work on the task ended, the pause disc while paused. A
 /// selected row is neutral, so every mark keeps its colours. Decorative: the row's value reads the line.
+/// A row's mark `beckons`: a ring that waits on you glows there (`StatusMark.beckons`); a chip's or a card's does not.
 struct TaskRowMarkView: View {
     let mark: TaskRowMark
     let size: CGFloat
+    var beckons = false
 
     var body: some View {
         switch mark {
-        case .status(let status): StatusMark(status: status, size: size)
+        case .status(let status): StatusMark(status: status, size: size, beckons: beckons)
         case .ended: SettledMark(.finished, size: size)
         case .pauseSign: SettledMark(.paused, size: size)
         }

@@ -525,6 +525,20 @@
   .proposal-flag { color: var(--amber); margin-bottom: var(--space-snug); }
   .no-proposals { margin-top: var(--space-block); color: var(--muted); }
 
+  /* Option cards: a proposal's choices side by side, the recommended one marked `pick`. */
+  #proposals .options { display: flex; flex-direction: column; gap: var(--space-block); margin-top: var(--space-block); }
+  #proposals .option { border: 1px solid var(--border); border-radius: var(--radius-group); padding: var(--space-section); }
+  #proposals .option.pick { border-color: var(--accent); }
+  #proposals .option header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-base); }
+  #proposals .option h3 { font-size: 13px; color: var(--text); margin: 0; }
+  #proposals .option .letter { font: 600 10px/var(--size-chip) var(--mono); color: var(--muted); background: var(--badge);
+                               border-radius: var(--radius-chip); padding: 0 var(--space-tight); }
+  #proposals .option.pick .letter { color: #FFFFFF; background: var(--accent); }
+  #proposals .option .rec { font: 500 10px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+  #proposals .option > p { color: var(--muted); margin-top: var(--space-base); }
+  #proposals .option > p b { color: var(--text); font-weight: 600; }
+
+
 
   .figs { display: flex; flex-wrap: wrap; gap: var(--space-section); align-items: flex-start; margin-top: var(--space-block); }
   .fig { margin: 0; min-width: 0; max-width: 100%; }
@@ -744,7 +758,8 @@
           <code>chipChrome</code>, <code>fieldBox</code>, <code>menuChrome</code>, <code>menuRowHighlight</code>,
           <code>groupChrome</code> — the house chrome.</dd>
         <dt>RingGeometry.swift</dt><dd>The round marks' shared stroke, 15 % of their diameter, and the
-          half-stroke inset that keeps a trimmed or centred stroke inside it.</dd>
+          half-stroke inset that keeps a trimmed or centred stroke inside it, and how far a waiting ring's glow
+          reaches, 30 % of the diameter.</dd>
         <dt>InterfaceScale.swift</dt><dd>How much larger than Apple's sizes the sidebar is drawn,
           read from the environment like <code>Surface</code>.</dd>
         <dt>IconSource.swift<br>Logos.swift</dt><dd>One way to name any mark the app draws, and the
@@ -1643,12 +1658,14 @@
 
     <div class="section">
       <h2>Motion</h2>
-      <p class="why">How things move: one shared ease-out, so things that settle into place move alike, and the
-        Operator's status line. None of it runs under Reduce Motion or in a still snapshot.</p>
+      <p class="why">How things move: one shared ease-out, so things that settle into place move alike, the
+        Operator's status line, and the glow of a ring that waits on you. None of it runs under Reduce Motion or in
+        a still snapshot.</p>
       <div class="scale">
         <div class="step"><div class="label">settle <span>0.2 s</span></div><div class="draw"><span class="purpose"><code>Animation.easeOut(duration: 0.2)</code>: a toast arriving (<code>SidebarToast</code>). It does not run under Reduce Motion or in a still snapshot.</span></div></div>
         <div class="step"><div class="label">march <span>24 pt/s</span></div><div class="draw"><span class="purpose">How fast the dots of the Operator's status line march during an exchange: one dot and its gap (<code>Space.hairline</code> + <code>Space.tight</code>) each quarter second, down while the Operator acts, up for a wake.</span></div></div>
         <div class="step"><div class="label">pulse <span>1 s</span></div><div class="draw"><span class="purpose">How long a task waking the Operator marches up its stretch of the status line, once.</span></div></div>
+        <div class="step"><div class="label">beckon <span>2 s</span></div><div class="draw"><span class="purpose">One glow of a ring that waits on you: on a sidebar row, a needs-input or done <code>StatusMark</code> casts a blur of its own ink, <code>RingGeometry.glowRadius</code> wide, that swells and fades once in this time, every glow in step. A snapshot poses it at its peak.</span></div></div>
       </div>
     </div>
 
@@ -1688,7 +1705,7 @@
         a promise that the action exists and is currently unavailable — if it can never become
         available, showing it is a lie the user has to test by clicking.</p>
       <p class="why">Reduce Motion is honoured rather than ignored: <code>StatusMark</code> keeps its
-        arc and drops the rotation.</p>
+        arc and drops the rotation, and a waiting ring drops its glow.</p>
     </div>
 
     <div class="section">
@@ -2423,7 +2440,7 @@
 <tr><td><code>OperatorActivityCaption</code></td><td>Holds a quick completed action for one second in the Operator caption; newer events replace it immediately.</td><td>OperatorBadge.swift</td></tr>
 <tr><td><code>OperatorBadge</code></td><td>The Operator activity caption: every word in the secondary ink, needs-you alone in the attention chip; it decodes only when its words change, from the words standing to the new ones; Reduce Motion swaps.</td><td>OperatorBadge.swift</td></tr>
 <tr><td><code>DecodeWordsView</code></td><td>Draws the caption whatever it says and morphs old words into new: the new settle from the left behind a four-character band of own-case glyphs, the old stand past it; one self-drawn line that spans the row, never resized by a change, never animated on its own, cut at the tail in its own face, never empty.</td><td>OperatorBadge.swift</td></tr>
-<tr><td><code>StatusMark</code></td><td>Idle, working, input, done and background rings; Reduce Motion keeps shape.</td><td>StatusMark.swift</td></tr>
+<tr><td><code>StatusMark</code></td><td>Idle, working, input, done and background rings; on a sidebar row the input and done rings glow (<code>beckons</code>); Reduce Motion keeps shape.</td><td>StatusMark.swift</td></tr>
 <tr><td><code>SettledMark</code></td><td>A filled disc for a state that holds: finished (green, white check), attention (the same check in amber, still needing action) and paused (idle ring's grey, bars cut out); rings are states that move.</td><td>AiTermUI/SettledMark.swift</td></tr>
 <tr><td><code>HoverChip</code></td><td>A one-line chip raised above what the pointer is over, at once: the footer's reset, a sidebar badge's Done, Approved or Merged, a list row's state. Size.chip on Palette.menu inside Palette.borderStrong; raisingHoverChip places it, centred or, with .trailing, ending at its target's trailing edge.</td><td>AiTermUI/HoverChip.swift</td></tr>
 <tr><td><code>StatusCountChips</code></td><td>Folded heading counts in shared status vocabulary; OPERATOR's own chip (its most urgent state, its workload) and the green finished chip.</td><td>StatusCountChips.swift</td></tr>
@@ -2747,6 +2764,7 @@
       <p class="why">Once a proposal is picked and implemented, it is deleted from here and the other
         two tabs are synced to the Swift. The tab itself stays, even when it has nothing on it.</p>
     </div>
+
 
 
     <p class="no-proposals">No open proposals.</p>

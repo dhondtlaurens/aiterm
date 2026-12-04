@@ -25,7 +25,7 @@ struct SignalOperatorRow: View {
                     OperatorActivityCaption(line: line, completed: value.completedActivity, event: value.event)
                 }.layoutPriority(1)
             } mark: {
-                TaskRowMarkView(mark: value.mark, size: SidebarRowLayout.trailingGlyph(scale))
+                TaskRowMarkView(mark: value.mark, size: SidebarRowLayout.trailingGlyph(scale), beckons: true)
                     .frame(width: SidebarRowLayout.trailingSlot(scale))
             }
         }
