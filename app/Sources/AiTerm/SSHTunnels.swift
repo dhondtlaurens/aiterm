@@ -76,13 +76,17 @@ final class SSHTunnels {
     /// A connection's ssh while it runs, and after it was asked to stop until it has ended: a new start waits for it,
     /// so its forwards are free again. A run stopped before its ssh started stays, waiting on the ssh before it, so
     /// the start after it waits for that one too.
+    ///
+    /// Nothing in it may have a size known only at run time, as a `UUID` or a `URL` has: such a class's field offsets
+    /// are set when its metadata is first made, and Swift 6.4's optimizer can read one before that, so the first run's
+    /// `ended = nil` cleared its type pointer and freeing it crashed (3.7.0). The project id travels beside it.
     @MainActor private final class Run {
-        let projectId: UUID, host: String
+        let host: String
         var process: (any TunnelProcess)?
         var stopping = false
         /// Done once this run's ssh, and every one before it, has ended.
         var ended: Task<Void, Never>?
-        init(projectId: UUID, host: String) { self.projectId = projectId; self.host = host }
+        init(host: String) { self.host = host }
     }
     private var runs: [UUID: Run] = [:]
 
@@ -119,16 +123,16 @@ final class SSHTunnels {
         guard !state(of: connection.id, in: projectId).isRunning else { return }
         set(.connecting, connection.id, in: projectId)
         let previous = runs[connection.id]?.ended
-        let run = Run(projectId: projectId, host: connection.host)
+        let run = Run(host: connection.host)
         run.ended = previous
         runs[connection.id] = run
         Task {
             await previous?.value
-            await launch(connection, run: run)
+            await launch(connection, in: projectId, run: run)
         }
     }
 
-    private func launch(_ connection: SSHConnection, run: Run) async {
+    private func launch(_ connection: SSHConnection, in projectId: UUID, run: Run) async {
         guard runs[connection.id] === run, !run.stopping else { return }
         var password: String?
         if connection.auth == .password {
@@ -138,9 +142,9 @@ final class SSHTunnels {
             switch read {
             case .value(let value) where !value.isEmpty: password = value
             case .unavailable:
-                return finish(connection.id, run: run, as: .failed("The Keychain didn’t give AiTerm the password for \(connection.name)."))
+                return finish(connection.id, in: projectId, run: run, as: .failed("The Keychain didn’t give AiTerm the password for \(connection.name)."))
             default:
-                return finish(connection.id, run: run, as: .failed("No password is saved for \(connection.name). Set it in Edit Project."))
+                return finish(connection.id, in: projectId, run: run, as: .failed("No password is saved for \(connection.name). Set it in Edit Project."))
             }
         }
         let command = TunnelCommand(host: connection.host, auth: connection.auth, password: password, askpass: ports.askpass)
@@ -149,10 +153,10 @@ final class SSHTunnels {
         do {
             process = try ports.start(command) { [weak self] line in
                 let state = reading.value.withLock { $0.read(line); return $0.state }
-                Task { @MainActor in self?.update(connection.id, run: run, to: state) }
+                Task { @MainActor in self?.update(connection.id, in: projectId, run: run, to: state) }
             }
         } catch {
-            return finish(connection.id, run: run, as: .failed("ssh couldn’t start: \(error.localizedDescription)"))
+            return finish(connection.id, in: projectId, run: run, as: .failed("ssh couldn’t start: \(error.localizedDescription)"))
         }
         run.process = process
         writeRecord()
@@ -160,7 +164,7 @@ final class SSHTunnels {
             _ = await process.ended()
             guard let self else { return }
             let state = reading.value.withLock { $0.ended(requested: run.stopping) }
-            finish(connection.id, run: run, as: state)
+            finish(connection.id, in: projectId, run: run, as: state)
         }
     }
 
@@ -184,18 +188,18 @@ final class SSHTunnels {
         }
     }
 
-    private func update(_ id: UUID, run: Run, to state: TunnelState) {
-        guard runs[id] === run, !run.stopping, self.state(of: id, in: run.projectId) == .connecting, state == .on else { return }
-        set(.on, id, in: run.projectId)
+    private func update(_ id: UUID, in projectId: UUID, run: Run, to state: TunnelState) {
+        guard runs[id] === run, !run.stopping, self.state(of: id, in: projectId) == .connecting, state == .on else { return }
+        set(.on, id, in: projectId)
     }
 
-    private func finish(_ id: UUID, run: Run, as state: TunnelState) {
+    private func finish(_ id: UUID, in projectId: UUID, run: Run, as state: TunnelState) {
         guard runs[id] === run else { return }
         runs[id] = nil
         writeRecord()
         // A stop already showed off; a failure shows only while its connection is still saved.
         if run.stopping { return }
-        set(state, id, in: run.projectId)
+        set(state, id, in: projectId)
     }
 
     private func set(_ state: TunnelState, _ id: UUID, in projectId: UUID) {
