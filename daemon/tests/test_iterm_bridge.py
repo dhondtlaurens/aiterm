@@ -2085,19 +2085,19 @@ async def test_a_legacy_terminal_session_alone_is_not_closed_by_session(closing_
     bridge, state = closing_sdk
     terminal_window(state, 'w1', {'s1': ('p1', None)})
     with pytest.raises(TargetNotOwned):
-        await bridge.close_session('s1', TERMINAL, lambda: None)
+        await bridge.close_session('s1', TERMINAL)
 
 
 async def test_close_idle_session_preserves_unowned_siblings(closing_sdk):
     bridge, state = closing_sdk
     state.layouts['w1']['split'].append('plain')
     state.tags['plain'] = None
-    await bridge.close_session('s1', TerminalOwner(task_id='task'), lambda: None)
+    await bridge.close_session('s1', TerminalOwner(task_id='task'))
     assert ('close', None, ['s1']) in state.calls
     assert ('read', 'plain') not in state.calls
     state.calls.clear()
     with pytest.raises(TargetNotOwned):
-        await bridge.close_session('plain', TerminalOwner(task_id='task'), lambda: None)
+        await bridge.close_session('plain', TerminalOwner(task_id='task'))
     assert not any(call[0] == 'close' for call in state.calls)
 
 
@@ -2183,12 +2183,31 @@ async def test_another_bridge_mutation_cannot_enter_the_validation_close_gap(clo
 
 async def test_delivery_state_is_revalidated_after_owner_reads_before_the_sdk_close(closing_sdk):
     bridge, state = closing_sdk
+    seen: list[tuple[int | None, str | None]] = []
 
-    def changed():
+    def changed(job_pid: int | None, command_line: str | None):
+        seen.append((job_pid, command_line))
         state.calls.append(('deliveryRefused',))
         raise RuntimeError('synthetic worker changed')
 
     with pytest.raises(RuntimeError, match='synthetic worker changed'):
         await bridge.close_session('s1', TerminalOwner(task_id='task'), changed)
+    assert seen == [(123, '-zsh')]
     assert state.calls == [('begin',), ('list',), ('read', 's1'), ('deliveryRefused',), ('end',)]
+    assert not bridge._mutation_lock.locked() and not bridge._refresh_lock.locked()
+
+
+async def test_window_close_revalidates_session_ids_inside_the_ownership_transaction(closing_sdk):
+    bridge, state = closing_sdk
+    seen: list[list[tuple[str, int | None, str | None]]] = []
+
+    def busy(sessions: list[tuple[str, int | None, str | None]]) -> None:
+        seen.append(sessions)
+        state.calls.append(('windowDeferred',))
+        raise RuntimeError('background work active')
+
+    with pytest.raises(RuntimeError, match='background work active'):
+        await bridge.close_windows(['w1'], TerminalOwner(task_id='task'), busy)
+    assert seen == [[('s1', 123, '-zsh')]]
+    assert state.calls == [('begin',), ('list',), ('read', 's1'), ('windowDeferred',), ('end',)]
     assert not bridge._mutation_lock.locked() and not bridge._refresh_lock.locked()

@@ -4,6 +4,9 @@ import AiTermCore
 /// Native worker effects. Every await is followed by the saved stage's authority check; a
 /// daemon delivery independently checks the live process, prompt and ownership.
 @MainActor final class SignalWorkerIO {
+    /// Thrown by `launch` when a companion tab starts live work during the pause wait: `StageRunner` leaves the
+    /// stage in `.launching` to retry automatically once that work finishes, rather than marking it `.blocked`.
+    struct LaunchDeferred: Error {}
     let workspace: WorkspaceStore, live: LiveSessions, work: WorkInFlight, ports: OperatorPorts
     let daemon: @MainActor () -> (any DaemonCommands)?
     let frame: @MainActor () -> Frame
@@ -16,6 +19,9 @@ import AiTermCore
     private var read: [UUID: [String: String]] = [:]
     /// The tasks the last `refreshTurns` saw with live work; one that has none at the next gets a `worker_ended` wake.
     private var awaitingLiveWork: Set<UUID> = []
+    /// First time this launch observed each uncorroborated `agy` session, so restart grace does not exempt a worker
+    /// stuck at sign-in (or missing its status-line shim) from `failedOpening` forever.
+    private var uncorroboratedSince: [String: Date] = [:]
     var enabled: @MainActor () -> Bool = { true }
     var additionalContext: @MainActor (TaskItem) async throws -> String = { _ in "" }
     var onBlocked: @MainActor (UUID) -> Void = { _ in }
@@ -54,11 +60,11 @@ import AiTermCore
     /// Whether a tab of `task` is at work, asking, or left work running. A person's additional tab need not have an
     /// Operator tab key: it still owns live work in this task, and must finish before a signal starts, merges or cleans
     /// up a stage. A helper (`TaskItem.isHelper`) does not.
-    private func hasLiveWork(_ task: TaskItem) -> Bool {
+    private func hasLiveWork(_ task: TaskItem, ignoring ignoredSessionId: String? = nil) -> Bool {
         live.sessions.contains { session in
-            session.taskUUID == task.id && !task.isHelper(session)
-                && (session.state == .working || session.state == .needsInput
-                    || session.work.contains(where: \.holdsTurn) || session.testActivity?.isActive == true)
+            session.sessionId != ignoredSessionId && session.taskUUID == task.id && !task.isHelper(session)
+                && (session.state == .working || session.state == .needsInput || session.holdsTurn
+                    || session.isUncorroboratedAgy)
         }
     }
     /// Whether the task's main worker is listed: a live agent in its first tab, not only the placeholder
@@ -70,16 +76,23 @@ import AiTermCore
                      conversation: asked.worker.conversation, fingerprint: reply.fingerprint)
     }
     /// Whether `tab` may be asking a question this launch has not read yet: it stands as `question` needs, and its
-    /// conversation's transcript has not been read since AiTerm started. A tab with no conversation has no transcript to
-    /// wait for.
+    /// conversation's transcript has not been read since AiTerm started — or it is an uncorroborated restarted
+    /// Antigravity worker with a saved conversation whose state is not yet known. A tab with no conversation has no
+    /// transcript to wait for.
     func questionUnread(_ id: UUID, tab: String) -> Bool {
+        if let task = workspace.state.task(id: id), task.signalTask?.pendingReplies?[tab] == nil,
+           task.signalTask?.phase == .working,
+           let worker = task.workerTab(tab, in: live.sessions),
+           worker.session?.isUncorroboratedAgy == true, worker.conversation != nil {
+            return true
+        }
         guard let conversation = asking(id, tab: tab)?.worker.conversation else { return false }
         return read[id]?[tab] != conversation
     }
-    /// The worker tab `tab` names while it can ask: no reply pending, its stage working, its turn ended and not stopped.
+    /// The worker tab `tab` names while it can ask: no reply pending, its stage working, its turn ended with nothing holding it and not stopped.
     private func asking(_ id: UUID, tab: String) -> (worker: WorkerTab, session: SessionInfo)? {
         guard let task = workspace.state.task(id: id), task.signalTask?.pendingReplies?[tab] == nil, task.signalTask?.phase == .working,
-              let worker = task.workerTab(tab, in: live.sessions), worker.status?.turnEnded == true,
+              let worker = task.workerTab(tab, in: live.sessions), worker.status?.turnEnded == true, !worker.isStillAtWork,
               let session = worker.session, session.stoppedOn == nil else { return nil }
         return (worker, session)
     }
@@ -125,18 +138,30 @@ import AiTermCore
     func refreshTurns() async {
         let tasks = workspace.state.tasks.filter { $0.signalTask?.needsWorkerReads == true }
         let ids = Set(tasks.map(\.id))
-        let liveWork = Set(tasks.filter(hasLiveWork).map(\.id))
+        let liveWork = Set(tasks.filter { hasLiveWork($0) }.map(\.id))
         let ended = awaitingLiveWork.intersection(ids).subtracting(liveWork)
         awaitingLiveWork = liveWork
         for id in ended { onTurn(id) }
+        let uncorroboratedIds = Set(live.sessions.filter(\.isUncorroboratedAgy).map(\.sessionId))
+        uncorroboratedSince = uncorroboratedSince.filter { uncorroboratedIds.contains($0.key) }
+        for sid in uncorroboratedIds where uncorroboratedSince[sid] == nil {
+            uncorroboratedSince[sid] = ports.now()
+        }
         for task in tasks {
             guard let claim = SignalClaim(task) else { continue }
             let workers = task.workerTabs(in: live.sessions)
             let failedOpening = task.signalTask?.pendingReplies?.contains { key, pending in
                 guard ports.now().timeIntervalSince(pending.at) >= OperatorTiming.openingGrace else { return false }
                 let worker = workers.first { $0.reference.name == key }
-                // A live CLI may legitimately work longer than the opening grace period.
-                return worker?.session?.agent.agentKind == nil || worker?.conversation == nil
+                // A live CLI may legitimately work longer than the opening grace period. An uncorroborated
+                // restarted Antigravity tab gets one openingGrace window from when this run first observed it,
+                // so a restart with an already-overdue pending launch is not falsely blocked, while a worker
+                // stuck at sign-in or without a status-line shim still blocks once that window passes.
+                let awaitingCorroboration = worker?.session.map { session in
+                    session.isUncorroboratedAgy
+                        && ports.now().timeIntervalSince(uncorroboratedSince[session.sessionId] ?? ports.now()) < OperatorTiming.openingGrace
+                } ?? false
+                return worker?.session?.agent.agentKind == nil || (worker?.conversation == nil && !awaitingCorroboration)
             } == true
             if failedOpening {
                 workspace.mutate { $0.updateSignalTask(task.id) { record in
@@ -148,7 +173,7 @@ import AiTermCore
                 replies[task.id] = nil; read[task.id] = nil; workspace.flush(); onBlocked(task.id); continue
             }
             for worker in workers {
-                guard let session = worker.session, worker.status?.turnEnded == true else { continue }
+                guard let session = worker.session, worker.status?.turnEnded == true, !worker.isStillAtWork else { continue }
                 if let stopped = session.stoppedOn {
                     workspace.mutate { state in
                         state.updateSignalTask(task.id) { record in
@@ -162,7 +187,9 @@ import AiTermCore
                 guard let conversation = worker.conversation else { continue }
                 let locator = transcripts, agent = worker.agent, key = worker.reference.name
                 let reply = await BackgroundWork.run { locator.lastReply(agent: agent, conversation: conversation) }
-                guard claim.holds(in: workspace.state), workspace.state.task(id: task.id)?.workerTab(key, in: live.sessions)?.conversation == conversation else { continue }
+                guard claim.holds(in: workspace.state),
+                      let latest = workspace.state.task(id: task.id)?.workerTab(key, in: live.sessions),
+                      latest.conversation == conversation, latest.status?.turnEnded == true, !latest.isStillAtWork else { continue }
                 let pending = workspace.state.task(id: task.id)?.signalTask?.pendingReplies?[key]
                 if let pending {
                     if let reply, reply.fingerprint != pending.fingerprint {
@@ -217,9 +244,10 @@ import AiTermCore
         // A new window waits for your pause before the worker it replaces closes, so the task is not left without
         // one for as long as you type.
         var waited = opensWindow(task, replacing: previous) ? try await waitForPause(task) : false
+        guard !hasLiveWork(task, ignoring: previous?.sessionId) else { throw LaunchDeferred() }
         var conversation = task.firstWorkerConversation?.id
         if let previous {
-            guard previous.state.turnEnded, let old = previous.conversationId else { throw ActionUnavailable("Wait for this worker to end its turn before continuing it.") }
+            guard previous.state.turnEnded, !previous.holdsTurn, let old = previous.conversationId else { throw ActionUnavailable("Wait for this worker to end its turn before continuing it.") }
             conversation = previous.agent.agentKind == task.agent ? old : nil
             try await daemon.setOwnership(sessionId: previous.sessionId, ownership: task.signalTask?.ownership ?? 0)
             _ = try require(task)
@@ -233,6 +261,7 @@ import AiTermCore
         let baseline = await replyBaseline(agent: task.agent, conversation: conversation)
         _ = try require(task)
         if let window {
+            guard !hasLiveWork(task, ignoring: previous?.sessionId) else { throw LaunchDeferred() }
             try savePending(task, tab: "main", baseline: baseline, saving: saving)
             _ = try require(task)
             let opening = try await daemon.createTab(windowId: window, cwd: task.worktreePath, agentCommand: command, tabKey: nil, background: true)
@@ -251,6 +280,7 @@ import AiTermCore
                 guard pause.isQuiet else { return nil }
                 // Its turn may come after a pause of the Operator or a Take Over: nothing is saved for a launch it lost.
                 _ = try require(task)
+                guard !hasLiveWork(task, ignoring: previous?.sessionId) else { throw LaunchDeferred() }
                 let at = ports.now()
                 try savePending(task, tab: "main", baseline: baseline, saving: { record in
                     if restamp { record.launch?.requestedAt = at; record.launch?.workerPending = true }
@@ -334,18 +364,62 @@ import AiTermCore
         } }
         guard workspace.flush() else { throw ActionUnavailable("The worker message intent could not be saved.") }
     }
+    /// The worker tab `tab` when it is idle, not holding its turn, and owes no reply yet.
+    private func readyWorker(_ taskId: UUID, tab: String) -> (worker: WorkerTab, session: SessionInfo)? {
+        guard let current = workspace.state.task(id: taskId), !(current.signalTask?.pendingReplies?.keys.contains(tab) ?? false),
+              let worker = current.workerTab(tab, in: live.sessions), worker.status?.turnEnded == true, !worker.isStillAtWork,
+              let session = worker.session else { return nil }
+        return (worker, session)
+    }
     /// `saving` changes the stage in the same saved change that marks the message's reply pending, before it is typed.
     func message(_ task: TaskItem, text: String, tab: String, allowed: @escaping @MainActor () -> Bool,
                  saving: @escaping (inout SignalTask) -> Void = { _ in }) async throws {
         _ = try require(task)
-        guard allowed(), !(task.signalTask?.pendingReplies?.keys.contains(tab) ?? false),
-              let worker = task.workerTab(tab, in: live.sessions), worker.status?.turnEnded == true,
-              let session = worker.session, let daemon = daemon() else { throw ActionUnavailable("This worker is not idle and ready for a message.") }
+        guard allowed(), let initial = readyWorker(task.id, tab: tab), let daemon = daemon() else {
+            throw ActionUnavailable("This worker is not idle and ready for a message.")
+        }
+        let session = initial.session
         try await daemon.setOwnership(sessionId: session.sessionId, ownership: task.signalTask?.ownership ?? 0)
-        guard allowed() else { throw ActionUnavailable("The task changed before delivery.") }
-        try await markPending(task, tab: tab, agent: worker.agent, conversation: worker.conversation, workRequested: true, saving: saving)
-        guard allowed() else { throw ActionUnavailable("The task changed before delivery.") }
-        let sent = try await daemon.deliver(sessionId: session.sessionId, text: text, ownership: task.signalTask?.ownership ?? 0, wake: false, worktree: task.worktreePath)
+        guard allowed(), let afterOwnership = readyWorker(task.id, tab: tab),
+              afterOwnership.session.sessionId == session.sessionId else {
+            throw ActionUnavailable("The task changed before delivery.")
+        }
+        let baseline = await replyBaseline(agent: afterOwnership.worker.agent, conversation: afterOwnership.worker.conversation)
+        let claim = try require(task)
+        guard allowed(), let beforeSave = readyWorker(task.id, tab: tab),
+              beforeSave.session.sessionId == session.sessionId,
+              beforeSave.worker.conversation == afterOwnership.worker.conversation else {
+            throw ActionUnavailable("The task changed before delivery.")
+        }
+        let previousRecord = workspace.state.task(id: task.id)?.signalTask
+        try savePending(task, tab: tab, baseline: baseline, workRequested: true, saving: saving)
+        let savedPending = workspace.state.task(id: task.id)?.signalTask?.pendingReplies?[tab]
+        let sent = try await daemon.deliver(sessionId: session.sessionId, text: text, ownership: task.signalTask?.ownership ?? 0,
+                                            wake: false, requireIdle: true, worktree: task.worktreePath)
+        if sent.result == .refused {
+            // A clean refusal typed zero bytes: restore the pre-request stage fields, this tab's pending reply, and
+            // retryable caller intent (e.g. handBackOwed) when the saved record is still ours and no concurrent
+            // transition (such as a sibling block) moved the stage away from `.working`.
+            if let previousRecord, claim.holds(in: workspace.state),
+               workspace.state.task(id: task.id)?.signalTask?.pendingReplies?[tab] == savedPending {
+                workspace.mutate { $0.updateSignalTask(task.id) { record in
+                    if record.phase == .working && record.blockedReason == nil {
+                        record.phase = previousRecord.phase
+                        record.thenApplied = previousRecord.thenApplied
+                        record.blockedReason = previousRecord.blockedReason
+                    }
+                    if let oldPending = previousRecord.pendingReplies?[tab] {
+                        record.pendingReplies?[tab] = oldPending
+                    } else {
+                        record.pendingReplies?.removeValue(forKey: tab)
+                        if record.pendingReplies?.isEmpty == true { record.pendingReplies = nil }
+                    }
+                    if let handBack = previousRecord.merge?.handBackOwed { record.merge?.handBackOwed = handBack }
+                } }
+                workspace.flush()
+            }
+            throw ActionUnavailable(sent.reason ?? "The message was not delivered.")
+        }
         guard sent.result == .delivered else { throw ActionUnavailable(sent.reason ?? "The message was not delivered.") }
         replies[task.id]?[tab] = nil
     }

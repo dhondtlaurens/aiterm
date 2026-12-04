@@ -35,7 +35,10 @@ public protocol DaemonCommands: Sendable {
     /// `activate(windowId:)` would leave as its window last showed it.
     func activate(sessionId: String) async throws
     func setFrame(windowId: String, frame: Frame) async throws
-    func close(windowIds: [String], owner: TerminalOwner) async throws
+    /// Closes `windowIds` when every tab in them belongs to `owner`. With `requireIdle`, the daemon aborts and
+    /// returns `false` if any tab is working, asking, holding its turn, running a test, or an uncorroborated `agy`
+    /// process; otherwise returns `true`.
+    @discardableResult func close(windowIds: [String], owner: TerminalOwner, requireIdle: Bool) async throws -> Bool
     @discardableResult func setSessionTitles(_ titles: [SessionTitle]) async throws -> Int
     func markSeen(taskId: String) async throws -> Int
     /// Applies the look preference to every terminal window AiTerm manages: the sidebar's background,
@@ -47,8 +50,9 @@ public protocol DaemonCommands: Sendable {
     /// Types `text` into the session by the daemon's delivery rules; `ownership` must be the session's
     /// current generation, `wake` holds it while the person types there. `guardInput` holds any other text to the
     /// same checks of the person (typing, unsent input, no keystroke monitor), the delivery check's pass still needed:
-    /// a project signal's prompt typed into a conversation that is also the person's.
-    func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, worktree: String?) async throws -> Delivery
+    /// a project signal's prompt typed into a conversation that is also the person's. `requireIdle` also refuses while
+    /// the session is mid-turn, holding background work, or an uncorroborated `agy` process.
+    func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, requireIdle: Bool, worktree: String?) async throws -> Delivery
     func closeIdle(sessionId: String, ownership: Int, conversation: String, owner: TerminalOwner) async throws -> Delivery
     /// What the session's input holds, read and never typed into: a project signal's Archive waits while it may hold
     /// the person's unsent words.
@@ -62,13 +66,29 @@ public protocol DaemonCommands: Sendable {
 }
 
 public extension DaemonCommands {
+    func close(windowIds: [String], owner: TerminalOwner) async throws {
+        _ = try await close(windowIds: windowIds, owner: owner, requireIdle: false)
+    }
+
     func close(windowId: String, owner: TerminalOwner) async throws {
-        try await close(windowIds: [windowId], owner: owner)
+        _ = try await close(windowIds: [windowId], owner: owner, requireIdle: false)
+    }
+
+    @discardableResult func close(windowId: String, owner: TerminalOwner, requireIdle: Bool) async throws -> Bool {
+        try await close(windowIds: [windowId], owner: owner, requireIdle: requireIdle)
     }
 
     /// An unguarded delivery, as every caller but a project signal's makes it.
     func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, worktree: String?) async throws -> Delivery {
-        try await deliver(sessionId: sessionId, text: text, ownership: ownership, wake: wake, guardInput: false, worktree: worktree)
+        try await deliver(sessionId: sessionId, text: text, ownership: ownership, wake: wake, guardInput: false, requireIdle: false, worktree: worktree)
+    }
+
+    func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, worktree: String?) async throws -> Delivery {
+        try await deliver(sessionId: sessionId, text: text, ownership: ownership, wake: wake, guardInput: guardInput, requireIdle: false, worktree: worktree)
+    }
+
+    func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, requireIdle: Bool, worktree: String?) async throws -> Delivery {
+        try await deliver(sessionId: sessionId, text: text, ownership: ownership, wake: wake, guardInput: false, requireIdle: requireIdle, worktree: worktree)
     }
 }
 

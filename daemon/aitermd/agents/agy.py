@@ -11,9 +11,10 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
 
 from .. import corroboration
 from ..hook_events import HookEvent, StatusLine, TickState
@@ -54,6 +55,36 @@ def parse_agy_hook(p: dict[str, Any]) -> HookEvent | None:
     )
 
 
+AgyPostRole = Literal["own", "subagent", "foreign"]
+
+
+def classify_agy_post(ev: HookEvent, tab_conversation: str | None, *,
+                      statusline_conversation: str | None = None,
+                      tab_busy: bool = False,
+                      known_children: Collection[str] = ()) -> AgyPostRole:
+    """Whether an agy hook post placed on a tab belongs to the tab's own conversation (`own`), one of its
+    subagents (`subagent`), or a foreign nested `agy -p` / `run_workflow` child (`foreign`).
+
+    Only the interactive agy TUI posts `/statusline/agy`; headless `agy -p`, `invoke_subagent` children, and
+    `run_workflow` child agents never do. When the status line names the tab's conversation, any non-subagent post
+    for another conversation is foreign. Without a status line yet, an unbound tab accepts any prompted post as own
+    (preserving restart sequences where a child speaks before its parent), while an already-bound tab only accepts a
+    new conversation's `SessionStart` when it is quiet (`not tab_busy`)."""
+    if ev.agent != "agy" or ev.session_id is None:
+        return "own"
+    if ev.session_id == tab_conversation:
+        return "own"
+    if ev.user_input == "" or ev.session_id in known_children:
+        return "subagent"
+    if statusline_conversation is not None:
+        return "own" if ev.session_id == statusline_conversation else "foreign"
+    if tab_conversation is None:
+        return "own"
+    if ev.kind == "sessionStart" and ev.user_input and not tab_busy:
+        return "own"
+    return "foreign"
+
+
 def is_subagent_post(ev: HookEvent, tab_conversation: str | None) -> bool:
     """Whether an agy post placed on a tab is one of that tab's subagents speaking, not the tab's own conversation.
     agy runs a subagent (`invoke_subagent`) as a conversation of its own in the same process, whose hooks fire from
@@ -69,6 +100,36 @@ def is_subagent_post(ev: HookEvent, tab_conversation: str | None) -> bool:
     if ev.user_input == "":
         return True
     return tab_conversation is not None and not (ev.kind == "sessionStart" and ev.user_input)
+
+
+def derive_agy_transcript(conversation_id: str | None, reported_path: str | None = None) -> str | None:
+    """Derives the CLI's `transcript_full.jsonl` path for `conversation_id`. Antigravity's status line sends the
+    desktop app's path (`.../antigravity/brain/<id>/.system_generated/logs/transcript.jsonl`), which preserves the
+    `HOME`/base directory when mapped to `antigravity-cli` and `transcript_full.jsonl`; otherwise falls back to
+    `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`."""
+    if not conversation_id or "/" in conversation_id or "\\" in conversation_id or ".." in conversation_id or "\x00" in conversation_id:
+        return None
+    suffix_logs = f"/brain/{conversation_id}/.system_generated/logs/"
+    if isinstance(reported_path, str):
+        for prefix in ("/antigravity", "/antigravity-cli"):
+            marker = prefix + suffix_logs
+            if marker in reported_path:
+                base, _, tail = reported_path.partition(marker)
+                if tail in ("transcript.jsonl", "transcript_full.jsonl"):
+                    return f"{base}/antigravity-cli{suffix_logs}transcript_full.jsonl"
+    return str(Path.home() / ".gemini" / "antigravity-cli" / "brain" / conversation_id
+               / ".system_generated" / "logs" / "transcript_full.jsonl")
+
+
+def _running_subagents(entries: Any) -> tuple[str, ...]:
+    if not isinstance(entries, list):
+        return ()
+    labels: list[str] = []
+    for entry in entries:
+        if isinstance(entry, dict) and entry.get("status") == "running":
+            label = nonempty_string(entry.get("role")) or nonempty_string(entry.get("name")) or "Subagent"
+            labels.append(" ".join(label.split()))
+    return tuple(labels)
 
 
 # What the status line's `agent_state` says of the turn. Starting up, signing in or failing says
@@ -88,16 +149,19 @@ def parse_agy_statusline(p: dict[str, Any], now: int) -> StatusLine:
         state = "needsInput"
     window = p.get("context_window")
     tasks = p.get("task_count")
+    conversation = nonempty_string(p.get("conversation_id")) or nonempty_string(p.get("session_id"))
     return StatusLine(
         parse_agy_quota(p.get("quota"), now),
-        nonempty_string(p.get("conversation_id")) or nonempty_string(p.get("session_id")),
+        conversation,
         nonempty_string(p.get("cwd")),
         nonempty_string(p.get(ITERM_SESSION_FIELD)),
         clamped_percent(window.get("used_percentage")) if isinstance(window, dict) else None,
+        transcript=derive_agy_transcript(conversation, p.get("transcript_path")),
         state=state,
         version=nonempty_string(p.get("version")),
         # agy leaves the count out when it is zero.
         task_count=tasks if isinstance(tasks, int) and not isinstance(tasks, bool) and tasks > 0 else 0,
+        running_subagents=_running_subagents(p.get("subagents")),
     )
 
 
@@ -129,14 +193,21 @@ def _quota_window(bucket: Any) -> UsageWindow | None:
     return UsageWindow(used, None if remaining >= 1 else int(resets)) if used is not None else None
 
 
+AgyTaskKind = Literal["shell", "task", "agent"]
+
+
 @dataclass(frozen=True, slots=True)
 class AgyTask:
-    """A command agy moved to the background: its task id (`<conversation>/task-N`), its command, and when this
-    daemon first read its record. agy writes that record the moment the command goes to the background, which can be
-    long after it started (`WaitMsBeforeAsync`): what the status line's count is held against (StatusEngine)."""
+    """A task agy moved to the background: its task id (`<conversation>/task-N`), its command/description, when this
+    daemon first read its record, its work kind (`shell` for `run_command`, `task` for `schedule`, `agent` for
+    `run_workflow`), whether it was launched with `IsDaemon: true`, and whether it is a one-shot timer (which ends on
+    its first `SYSTEM_MESSAGE` prompt without saying 'finished')."""
     task_id: str
     command: str
     seen_at: float
+    kind: AgyTaskKind = "shell"
+    is_daemon: bool = False
+    one_shot_timer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,17 +220,29 @@ class AgySubagent:
 
 @dataclass(frozen=True, slots=True)
 class AgyReading:
-    """What a conversation's transcript says runs beside it: the background commands it started and has not seen
-    end, and every subagent it created. Whether a subagent still runs is its own hooks' to say."""
+    """What a conversation's transcript says runs beside it: the background tasks it started and has not seen
+    end, every subagent it created, and whether an `ask_question` tool call is currently awaiting a reply.
+    Whether a subagent still runs is its own hooks' to say."""
     tasks: tuple[AgyTask, ...] = ()
     subagents: tuple[AgySubagent, ...] = ()
+    asking: bool = False
 
 
-# How agy 1.5.18 writes a command that went to the background, the message that ends one, and a subagent's creation.
+# How agy 1.5.18-1.5.24 writes a task that went to the background, its cancellation/completion, and subagent creation.
 _TASK_STARTED = re.compile(r"running as a background task with task id: (\S+)")
 _TASK_COMMAND = re.compile(r"^Task Description: (.*)$", re.M)
+_TASK_DESC_FULL = re.compile(r"^Task Description: (.*?)(?=\n(?:Task logs are available at:|Log output:)|\Z)", re.M | re.S)
+_TASK_CANCELLED = re.compile(r'^Task "(\S+)" cancelled\.$', re.M)
 _MESSAGE_SENDER = re.compile(r"\[Message\][^\n]*?\bsender=(\S+)[^\n]*?\bcontent=([^\n]*)")
+_TASK_MESSAGE_DONE = re.compile(r'^Task id "([^"]+)" (?:finished|was cancell?ed)\b')
 _SUBAGENT_CREATED = "Created the following subagent:"
+
+
+@dataclass(frozen=True, slots=True)
+class _Launched:
+    kind: AgyTaskKind
+    match_text: str
+    is_daemon: bool
 
 
 @dataclass(slots=True)
@@ -171,6 +254,11 @@ class _Cursor:
     subagents: dict[str, AgySubagent] = field(default_factory=dict)
     # The `invoke_subagent` calls not yet matched to their "Created the following subagent" records, in order.
     asked: list[tuple[str, str | None]] = field(default_factory=list)
+    # Background-capable tool calls from the latest PLANNER_RESPONSE, matched to GENERIC RUNNING records.
+    launched: list[_Launched] = field(default_factory=list)
+    # True while the latest PLANNER_RESPONSE called `ask_question` and its GENERIC result has not arrived yet.
+    asking: bool = False
+    asking_remaining: int = 0
 
 
 class AgyTranscripts:
@@ -202,11 +290,50 @@ class AgyTranscripts:
             now = self._clock()
             for line in lines:
                 _take(cursor, line, now)
-            return AgyReading(tuple(cursor.tasks.values()), tuple(cursor.subagents.values()))
+            return AgyReading(tuple(cursor.tasks.values()), tuple(cursor.subagents.values()), asking=cursor.asking)
 
     def read_all(self, paths: set[str]) -> dict[str, AgyReading | None]:
         self._cursors = {path: cursor for path, cursor in self._cursors.items() if path in paths}
         return {path: self.read(path) for path in paths}
+
+
+def _match_launched(launched: list[_Launched], command: str) -> tuple[AgyTaskKind, bool, bool]:
+    """Pairs a `GENERIC RUNNING` Task Description with its launching tool call to determine kind, `is_daemon`, and
+    whether it is a one-shot timer."""
+    if command.startswith("Timer:"):
+        for i, entry in enumerate(launched):
+            if entry.kind == "task" and (not entry.match_text or entry.match_text in command):
+                launched.pop(i)
+                return "task", entry.is_daemon, True
+        return "task", False, True
+    if command.startswith("Cron:"):
+        for i, entry in enumerate(launched):
+            if entry.kind == "task" and (not entry.match_text or entry.match_text in command):
+                launched.pop(i)
+                return "task", entry.is_daemon, False
+        for i, entry in enumerate(launched):
+            if entry.kind == "task":
+                launched.pop(i)
+                return "task", entry.is_daemon, False
+        return "task", False, False
+    for i, entry in enumerate(launched):
+        if entry.kind == "agent" and entry.match_text and entry.match_text == command:
+            launched.pop(i)
+            return "agent", False, False
+    exact = [i for i, e in enumerate(launched) if e.kind == "shell" and e.match_text and command == e.match_text]
+    if exact:
+        is_daemon = all(launched[i].is_daemon for i in exact)
+        launched.pop(exact[0])
+        return "shell", is_daemon, False
+    prefix = [i for i, e in enumerate(launched) if e.kind == "shell" and e.match_text and (
+        e.match_text.startswith(command) or command.startswith(e.match_text)
+    )]
+    if prefix:
+        # If multiple pending launches share the same prefix/first line and disagree on IsDaemon, fail safe.
+        is_daemon = all(launched[i].is_daemon for i in prefix)
+        launched.pop(prefix[0])
+        return "shell", is_daemon, False
+    return "shell", False, False
 
 
 def _take(cursor: _Cursor, line: bytes, now: float) -> None:
@@ -217,23 +344,56 @@ def _take(cursor: _Cursor, line: bytes, now: float) -> None:
     if not isinstance(record, dict):
         return
     # A model response's calls are answered before the next response: what an earlier one asked and never created (a
-    # launch that failed) is never a later subagent's.
-    if record.get("type") == "PLANNER_RESPONSE":
+    # launch that failed) is never a later subagent's or task's.
+    kind = record.get("type")
+    if kind == "PLANNER_RESPONSE":
         cursor.asked = []
-    for call in record.get("tool_calls") or ():
-        if isinstance(call, dict) and call.get("name") == "invoke_subagent" and isinstance(args := call.get("args"), dict):
+        cursor.launched = []
+        cursor.asking = False
+        cursor.asking_remaining = 0
+    elif kind == "USER_INPUT":
+        cursor.asking = False
+        cursor.asking_remaining = 0
+    calls = [call for call in (record.get("tool_calls") or ()) if isinstance(call, dict)]
+    if kind == "PLANNER_RESPONSE" and any(call.get("name") == "ask_question" for call in calls):
+        cursor.asking = True
+        cursor.asking_remaining = len(calls)
+    for call in calls:
+        if not isinstance(args := call.get("args"), dict):
+            continue
+        name = call.get("name")
+        if name == "invoke_subagent":
             entries = args.get("Subagents")
             for entry in entries if isinstance(entries, list) else [args]:
                 if isinstance(entry, dict):
                     prompt = nonempty_string(entry.get("Prompt")) or "Subagent"
                     cursor.asked.append((" ".join(prompt.split()), nonempty_string(entry.get("Role"))))
+        elif name == "run_command":
+            cmd = nonempty_string(args.get("CommandLine")) or ""
+            cursor.launched.append(_Launched("shell", cmd.strip(), args.get("IsDaemon") is True))
+        elif name == "schedule":
+            hint = nonempty_string(args.get("CronExpression")) or nonempty_string(args.get("Prompt")) or ""
+            cursor.launched.append(_Launched("task", hint, args.get("IsDaemon") is True))
+        elif name == "run_workflow":
+            desc = nonempty_string(args.get("Description")) or ""
+            cursor.launched.append(_Launched("agent", desc, False))
     content = record.get("content")
+    if kind == "GENERIC" and cursor.asking:
+        cursor.asking_remaining -= 1
+        answered = isinstance(content, str) and (content.startswith("A1:") or "\nA1:" in content)
+        if cursor.asking_remaining <= 0 or record.get("status") == "CANCELED" or answered:
+            cursor.asking = False
+            cursor.asking_remaining = 0
     if not isinstance(content, str):
         return
-    kind = record.get("type")
     if kind == "GENERIC" and (started := _TASK_STARTED.search(content)):
-        command = _TASK_COMMAND.search(content)
-        cursor.tasks[started[1]] = AgyTask(started[1], command[1].strip() if command else started[1], now)
+        command_match = _TASK_COMMAND.search(content)
+        command = command_match[1].strip() if command_match else started[1]
+        full_match = _TASK_DESC_FULL.search(content)
+        match_desc = full_match[1].strip() if full_match else command
+        task_kind, is_daemon, one_shot_timer = _match_launched(cursor.launched, match_desc)
+        cursor.tasks[started[1]] = AgyTask(started[1], command, now, kind=task_kind, is_daemon=is_daemon,
+                                           one_shot_timer=one_shot_timer)
     elif kind == "GENERIC" and _SUBAGENT_CREATED in content:
         try:
             created = json.loads(content[content.index("{", content.index(_SUBAGENT_CREATED)):content.rindex("}") + 1])
@@ -243,9 +403,15 @@ def _take(cursor: _Cursor, line: bytes, now: float) -> None:
         if conversation is not None:
             prompt, role = cursor.asked.pop(0) if cursor.asked else ("Subagent", None)
             cursor.subagents[conversation] = AgySubagent(conversation, prompt, role)
+    elif kind == "GENERIC" and record.get("status") == "DONE":
+        for cancelled in _TASK_CANCELLED.findall(content):
+            cursor.tasks.pop(cancelled, None)
     elif kind == "SYSTEM_MESSAGE":
         for sender, said in _MESSAGE_SENDER.findall(content):
-            if sender in cursor.tasks and "finished" in said:
+            if (task := cursor.tasks.get(sender)) is not None and (
+                task.one_shot_timer
+                or ((done := _TASK_MESSAGE_DONE.match(said)) is not None and done[1] == sender)
+            ):
                 del cursor.tasks[sender]
 
 
@@ -263,13 +429,15 @@ def background_plan(status: StatusEngine, reader: AgyTranscripts,
     paths = {s.session_id: s.transcript for s in sessions
              if s.agent == "agy" and s.transcript and status.turn(s.session_id) is not None}
     keys = {sid: corroboration.SessionKey.capture(s, s.transcript) for s in sessions if (sid := s.session_id) in paths}
+    started_at = status.now()
 
     def read() -> dict[str, AgyReading | None]:
         readings = reader.read_all(set(paths.values()))
         return {sid: readings.get(path) for sid, path in paths.items()}
 
     def apply(readings: dict[str, AgyReading | None]) -> list[str]:
-        return [changed for sid, reading in readings.items() for changed in status.apply_agy_reading(sid, reading)]
+        return [changed for sid, reading in readings.items()
+                for changed in status.apply_agy_reading(sid, reading, read_at=started_at)]
 
     return corroboration.ReadPlan("the Antigravity background read", read, dict.fromkeys(paths), apply, keys,
                                   lambda s: corroboration.SessionKey.capture(s, s.transcript))

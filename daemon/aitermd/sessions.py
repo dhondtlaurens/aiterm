@@ -68,6 +68,8 @@ class SessionRegistry:
                 diff.changed.append(r.session_id)
             else:
                 old.title = info.title  # not part of the comparison, but the status engine reads it
+                old.iterm_job_pid = info.iterm_job_pid
+                old.iterm_command_line = info.iterm_command_line
         for sid in list(self._sessions):
             if sid not in seen:
                 del self._sessions[sid]
@@ -99,6 +101,8 @@ class SessionRegistry:
             tab_key=r.user_vars.get(TAB_TAG),
             agent=classify_agent(r.command_line), state="idle",
             title=r.title or "", cwd=r.cwd or "", job_pid=r.job_pid,
+            iterm_job_pid=r.iterm_job_pid if r.iterm_job_pid is not None else r.job_pid,
+            iterm_command_line=r.iterm_command_line if r.iterm_command_line is not None else r.command_line,
             # Read back from the map rather than from `r`, so a snapshot in which iTerm2
             # marks nothing current leaves the last known answer standing instead of
             # un-marking every tab (and broadcasting the churn).
@@ -143,10 +147,10 @@ class SessionRegistry:
     def set_conversation(self, session_id: str, conversation: str | None) -> bool:
         return self._set(session_id, "conversation_id", conversation, keep_last_if_empty=True)
 
-    def set_transcript(self, session_id: str, transcript: str | None) -> bool:
-        """Where the tab's Claude writes its conversation (SessionInfo.transcript). None or empty names none, which
-        leaves the last one standing. Not a change to announce: it is not sent."""
-        return self._set(session_id, "transcript", transcript, keep_last_if_empty=True)
+    def set_transcript(self, session_id: str, transcript: str | None, *, replace: bool = False) -> bool:
+        """Where the tab's agent writes its conversation (SessionInfo.transcript). Unless `replace` is true (a
+        conversation switch), None or empty leaves the last one standing. Not a change to announce: it is not sent."""
+        return self._set(session_id, "transcript", transcript, keep_last_if_empty=not replace)
 
     def set_stop_work(self, session_id: str, work: tuple[BackgroundJob, ...]) -> bool:
         """What the last Stop listed that still stands (SessionInfo.stop_work)."""

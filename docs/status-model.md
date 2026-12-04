@@ -61,23 +61,39 @@ its status line:
 |---|---|---|
 | `SessionStart` hook | metadata | Fires with the first prompt, not at launch: until then a tab says nothing, and its folder-trust dialog is read from the screen, as PI's is. |
 | `PreInvocation` hook | working | Before each model call of a turn. |
-| `Stop` hook | done | However the turn ended: finished, cancelled or failed. `fullyIdle: false` says a background command or subagent still runs: the transcript then says which (below). |
-| subagent's hooks | subagentStart / subagentStop | A subagent runs as a conversation of its own whose hooks fire from its parent's tab. A post with an empty `lastUserInput` is a subagent's, even in a tab whose conversation a restarted daemon does not know yet: every post of the tab's own conversation carries its prompt. Any other post naming a conversation other than the tab's is a subagent's too, except a `SessionStart` that carries a prompt: the tab's own new conversation, its first or one after `/clear`. Its `SessionStart` or a model call counts it, its `Stop` with `fullyIdle: true` ends it. It never takes the tab's conversation or moves its state. |
-| status line `task_count` | work | How many background commands run (absent when none). A reading without it ends every command the daemon read in the transcript more than five seconds before it, a killed one included: had it still run, the count would include it. The count lags a command going to the background by about two seconds, so a command seen since stays. |
-| status line `agent_state` | tick evidence | `working`, `tool_use` and `reviewing` say working, `idle` says done, and `tool_confirmation_pending` says needs input: the one sign Antigravity gives that a tool waits for approval. It moves working to needs input and back, ends a turn whose Stop was missed, and brings an idle row back to working or needs input, as a restarted daemon finds every tab idle. A working or done reading within a second of a hook is held, not believed: it may describe the moment before. A hook or a newer reading replaces it; otherwise the tick applies it once the second has passed, so a lost Stop cannot leave the row working. |
+| `Stop` hook | done | However the turn ended: finished, cancelled or failed. `fullyIdle: false` says non-daemon background work still runs: the transcript then says which (below), or a fallback holds the turn until it flushes. `fullyIdle: true` always clears `stop_work`, even when `IsDaemon` commands/crons keep `task_count > 0`. |
+| subagent & foreign hooks | subagentStart / subagentStop / ignored | Hooks are classified against the tab's conversation and its status-line conversation (`classify_agy_post`): an empty `lastUserInput` or a conversation already in `turn.children` is a counted subagent (holds the row at **Working**, never rebinds the tab). A post with non-empty `lastUserInput` that disagrees with the status-line conversation or an already-bound tab conversation is a foreign child (e.g. a nested `agy -p` subprocess or `run_workflow` child agent inheriting `ITERM_SESSION_ID`) and is ignored completely so it can never hijack the tab or clear `stop_work`. Only the tab's own conversation (or a first-bind on a quiet unbound tab, preserving any counted children) updates the tab. |
+| status line `conversation_id`, `task_count`, `subagents` | ownership & work | Only the interactive `agy` TUI posts `/statusline/agy` (never headless `agy -p` or workflow children). A direct post binds the tab's `conversation_id` and derives its CLI `transcript_full.jsonl` path together; switching to another conversation (`/clear`, `/resume`) replaces both and clears prior `stop_work`/`stopped_on`, while first binding an unbound tab preserves counted children. `task_count` (absent when none) and running `subagents` entries (`status == "running"`) adopt background work after a daemon restart as `holdsTurn: true` until the transcript names them (or proves every counted task is `IsDaemon: true`). A reading with no running `subagents` releases any counted `agy` child started more than 5 s earlier so a lost child `Stop` cannot strand a deferred completion at **Working**; a zero `task_count` advances the 5 s cutoff that ends stale commands, while a count at or below the live daemon count releases an anonymous fallback once no non-daemon tasks remain. |
+| status line `agent_state` | tick evidence & corroboration | `working`, `tool_use` and `reviewing` say working, `idle` says done, and `tool_confirmation_pending` says needs input: the sign Antigravity gives that a tool waits for approval. When `agy` calls `ask_question`, its status line switches to `idle` without `tool_confirmation_pending` and no `Stop` hook fires, so the daemon also reads `transcript_full.jsonl` for an unanswered `ask_question` `PLANNER_RESPONSE` and surfaces **Needs input** instead of **Done** (including immediately on the first status line after restart adoption and across held ticks). A working or done reading within a second of a hook is held (and held idle ticks settle only after a transcript read that started at or after the packet arrived); a direct non-held `working -> done` transition reads the transcript before publishing `done` (holding a fallback until a successful read if unreadable) so a command backgrounded since the last tick is never dropped while `task_count` lags. A direct status-line post with `agent_state` is also the sole signal that marks a live `agy` process corroborated (`agy_state_known`, clearing any stale `done` inherited from a replaced process in the same tab and populating `contextPercent` even on a blank initial tab): newly observed/restarted `agy` tabs do not let hooks bind `conversation_id`, `transcript`, or `agy_stop_fully_idle` until `/statusline/agy` speaks (while still allowing `PreInvocation`/`Stop` state updates so standalone headless `agy -p` reviews show **Working**). Until corroborated, unattended `window.close(requireIdle: true)` defers (`{"deferred": true}`), `session.closeIdle` and `session.deliver(requireIdle: true)` refuse, `SignalWorkerIO` holds the stage busy, and `ProjectSignals` waits while any `agy` tab has neither `conversationId` nor `contextPercent`. |
 
 Antigravity names its background work only in the conversation's transcript (the hooks'
-`transcriptPath`, read from where the last read stopped). A command that outlasts its
-`WaitMsBeforeAsync` is a `RUNNING` record, "running as a background task with task id: X", with its
-`Task Description`, and ends with a message from `sender=X` that says it finished. That message
-starts a turn of its own. A subagent is an `invoke_subagent` call and the "Created the following
-subagent" record that names its conversation. A Stop with `fullyIdle: false` lists the running
-commands and the subagents as its work, as a Claude Stop's `background_tasks` does. A subagent
-holds the turn while it is counted, so the parent stays working until its last subagent ends: agy
-1.5.18 can end the parent's last turn just before the subagent's last Stop and send nothing after
-it. The tick reads the same transcript for every Antigravity tab, working or ended: it lists the
-commands still running among the shown shells, and takes one whose end it reads out of the Stop's
-work, should the turn that end starts never report.
+`transcriptPath` or the CLI `transcript_full.jsonl` derived from `/statusline/agy`, read from where
+the last read stopped). Launching `PLANNER_RESPONSE` tool calls (`run_command`, `schedule`,
+`run_workflow`) are matched to `GENERIC RUNNING` records ("running as a background task with task
+id: X", with its `Task Description`) so each task carries its kind (`shell` for `run_command`,
+`task` for `schedule`, `agent` for `run_workflow`), whether it is a daemon (`IsDaemon: true`), and
+whether it is a one-shot timer (`Task Description: Timer: ...`). A task ends on a `GENERIC DONE`
+`Task "<id>" cancelled.` record (covering `manage_task(kill)` on commands, timers, and crons, which
+emit no `SYSTEM_MESSAGE`) or on a `SYSTEM_MESSAGE` from `sender=X` whose content starts with
+`Task id "X" finished` or `Task id "X" was canceled` / `was cancelled` — or any `SYSTEM_MESSAGE`
+for a one-shot timer, whose message contains only its prompt. A subagent is an `invoke_subagent`
+call and the "Created the following subagent" record that names its conversation. An unanswered
+`ask_question` tool call in `PLANNER_RESPONSE` (until its `GENERIC` answer/cancel record, a newer
+`PLANNER_RESPONSE`, or `USER_INPUT` arrives) marks the tab **Needs input** while no `Stop` has
+ended the turn.
+
+On `Stop(fullyIdle: false)`, on every tick's transcript read, on `/statusline/agy`, and when
+`settle_held_ticks` ends a turn whose `Stop` was missed, the daemon reconciles `stop_work` against
+all live non-daemon transcript tasks plus counted subagents, keeping `IsDaemon: true` tasks
+display-only (`holdsTurn: false`). If `Stop(fullyIdle: false)` arrives before a non-daemon task
+flushes to the transcript, an explicit fallback holds the turn (`holdsTurn: true`) and is not
+cleared by a read that sees only daemon tasks; once a real non-daemon task is identified, its
+subsequent completion clears `stop_work` cleanly without recreating a fallback. A counted subagent
+holds the row at **Working** until its last subagent ends (deferring parent `Stop`, as agy can end
+the parent's last turn just before the child's final `Stop`); status-line-adopted subagents,
+background commands, timers, and workflows show **In background** (`holdsTurn: true`). `session.closeIdle`,
+unattended `window.close(requireIdle: true)`, `SignalWorkerIO`, and unattended `TaskTeardown`
+all wait while any `holdsTurn` item or active test run stands.
 
 These extension events use the existing urgency and unread rules; PI does not introduce a fifth
 state. In particular, `agent_settled` stays Done until the row is seen, just like Claude Code and

@@ -2937,3 +2937,314 @@ async def test_helper_events_leave_the_working_conversation_alone(stack, agent):
     await svc.hook_router.handle_hook("/hook/" + parent, own)
     assert svc.registry.get(worker).state == "done"
     assert svc.registry.get(worker).conversation_id == "outer"
+
+
+async def test_window_close_require_idle_defers_for_uncorroborated_or_holding_agy(stack, tmp_path):
+    """Unattended window.close(requireIdle=True) fails closed for a rediscovered agy process (even after >5s
+    with no post, or after a nested child's Stop(fullyIdle=True)), defers while holds_turn background work runs,
+    and closes once corroborated idle with no holding work."""
+    svc, it, _, r, w = stack
+    wid = (await call(r, w, "window.createTask", {"taskId": "t-agy", "cwd": "/wt", "frame": FRAME}))["result"]["windowId"]
+    sid = it.windows[wid]["sessions"][0]
+    await it.user_runs(sid, "agy", job_pid=201)
+    await svc.tick()
+
+    # 1. Immediately after discovery (and >5s later with no status-line post): defers.
+    reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-agy"}, "requireIdle": True})
+    assert reply["result"] == {"deferred": True}
+    assert wid in it.windows
+
+    later = svc.clock() + 10.0
+    svc.clock = lambda: later
+    reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-agy"}, "requireIdle": True})
+    assert reply["result"] == {"deferred": True}
+    assert wid in it.windows
+
+    # 2. Nested child firing SessionStart + Stop(fullyIdle=True) before parent's status line leaves
+    # conversation_id unset, defers window.close(requireIdle=True), and refuses session.closeIdle.
+    nested = "ca60a98c-1111-2222-3333-444444444444"
+    await svc.hook_router.handle_hook("/hook/agy", {
+        "hookEventName": "SessionStart", "conversationId": nested, "cwd": "/wt",
+        "lastUserInput": "WF_AGENT_OK", "_aiterm_iterm_session_id": sid,
+    })
+    await svc.hook_router.handle_hook("/hook/agy", {
+        "hookEventName": "Stop", "conversationId": nested, "cwd": "/wt",
+        "lastUserInput": "WF_AGENT_OK", "fullyIdle": True, "_aiterm_iterm_session_id": sid,
+    })
+    assert svc.registry.get(sid).conversation_id is None
+    reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-agy"}, "requireIdle": True})
+    assert reply["result"] == {"deferred": True}
+    await call(r, w, "session.setOwnership", {"sessionId": sid, "ownership": 1})
+    closed = await call(r, w, "session.closeIdle", {
+        "sessionId": sid, "ownership": 1, "conversation": nested, "owner": {"taskId": "t-agy"},
+    })
+    assert closed["result"]["result"] == "refused"
+    assert wid in it.windows
+
+    # 3. Parent's first interactive status line arrives with agent_state='working' (task_count=0):
+    # corroborates state AND moves tab to working -> still defers.
+    parent = "dbc4da62-8b3e-4062-b9fb-043c40e7a74f"
+    tf = tmp_path / "antigravity-cli" / "brain" / parent / ".system_generated" / "logs" / "transcript_full.jsonl"
+    tf.parent.mkdir(parents=True)
+    tf.write_text("", encoding="utf-8")
+    reported = str(tmp_path / "antigravity" / "brain" / parent / ".system_generated" / "logs" / "transcript.jsonl")
+    await svc.hook_router.handle_hook("/statusline/agy", {
+        "agent_state": "working", "conversation_id": parent, "session_id": parent, "cwd": "/wt",
+        "transcript_path": reported, "_aiterm_iterm_session_id": sid,
+    })
+    assert svc.registry.get(sid).state == "working"
+    reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-agy"}, "requireIdle": True})
+    assert reply["result"] == {"deferred": True}
+    assert wid in it.windows
+
+    # 4. Parent's status line switches to idle with task_count=1: holds turn -> still defers.
+    await svc.hook_router.handle_hook("/statusline/agy", {
+        "agent_state": "idle", "conversation_id": parent, "session_id": parent, "cwd": "/wt",
+        "transcript_path": reported, "task_count": 1, "_aiterm_iterm_session_id": sid,
+    })
+    reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-agy"}, "requireIdle": True})
+    assert reply["result"] == {"deferred": True}
+    assert wid in it.windows
+
+    # 5. Parent settles idle with task_count=0: closes cleanly with {}.
+    await svc.hook_router.handle_hook("/statusline/agy", {
+        "agent_state": "idle", "conversation_id": parent, "session_id": parent, "cwd": "/wt",
+        "transcript_path": reported, "_aiterm_iterm_session_id": sid,
+    })
+    reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-agy"}, "requireIdle": True})
+    assert reply["result"] == {}
+    assert wid not in it.windows
+
+
+async def test_window_close_require_idle_revalidates_hold_arriving_before_close(stack, monkeypatch, tmp_path):
+    """If background work arrives after Swift's check (and even while close_windows awaits the transaction),
+    in-transaction revalidation keeps the window open and returns deferred."""
+    from aitermd.models import BackgroundJob
+    svc, it, _, r, w = stack
+    wid = (await call(r, w, "window.createTask", {"taskId": "t-race", "cwd": "/wt", "frame": FRAME}))["result"]["windowId"]
+    sid = it.windows[wid]["sessions"][0]
+    await it.user_runs(sid, "agy", job_pid=202)
+    await svc.tick()
+    parent = "dbc4da62-8b3e-4062-b9fb-043c40e7a74f"
+    tf = tmp_path / "antigravity-cli" / "brain" / parent / ".system_generated" / "logs" / "transcript_full.jsonl"
+    tf.parent.mkdir(parents=True)
+    tf.write_text("", encoding="utf-8")
+    reported = str(tmp_path / "antigravity" / "brain" / parent / ".system_generated" / "logs" / "transcript.jsonl")
+    await svc.hook_router.handle_hook("/statusline/agy", {
+        "agent_state": "idle", "conversation_id": parent, "session_id": parent, "cwd": "/wt",
+        "transcript_path": reported, "_aiterm_iterm_session_id": sid,
+    })
+
+    orig_close = it.close_windows
+
+    async def inject_hold_then_close(window_ids, owner, revalidate=None):
+        svc.registry.set_stop_work(sid, (BackgroundJob("shell", "sleep 60", task_id="t-1"),))
+        return await orig_close(window_ids, owner, revalidate)
+
+    monkeypatch.setattr(it, "close_windows", inject_hold_then_close)
+    reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-race"}, "requireIdle": True})
+    assert reply["result"] == {"deferred": True}
+    assert wid in it.windows
+
+
+async def test_replacement_agy_pid_between_polls_and_restarted_ask_question_defer_close(stack, tmp_path):
+    """Between-polls agy PID replacement inheriting stale `done` still transitions to `working` on its first
+    status line (deferring close), and a restarted agy tab with an open `ask_question` lands `needsInput`
+    immediately on its first idle status line (deferring close before any poll runs)."""
+    import json
+    svc, it, _, r, w = stack
+    wid = (await call(r, w, "window.createTask", {"taskId": "t-repl", "cwd": "/wt", "frame": FRAME}))["result"]["windowId"]
+    sid = it.windows[wid]["sessions"][0]
+    await it.user_runs(sid, "agy", job_pid=210)
+    await svc.tick()
+    old_conv = "11111111-1111-1111-1111-111111111111"
+    await svc.hook_router.handle_hook("/statusline/agy", {
+        "agent_state": "working", "conversation_id": old_conv, "session_id": old_conv, "cwd": "/wt",
+        "_aiterm_iterm_session_id": sid,
+    })
+    await svc.hook_router.handle_hook("/hook/agy", {
+        "hookEventName": "Stop", "conversationId": old_conv, "cwd": "/wt",
+        "lastUserInput": "done", "fullyIdle": True, "_aiterm_iterm_session_id": sid,
+    })
+    assert svc.registry.get(sid).state == "done"
+
+    # Old agy exits and a new agy starts between polls -> registry preserves `done` and clears conversation.
+    await it.user_runs(sid, "-zsh", job_pid=211)
+    await it.user_runs(sid, "agy", job_pid=212)
+    await svc.tick()
+    assert (svc.registry.get(sid).state, svc.registry.get(sid).conversation_id) == ("done", None)
+
+    new_conv = "22222222-2222-2222-2222-222222222222"
+    await svc.hook_router.handle_hook("/statusline/agy", {
+        "agent_state": "working", "conversation_id": new_conv, "session_id": new_conv, "cwd": "/wt",
+        "_aiterm_iterm_session_id": sid,
+    })
+    assert svc.registry.get(sid).state == "working"
+    reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-repl"}, "requireIdle": True})
+    assert reply["result"] == {"deferred": True}
+    assert wid in it.windows
+
+    # Now simulate a restarted agy tab whose transcript ends in an unanswered ask_question.
+    ask_conv = "33333333-3333-3333-3333-333333333333"
+    tf = tmp_path / "antigravity-cli" / "brain" / ask_conv / ".system_generated" / "logs" / "transcript_full.jsonl"
+    tf.parent.mkdir(parents=True)
+    tf.write_text(json.dumps({
+        "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+        "tool_calls": [{"name": "ask_question", "args": {"questions": [{"question": "Q?", "options": ["A", "B"]}]}}],
+    }) + "\n", encoding="utf-8")
+    reported = str(tmp_path / "antigravity" / "brain" / ask_conv / ".system_generated" / "logs" / "transcript.jsonl")
+
+    wid2 = (await call(r, w, "window.createTask", {"taskId": "t-ask", "cwd": "/wt", "frame": FRAME}))["result"]["windowId"]
+    sid2 = it.windows[wid2]["sessions"][0]
+    await it.user_runs(sid2, "agy", job_pid=213)
+    await svc.tick()
+    await svc.hook_router.handle_hook("/statusline/agy", {
+        "agent_state": "idle", "conversation_id": ask_conv, "session_id": ask_conv, "cwd": "/wt",
+        "transcript_path": reported, "_aiterm_iterm_session_id": sid2,
+    })
+    assert svc.registry.get(sid2).state == "needsInput"
+    reply2 = await call(r, w, "window.close", {"windowId": wid2, "owner": {"taskId": "t-ask"}, "requireIdle": True})
+    assert reply2["result"] == {"deferred": True}
+    assert wid2 in it.windows
+
+
+async def test_first_adopted_agy_idle_defers_close_during_read_and_on_timeout(stack, monkeypatch, tmp_path):
+    """On a restarted agy tab's first idle status line, window.close(requireIdle=True) must defer while the
+    transcript read is in flight AND when that read fails/times out with task_count=0 (same shape as an
+    unanswered ask_question), until a subsequent tick reads the transcript."""
+    import asyncio
+    import json
+    svc, it, _, r, w = stack
+
+    # 1. Close arriving WHILE `_read_agy` is awaiting on the first idle status line must defer.
+    ask_conv = "44444444-4444-4444-4444-444444444444"
+    tf = tmp_path / "antigravity-cli" / "brain" / ask_conv / ".system_generated" / "logs" / "transcript_full.jsonl"
+    tf.parent.mkdir(parents=True)
+    tf.write_text(json.dumps({
+        "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+        "tool_calls": [{"name": "ask_question", "args": {"questions": [{"question": "Q?", "options": ["A", "B"]}]}}],
+    }) + "\n", encoding="utf-8")
+    reported = str(tmp_path / "antigravity" / "brain" / ask_conv / ".system_generated" / "logs" / "transcript.jsonl")
+
+    wid = (await call(r, w, "window.createTask", {"taskId": "t-await", "cwd": "/wt", "frame": FRAME}))["result"]["windowId"]
+    sid = it.windows[wid]["sessions"][0]
+    await it.user_runs(sid, "agy", job_pid=220)
+    await svc.tick()
+
+    entered, release = asyncio.Event(), asyncio.Event()
+    orig_read = svc.hook_router._read_agy
+
+    async def slow_read(path):
+        entered.set()
+        await release.wait()
+        return await orig_read(path)
+
+    monkeypatch.setattr(svc.hook_router, "_read_agy", slow_read)
+    post_task = asyncio.create_task(svc.hook_router.handle_hook("/statusline/agy", {
+        "agent_state": "idle", "conversation_id": ask_conv, "session_id": ask_conv, "cwd": "/wt",
+        "transcript_path": reported, "_aiterm_iterm_session_id": sid,
+    }))
+    await entered.wait()
+    # Mid-read: not yet corroborated, so close defers instead of terminating the unanswered question.
+    mid_reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-await"}, "requireIdle": True})
+    assert mid_reply["result"] == {"deferred": True}
+    assert wid in it.windows
+    release.set()
+    await post_task
+    assert svc.registry.get(sid).state == "needsInput"
+    after_reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-await"}, "requireIdle": True})
+    assert after_reply["result"] == {"deferred": True}
+    assert wid in it.windows
+
+    # 2. Failed/timed-out read on an adopted idle tab with an EXISTING transcript and task_count=0 holds
+    # a fallback until a subsequent tick succeeds.
+    timeout_conv = "55555555-5555-5555-5555-555555555555"
+    timeout_tf = (tmp_path / "antigravity-cli" / "brain" / timeout_conv
+                  / ".system_generated" / "logs" / "transcript_full.jsonl")
+    timeout_tf.parent.mkdir(parents=True)
+    timeout_tf.write_text("", encoding="utf-8")
+    timeout_reported = str(tmp_path / "antigravity" / "brain" / timeout_conv
+                           / ".system_generated" / "logs" / "transcript.jsonl")
+
+    wid2 = (await call(r, w, "window.createTask", {"taskId": "t-timeout", "cwd": "/wt", "frame": FRAME}))["result"]["windowId"]
+    sid2 = it.windows[wid2]["sessions"][0]
+    await it.user_runs(sid2, "agy", job_pid=221)
+    await svc.tick()
+
+    async def timed_out_read(_path):
+        return None
+
+    monkeypatch.setattr(svc.hook_router, "_read_agy", timed_out_read)
+    await svc.hook_router.handle_hook("/statusline/agy", {
+        "agent_state": "idle", "conversation_id": timeout_conv, "session_id": timeout_conv, "cwd": "/wt",
+        "transcript_path": timeout_reported, "_aiterm_iterm_session_id": sid2,
+    })
+    deferred = await call(r, w, "window.close", {"windowId": wid2, "owner": {"taskId": "t-timeout"}, "requireIdle": True})
+    assert deferred["result"] == {"deferred": True}
+    assert wid2 in it.windows
+
+    # Once the transcript is read cleanly on a tick, the fallback clears and close succeeds.
+    monkeypatch.setattr(svc.hook_router, "_read_agy", orig_read)
+    await svc.tick()
+    closed = await call(r, w, "window.close", {"windowId": wid2, "owner": {"taskId": "t-timeout"}, "requireIdle": True})
+    assert closed["result"] == {}
+    assert wid2 not in it.windows
+
+    # 3. Adopted post-/clear idle tab whose transcript file does NOT exist yet (task_count=0):
+    # no phantom fallback hold, closes cleanly with {}.
+    clear_conv = "66666666-6666-6666-6666-666666666666"
+    clear_reported = str(tmp_path / "antigravity" / "brain" / clear_conv
+                         / ".system_generated" / "logs" / "transcript.jsonl")
+    wid3 = (await call(r, w, "window.createTask", {"taskId": "t-clear", "cwd": "/wt", "frame": FRAME}))["result"]["windowId"]
+    sid3 = it.windows[wid3]["sessions"][0]
+    await it.user_runs(sid3, "agy", job_pid=222)
+    await svc.tick()
+    await svc.hook_router.handle_hook("/statusline/agy", {
+        "agent_state": "idle", "conversation_id": clear_conv, "session_id": clear_conv, "cwd": "/wt",
+        "transcript_path": clear_reported, "_aiterm_iterm_session_id": sid3,
+    })
+    closed3 = await call(r, w, "window.close", {"windowId": wid3, "owner": {"taskId": "t-clear"}, "requireIdle": True})
+    assert closed3["result"] == {}
+    assert wid3 not in it.windows
+
+
+async def test_window_close_require_idle_defers_when_process_replaces_between_polls(stack):
+    """If a pane's foreground process changes between polls (new PID or same-PID `exec`), close_windows's
+    in-transaction (jobPid, commandLine) check defers the close; conversely, an idle agent launched through
+    a foreground runner (where `resolve_agents` stored the child PID in `job_pid` while iTerm2 keeps the
+    runner PID in `iterm_job_pid`) still closes cleanly."""
+    from dataclasses import replace as dc_replace
+    svc, it, _, r, w = stack
+    wid = (await call(r, w, "window.createTask", {"taskId": "t-pid", "cwd": "/wt", "frame": FRAME}))["result"]["windowId"]
+    sid = it.windows[wid]["sessions"][0]
+    await it.user_runs(sid, "-zsh", job_pid=301)
+    await svc.tick()
+    assert svc.registry.get(sid).job_pid == 301
+
+    # 1. New PID replacement before the next poll runs -> defers.
+    await it.user_runs(sid, "agy", job_pid=302)
+    reply = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-pid"}, "requireIdle": True})
+    assert reply["result"] == {"deferred": True}
+    assert wid in it.windows
+
+    # 2. Same-PID `exec agy` before the next poll runs -> commandLine changed -> defers.
+    await it.user_runs(sid, "agy", job_pid=301)
+    reply2 = await call(r, w, "window.close", {"windowId": wid, "owner": {"taskId": "t-pid"}, "requireIdle": True})
+    assert reply2["result"] == {"deferred": True}
+    assert wid in it.windows
+
+    # 3. Runner-wrapped idle Claude worker (runner PID 400 -> resolved child PID 401): closes cleanly with {}.
+    wid3 = (await call(r, w, "window.createTask", {"taskId": "t-runner", "cwd": "/wt", "frame": FRAME}))["result"]["windowId"]
+    sid3 = it.windows[wid3]["sessions"][0]
+    await it.user_runs(sid3, "aiterm-worker-guard -- claude", job_pid=400)
+    # Simulate resolve_agents replacing job_pid/command_line with child Claude while preserving iterm_job_pid/command_line.
+    raw = it.sessions[sid3]
+    it.sessions[sid3] = dc_replace(
+        raw, job_pid=401, command_line="claude",
+        iterm_job_pid=400, iterm_command_line="aiterm-worker-guard -- claude",
+    )
+    await svc.tick()
+    assert (svc.registry.get(sid3).job_pid, svc.registry.get(sid3).iterm_job_pid) == (401, 400)
+    closed = await call(r, w, "window.close", {"windowId": wid3, "owner": {"taskId": "t-runner"}, "requireIdle": True})
+    assert closed["result"] == {}
+    assert wid3 not in it.windows

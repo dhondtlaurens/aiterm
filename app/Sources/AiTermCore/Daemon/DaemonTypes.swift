@@ -49,6 +49,12 @@ public struct SessionInfo: Codable, Equatable, Identifiable, Sendable {
     public var terminalUUID: UUID? { terminalId.flatMap(UUID.init(uuidString:)) }
     /// What this tab's branch must be resolved from.
     public var effectiveCwd: String { agentCwd ?? cwd }
+    /// Whether this tab left background work or a test run that holds its turn open.
+    public var holdsTurn: Bool { work.contains(where: \.holdsTurn) || testActivity?.isActive == true }
+    /// Whether this Antigravity tab has not yet reported its own status line (e.g. just after a daemon restart).
+    /// A quiet `agy` tab sitting at its initial blank prompt still reports `contextPercent` (`0`), whereas a freshly
+    /// discovered process before its first `/statusline/agy` post has neither `conversationId` nor `contextPercent`.
+    public var isUncorroboratedAgy: Bool { agent == .agy && conversationId == nil && contextPercent == nil }
 }
 
 /// A test run the project's runner reports through an inherited kernel lock and exit record, in the format

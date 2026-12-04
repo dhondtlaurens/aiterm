@@ -727,34 +727,47 @@ class ItermBridge:
 
     @_mutating
     @_bounded
-    async def close_windows(self, window_ids: list[str], owner: TerminalOwner) -> None:
+    async def close_windows(self, window_ids: list[str], owner: TerminalOwner,
+                            revalidate: Callable[[list[tuple[str, int | None, str | None]]], None] | None = None) -> None:
         conn = self._require()
         # Decode a fresh hierarchy with the SDK's pure protobuf-to-window constructor. No App
         # setup, notifications or broadcast-domain queries may start in this transaction.
         async with self._refresh_lock, self._ownership_transaction(conn):
             windows = await self._owned_hierarchy(conn)
             live = [wid for wid in window_ids if wid in windows]
+            live_sessions: list[tuple[str, int | None, str | None]] = []
             for wid in live:
                 sessions = windows[wid]
                 if not sessions:
                     raise TargetNotOwned("The window has no verifiable AiTerm owner.")
+                tags_list: list[dict[str, str]] = []
+                for session in sessions:
+                    tags, job_pid, command_line = await self._owner_tags_and_process(session)
+                    tags_list.append(tags)
+                    live_sessions.append((session.session_id, job_pid, command_line))
                 # Judged across the window: a legacy terminal's sessions pass only together (owns_window).
-                if not owner.owns_window([await self._owner_tags(session) for session in sessions]):
+                if not owner.owns_window(tags_list):
                     raise TargetNotOwned(_NOT_OWNED)
+            if live and revalidate is not None:
+                revalidate(live_sessions)
             if live:
                 await self._close_ids(conn, windows=live)
 
     @_mutating
     @_bounded
-    async def close_session(self, session_id: str, owner: TerminalOwner, revalidate: Callable[[], None]) -> None:
+    async def close_session(self, session_id: str, owner: TerminalOwner,
+                            revalidate: Callable[[int | None, str | None], None] | None = None) -> None:
         conn = self._require()
         async with self._refresh_lock, self._ownership_transaction(conn):
             windows = await self._owned_hierarchy(conn)
             session = next((s for sessions in windows.values() for s in sessions if s.session_id == session_id), None)
             if session is None:
                 raise SessionNotFound(session_id)
-            await self._require_owner(session, owner)
-            revalidate()
+            tags, job_pid, command_line = await self._owner_tags_and_process(session)
+            if not owner.matches(tags):
+                raise TargetNotOwned(_NOT_OWNED)
+            if revalidate is not None:
+                revalidate(job_pid, command_line)
             await self._close_ids(conn, sessions=[session_id])
 
     @staticmethod
@@ -772,15 +785,24 @@ class ItermBridge:
         if not owner.matches(await self._owner_tags(session)):
             raise TargetNotOwned(_NOT_OWNED)
 
-    async def _owner_tags(self, session: iterm2.Session) -> dict[str, str]:
-        """The session's owner tags as iTerm2 holds them now; ItermUnavailable when they cannot be read whole."""
+    async def _owner_tags_and_process(self, session: iterm2.Session) -> tuple[dict[str, str], int | None, str | None]:
+        """The session's owner tags and foreground (jobPid, commandLine) as iTerm2 holds them now; ItermUnavailable
+        when they cannot be read whole."""
         try:
             values = await self._read_variables(session)
             if len(values) != len(VARIABLES):
                 raise ValueError("incomplete ownership read")
-            return {key: value for key, value in zip((TASK_TAG, PROJECT_TAG, TERMINAL_TAG), values[4:7], strict=True) if value}
+            cmd = values[0] if isinstance(values[0], str) else None
+            pid = int(values[1]) if values[1] else None
+            tags = {key: value for key, value in zip((TASK_TAG, PROJECT_TAG, TERMINAL_TAG), values[4:7], strict=True) if value}
+            return tags, pid, cmd
         except (iterm2.rpc.RPCException, ValueError, TypeError) as exc:
             raise ItermUnavailable("Could not verify the terminal's current owner") from exc
+
+    async def _owner_tags(self, session: iterm2.Session) -> dict[str, str]:
+        """The session's owner tags as iTerm2 holds them now; ItermUnavailable when they cannot be read whole."""
+        tags, _, _ = await self._owner_tags_and_process(session)
+        return tags
 
     @staticmethod
     async def _close_ids(conn: iterm2.Connection, *, windows: list[str] | None = None,

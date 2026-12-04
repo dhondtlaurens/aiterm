@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from .iterm_port import ItermPort, ItermUnavailable, TargetNotOwned, TerminalOwner
 from .iterm_port import SessionNotFound
-from .models import HARNESS_BY_AGENT, AgentKind, SessionInfo, support_dir
+from .models import HARNESS_BY_AGENT, AgentKind, SessionInfo, support_dir, work_items
 from .offload import run_detached
 from .screens import (PromptKind as PromptKind, _session_prompt,
                       input_text as input_text, open_prompt as open_prompt,
@@ -195,6 +195,12 @@ class Refusal:
     reason: str
 
 
+def _has_holds_turn(session: SessionInfo) -> bool:
+    """Whether an ended session still holds its turn via background work or an active test run."""
+    return (any(item.holds_turn for item in work_items(session))
+            or (session.test_activity is not None and session.test_activity.state in ("queued", "running")))
+
+
 class _CloseRefused(Exception):
     def __init__(self, refusal: Refusal):
         super().__init__(refusal.reason)
@@ -252,9 +258,11 @@ class Deliverer:
 
     def __init__(self, iterm: ItermPort, registry: SessionRegistry, policy: Callable[[], Mapping[AgentKind, Verdict]],
                  typing: TypingGuard, *, monotonic: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
+                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+                 agy_state_known: Callable[[str], bool] = lambda _sid: True):
         self.iterm, self.registry, self.policy, self.typing = iterm, registry, policy, typing
         self._monotonic, self._sleep = monotonic, sleep
+        self._agy_state_known = agy_state_known
         self._locks: dict[str, asyncio.Lock] = {}
         self._ownership: dict[str, int] = {}
         # When text was last pasted into each session: a prompt it submits soon after is AiTerm's, not yours.
@@ -318,20 +326,30 @@ class Deliverer:
             session, _ = ready
             if not conversation or session.conversation_id != conversation:
                 return _refused(Refusal("replaced", "another conversation now runs in the session"))
+            if session.agent == "agy" and not self._agy_state_known(session_id):
+                return _refused(Refusal("prompt", "Antigravity has not yet reported its status line"))
             if session.state not in ("idle", "done"):
                 return _refused(Refusal("prompt", "the worker has not ended its turn"))
+            if _has_holds_turn(session):
+                return _refused(Refusal("prompt", "the worker still has background work running"))
 
-            def revalidate() -> None:
+            def revalidate(live_pid: int | None, live_cmd: str | None) -> None:
                 # Ownership reads add an await before the effect. Recheck only held state here:
                 # no screen read, polling or app round trip may run inside the iTerm transaction.
+                if live_pid != session.iterm_job_pid or live_cmd != session.iterm_command_line:
+                    raise _CloseRefused(Refusal("replaced", "another process now runs in the session"))
                 current = self._ready(session_id, ownership, True, True, process=session)
                 if isinstance(current, Refusal):
                     raise _CloseRefused(current)
                 latest, _policy = current
                 if latest.conversation_id != conversation:
                     raise _CloseRefused(Refusal("replaced", "another conversation now runs in the session"))
+                if latest.agent == "agy" and not self._agy_state_known(session_id):
+                    raise _CloseRefused(Refusal("prompt", "Antigravity has not yet reported its status line"))
                 if latest.state not in ("idle", "done"):
                     raise _CloseRefused(Refusal("prompt", "the worker has not ended its turn"))
+                if _has_holds_turn(latest):
+                    raise _CloseRefused(Refusal("prompt", "the worker still has background work running"))
 
             try:
                 await self.iterm.close_session(session_id, owner, revalidate)
@@ -344,23 +362,25 @@ class Deliverer:
             return DeliveryResult("delivered")
 
     async def deliver(self, session_id: str, text: str, ownership: int, *, wake: bool = False,
-                      guard_input: bool = False, worktree: str | None = None) -> DeliveryResult:
+                      guard_input: bool = False, worktree: str | None = None,
+                      require_idle: bool = False) -> DeliveryResult:
         """Types `text` into the session. `ownership` is the task's generation as the caller knew it;
         `wake` marks an operator's wake line, which waits while you type and needs no pass from the
         delivery check; `guard_input` holds any other text to the same checks of you -- refused while
         you type there, while its input may hold text not yet sent, and without a keystroke monitor --
         with the delivery check's pass still needed and no wake grammar (a project signal's prompt,
-        typed into a conversation that is the person's too); `worktree` is where a message too long to
-        paste is left."""
+        typed into a conversation that is the person's too); `require_idle` also refuses while the
+        session is mid-turn, holding background work, or an uncorroborated Antigravity process;
+        `worktree` is where a message too long to paste is left."""
         async with self._turn(session_id):
-            result = await self._deliver(session_id, text, ownership, wake, wake or guard_input, worktree)
+            result = await self._deliver(session_id, text, ownership, wake, wake or guard_input, worktree, require_idle)
             if result.result == "partial":
                 # The text waits in the input: a wake line pasted after it would be sent with it.
                 self.typing.mark_unsent(session_id)
             return result
 
     async def _deliver(self, session_id: str, text: str, ownership: int, wake: bool, guarded: bool,
-                       worktree: str | None) -> DeliveryResult:
+                       worktree: str | None, require_idle: bool = False) -> DeliveryResult:
         # A session no generation was set for takes the first send's: until the app sets one, a
         # send is as current as anything known. A newer one becomes the session's.
         if ownership < self._ownership.setdefault(session_id, ownership):
@@ -373,7 +393,7 @@ class Deliverer:
         if len(body) > MESSAGE_FILE_THRESHOLD and body.strip():
             # Checked before the file is written, so a refused delivery leaves none behind; the
             # write takes a worker thread's while, too long to hold the bridge for.
-            if isinstance(ready := await self._check(session_id, ownership, wake, guarded), Refusal):
+            if isinstance(ready := await self._check(session_id, ownership, wake, guarded, require_idle=require_idle), Refusal):
                 return _refused(ready)
             if wake and (problem := wake_text_problem(body)) is not None:
                 return _refused(Refusal("wakeText", problem))
@@ -392,7 +412,8 @@ class Deliverer:
                 # After a message file, everything checked before it is checked again here, `written`
                 # the session as the first check found it. A refusal now leaves the file behind,
                 # unread and out of git; a verdict that changed to paste-only keeps the Enter back.
-                if isinstance(ready := await self._check(session_id, ownership, wake, guarded, process=written), Refusal):
+                if isinstance(ready := await self._check(session_id, ownership, wake, guarded, process=written,
+                                                         require_idle=require_idle), Refusal):
                     return _refused(ready)
                 session, policy = ready
                 if written is None and not body.strip():
@@ -416,7 +437,7 @@ class Deliverer:
         await self._sleep(SUBMIT_DELAY)
         try:
             async with self.iterm.exclusive():
-                if (why := await self._changed(session, ownership, wake, guarded)) is not None:
+                if (why := await self._changed(session, ownership, wake, guarded, require_idle=require_idle)) is not None:
                     return _partial(why)
                 await self.iterm.send_text(session_id, SUBMIT)
         except (SessionNotFound, ItermUnavailable) as exc:
@@ -424,27 +445,28 @@ class Deliverer:
         return DeliveryResult("delivered")
 
     async def _check(self, session_id: str, ownership: int, wake: bool, guarded: bool, *,
-                     process: SessionInfo | None = None) -> tuple[SessionInfo, DeliveryPolicy] | Refusal:
+                     process: SessionInfo | None = None, require_idle: bool = False) -> tuple[SessionInfo, DeliveryPolicy] | Refusal:
         """Why the session cannot take text now -- or, when it can, the session and how its CLI may be
         typed into. Made before anything is typed, and again right before the paste when a message
         file was written in between, `process` then the session as the first check found it."""
-        ready = await self._ready_reading_input(session_id, ownership, wake, guarded, process=process)
+        ready = await self._ready_reading_input(session_id, ownership, wake, guarded, process=process, require_idle=require_idle)
         if isinstance(ready, Refusal):
             return ready
         session, _policy = ready
         if (why := await self._ineligible(session_id)) is not None:
             return why
-        return await self._ready_reading_input(session_id, ownership, wake, guarded, process=session)
+        return await self._ready_reading_input(session_id, ownership, wake, guarded, process=session, require_idle=require_idle)
 
     async def _ready_reading_input(self, session_id: str, ownership: int, wake: bool, guarded: bool, *,
-                                   process: SessionInfo | None = None) -> tuple[SessionInfo, DeliveryPolicy] | Refusal:
+                                   process: SessionInfo | None = None,
+                                   require_idle: bool = False) -> tuple[SessionInfo, DeliveryPolicy] | Refusal:
         """`_ready`, with a wake line or a guarded delivery it refuses because the keys leave the input unknown
         (`unsentInput`) held to what the screen shows the input holds (`input_text`): typed text keeps the refusal; an
         input empty on screen is known empty from then (TypingGuard.note_empty) and the checks run again; a screen
         with no input to read refuses for what it shows instead -- a prompt, an unrecognised or unread screen -- or,
         showing none of those, keeps the refusal, as nothing tells what its input holds. Before Enter the line just
         pasted is in the input, which the screen shows as text."""
-        ready = self._ready(session_id, ownership, wake, guarded, process=process)
+        ready = self._ready(session_id, ownership, wake, guarded, process=process, require_idle=require_idle)
         if not (isinstance(ready, Refusal) and ready.code == "unsentInput"):
             return ready
         read_at = self._monotonic()
@@ -460,10 +482,10 @@ class Deliverer:
         if held:
             return ready
         self.typing.note_empty(session_id, read_at)
-        return self._ready(session_id, ownership, wake, guarded, process=process)
+        return self._ready(session_id, ownership, wake, guarded, process=process, require_idle=require_idle)
 
     def _ready(self, session_id: str, ownership: int, wake: bool, guarded: bool, *,
-               process: SessionInfo | None = None) -> tuple[SessionInfo, DeliveryPolicy] | Refusal:
+               process: SessionInfo | None = None, require_idle: bool = False) -> tuple[SessionInfo, DeliveryPolicy] | Refusal:
         if self._ownership.get(session_id) != ownership:
             return Refusal("ownership", "the task changed hands after this message was written")
         if not self.iterm.is_connected():
@@ -490,6 +512,13 @@ class Deliverer:
                 # one whose files have not named their version yet, gets nothing until it is checked.
                 return Refusal("notChecked",
                                f"{session.agent} {session.cli_version or '(version unknown)'} has not passed the delivery check")
+        if require_idle:
+            if session.agent == "agy" and not self._agy_state_known(session_id):
+                return Refusal("prompt", "Antigravity has not yet reported its status line")
+            if session.state not in ("idle", "done"):
+                return Refusal("prompt", "the worker has not ended its turn")
+            if _has_holds_turn(session):
+                return Refusal("prompt", "the worker still has background work running")
         if guarded and not self.typing.watching():
             # Without the keystroke monitor nothing shows that you are not typing there: the line is not typed.
             return Refusal("keysUnwatched", "iTerm2 gives AiTerm no keys to watch, so whether you are typing there is unknown")
@@ -534,9 +563,10 @@ class Deliverer:
             return Refusal("unrecognisedScreen", "unrecognised screen")
         return None
 
-    async def _changed(self, session: SessionInfo, ownership: int, wake: bool, guarded: bool) -> Refusal | None:
+    async def _changed(self, session: SessionInfo, ownership: int, wake: bool, guarded: bool, *,
+                       require_idle: bool = False) -> Refusal | None:
         """What holds the Enter back: anything that changed while the paste settled."""
-        ready = await self._check(session.session_id, ownership, wake, guarded, process=session)
+        ready = await self._check(session.session_id, ownership, wake, guarded, process=session, require_idle=require_idle)
         if isinstance(ready, Refusal):
             if ready.code == "ownership":
                 return Refusal("ownership", "you took the task over before Enter; the text waits unsent in the input")

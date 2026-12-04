@@ -138,6 +138,7 @@
         "reply.window.activate.json"
       ],
       "window.close": [
+        "reply.window.close.deferred.json",
         "reply.window.close.json"
       ],
       "window.createTask": [

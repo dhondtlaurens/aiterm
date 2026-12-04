@@ -110,7 +110,7 @@ class HelperTabs:
             # have reached it. It is never typed again: the text may have arrived. The tab is closed when it
             # carries the task's tag (the close is refused otherwise), and the caller runs the work itself.
             try:
-                await self.iterm.close_session(session_id, TerminalOwner(task_id=task), lambda: None)
+                await self.iterm.close_session(session_id, TerminalOwner(task_id=task))
             except Exception:  # left for the person; the answer is the same
                 log.exception("closing helper tab %s after it could not be set up", session_id)
             raise RpcError(protocol.ITERM_UNAVAILABLE, f"the helper tab could not be set up: {failure}")

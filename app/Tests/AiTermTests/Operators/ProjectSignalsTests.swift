@@ -854,6 +854,54 @@ import Testing
         #expect(Self.said(Self.notes(rig).posted) == [Self.asks, Self.ready] && Self.notes(rig).posted.last?.target == .task(busy))
     }
 
+    /// After a restart, a rediscovered Antigravity tab has neither conversation nor context fill until its status line
+    /// corroborates it; a previously seen turn must not post ready before then, nor while background work holds the turn.
+    /// A healthy quiet second `agy` tab sitting at its initial blank prompt (`contextPercent == 0`) must not suppress ready.
+    @Test func aRestartedAgyTabWithoutAConversationDoesNotNotifyReadyUntilCorroborated() async throws {
+        var world = SignalWorld(); let signal = world.projectSignal()
+        let id = world.sent(signal: signal, seenWorking: true)
+        let rig = try PickupRig(world); defer { rig.cleanUp() }
+        await rig.start()
+
+        let uncorroborated = OperatorServiceFixtures.session("s1", window: "task-window", tag: id, agent: .agy, state: .done, conversation: nil)
+        rig.live.sessions = [uncorroborated]
+        await rig.root.reconcile(); await rig.settled()
+        #expect(Self.notes(rig).posted.isEmpty, "Uncorroborated agy tab must not announce ready.")
+
+        var holding = OperatorServiceFixtures.session("s1", window: "task-window", tag: id, agent: .agy, state: .done, conversation: "agy-conv")
+        holding.work = [WorkItem(kind: .shell, text: "sleep 30", holdsTurn: true)]
+        rig.live.sessions = [holding]
+        await rig.root.reconcile(); await rig.settled()
+        #expect(Self.notes(rig).posted.isEmpty, "Corroborated agy tab still holding its turn must wait.")
+
+        // A second quiet agy tab at its initial prompt (empty conversationId, contextPercent == 0) is corroborated.
+        var quietSecond = OperatorServiceFixtures.session("s2", window: "task-window", tag: id, agent: .agy, state: .idle, conversation: nil)
+        quietSecond.tabIndex = 1
+        quietSecond.contextPercent = 0
+        holding.work = []
+        rig.live.sessions = [holding, quietSecond]
+        #expect(Self.said(Self.notes(rig).posted) == [Self.ready] && Self.notes(rig).posted.first?.target == .task(id))
+    }
+
+    @Test func anUncorroboratedSiblingAgyTabHoldsProjectRematchDelivery() async throws {
+        var world = SignalWorld(); let signal = world.projectSignal()
+        let id = world.owing(signal: signal, .delivery, window: "task-window",
+                             conversations: [TaskConversation(agent: .claude, id: "c-main")])
+        let rig = try PickupRig(world); defer { rig.cleanUp() }
+
+        let main = OperatorServiceFixtures.session("main", window: "task-window", tag: id, agent: .claude, state: .done, conversation: "c-main")
+        var sibling = OperatorServiceFixtures.session("sib", window: "task-window", tag: id, agent: .agy, state: .idle, conversation: nil)
+        sibling.tabIndex = 1
+        rig.live.sessions = [main, sibling]
+        await rig.start()
+        #expect(rig.deliveries.isEmpty && rig.opens.isEmpty, "Uncorroborated sibling agy tab must hold project re-match delivery.")
+
+        sibling.contextPercent = 0
+        rig.live.sessions = [main, sibling]
+        await rig.root.reconcile(); await rig.settled()
+        #expect(rig.deliveries.map(\.session) == ["main"])
+    }
+
     /// No note for an Operator task, a task taken over from the Operator or a task you made, whatever their turns.
     @Test func nothingIsPostedForAnOperatorTaskATakenOverTaskOrATaskYouMade() async throws {
         var world = SignalWorld(); let operatorSignal = world.signal(), signal = world.projectSignal()

@@ -437,6 +437,41 @@ import Testing
         #expect(controller.state.tasks.isEmpty)
     }
 
+    @Test func aRemovedTaskWaitsForBackgroundWorkAndDeferredDaemonClose() async throws {
+        let fixture = try await TaskFixture(windowOpen: true)
+        defer { fixture.cleanUp() }
+        let controller = fixture.controller
+        let server = RecordingDaemon()
+        server.deferClose = true
+        defer { controller.shutdown() }
+        controller.helper.setDaemonClient(server)
+        let windowId = try #require(fixture.task.windowId)
+        var holding = SessionInfo.stub("s1", window: windowId, task: fixture.task, state: .done)
+        holding.work = [WorkItem(kind: .shell, text: "sleep 30", holdsTurn: true)]
+        controller.live.sessions = [holding]
+
+        try fixture.git.run(["worktree", "remove", fixture.task.worktreePath], in: fixture.repo.path)
+        await controller.checkouts.refresh().value
+        #expect(server.requests("window.close").isEmpty)
+        #expect(controller.teardown.leaving.isEmpty && controller.teardown.state(of: fixture.task.id) == nil)
+        #expect(controller.state.tasks == [fixture.task])
+
+        // Once Swift sees idle, a daemon defer (e.g. hold appeared after Swift's snapshot or uncorroborated agy) keeps the task intact without marking it stuck.
+        controller.live.sessions[0].work = []
+        await controller.checkouts.refresh().value
+        await eventually(describing: "the deferred close ended") { controller.work.operation(onTask: fixture.task.id) == nil }
+        #expect(server.requests("window.close").count == 1)
+        #expect(server.requests("window.close").first?.params["requireIdle"] as? Bool == true)
+        #expect(controller.teardown.leaving.isEmpty && controller.teardown.state(of: fixture.task.id) == nil)
+        #expect(controller.state.tasks == [fixture.task])
+
+        server.deferClose = false
+        await controller.checkouts.refresh().value
+        await eventually(describing: "the closing ended") { controller.work.operation(onTask: fixture.task.id) == nil }
+        #expect(server.closedWindowIds == [windowId, windowId])
+        #expect(controller.state.tasks.isEmpty)
+    }
+
     /// Another row's tab dragged into the window: closing it would end that row's work, so each pass leaves the row
     /// with its windows intact and a clear blocked reason. Once that tab has left, the next pass
     /// closes it as ever.

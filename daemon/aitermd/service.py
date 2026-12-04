@@ -26,7 +26,7 @@ from .publisher import Publisher
 from .resolver import SessionResolver
 from .rpc_params import frame_param, guard, optional_param, param, require_iterm, owner_param, window_ids_param
 from .rpc_server import RpcError, RpcServer
-from .models import HARNESS_BY_AGENT, AgentKind, RawSession, SessionInfo
+from .models import HARNESS_BY_AGENT, AgentKind, RawSession, SessionInfo, work_items
 from .sessions import SessionRegistry, SnapshotDiff
 from .status import StatusEngine
 from .test_activity import TestActivityReader
@@ -88,7 +88,8 @@ class Service:
         # delivery check that writes it needs no restart.
         self._monotonic = monotonic
         self.typing = TypingGuard(self.iterm.keystroke_epoch)
-        self.deliverer = Deliverer(iterm, self.registry, delivery_policy or read_policy, self.typing, monotonic=monotonic)
+        self.deliverer = Deliverer(iterm, self.registry, delivery_policy or read_policy, self.typing,
+                                   monotonic=monotonic, agy_state_known=self.status.agy_state_known)
         self.hook_router.typed_by_you = self._typed_by_you
         self.readers = CorroboratingReaders(self.registry, self.status, iterm, clock)
         # The operator's MCP server, on the hook server's port: its tool calls
@@ -202,8 +203,29 @@ class Service:
 
     async def _h_close(self, p: Any) -> dict[str, Any]:
         window_ids, owner = window_ids_param(p), owner_param(p)
+        require_idle = bool(optional_param(p, "requireIdle", bool))
         require_iterm(self.iterm)
-        await guard(self.iterm.close_windows(window_ids, owner))
+
+        class _CloseDeferred(Exception):
+            pass
+
+        def revalidate(sessions: list[tuple[str, int | None, str | None]]) -> None:
+            for sid, live_pid, live_cmd in sessions:
+                session = self.registry.get(sid)
+                if (session is None
+                        or live_pid != session.iterm_job_pid
+                        or live_cmd != session.iterm_command_line
+                        or session.state not in ("idle", "done")
+                        or session.your_prompt is not None
+                        or any(item.holds_turn for item in work_items(session))
+                        or (session.test_activity is not None and session.test_activity.state in ("queued", "running"))
+                        or (session.agent == "agy" and not self.status.agy_state_known(sid))):
+                    raise _CloseDeferred()
+
+        try:
+            await guard(self.iterm.close_windows(window_ids, owner, revalidate if require_idle else None))
+        except _CloseDeferred:
+            return {"deferred": True}
         try:
             await self.tick()
         except Exception:  # the window is closed either way; the next tick sees it
@@ -229,8 +251,9 @@ class Service:
         session_id, text, ownership = param(p, "sessionId", str), param(p, "text", str), param(p, "ownership", int)
         wake, worktree = bool(optional_param(p, "wake", bool)), optional_param(p, "worktree", str)
         guard_input = bool(optional_param(p, "guardInput", bool))
+        require_idle = bool(optional_param(p, "requireIdle", bool))
         result = await self.deliverer.deliver(session_id, text, ownership, wake=wake, guard_input=guard_input,
-                                              worktree=worktree)
+                                              worktree=worktree, require_idle=require_idle)
         return result.to_json()
 
     async def _h_close_idle(self, p: Any) -> dict[str, Any]:
@@ -339,12 +362,15 @@ class Service:
         new_processes = set(diff.opened + diff.replaced)
         for s in sessions:
             old = before.get(s.session_id)
-            # Reclassification can reveal Claude on the same PID (a shell exec). Its transcript belongs to this process.
+            # Reclassification can reveal Claude or Antigravity on the same PID (a shell exec).
             claude_changed = old is not None and old.agent != s.agent and "claude" in (old.agent, s.agent)
-            if s.session_id in new_processes or claude_changed:
+            agy_changed = old is not None and old.agent != s.agent and "agy" in (old.agent, s.agent)
+            if s.session_id in new_processes or claude_changed or agy_changed:
                 with _logged(f"observing the new process of session {s.session_id}"):
                     if old is not None:
                         self.status.reset_turn(s.session_id)
+                    if s.session_id in new_processes or agy_changed:
+                        self.status.agy_process_changed(s.session_id)
                     if s.agent == "claude":
                         self.status.observe_claude_process(s.session_id, since)
             # A session moved to another tab or window keeps its id but not its tab's title.
@@ -385,16 +411,16 @@ class Service:
             ("reading the Codex rollouts", lambda: self.observe_codex(threads)),
             ("releasing dead subagents", lambda: self.observe(claude.subagent_plan(self.status, self.subagent_transcripts))),
             ("reading Claude background shells", lambda: self.observe_background(sessions)),
-            ("reading Antigravity background work",
-             lambda: self.observe(agy.background_plan(self.status, self.hook_router.agy_transcripts, sessions))),
             ("reading stopped workers' recovery and usage resets",
              lambda: self.observe(claude.stop_plan(self.registry, self.status, self.stop_transcripts, self.clock))),
             ("reading worktree test activity", lambda: self.observe(self.readers.tests(self.test_activity, sessions))),
+            ("reading Antigravity background work",
+             lambda: self.observe(agy.background_plan(self.status, self.hook_router.agy_transcripts, sessions))),
         )
         for name, observe in observations:
             with _logged(name):
                 changed += await observe()
-        changed += self.status.settle_held_ticks()
+        changed += self.status.settle_held_ticks(require_agy_read=True)
         await self.codex_threads.remember(sessions)
 
     async def observe(self, plan: ReadPlan[T]) -> list[str]:

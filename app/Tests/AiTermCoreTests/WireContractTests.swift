@@ -92,9 +92,12 @@ import Testing
             func field(_ key: String) throws -> Any? { try #require(result["result"] as? [String: Any])[key] }
             switch method {
             // The liveness check: any answer is a helper that is there, so nothing in it is read.
-            case .connectionAuthenticate, .itermStatus, .windowActivate, .sessionActivate, .windowSetFrame, .windowClose, .interfaceSetMatchItermBackground,
+            case .connectionAuthenticate, .itermStatus, .windowActivate, .sessionActivate, .windowSetFrame, .interfaceSetMatchItermBackground,
                  .tasksSetWorktrees, .sessionSetOwnership, .operatorRegister, .operatorRevoke, .operatorReply:
                 _ = try read(DaemonClient.Empty.self)
+            case .windowClose:
+                let closed = try read(DaemonClient.CloseResult.self)
+                #expect(try closed.deferred == field("deferred") as? Bool)
             case .sessionDeliver, .sessionCloseIdle:
                 let delivery = try read(Delivery.self)
                 #expect(try delivery.result.rawValue == field("result") as? String)

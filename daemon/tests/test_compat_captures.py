@@ -307,5 +307,42 @@ def test_agy_status_line_reads_its_state_context_and_version():
     assert {tick.state for tick in ticks} >= {"working", "done"}, [tick.state for tick in ticks]
     assert any(tick.context_percent is not None for tick in ticks), "Antigravity no longer reports its context"
     assert {tick.version for tick in ticks} == {note("agy")["version"]}
+    assert any(tick.running_subagents for tick in ticks), "Antigravity status line no longer reports running subagents"
+    assert any(tick.transcript and tick.transcript.endswith("/.system_generated/logs/transcript_full.jsonl") for tick in ticks)
     # The account's address its status line names never reaches a capture: the scrub replaces it.
     assert all(body.get("email") in (None, "EMAIL") for _, body in posts("agy"))
+
+
+async def test_agy_captured_subagent_turn_recovers_when_child_final_stop_is_dropped(tmp_path):
+    """Replay the checked-in agy capture without the child's final Stop (post 77): once the status line
+    reports `completed` past AGY_COUNT_LAG_SECONDS, the deferred parent completion lands."""
+    from tests.test_hook_router import Hooks
+
+    own, children = agy_conversations()
+    parent, child = own[0], next(iter(children))
+    captured = posts("agy")
+    # Locate the subagent turn: from the child's SessionStart through the status line reporting `completed`.
+    start = next(i for i, (r, b) in enumerate(captured)
+                 if r == "/hook/agy" and b.get("hookEventName") == "SessionStart" and b.get("conversationId") == child)
+    end = next(i for i in range(start, len(captured))
+               if captured[i][0] == "/statusline/agy"
+               and any(s.get("status") == "completed" for s in (captured[i][1].get("subagents") or [])))
+    sid = captured[start][1]["_aiterm_iterm_session_id"].rpartition(":")[2]
+
+    now = [1000.0]
+    hooks = Hooks(tmp_path)
+    hooks.status._clock = hooks.router.clock = lambda: now[0]
+    hooks.tabs((sid, "agy", 190))
+
+    # Replay the parent's initial SessionStart so the tab is bound to `parent`.
+    first_hook = next((r, b) for r, b in captured if r == "/hook/agy" and b.get("conversationId") == parent)
+    await hooks.post(*first_hook)
+    for route, body in captured[start:end + 1]:
+        # Drop the child's final Stop(fullyIdle=True).
+        if (route == "/hook/agy" and body.get("conversationId") == child
+                and body.get("hookEventName") == "Stop" and body.get("fullyIdle") is True):
+            continue
+        if route == "/statusline/agy" and any(s.get("status") == "completed" for s in (body.get("subagents") or [])):
+            now[0] += 10.0
+        await hooks.post(route, body)
+    assert hooks.state(sid) == "done"
