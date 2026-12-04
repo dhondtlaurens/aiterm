@@ -76,6 +76,7 @@ rest; an exchange inks its stretch `text`, a question `amber`. `Size.statusStop`
 folded project's heading, and how far the line stops from that stop's centre (it stops `Space.base` from a mark's).
 Its dots are `Space.hairline` on and `Space.tight` off, scaled with the row; `Motion.march` (24 pt/s) is how fast
 they march during an exchange, and `Motion.pulse` (1 s) how long a wake marches up its stretch, once.
+`Motion.beckon` (2 s) is one glow of a ring that waits on you (`StatusMark`).
 
 If no token fits, add a documented member explaining its role and mention it in the change summary.
 Do not choose an arbitrary nearby number. Truly local geometry may be a documented private static
@@ -110,8 +111,11 @@ and the half-stroke inset that keeps a trimmed or centred stroke inside the box 
 insets by itself). `StatusMark`, `UsageRing` and `ToneRing` all read it.
 `StatusMark` draws idle, working arc/track, amber input, done and an eight-dash ring rotating once per six
 seconds, for background work and for a driven task waiting on a turn, the Operator or a person. Accent-ground marks use the surface's accent ink; marks on a selected
-row keep their own colours. Reduce Motion
-keeps the shapes and removes rotation.
+row keep their own colours. On a sidebar row (task, terminal, the Operator's workload) the two rings that wait on
+you, needs input and done, glow (`StatusMark.beckons`): a blur of their own ink, `RingGeometry.glowRadius` wide,
+swelling and fading once per `Motion.beckon`, every glow in step on Core Animation's clock. Count chips, cards and
+sheets keep the plain ring. Snapshots pose the glow at its peak. Reduce Motion
+keeps the shapes and removes rotation and the glow.
 
 ## Interaction and accessibility
 

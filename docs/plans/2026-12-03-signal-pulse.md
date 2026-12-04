@@ -39,7 +39,9 @@ Picked on the design page's Proposals tab (3 Dec 2026, "A pulse on the rings tha
 - **Modify** `app/Sources/AiTerm/Views/SidebarRows.swift`: the terminal row's `StatusMark` and the task
   row's `TaskRowMarkView` beckon; `TaskRowMarkView` takes `beckons` (default `false`) for `.status` only.
 - **Modify** `app/Sources/AiTerm/Views/Operators/SignalRows.swift`: the Operator workload row beckons.
-- **Modify** `app/Tests/AiTermTests/StatusMarkTests.swift`: the tests below.
+- **Modify** `app/Tests/AiTermTests/StatusMarkTests.swift`: the mark's tests below.
+- **Create** `app/Tests/AiTermTests/BeckoningRowTests.swift`: the placement and clipping tests below, in a hosted
+  sidebar (added while building: they need a sidebar fixture of their own, not the mark's suite).
 - **Modify** `app/Sources/AiTermUI/README.md`: the `StatusMark` paragraph (the glow, where it runs,
   Reduce Motion) and the Motion tokens.
 - **Modify** `docs/design/design-system.html`: once shipped, delete the proposal and its `sp-` CSS
@@ -65,11 +67,15 @@ Picked on the design page's Proposals tab (3 Dec 2026, "A pulse on the rings tha
   A test hosts a task row in a window list, takes the native glow layer, removes its animation and
   sets its model `shadowOpacity` to the peak (captures draw model values, not animated ones, as
   `StatusMarkTests.drawnDirection` notes; the timing is the animation tests' job), then checks the
-  pixels just outside the ring carry its tint; if that render cannot draw Core Animation shadows, the test
-  instead walks every layer and view from the glow up to the row and asserts none masks or clips
-  within `glowRadius` of the ring, and the hand-off says the pixels were not shown.
-- A placement test hosting the sidebar: a task row's and a terminal row's done mark glow; a folded
-  project's count chip and the signal card's mark do not.
+  pixels just outside the ring carry its tint. The view's capture does draw Core Animation shadows (with
+  the opacity at 0 the test fails), so the structural fallback planned for the case it could not was not
+  needed.
+- A placement test hosting the sidebar: a task row's done mark and a terminal row's needs-input mark
+  glow; a folded project's count chip does not. The signal card, the Backpack checklist and the signal
+  trigger step pass no `beckons`, and the mark's suite proves a mark without it never glows.
+- The glow's motion is read as its spread over most of a beat, not as two samples: the beat reverses,
+  so two samples either side of its turn are equal. The hosted row suite is skipped on a Mac with the
+  system's Reduce Motion on, which SwiftUI does not let a test override; the mark's suite covers it.
 - Gate: `scripts/test.sh` before each commit; before merging, `test-history.py require-full` or a plain
   `scripts/test.sh all` on a clean tree.
 - Visual: `scripts/snapshots.sh` into `build/snapshots-before` on `main` and `build/snapshots-after` on
@@ -80,8 +86,8 @@ Picked on the design page's Proposals tab (3 Dec 2026, "A pulse on the rings tha
 
 ## To-dos
 
-- [ ] `Motion.beckon`, `RingGeometry.glowRadius`, the glowing ring in `StatusMark` behind `beckons`, with
+- [x] `Motion.beckon`, `RingGeometry.glowRadius`, the glowing ring in `StatusMark` behind `beckons`, with
   the `StatusMarkTests` above; gate green.
-- [ ] Task, terminal and Operator rows beckon; the placement test; gate green.
-- [ ] Snapshots before/after compared, plain and hosted; only the expected captures differ, glow unclipped.
-- [ ] README and the design page synced locally; proposal removed.
+- [x] Task, terminal and Operator rows beckon; the placement test; gate green.
+- [x] Snapshots before/after compared, plain and hosted; only the expected captures differ, glow unclipped.
+- [x] README and the design page synced locally; proposal removed.

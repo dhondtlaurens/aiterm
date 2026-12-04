@@ -10,6 +10,10 @@ struct StatusMark: View {
     /// count chips pass `scale(Size.statusMarkSmall)`. Every measurement below is a fraction of it,
     /// and at 10 they are the values this view was written with.
     let size: CGFloat
+    /// Whether a needs-input or done ring glows, swelling and fading on `Motion.beckon`, because here it means a
+    /// task waits on you: only a sidebar row's mark (task, terminal, the Operator's workload) asks for it. A count
+    /// chip, a card or a sheet's checklist keeps the plain ring. Reduce Motion keeps it plain everywhere.
+    var beckons = false
     /// The ground under the mark. Only the accent — a busy primary button — turns it white; a
     /// selected row is neutral (`Surface.selected`), so there the mark keeps its own colours.
     @Environment(\.surface) private var surface
@@ -49,7 +53,7 @@ struct StatusMark: View {
                 .padding(RingGeometry.inset(size))
             // Amber stays amber on every ground, the accent too: it is the one being asked for.
             case .needsInput:
-                Circle().strokeBorder(Palette.amber, lineWidth: RingGeometry.strokeWidth(size))
+                ring(Palette.amber)
             // A turn ended with work still running, which wakes the agent again (proposal Background work on your own
             // tasks B), or a driven task waiting on a turn, the Operator or a person: the ring dashed, turning slowly,
             // in the arc's ink. Reduce Motion keeps it still.
@@ -65,9 +69,146 @@ struct StatusMark: View {
             // The accent on the accent is blue on blue, so on the accent the done ring is white, as
             // the arc is; on a selected row it keeps the accent.
             case .done:
-                Circle().strokeBorder(surface.isOnAccent ? Palette.onAccent : Palette.done, lineWidth: RingGeometry.strokeWidth(size))
+                ring(surface.isOnAccent ? Palette.onAccent : Palette.done)
             }
         }.frame(width: size, height: size)
+    }
+
+    /// A ring that waits on you: plain, or glowing where the caller `beckons` (proposal "A pulse on the rings
+    /// that wait on you" C, 3 Dec 2026).
+    @ViewBuilder private func ring(_ color: Color) -> some View {
+        if beckons {
+            BeckoningRing(size: size, color: color)
+        } else {
+            Circle().strokeBorder(color, lineWidth: RingGeometry.strokeWidth(size))
+        }
+    }
+}
+
+/// A needs-input or done ring with its glow: a soft blur of its own ink, swelling and fading once per
+/// `Motion.beckon`, every one in step. In motion it is a Core Animation layer on media time's clock, like the
+/// spinner's arc; under Reduce Motion the plain ring; in a snapshot the ring with the glow posed at its peak, as a
+/// SwiftUI shadow, since `ImageRenderer` cannot draw an AppKit view.
+private struct BeckoningRing: View {
+    let size: CGFloat
+    let color: Color
+    @Environment(\.motionStill) private var motionStill
+
+    var body: some View {
+        switch motionStill {
+        case .reduceMotion:
+            Circle().strokeBorder(color, lineWidth: RingGeometry.strokeWidth(size))
+        case .snapshot:
+            Circle().strokeBorder(color, lineWidth: RingGeometry.strokeWidth(size))
+                .shadow(color: color, radius: RingGeometry.glowRadius(size))
+        case nil:
+            GlowingRing(size: size, color: color)
+        }
+    }
+}
+
+private struct GlowingRing: NSViewRepresentable {
+    let size: CGFloat
+    let color: Color
+
+    func makeNSView(context: Context) -> GlowingRingView { GlowingRingView() }
+
+    func updateNSView(_ view: GlowingRingView, context: Context) {
+        #if DEBUG
+        StatusMark.glowUpdates += 1
+        #endif
+        view.lineWidth = RingGeometry.strokeWidth(size)
+        view.glowRadius = RingGeometry.glowRadius(size)
+        view.color = NSColor(color)
+    }
+}
+
+/// Layer-hosting, like `SpinningArcView`: the ring is a shape layer whose shadow, in the ring's own ink, is the
+/// glow; the animation runs its `shadowOpacity` from none to whole and back. Clicks pass through to the row. The
+/// layer does not mask, so the glow reaches past the mark's box into the trailing slot.
+final class GlowingRingView: NSView {
+    static let glowKey = "beckon"
+    let ring = CAShapeLayer()
+    var lineWidth: CGFloat = 0 { didSet { if lineWidth != oldValue { needsLayout = true } } }
+    var glowRadius: CGFloat = 0 { didSet { if glowRadius != oldValue { unanimated { ring.shadowRadius = glowRadius } } } }
+    var color = NSColor.clear { didSet { if color != oldValue { paint() } } }
+
+    init() {
+        super.init(frame: .zero)
+        layer = CALayer()
+        wantsLayer = true
+        layer?.masksToBounds = false
+        ring.fillColor = nil
+        ring.shadowOffset = .zero
+        ring.shadowOpacity = 0
+        layer?.addSublayer(ring)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        unanimated {
+            ring.frame = bounds
+            ring.lineWidth = lineWidth
+            // Inside the box by half a stroke, where `strokeBorder` draws the plain ring.
+            ring.path = CGPath(ellipseIn: bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), transform: nil)
+        }
+        glow()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        glow()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        paint()
+    }
+
+    private func paint() {
+        unanimated {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                ring.strokeColor = color.cgColor
+                ring.shadowColor = color.cgColor
+            }
+        }
+    }
+
+    /// Starts the glow if the ring has none; like the spinner's turn it lands on media time's clock, so every
+    /// glow in the sidebar swells together however late it started.
+    private func glow() {
+        guard ring.animation(forKey: Self.glowKey) == nil else { return }
+        let swell = CABasicAnimation(keyPath: "shadowOpacity")
+        swell.fromValue = 0
+        swell.toValue = 1
+        swell.duration = Motion.beckon / 2
+        swell.autoreverses = true
+        swell.repeatCount = .infinity
+        swell.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        swell.isRemovedOnCompletion = false
+        swell.beginTime = MediaClock.beginTime(period: Motion.beckon, in: ring)
+        ring.add(swell, forKey: Self.glowKey)
+    }
+
+    private func unanimated(_ change: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        change()
+        CATransaction.commit()
+    }
+}
+
+/// Media time's clock, which every repeating mark animation keeps: one started now begins a whole number of
+/// periods before media time's zero, so marks started apart run in step.
+enum MediaClock {
+    static func beginTime(period: Double, in layer: CALayer) -> CFTimeInterval {
+        let now = CACurrentMediaTime()
+        return layer.convertTime(now, from: nil) - now.truncatingRemainder(dividingBy: period)
     }
 }
 
@@ -200,8 +341,7 @@ final class SpinningArcView: NSView {
         turn.duration = duration
         turn.repeatCount = .infinity
         turn.isRemovedOnCompletion = false
-        let now = CACurrentMediaTime()
-        turn.beginTime = arc.convertTime(now, from: nil) - now.truncatingRemainder(dividingBy: duration)
+        turn.beginTime = MediaClock.beginTime(period: duration, in: arc)
         arc.add(turn, forKey: Self.spinKey)
     }
 
@@ -218,5 +358,7 @@ extension StatusMark {
     /// How many times a spinning arc's view has been updated, which a test reads to show that the
     /// turn is Core Animation's rather than an update per frame. Debug builds only.
     @MainActor static var arcUpdates = 0
+    /// How many times a glowing ring's view has been updated, read the same way: the glow is Core Animation's too.
+    @MainActor static var glowUpdates = 0
 }
 #endif

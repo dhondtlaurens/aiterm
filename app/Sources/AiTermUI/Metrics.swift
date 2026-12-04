@@ -287,7 +287,7 @@ public enum Opacity {
     public static let disabled: Double = 0.4
 }
 
-/// How things move: a toast's arrival, and the Operator's status line.
+/// How things move: a toast's arrival, the Operator's status line, and the glow of a ring that waits on you.
 public enum Motion {
     /// The ease-out for a toast arriving (`SidebarToast`).
     public static let settle = Animation.easeOut(duration: 0.2)
@@ -296,4 +296,7 @@ public enum Motion {
     public static let march: CGFloat = 24
     /// How long a task waking the Operator marches up its stretch of the status line, once, in seconds (O7).
     public static let pulse: Double = 1
+    /// How long one glow of a ring that waits on you takes, in seconds: it swells and fades once in this time
+    /// (`StatusMark`'s needs-input and done rings on a sidebar row). Every glow keeps this one beat, in step.
+    public static let beckon: Double = 2
 }

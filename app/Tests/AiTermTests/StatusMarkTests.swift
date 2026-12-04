@@ -16,10 +16,11 @@ struct StatusMarkTests {
 
     /// A mark drawn offscreen on black, `Space.base` of black around it so a stroke that leaves
     /// its box shows.
-    private func drawn(_ status: TaskStatus, on surface: Surface = .sidebar) throws -> NSBitmapImageRep {
-        let view = StatusMark(status: status, size: size)
+    private func drawn(_ status: TaskStatus, on surface: Surface = .sidebar, beckons: Bool = false,
+                       still: MotionStill = .snapshot) throws -> NSBitmapImageRep {
+        let view = StatusMark(status: status, size: size, beckons: beckons)
             .surface(surface)
-            .environment(\.motionStill, .snapshot)
+            .environment(\.motionStill, still)
             .padding(Space.base)
             .background(Color.black)
         let host = testHost(view, size: CGSize(width: size + 2 * Space.base, height: size + 2 * Space.base))
@@ -164,7 +165,8 @@ struct StatusMarkTests {
     fileprivate struct Mark: View {
         let model: StatusModel
         let size: CGFloat
-        var body: some View { StatusMark(status: model.status, size: size).surface(model.surface) }
+        var beckons = false
+        var body: some View { StatusMark(status: model.status, size: size, beckons: beckons).surface(model.surface) }
     }
 
     /// The arc view inside a hosted mark, which draws the turn.
@@ -353,5 +355,136 @@ struct StatusMarkTests {
 
         #expect(circularDistance(first, try angle(host)) > 30, "the recycled arc did not turn")
         #expect(try offsetFromClock(host) < 3)
+    }
+
+    // MARK: The glow of a ring that waits on you (proposal "A pulse on the rings that wait on you" C, 3 Dec 2026)
+
+    /// The glowing ring inside a hosted mark, if it has one.
+    private func glow(in view: NSView) -> GlowingRingView? { view.firstDescendant(GlowingRingView.self) }
+
+    /// How strong the glow is on screen now: its shadow's presented opacity.
+    private func glowStrength(_ host: NSView) throws -> Float {
+        let ring = try #require(glow(in: host)).ring
+        return try #require(ring.presentation()?.shadowOpacity)
+    }
+
+    /// How far the glow's strength travels over the next `seconds`, sampled every tenth of a second. A single pair of
+    /// samples can land either side of the beat's turn at equal strength; a spread across most of a beat cannot.
+    private func glowSpread(_ host: NSView, over seconds: TimeInterval) throws -> Float {
+        var samples = [try glowStrength(host)]
+        for _ in 0..<Int(seconds * 10) {
+            pump(0.1)
+            samples.append(try glowStrength(host))
+        }
+        return (samples.max() ?? 0) - (samples.min() ?? 0)
+    }
+
+    /// A needs-input or done ring that beckons glows: its own ink cast as a shadow `glowRadius` wide, swelling from
+    /// none to whole and back once per `Motion.beckon`.
+    @Test(arguments: [(TaskStatus.needsInput, Palette.amber), (.done, Palette.done)])
+    func aBeckoningRingGlowsInItsOwnInk(status: TaskStatus, color: Color) throws {
+        let (window, host) = hostInWindow(StatusMark(status: status, size: size, beckons: true))
+        defer { window.close() }
+        pump(0.1)
+        let view = try #require(glow(in: host), "\(status) does not glow")
+        let swell = try #require(view.ring.animation(forKey: GlowingRingView.glowKey) as? CABasicAnimation)
+        #expect(swell.keyPath == "shadowOpacity" && swell.autoreverses && swell.repeatCount == .infinity)
+        #expect(swell.duration * 2 == Motion.beckon)
+        #expect(view.ring.shadowRadius == RingGeometry.glowRadius(size))
+        #expect(view.ring.shadowOffset == .zero)
+        #expect(view.ring.shadowColor == view.ring.strokeColor)
+        let stroke = try #require(view.ring.strokeColor.flatMap(NSColor.init(cgColor:))?.usingColorSpace(.sRGB))
+        #expect(try matches(stroke, color))
+    }
+
+    /// Every glow keeps media time's beat: two marks started apart glow equally strongly, and the glow's first beat
+    /// starts a whole number of periods into media time.
+    @Test func glowsStartedApartAreInStep() throws {
+        let (first, a) = hostInWindow(StatusMark(status: .done, size: size, beckons: true))
+        defer { first.close() }
+        pump(0.43)
+        let (second, b) = hostInWindow(StatusMark(status: .needsInput, size: size, beckons: true))
+        defer { second.close() }
+        pump(0.27)
+
+        #expect(abs(try glowStrength(a) - glowStrength(b)) < 0.05)
+        let ring = try #require(glow(in: b)).ring
+        let begin = ring.convertTime(try #require(ring.animation(forKey: GlowingRingView.glowKey)).beginTime, to: nil)
+        let phase = begin.truncatingRemainder(dividingBy: Motion.beckon)
+        #expect(min(phase, Motion.beckon - phase) < 0.01, "the glow began \(phase) s off the clock")
+    }
+
+    /// The glow is Core Animation's: over most of a beat its view is not updated once, and the glow has changed.
+    @Test func aGlowingRingUpdatesNothingPerFrame() throws {
+        let (window, host) = hostInWindow(StatusMark(status: .done, size: size, beckons: true))
+        defer { window.close() }
+        pump(0.1)
+        let before = StatusMark.glowUpdates
+        let spread = try glowSpread(host, over: 0.8)
+
+        #expect(StatusMark.glowUpdates - before == 0, "the glow was updated \(StatusMark.glowUpdates - before) times in 0.8 s")
+        #expect(spread > 0.2, "the glow did not change: \(spread)")
+    }
+
+    /// Only needs input and done glow, and only where the caller beckons: working, background, waiting and idle never
+    /// do, and a mark that does not beckon (a count chip, a card, a checklist) keeps the plain ring.
+    @Test(arguments: TaskStatus.allCases)
+    func onlyARingThatWaitsOnYouGlows(status: TaskStatus) throws {
+        for beckons in [true, false] {
+            let (window, host) = hostInWindow(StatusMark(status: status, size: size, beckons: beckons))
+            defer { window.close() }
+            pump(0.05)
+            #expect((glow(in: host) != nil) == (beckons && status.needsAttention), "\(status), beckons \(beckons)")
+        }
+    }
+
+    /// A ring that stops waiting on you stops glowing, and one that waits again glows again, on the clock.
+    @Test func aRingThatStopsWaitingStopsGlowing() throws {
+        let model = StatusModel()
+        model.status = .done
+        let (window, host) = hostInWindow(Mark(model: model, size: size, beckons: true))
+        defer { window.close() }
+        pump(0.1)
+        #expect(glow(in: host) != nil)
+        model.status = .working
+        pump(0.1)
+        #expect(glow(in: host) == nil, "a working mark still glows")
+        model.status = .needsInput
+        pump(0.1)
+        let spread = try glowSpread(host, over: 0.8)
+        #expect(spread > 0.2, "the second glow did not move: \(spread)")
+    }
+
+    /// Under Reduce Motion a ring that beckons is the plain ring: no glow view, its ink on the band all the way
+    /// round, and nothing outside its box.
+    @Test(arguments: [(TaskStatus.needsInput, Palette.amber), (.done, Palette.done)])
+    func underReduceMotionABeckoningRingIsPlain(status: TaskStatus, color: Color) throws {
+        let (window, host) = hostInWindow(StatusMark(status: status, size: size, beckons: true).environment(\.motionStill, .reduceMotion))
+        defer { window.close() }
+        pump(0.05)
+        #expect(glow(in: host) == nil)
+        let bitmap = try drawn(status, beckons: true, still: .reduceMotion)
+        for degrees in stride(from: CGFloat(0), to: 360, by: 45) {
+            #expect(try matches(pixel(bitmap, radius: band, degrees: degrees), color), "\(status) at \(degrees)°")
+            #expect(isBlack(try pixel(bitmap, radius: size / 2 + 1.5, degrees: degrees)), "\(status) glows at \(degrees)°")
+        }
+    }
+
+    /// A snapshot poses the glow at its peak: the band is still the ring's ink all the way round, the glow tints what
+    /// lies just outside the box, and the centre stays darker than the band. (`isARingNotADisc` keeps a plain ring:
+    /// at 40 pt the 12 pt glow reaches inside past its quarter-diameter sample.)
+    @Test(arguments: [(TaskStatus.needsInput, Palette.amber), (.done, Palette.done)])
+    func aBeckoningRingInASnapshotGlowsAroundItsBand(status: TaskStatus, color: Color) throws {
+        let bitmap = try drawn(status, beckons: true)
+        for degrees in stride(from: CGFloat(0), to: 360, by: 45) {
+            #expect(try matches(pixel(bitmap, radius: band, degrees: degrees), color), "\(status) at \(degrees)°")
+            let outside = try pixel(bitmap, radius: size / 2 + 1.5, degrees: degrees)
+            #expect(!isBlack(outside), "\(status) has no glow at \(degrees)°")
+            let warm = outside.redComponent > outside.blueComponent
+            #expect(warm == (status == .needsInput), "\(status)'s glow is not in its ink at \(degrees)°")
+        }
+        let centre = try pixel(bitmap, radius: 0, degrees: 0), ring = try pixel(bitmap, radius: band, degrees: 0)
+        #expect(centre.redComponent + centre.greenComponent + centre.blueComponent
+                < (ring.redComponent + ring.greenComponent + ring.blueComponent) / 2, "\(status) is filled in")
     }
 }
