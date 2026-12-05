@@ -105,6 +105,41 @@ def test_the_folder_codex_must_ask_for_has_a_placeholder_of_its_own():
     assert leaks(clean, found) == []
 
 
+LISTENER = Path("/tmp/hcab12")
+HOOK_COMMAND = ("'{checkout}/hooks/aiterm-hook.sh' '{listener}/Library/Application Support/AiTerm/helper/hooks.sock' "
+                "'/hook/claude' '2'")
+SCRUBBED_HOOK_COMMAND = ("'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '/LISTENER_HOME/Library/Application Support/AiTerm/helper/"
+                         "hooks.sock' '/hook/claude' '2'")
+
+
+def test_aiterms_hooks_and_the_listeners_folder_have_placeholders_wherever_the_checkout_is():
+    # The drivers run AiTerm's hooks from the checkout, which may be in the home folder, and post to the
+    # listener's random folder: both read the same in every capture, as compat/drivers/ names them.
+    for checkout in (HOME / "Sites" / "aiterm", Path("/opt/src/aiterm")):
+        found = secrets(HOME, "someone", SCRATCH, [], checkout=checkout, listener=LISTENER)
+        clean = scrub(HOOK_COMMAND.format(checkout=checkout, listener=LISTENER), found)
+        assert clean == SCRUBBED_HOOK_COMMAND
+        assert leaks(clean, found) == []
+    found = secrets(HOME, "someone", SCRATCH, [], listener=LISTENER)
+    assert scrub(f"env HOME=/private{LISTENER} shim.sh", found) == "env HOME=/LISTENER_HOME shim.sh"
+
+
+def test_any_other_file_of_a_checkout_in_the_home_folder_is_never_written():
+    # Only the hooks folder is AiTerm's driver: a CLI that read the checkout's own instructions read
+    # a file of the person's.
+    checkout = HOME / "Sites" / "aiterm"
+    found = secrets(HOME, "someone", SCRATCH, [], checkout=checkout, listener=LISTENER)
+    for path in (f"{checkout}/CLAUDE.md", f"{checkout}/hooks-old/x.sh", f"{checkout}/hooks"):
+        assert "a path in the home folder" in leaks(scrub(f'{{"path": "{path}"}}', found), found), path
+
+
+def test_an_account_address_reads_as_any_email_whichever_accounts_share_it():
+    # Antigravity's status line names the Google address; when it is also a Codex login, the capture still
+    # reads EMAIL, as on a machine where it is not.
+    found = secrets(HOME, "someone", SCRATCH, [("codex id", "acct-1234"), ("codex email", "Same.One@example.com")])
+    assert scrub('{"email": "Same.One@example.com", "id": "acct-1234"}', found) == '{"email": "EMAIL", "id": "ACCOUNT0"}'
+
+
 def test_short_values_are_not_scrubbed_from_ordinary_text():
     found = secrets(HOME, "abc", SCRATCH, [("claude displayName", "Al")])
     assert "Al" not in {secret.value for secret in found}
@@ -260,3 +295,81 @@ def test_focused_skill_capture_uses_the_synthetic_pack_only(tmp_path, monkeypatc
     assert list(files.keys()) == ["probe.json", "commands.jsonl"]
     assert json.loads(files["probe.json"])["version"] == "1.2.3"
     assert seen[0][-3:] == ["plugin", "list", "--json"]
+
+
+# -- what an earlier run passed, kept for the next ------------------------------------------------------
+def test_inputs_digest_follows_every_file_and_nothing_else(tmp_path):
+    from tools.compat_capture import inputs_digest
+    (tmp_path / "drivers").mkdir()
+    (tmp_path / "drivers" / "claude.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "hook.sh").write_text("post", encoding="utf-8")
+    paths = [tmp_path / "drivers", tmp_path / "hook.sh", tmp_path / "absent.py"]
+    first = inputs_digest(paths, tmp_path)
+    (tmp_path / "drivers" / "__pycache__").mkdir()
+    (tmp_path / "drivers" / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    assert inputs_digest(paths, tmp_path) == first
+    (tmp_path / "hook.sh").write_text("post twice", encoding="utf-8")
+    assert inputs_digest(paths, tmp_path) != first
+
+
+def test_a_pass_is_kept_while_the_version_and_its_inputs_are_the_same():
+    from tools.compat_capture import kept, passed
+    state = passed({}, "capture", "codex", "0.174.0", "inputs-1", "2026-12-05", fixture="fixture-1")
+    assert kept(state, "capture", "codex", "0.174.0", "inputs-1", fixture="fixture-1")
+    assert not kept(state, "capture", "codex", "0.175.0", "inputs-1", fixture="fixture-1"), "a new version is checked again"
+    assert not kept(state, "capture", "codex", "0.174.0", "inputs-2", fixture="fixture-1"), "changed drivers capture again"
+    assert not kept(state, "capture", "codex", "0.174.0", "inputs-1", fixture="fixture-2"), "a capture since replaced is not it"
+    assert not kept(state, "delivery", "codex", "0.174.0", "inputs-1")
+    assert not kept(state, "capture", "claude", "2.1.337", "inputs-1", fixture="fixture-1")
+    assert not kept("garbage", "capture", "codex", "0.174.0", "inputs-1")
+    both = passed(state, "delivery", "codex", "0.174.0", "inputs-3", "2026-12-05")
+    assert kept(both, "capture", "codex", "0.174.0", "inputs-1", fixture="fixture-1")
+    assert kept(both, "delivery", "codex", "0.174.0", "inputs-3")
+
+
+def test_a_messaged_cli_whose_delivery_passed_before_needs_no_verdict_from_this_run():
+    versions = {"claude": "2.1.337", "codex": "0.174.0"}
+    assert delivery_problems({}, versions, SINCE, kept=frozenset({"claude"})) == ["codex: the delivery check wrote no verdict"]
+    assert delivery_problems({}, versions, SINCE, kept=frozenset({"claude", "codex"})) == []
+
+
+def test_a_step_checked_again_no_longer_counts_its_earlier_pass_until_it_passes_again(tmp_path):
+    from tools.compat_capture import main, passed, read_json
+    state, versions, policy = tmp_path / "state.json", tmp_path / "versions.json", tmp_path / "policy.json"
+    from tools.compat_capture import DELIVERY_INPUTS, REPO, inputs_digest, save_state
+    save_state(state, passed({}, "delivery", "codex", "0.174.0", inputs_digest(DELIVERY_INPUTS, REPO), "2026-12-05"))
+    versions.write_text('{"codex": "0.174.0"}', encoding="utf-8")
+    policy.write_text(json.dumps({"codex": {"checkedAt": SINCE, "version": "0.174.0", "pasteSafe": True, "submitSafe": False,
+                                            "failedAt": "idleSubmit"}}), encoding="utf-8")
+    gate = ["gate", "--versions", str(versions), "--since", SINCE, "--policy", str(policy), "--state", str(state)]
+    pending = ["delivery-pending", "--versions", str(versions), "--state", str(state)]
+    assert main(pending + ["--redo", "codex"]) == 0
+    assert "codex" not in (read_json(state).get("delivery") or {}), "a check stopped before its gate leaves no pass behind"
+    save_state(state, passed({}, "delivery", "codex", "0.174.0", inputs_digest(DELIVERY_INPUTS, REPO), "2026-12-05"))
+    assert main(gate + ["--redo", "codex"]) == 1
+    assert "codex" not in (read_json(state).get("delivery") or {})
+    assert main(gate) == 1, "the failed check is what counts now, not the pass before it"
+
+
+def test_redo_names_only_clis_the_check_knows(tmp_path):
+    from tools.compat_capture import main
+    with pytest.raises(SystemExit):
+        main(["delivery-pending", "--versions", str(tmp_path / "v.json"), "--state", str(tmp_path / "s.json"), "--redo", "claud"])
+
+
+def test_the_inputs_of_a_step_follow_its_imports_through_the_daemon(tmp_path):
+    from tools.compat_capture import DELIVERY_INPUTS, REPO, module_files
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "aitermd" / "agents").mkdir(parents=True)
+    (tmp_path / "tools" / "check.py").write_text("import json\nfrom aitermd.delivery import x\n", encoding="utf-8")
+    (tmp_path / "aitermd" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "aitermd" / "delivery.py").write_text("from .screens import y\nfrom aitermd.agents import claude\n", encoding="utf-8")
+    (tmp_path / "aitermd" / "screens.py").write_text("from aitermd import text\n", encoding="utf-8")
+    (tmp_path / "aitermd" / "text.py").write_text("", encoding="utf-8")
+    (tmp_path / "aitermd" / "agents" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "aitermd" / "agents" / "claude.py").write_text("", encoding="utf-8")
+    (tmp_path / "aitermd" / "unused.py").write_text("", encoding="utf-8")
+    found = {path.relative_to(tmp_path).as_posix() for path in module_files(tmp_path / "tools" / "check.py", tmp_path)}
+    assert found == {"tools/check.py", "aitermd/__init__.py", "aitermd/delivery.py", "aitermd/screens.py", "aitermd/text.py",
+                     "aitermd/agents/__init__.py", "aitermd/agents/claude.py"}
+    assert REPO / "daemon" / "aitermd" / "screens.py" in DELIVERY_INPUTS

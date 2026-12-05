@@ -89,8 +89,7 @@
         "hooks" : [
           {
             "_aiterm" : true,
-            "async" : true,
-            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2'",
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2' >/dev/null 2>&1; printf '{}'",
             "timeout" : 3,
             "type" : "command"
           }

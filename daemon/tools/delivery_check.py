@@ -85,7 +85,7 @@ COMMANDS: dict[AgentKind, str] = {
     "claude": "claude --permission-mode default --model haiku --effort low",
     "codex": "codex -s workspace-write -a on-request -m gpt-6-luna -c model_reasoning_effort=low",
     # Antigravity's flash model at low effort: its id names both. agent_command adds the settings.
-    "agy": "agy --model gemini-3.8-flash-low",
+    "agy": "agy --model gemini-4-hydrogen-low",
 }
 # What each scenario after the startup dialog does, as the check says it runs: each waits first for
 # the agent to be idle, up to STEP_SECONDS.
@@ -352,6 +352,10 @@ def cli_version(agent: AgentKind) -> str | None:
         return None
 
 
+# How long `Live.ready` reads a tab with an idle screen again until the registry reads it as the agent, and how often.
+AGENT_READ_SECONDS, AGENT_READ_INTERVAL = 5.0, 0.5
+
+
 class Live:
     """The real iTerm2, through the daemon's own bridge, and the daemon's own adapter over it."""
 
@@ -419,10 +423,17 @@ class Live:
         if not await self.wait_for(session_id, idle(agent), seconds):
             self.unready[session_id] = f"The agent was not idle within {seconds:g} seconds."
             return False
-        self.registry.apply_snapshot(await self.bridge.snapshot())
-        self.registry.set_cli_version(session_id, self.versions.get(agent))
-        if (session := self.registry.get(session_id)) is not None and session.agent == agent:
-            return True
+        # iTerm2 can report no job for a moment (agy 1.5.24 on 4 Dec 2026, not reproduced in seven starts since), which
+        # the daemon's next tick reads right: read again, as the tick would, for up to AGENT_READ_SECONDS.
+        deadline = time.monotonic() + min(seconds, AGENT_READ_SECONDS)
+        while True:
+            self.registry.apply_snapshot(await self.bridge.snapshot())
+            self.registry.set_cli_version(session_id, self.versions.get(agent))
+            if (session := self.registry.get(session_id)) is not None and session.agent == agent:
+                return True
+            if time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(AGENT_READ_INTERVAL)
         self.unready[session_id] = (f"Its screen was idle, but the registry read the tab as "
                                     f"{session.agent if session else 'closed'}, not {agent}. "
                                     + await identity(self.bridge, session_id))

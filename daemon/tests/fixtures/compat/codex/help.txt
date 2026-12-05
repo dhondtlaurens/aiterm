@@ -71,6 +71,12 @@ Options:
           Error out when config.toml contains fields that are not recognized by this version of
           Codex
 
+      --cloud
+          Open the session on Codex Cloud
+
+      --env <ENV_ID>
+          Use this saved Cloud environment when starting a thread with --cloud
+
   -i, --image <FILE>...
           Optional image(s) to attach to the initial prompt
 
@@ -172,7 +178,9 @@ Options:
           Disable a feature (repeatable). Equivalent to `-c features.<name>=false`
 
       --remote <ADDR>
-          Connect to an existing app server
+          Connect to an existing app server. Explicit --model and -c model_reasoning_effort
+          overrides update the remote thread for this turn and subsequent turns; omitted settings
+          are inherited from the server
 
       --remote-auth-token-env <ENV_VAR>
           Environment variable containing the remote WebSocket bearer token
@@ -317,6 +325,12 @@ Options:
       --strict-config
           Error out when config.toml contains fields that are not recognized by this version of
           Codex
+
+      --cloud
+          Open the session on Codex Cloud
+
+      --env <ENV_ID>
+          Use this saved Cloud environment when starting a thread with --cloud
 
   -i, --image <FILE>...
           Optional image(s) to attach to the initial prompt

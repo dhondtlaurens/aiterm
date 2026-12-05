@@ -106,7 +106,7 @@ def test_antigravity_starts_trusting_its_scratch_folder_and_asking_before_every_
     folder.mkdir()
     command = check.agent_command("agy", folder, real)
     words = shlex.split(command)
-    assert words[:3] == ["agy", "--model", "gemini-3.8-flash-low"] and words[3] == "--settings"
+    assert words[:3] == ["agy", "--model", "gemini-4-hydrogen-low"] and words[3] == "--settings"
     assert json.loads(words[4]) == {"permissions": {"ask": ["command(*)"]}, "trustedWorkspaces": [str(folder / "work")]}
     # What it allowed for good before the check, so a rule a paste adds is found.
     assert json.loads((folder / "agy-allow-before.json").read_text(encoding="utf-8")) == ["command(git status)"]
@@ -1024,6 +1024,30 @@ async def test_a_tab_not_read_as_its_agent_says_what_iterm2_reported(monkeypatch
     assert why.startswith("Its screen was idle, but the registry read the tab as shell, not agy.")
     assert "'/bin/sh /tmp/bin/agy --model m' (pid 41), read as shell" in why
     assert why.endswith("its process group: 41<40 sh, 42<41 agy.")
+
+
+async def test_a_tab_iterm2_reports_no_job_for_a_moment_is_read_again(monkeypatch):
+    """iTerm2 can report no job for a tab that runs Antigravity (1.5.24, 4 Dec 2026), which the daemon's next tick
+    reads right: the check reads again, as the tick would, rather than fail the step on the one reading."""
+    bridge = FakeIterm()
+    _window, sid = await bridge.create_window("/w", "check", {}, Frame(0, 0, 800, 600))
+    bridge.sessions[sid] = replace(bridge.sessions[sid], command_line="", job_pid=None)
+    bridge.screens[sid] = "> \n? for shortcuts"
+    reads = 0
+    snapshot = bridge.snapshot
+
+    async def settling():
+        nonlocal reads
+        reads += 1
+        if reads == 2:
+            bridge.sessions[sid] = replace(bridge.sessions[sid], command_line="agy --model m", job_pid=42)
+        return await snapshot()
+
+    monkeypatch.setattr(bridge, "snapshot", settling)
+    monkeypatch.setattr(check, "AGENT_READ_INTERVAL", 0)
+    live = check.Live(bridge)
+    assert await live.ready("agy", sid, seconds=5)
+    assert reads == 2
 
 
 async def test_a_screen_never_idle_says_so():
