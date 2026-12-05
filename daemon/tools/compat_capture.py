@@ -26,10 +26,12 @@ or any of the person's own terms in ~/.config/aiterm/compat-private.txt, is not 
 from __future__ import annotations
 
 import argparse
+import ast
 import asyncio
 import base64
 import contextlib
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -68,8 +70,8 @@ AGENTS: tuple[AgentKind, ...] = ("claude", "codex", "agy", "pi")
 MODELS: dict[AgentKind, tuple[str, str]] = {
     "claude": ("haiku", "low"),
     "codex": ("gpt-6-luna", "low"),
-    # Its CLI id names the effort; the app's launch joins the two (`gemini-3.8-flash-low`).
-    "agy": ("gemini-3.8-flash", "low"),
+    # Its CLI id names the effort; the app's launch joins the two (`gemini-4-hydrogen-low`).
+    "agy": ("gemini-4-hydrogen", "low"),
     "pi": ("openai-codex/gpt-6-luna", "low"),
 }
 # How long one turn may take, and a CLI to start.
@@ -131,25 +133,134 @@ def merged_verified(existing: Any, versions: Mapping[str, str], day: str) -> dic
 MESSAGED: tuple[AgentKind, ...] = MESSAGING_CHECKED
 
 
-def delivery_problems(policy: Any, versions: Mapping[str, str], since: str) -> list[str]:
+def delivery_problem(agent: str, entry: Any, version: str, since: str) -> str | None:
+    """Why one messaged CLI's verdict does not count as passed, or None when it does."""
+    if not isinstance(entry, dict):
+        return f"{agent}: the delivery check wrote no verdict"
+    if not isinstance(entry.get("checkedAt"), str) or entry["checkedAt"] < since:
+        return f"{agent}: the delivery check wrote no verdict during this run"
+    if entry.get("version") != version:
+        return f"{agent}: the delivery check ran {entry.get('version')}, not the {version} captured"
+    if entry.get("pasteSafe") is not True or entry.get("submitSafe") is not True:
+        return f"{agent}: messaging failed" + (f" at {entry['failedAt']}" if entry.get("failedAt") else "")
+    return None
+
+
+def delivery_problems(policy: Any, versions: Mapping[str, str], since: str, kept: frozenset[str] = frozenset()) -> list[str]:
     """Why the delivery check run alongside this capture does not count as passed for each messaged
     CLI captured: its exit code says nothing (it returns 0 when a scenario fails, or iTerm2 is out of
     reach), so its file is read. An entry must be there, written during this run (`checkedAt` no
     earlier than `since`, both UTC in the check's own format), for the version captured, with
-    pasteSafe and submitSafe. Empty when it passed."""
-    problems = []
+    pasteSafe and submitSafe; a CLI in `kept` passed it in an earlier run (`kept`) and needs none.
+    Empty when it passed."""
     entries = policy if isinstance(policy, dict) else {}
-    for agent in (agent for agent in MESSAGED if agent in versions):
-        entry = entries.get(agent)
-        if not isinstance(entry, dict):
-            problems.append(f"{agent}: the delivery check wrote no verdict")
-        elif not isinstance(entry.get("checkedAt"), str) or entry["checkedAt"] < since:
-            problems.append(f"{agent}: the delivery check wrote no verdict during this run")
-        elif entry.get("version") != versions[agent]:
-            problems.append(f"{agent}: the delivery check ran {entry.get('version')}, not the {versions[agent]} captured")
-        elif entry.get("pasteSafe") is not True or entry.get("submitSafe") is not True:
-            problems.append(f"{agent}: messaging failed" + (f" at {entry['failedAt']}" if entry.get("failedAt") else ""))
-    return problems
+    found = (delivery_problem(agent, entries.get(agent), versions[agent], since)
+             for agent in MESSAGED if agent in versions and agent not in kept)
+    return [problem for problem in found if problem is not None]
+
+
+# -- what an earlier run passed ------------------------------------------------------------------------
+# scripts/compat-check.sh keeps each CLI's capture and delivery check that passed, and does neither
+# again while the CLI's version and what AiTerm installs or drives it with are the same: a failed CLI
+# is checked again alone. The worktree's own, in its ignored build folder.
+STATE = REPO / "build" / "compat-check" / "state.json"
+
+
+def module_files(entry: Path, root: Path) -> set[Path]:
+    """`entry` and every module under `root` it imports, directly or through another, with each package's
+    `__init__.py` on the way: the code a step runs, as its imports say, wherever in a file they are."""
+    def located(name: str) -> list[Path]:
+        parts, found = name.split("."), []
+        for depth in range(1, len(parts) + 1):
+            base = root.joinpath(*parts[:depth])
+            found += [file for file in (base / "__init__.py", base.with_suffix(".py")) if file.is_file()]
+        return found
+
+    seen: set[Path] = set()
+    queue = [entry]
+    while queue:
+        if (file := queue.pop()) in seen:
+            continue
+        seen.add(file)
+        package = ".".join(file.relative_to(root).with_suffix("").parts[:-1]) if file.name != "__init__.py" \
+            else ".".join(file.relative_to(root).parent.parts)
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    anchor = package.split(".")[:len(package.split(".")) - node.level + 1] if package else []
+                    base = ".".join([*anchor, *([base] if base else [])])
+                names = [base] + [f"{base}.{alias.name}" for alias in node.names if base]
+            queue += [found for name in names if name for found in located(name) if found not in seen]
+    return seen
+
+
+DAEMON = REPO / "daemon"
+# A capture's: what AiTerm gives the CLI, the tools that drive and write it, and the listener's transport. Not
+# the daemon's readers, which the hook server imports: they do not shape what is recorded, and the contract
+# suites run them over every capture, kept or not, so a reader fixed after a contract failure captures nothing again.
+CAPTURE_INPUTS = tuple(REPO / path for path in (
+    "compat/drivers", "compat/launch.json", "hooks", "daemon/tools/compat_capture.py", "daemon/tools/skill_capture.py",
+    "daemon/tools/compat_preflight.py", "daemon/tools/delivery_check.py", "daemon/aitermd/hooks_server.py",
+    "daemon/aitermd/hook_client.py", "daemon/aitermd/mcp.py"))
+# A delivery check's: every module it runs, the daemon's delivery and screen reading among them.
+DELIVERY_INPUTS = tuple(sorted(module_files(DAEMON / "tools" / "delivery_check.py", DAEMON)))
+
+
+def inputs_digest(paths: Iterable[Path], root: Path) -> str:
+    """One hash of every file in `paths` (files, or folders walked whole), by its path under `root` and its
+    bytes; Python's caches left out."""
+    files = sorted({file for path in paths for file in ([path] if path.is_file() else path.rglob("*") if path.is_dir() else [])
+                    if file.is_file() and "__pycache__" not in file.parts})
+    digest = hashlib.sha256()
+    for file in files:
+        digest.update(str(file.relative_to(root)).encode() + b"\0" + file.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def kept(state: Any, step: str, agent: str, version: str, inputs: str, fixture: str | None = None) -> bool:
+    """Whether `step` passed for `agent` at `version` from these `inputs`, and, for a capture, is still the
+    one in the fixtures (`fixture`, its digest)."""
+    steps = state.get(step) if isinstance(state, dict) else None
+    entry = steps.get(agent) if isinstance(steps, dict) else None
+    return (isinstance(entry, dict) and entry.get("version") == version and entry.get("inputs") == inputs
+            and (fixture is None or entry.get("fixture") == fixture))
+
+
+def passed(state: Any, step: str, agent: str, version: str, inputs: str, day: str, fixture: str | None = None) -> dict[str, Any]:
+    """`state` with `step` recorded as passed for `agent`."""
+    updated = dict(state) if isinstance(state, dict) else {}
+    steps = dict(found) if isinstance(found := updated.get(step), dict) else {}
+    steps[agent] = {"version": version, "inputs": inputs, "at": day} | ({"fixture": fixture} if fixture is not None else {})
+    updated[step] = steps
+    return updated
+
+
+def forgotten(state: Any, step: str, agent: str) -> dict[str, Any]:
+    """`state` without `agent`'s pass of `step`: a step run again counts only once it passes again."""
+    updated = dict(state) if isinstance(state, dict) else {}
+    if isinstance(steps := updated.get(step), dict):
+        updated[step] = {name: entry for name, entry in steps.items() if name != agent}
+    return updated
+
+
+def save_state(path: Path, state: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def fixture_digest(folder: Path) -> str:
+    return inputs_digest([folder], folder)
+
+
+def delivery_kept(state: Any, versions: Mapping[str, str], redo: Iterable[str]) -> frozenset[str]:
+    """The messaged CLIs among `versions` whose delivery check passed before, at that version and from these inputs."""
+    inputs, again = inputs_digest(DELIVERY_INPUTS, REPO), set(redo)
+    return frozenset(agent for agent in MESSAGED if agent in versions and agent not in again
+                     and kept(state, "delivery", agent, versions[agent], inputs))
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,12 +337,22 @@ def account_values(claude_state: Any, codex_auth: Any, pi_auth: Any, agy_setting
     return found
 
 
-def secrets(home: Path, user: str, scratch: Path, accounts: Iterable[tuple[str, str]], outside: Path | None = None) -> tuple[Secret, ...]:
+def secrets(home: Path, user: str, scratch: Path, accounts: Iterable[tuple[str, str]], outside: Path | None = None,
+            checkout: Path | None = None, listener: Path | None = None) -> tuple[Secret, ...]:
     """What a capture is scrubbed of, longest first, so the scratch folder (under the home) goes before
     the home and a value never leaves a piece of itself behind. A value too short to tell from
     ordinary text is left out (MIN_SECRET), and the same value is listed once."""
     listed = [Secret(str(scratch.resolve()), "/SCRATCH", "scratch folder"), Secret(str(scratch), "/SCRATCH", "scratch folder"),
               Secret(str(home), "/HOME", "home folder"), Secret(user, "USER", "user name")]
+    # The hooks AiTerm's drivers run, by the name compat/drivers/ gives them, wherever the checkout is.
+    # Only that folder: any other file of a checkout in the home folder is still the person's.
+    if checkout is not None:
+        listed += [Secret(f"{path / 'hooks'}/", "/__AITERM_RESOURCE__/hooks/", "AiTerm's hooks folder")
+                   for path in (checkout.resolve(), checkout)]
+    # The listener's folder, a new one each run: its socket and the status line's HOME read the same
+    # in every capture.
+    if listener is not None:
+        listed += [Secret(str(path), "/LISTENER_HOME", "listener folder") for path in (listener.resolve(), listener)]
     if outside is not None:
         listed += [Secret(str(outside.resolve()), "/OUTSIDE", "outside folder"), Secret(str(outside), "/OUTSIDE", "outside folder")]
     # The machine's temporary folder, which the scratch folder is in: not private, but this Mac's own,
@@ -243,8 +364,9 @@ def secrets(home: Path, user: str, scratch: Path, accounts: Iterable[tuple[str, 
     listed += [Secret(re.sub(r"[^A-Za-z0-9]", "-", str(path)), placeholder, kind)
                for path, placeholder, kind in ((scratch.resolve(), "-SCRATCH", "scratch folder"), (scratch, "-SCRATCH", "scratch folder"),
                                                (home, "-HOME", "home folder"))]
+    # An address reads as any email would (scrub), whichever of the accounts share it.
     for index, (kind, value) in enumerate(accounts):
-        listed.append(Secret(value, f"ACCOUNT{index}", kind))
+        listed.append(Secret(value, "EMAIL" if EMAIL.fullmatch(value) else f"ACCOUNT{index}", kind))
     seen: set[str] = set()
     unique = []
     for secret in listed:
@@ -819,7 +941,10 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
         say("codex: a turn that runs a command")
         await session.turn("Run exactly this shell command and nothing else: echo BRAVO-$((20+22))")
         say("codex: a turn that starts a subagent")
-        await session.turn("Spawn exactly one subagent with the task 'Reply with only the word CHARLIE.', wait for it, "
+        # 0.174.0 tells the model not to delegate unless asked, and its agent tools are absent from `exec`:
+        # asked loosely, a model may look for them there, find none and answer itself.
+        await session.turn("Spawn exactly one subagent named charlie with the task 'Reply with only the word CHARLIE.': "
+                           "call spawn_agent directly as a tool call, not from inside exec. Wait for it with wait_agent, "
                            "then reply with only its answer.")
     finally:
         await close(session)
@@ -995,12 +1120,13 @@ def chosen_agents(text: str) -> tuple[AgentKind, ...]:
 PRIVATE_TERMS = Path.home() / ".config" / "aiterm" / "compat-private.txt"
 
 
-def private_values(scratch: Path, outside: Path) -> tuple[Secret, ...]:
+def private_values(scratch: Path, outside: Path, listener: Path) -> tuple[Secret, ...]:
     home = Path.home()
     accounts = account_values(read_json(home / ".claude.json"), read_json(home / ".codex" / "auth.json"),
                               read_json(home / ".pi" / "agent" / "auth.json"),
                               read_json(home / ".gemini" / "antigravity-cli" / "settings.json")) + private_terms(PRIVATE_TERMS)
-    return secrets(home, os.environ.get("USER") or home.name, scratch, accounts, outside)
+    return secrets(home, os.environ.get("USER") or home.name, scratch, accounts, outside,
+                   checkout=Path(__file__).absolute().parents[2], listener=listener)
 
 
 def skill_files(agent: AgentKind, scratch: Path, version: str) -> dict[str, str]:
@@ -1010,18 +1136,34 @@ def skill_files(agent: AgentKind, scratch: Path, version: str) -> dict[str, str]
         raise CaptureFailed(f"skill discovery failed: {error}") from error
 
 
-async def capture(agents: tuple[AgentKind, ...], into: Path) -> dict[AgentKind, str]:
-    """Captures each of `agents` installed, and writes each capture; the versions written."""
+async def capture(agents: tuple[AgentKind, ...], into: Path, state_path: Path | None = None,
+                  redo: frozenset[str] = frozenset()) -> dict[AgentKind, str]:
+    """Captures each of `agents` installed, and writes each capture; the versions written. With `state_path`, a
+    capture an earlier run passed at the same version from the same inputs (`kept`) is kept, unless in `redo`,
+    and each new one is recorded there."""
+    state, inputs = read_json(state_path) if state_path else None, inputs_digest(CAPTURE_INPUTS, REPO)
+    written: dict[AgentKind, str] = {}
+    pending: list[tuple[AgentKind, str]] = []
+    for agent in agents:
+        if (version := cli_version(agent)) is None:
+            print(f"{agent}: not installed, skipped", flush=True)
+        elif (state_path and agent not in redo and (into / agent).is_dir()
+              and kept(state, "capture", agent, version, inputs, fixture_digest(into / agent))):
+            print(f"{agent} {version}: captured by an earlier run from the same drivers, kept", flush=True)
+            written[agent] = version
+        else:
+            pending.append((agent, version))
+    if not pending:
+        return written
     bridge = ItermBridge()
     await bridge.connect()
     live = Live(bridge)
-    written: dict[AgentKind, str] = {}
     try:
-        for agent in agents:
-            if (version := cli_version(agent)) is None:
-                print(f"{agent}: not installed, skipped", flush=True)
-                continue
+        for agent, version in pending:
             print(f"{agent} {version}", flush=True)
+            if state_path:
+                state = forgotten(state, "capture", agent)
+                save_state(state_path, state)
             listener = Listener()
             endpoint = await listener.start()
             try:
@@ -1037,7 +1179,7 @@ async def capture(agents: tuple[AgentKind, ...], into: Path) -> dict[AgentKind, 
                     if agent in ("agy", "pi"):
                         files.update({f"skills/{name}": text for name, text in skill_files(agent, scratch, version).items()})
                     files["version.txt"] = version + "\n"
-                    write_capture(files, into / agent, private_values(scratch, Path(outside)))
+                    write_capture(files, into / agent, private_values(scratch, Path(outside), listener.home))
             except Leak as error:
                 print(f"{agent}: FAILED -- {error}\nIt is kept, scrubbed, outside the repository for you to see what "
                       f"leaked: {error.kept}. Delete it once read.", flush=True)
@@ -1049,6 +1191,9 @@ async def capture(agents: tuple[AgentKind, ...], into: Path) -> dict[AgentKind, 
                 await listener.stop()
             written[agent] = version
             print(f"{agent}: captured into {into / agent}", flush=True)
+            if state_path:
+                state = passed(state, "capture", agent, version, inputs, now_day(), fixture_digest(into / agent))
+                save_state(state_path, state)
     finally:
         await bridge.close()
     return written
@@ -1061,18 +1206,52 @@ def main(argv: list[str] | None = None) -> int:
     take.add_argument("--agents", default=",".join(AGENTS), help=f"comma-separated, from {', '.join(AGENTS)}")
     take.add_argument("--into", type=Path, default=CAPTURES, help="where the captures go (default: the test fixtures)")
     take.add_argument("--written", type=Path, help="a file to write the captured versions into, as JSON")
+    take.add_argument("--state", type=Path, help="keep what an earlier run passed, and record what this one passes")
+    take.add_argument("--redo", default="", help="comma-separated CLIs to capture again whatever an earlier run passed")
+    pending = commands.add_parser("delivery-pending", help="the messaged CLIs the delivery check must run for, comma-separated")
+    pending.add_argument("--versions", type=Path, required=True, help="the capture's --written file")
+    pending.add_argument("--state", type=Path, required=True)
+    pending.add_argument("--redo", default="")
     gate = commands.add_parser("gate", help="whether the delivery check run alongside passed each CLI captured")
     gate.add_argument("--policy", type=Path, required=True)
     gate.add_argument("--versions", type=Path, required=True, help="the capture's --written file")
     gate.add_argument("--since", required=True, help="when the run started, UTC, as %%Y-%%m-%%dT%%H:%%M:%%SZ")
+    gate.add_argument("--state", type=Path, help="accept a delivery check an earlier run passed, and record this run's")
+    gate.add_argument("--redo", default="")
     record = commands.add_parser("verified", help="record the captured versions in compat/verified.json")
     record.add_argument("--versions", type=Path, required=True, help="the capture's --written file")
     record.add_argument("--file", type=Path, default=COMPAT / "verified.json")
     ns = parser.parse_args(argv)
+    try:
+        redo = frozenset(chosen_agents(getattr(ns, "redo", "")))
+    except ValueError as error:
+        parser.error(str(error).replace("--agents", "--redo"))
+    if ns.command == "delivery-pending":
+        versions, state = read_json(ns.versions) or {}, read_json(ns.state)
+        already = delivery_kept(state, versions, redo)
+        due = [agent for agent in MESSAGED if agent in versions and agent not in already]
+        # Each check about to run loses its earlier pass now: one stopped before its gate leaves none behind.
+        for name in due:
+            state = forgotten(state, "delivery", name)
+        save_state(ns.state, state)
+        print(",".join(due))
+        return 0
     if ns.command == "gate":
-        problems = delivery_problems(read_json(ns.policy), read_json(ns.versions) or {}, ns.since)
+        versions, policy = read_json(ns.versions) or {}, read_json(ns.policy)
+        state = read_json(ns.state) if ns.state else None
+        already = delivery_kept(state, versions, redo) if ns.state else frozenset()
+        for agent in sorted(already):
+            print(f"{agent} {versions[agent]}: delivery check passed in an earlier run with the same code, kept", flush=True)
+        problems = delivery_problems(policy, versions, ns.since, already)
         for problem in problems:
             print(problem, flush=True)
+        if ns.state:
+            entries, inputs = policy if isinstance(policy, dict) else {}, inputs_digest(DELIVERY_INPUTS, REPO)
+            for agent in (a for a in MESSAGED if a in versions and a not in already):
+                state = forgotten(state, "delivery", agent)
+                if delivery_problem(agent, entries.get(agent), versions[agent], ns.since) is None:
+                    state = passed(state, "delivery", agent, versions[agent], inputs, now_day())
+            save_state(ns.state, state or {})
         return 1 if problems else 0
     if ns.command == "verified":
         versions = read_json(ns.versions) or {}
@@ -1082,7 +1261,7 @@ def main(argv: list[str] | None = None) -> int:
         agents = chosen_agents(ns.agents)
     except ValueError as error:
         parser.error(str(error))
-    written = asyncio.run(capture(agents, ns.into))
+    written = asyncio.run(capture(agents, ns.into, ns.state, redo))
     if ns.written:
         ns.written.write_text(json.dumps(written, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     missing = [agent for agent in agents if agent not in written

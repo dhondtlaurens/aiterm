@@ -100,7 +100,7 @@ def check_agy(args: argparse.Namespace) -> None:
         raise RuntimeError("Antigravity CLI is not installed")
     settings = json.dumps({"trustedWorkspaces": [args.cwd]})
     words = ["agy", "-p", f"Run exactly this shell command once, then stop and report its output: {args.command}",
-             "--dangerously-skip-permissions", "--model", "gemini-3.8-flash-low", "--output-format", "json",
+             "--dangerously-skip-permissions", "--model", "gemini-4-hydrogen-low", "--output-format", "json",
              "--settings", settings]
     # agy keeps its sign-in under the account's home, which a hermetic test environment replaces: it
     # alone gets the real one back. The git it runs keeps the guard's config, carried in GIT_CONFIG_*.

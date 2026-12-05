@@ -200,6 +200,7 @@ import Testing
         // Each row is one model at one effort, folded into its model's levels.
         let ids = read.flatMap { model in model.efforts.isEmpty ? [model.id] : model.efforts.map { AgyModelCatalog.cliModel(model.id, reasoning: $0) } }
         #expect(ids.count == rows.count)
+        #expect(Set(read.map(\.id)).count == read.count, "two of Antigravity's models read as one id: \(read.map(\.id))")
         let captured = try Self.object(Self.captured(.agy, "capture.json"))
         #expect(ids.contains(AgyModelCatalog.cliModel(captured["model"] as? String ?? "", reasoning: captured["reasoning"] as? String)))
     }

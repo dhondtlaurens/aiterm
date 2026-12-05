@@ -1,6 +1,6 @@
 {
   "agent": "claude",
-  "capturedAt": "2026-11-23",
+  "capturedAt": "2026-12-05",
   "launch": [
     "claude",
     "--model",
@@ -9,7 +9,7 @@
     "low"
   ],
   "model": "haiku",
-  "modelCatalogue": "the person's, fetched 2026-11-23",
+  "modelCatalogue": "the person's, fetched 2026-12-05",
   "reasoning": "low",
   "turns": [
     "plain",
@@ -18,5 +18,5 @@
     "backgroundShell",
     "approval"
   ],
-  "version": "2.1.330"
+  "version": "2.1.337"
 }

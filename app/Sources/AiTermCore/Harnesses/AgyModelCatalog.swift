@@ -7,9 +7,11 @@ import Foundation
 /// The rows of one model are folded into one entry, its efforts the levels its rows name, so the
 /// sheets offer a model and a reasoning level as they do for the other agents; the launch puts the
 /// two back together (`Harness.agy`). A row whose label names no effort (`Orchestrator`) is a model
-/// with none.
+/// with none, and so is one whose parenthesised word is no level: 1.5.24 names an orchestrator's
+/// family there (`gemini-pro-orchestrator-neon	Orchestrator (Neon)`), and each is a model of its own.
 public enum AgyModelCatalog {
-    /// The levels in the order they are offered; one the CLI adds later goes after them.
+    /// The levels, in the order they are offered. A level the CLI adds later reads as models of their own, each
+    /// launched by its own id, until it is listed here: never as a level of a model it is not.
     static let effortOrder = ["minimal", "low", "medium", "high", "xhigh", "max"]
 
     public static func parse(_ output: String) throws -> [AgentModel] {
@@ -39,12 +41,12 @@ public enum AgyModelCatalog {
     }
 
     /// `gemini-4-neon-high` and `Gemini 4 Neon (High)` as the model `gemini-4-neon`, `Gemini 4 Neon`
-    /// at `high`: the label's parenthesised effort, when the id ends in it.
+    /// at `high`: the label's parenthesised level, when the id ends in it.
     static func split(id: String, label: String) -> (id: String, label: String, effort: String?) {
         guard label.hasSuffix(")"), let open = label.lastIndex(of: "(") else { return (id, label, nil) }
         let effort = label[label.index(after: open)..<label.index(before: label.endIndex)].lowercased()
         let name = label[..<open].trimmingCharacters(in: .whitespaces)
-        guard !effort.isEmpty, !effort.contains(" "), !name.isEmpty, id.hasSuffix("-" + effort) else { return (id, label, nil) }
+        guard effortOrder.contains(effort), !name.isEmpty, id.hasSuffix("-" + effort) else { return (id, label, nil) }
         return (String(id.dropLast(effort.count + 1)), name, effort)
     }
 

@@ -87,16 +87,21 @@ See [testing](../docs/testing.md) for coverage ownership and opt-in live boundar
 ## Agent compatibility
 
 ```sh
-scripts/compat-check.sh               # claude,codex,pi
+scripts/compat-check.sh               # claude,codex,agy,pi
 scripts/compat-check.sh codex
+scripts/compat-check.sh --redo claude # check Claude Code again, whatever passed before
+scripts/compat-check.sh --fresh       # check every CLI again
 ```
 
 Checks each selected CLI against its public latest release and updates it if needed, then captures
 each CLI in fresh windows using the checked executables. Missing CLIs, lookup or update failures and
-version mismatches stop before capture. Runs the delivery check for Claude Code and Codex, then the
+version mismatches stop before capture. Runs the delivery check for Claude Code, Codex and Antigravity, then the
 contract suites, and records the versions in `compat/verified.json` only
 when all of it passed. It takes several minutes, opens iTerm2 windows and spends a little quota on
-each CLI's cheapest model; never part of the gate. It commits nothing. See
+each CLI's cheapest model; never part of the gate. A capture or delivery check that passed is kept
+in `build/compat-check/state.json` and not run again while the CLI's version and what AiTerm installs
+or drives it with are unchanged, so a rerun after a failure checks only what failed; the contract
+suites always run. It commits nothing. See
 [testing](../docs/testing.md#agent-compatibility).
 
 ## Snapshots and README picture

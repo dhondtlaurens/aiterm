@@ -34,8 +34,18 @@ public enum ClaudeSettings {
         (entry["hooks"] as? [[String: Any]])?.contains(where: isOurHook) == true
     }
 
+    /// Every hook is telemetry and runs `async`, so none holds the agent up, save `SubagentStop`: Claude Code writes a
+    /// hook's result into the child's transcript only for one it waits on, and that record is how the daemon tells the
+    /// child's run is over, as Claude can fire SubagentStop and run the child on. The local post takes milliseconds.
+    /// Waited on, it answers `{}` and exits 0 whatever came of the post, as Antigravity's hooks do (`AgyHooks`): with
+    /// AiTerm closed, a child's stop is recorded all the same, never as a hook error.
+    static let waitedOn: Set<String> = ["SubagentStop"]
+
     private static func hook(_ event: String, hookCommand: String) -> [String: Any] {
-        ["type": "command", "command": hookCommand, "timeout": 3, "async": true, marker: true]
+        guard waitedOn.contains(event) else {
+            return ["type": "command", "command": hookCommand, "timeout": 3, "async": true, marker: true]
+        }
+        return ["type": "command", "command": hookCommand + " >/dev/null 2>&1; printf '{}'", "timeout": 3, marker: true]
     }
 
     private static func entry(_ event: String, hookCommand: String) -> [String: Any] {

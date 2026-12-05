@@ -146,10 +146,17 @@ AiTerm's driver installed from `compat/drivers/` and pointed at a private Unix l
 the running app, and nothing lands in the person's own CLI config or AiTerm's support folder. It
 saves what the CLI sent and wrote into `daemon/tests/fixtures/compat/<agent>/` in place of the last
 capture, once scrubbed of the home folder, user name, scratch folder and every account detail; a
-capture still holding one is not written. The delivery check runs for Claude Code, Codex and Antigravity beside
+capture still holding one is not written. AiTerm's hooks folder, which the drivers run from the
+checkout, reads `/__AITERM_RESOURCE__/hooks/` as in `compat/drivers/`, and the listener's folder
+`/LISTENER_HOME`, wherever they are; any other path in the home folder still refuses the capture. The delivery check runs for Claude Code, Codex and Antigravity beside
 it, and its verdict is read back from its file. Only when that passed and the contract suites below
 pass does `compat/verified.json` record each CLI's major and minor: the line each Settings › Agents
-card shows. Review the capture's diff, which is what the CLI changed, and commit both.
+card shows. A capture or delivery check that passed is kept (`build/compat-check/state.json`) and not
+run again while the CLI's version and AiTerm's inputs to it (`compat_capture.CAPTURE_INPUTS`,
+`DELIVERY_INPUTS`) are unchanged: a rerun after a failure checks only what failed. `--redo <cli>`
+checks one again, for a capture the contract suites fault on the CLI's own luck (a model that skipped
+the subagent it was asked for); `--fresh` checks all. Review the capture's diff, which is what the CLI
+changed, and commit both.
 
 | Fixture | Always-on reader |
 | --- | --- |

@@ -18,9 +18,14 @@ import Foundation
         #expect(hooks["Stop"]!.count == 2, "Emdash entry kept, ours added")
         #expect(Set(hooks.keys) == ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop", "StopFailure",
                                     "Notification", "PermissionRequest"])
-        #expect(hooks.values.allSatisfy { $0.allSatisfy { entry in
+        #expect(hooks.filter { $0.key != "SubagentStop" }.values.allSatisfy { $0.allSatisfy { entry in
             (entry["hooks"] as! [[String: Any]]).allSatisfy { $0["_aiterm"] == nil || $0["async"] as? Bool == true }
-        } }, "every AiTerm hook is telemetry, so none may hold the agent up")
+        } }, "every other AiTerm hook is telemetry, so none may hold the agent up")
+        let subagentStop = (hooks["SubagentStop"]![0]["hooks"] as! [[String: Any]])[0]
+        #expect(subagentStop["_aiterm"] as? Bool == true && subagentStop["async"] == nil,
+                "Claude Code writes a SubagentStop's result into the child's transcript only for a hook it waits on")
+        #expect(subagentStop["command"] as? String == url + " >/dev/null 2>&1; printf '{}'",
+                "a hook Claude waits on answers {} and exits 0 when AiTerm is closed, never a hook error")
         let notification = (hooks["Notification"]![0]["hooks"] as! [[String: Any]])[0]
         #expect(notification["command"] as? String == url)
         #expect(notification["type"] as? String == "command")
@@ -83,7 +88,8 @@ import Foundation
         #expect(start["async"] as? Bool == true && start["_aiterm"] as? Bool == true)
         for (event, entries) in hooks where event != "SessionStart" {
             let hook = try #require((entries.first?["hooks"] as? [[String: Any]])?.first)
-            #expect(hook["type"] as? String == "command" && hook["command"] as? String == url, "\(event)")
+            let expected = event == "SubagentStop" ? url + " >/dev/null 2>&1; printf '{}'" : url
+            #expect(hook["type"] as? String == "command" && hook["command"] as? String == expected, "\(event)")
         }
     }
 

@@ -269,6 +269,18 @@ import Foundation
         ])
     }
 
+    /// Antigravity 1.5.24 names an orchestrator's family where a level would be (`Orchestrator (Neon)`): each is a model
+    /// of its own, launched by its own id, never a level of another nor two models with one id.
+    @Test func agyOrchestratorFamiliesAreModelsOfTheirOwn() throws {
+        let output = "gemini-pro-orchestrator-neon\tOrchestrator (Neon)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\n"
+            + "gemini-pro-orchestrator-argon\tOrchestrator (Argon)\n"
+        #expect(try AgyModelCatalog.parse(output) == [
+            AgentModel(id: "gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)", detail: nil, efforts: [], defaultEffort: nil),
+            AgentModel(id: "gemini-pro-orchestrator", label: "Orchestrator (Carbon)", detail: nil, efforts: [], defaultEffort: nil),
+            AgentModel(id: "gemini-pro-orchestrator-argon", label: "Orchestrator (Argon)", detail: nil, efforts: [], defaultEffort: nil),
+        ])
+    }
+
     /// The launch joins a model and its effort into the CLI's own id, and leaves one that names it already.
     @Test func agyCLIModelJoinsTheEffort() {
         #expect(AgyModelCatalog.cliModel("gemini-4-neon", reasoning: "high") == "gemini-4-neon-high")

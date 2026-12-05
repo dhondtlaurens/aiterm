@@ -18,7 +18,7 @@ from aitermd.agents.claude import (
 )
 from aitermd.agents.codex import CodexSessionFiles, has_spinner, parse_codex_hook, parse_codex_rate_limits
 from aitermd.agents.agy import AgyTranscripts, is_subagent_post, parse_agy_hook, parse_agy_statusline
-from aitermd.agents.pi import parse_pi_hook
+from aitermd.agents.pi import parse_pi_hook, parse_pi_usage
 
 CAPTURES = Path(__file__).parent / "fixtures" / "compat"
 # Where each CLI's scratch config sat in the capture's own paths (tools/compat_capture.py), and so
@@ -221,15 +221,23 @@ def test_codex_tab_title_spins_while_it_works():
 # -- PI ------------------------------------------------------------------------------------------------
 def test_pi_extension_posts_every_event_the_capture_raised():
     raised = {body.get("hook_event_name") for body in hooks("pi")}
-    missing = {"session_start", "agent_start", "turn_end", "agent_settled"} - raised
+    missing = {"session_start", "agent_start", "turn_start", "turn_end", "agent_settled"} - raised
     assert not missing, f"PI no longer posts {sorted(missing)} to AiTerm's extension"
 
 
 def test_pi_extension_posts_read_with_session_and_context():
-    events = [parse_pi_hook(body) for body in hooks("pi")]
+    # Codex's rate limits come through the same route as usage, not as a hook event (the next test).
+    events = [parse_pi_hook(body) for body in hooks("pi") if body.get("hook_event_name") != "rate_limits"]
     assert all(event is not None and event.session_id and event.cwd for event in events), hooks("pi")
     assert events[0].kind == "sessionStart"
     assert any(event.context_percent is not None for event in events), "PI no longer reports its context"
+
+
+def test_pi_extension_posts_codex_rate_limits_that_read_as_its_usage():
+    # The capture runs PI on its Codex provider, which reports the account's limits with each response.
+    posts = named("pi", "rate_limits")
+    assert posts, "PI no longer reports Codex's rate limits"
+    assert all((usage := parse_pi_usage(body, 0)) is not None and usage[0] == "codex" for body in posts), posts
 
 
 # -- Antigravity ---------------------------------------------------------------------------------------
