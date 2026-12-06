@@ -277,7 +277,9 @@ public struct Badge: View {
                 .frame(width: style.isQuiet ? scale(Self.iconSize) : scale(Size.avatar), height: scale(Size.chip))
         } else if icon != nil || mark != nil || label != nil || diff != nil || suffix != nil {
             HStack(spacing: scale(Space.tight)) {
-                if let mark { mark.frame(width: scale(Self.iconSize), height: scale(Self.iconSize)) }
+                // Over an empty square, so the mark offers no baseline: the badge's is its words', whatever the caller's
+                // view is. An AppKit-backed one (a connecting tunnel's turning ring) puts its own at its top.
+                if let mark { Color.clear.frame(width: scale(Self.iconSize), height: scale(Self.iconSize)).overlay { mark } }
                 else if let icon { iconView(icon) }
                 if let label { labelView(label) }
                 if let diff { diffView(diff) }
