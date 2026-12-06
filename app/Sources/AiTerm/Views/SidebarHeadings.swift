@@ -77,15 +77,23 @@ struct HeadingRow: View, Equatable {
     }
 
     /// The name, then the first `shown` connections and `+n` for the rest. The chips keep their width ahead of the name,
-    /// which cuts at its tail, down to its floor (`HeaderTitle.minimumWidth`) when `floor`.
+    /// which cuts at its tail, down to its floor (`HeaderTitle.minimumWidth`) when `floor`. Their words sit on the name's
+    /// baseline, the 10 pt chip words beside the 13 pt name reading as one line, while the name stays centred in the row
+    /// as it is with no tunnels; a box drops with its words.
     private func nameAndTunnels(shown: Int, floor: Bool, markInk: Badge.MarkInk, commands: [[RowCommand]]) -> some View {
-        HStack(spacing: scale(Space.base)) {
+        // Beside the name the chips' words share its baseline; `+n` alone, beside a name cut past its floor, centres.
+        let alignment: VerticalAlignment = floor ? .firstTextBaseline : .center
+        return HStack(alignment: alignment, spacing: scale(Space.base)) {
             HeaderTitle(text: value.title, floor: floor)
-            HStack(spacing: scale(Space.base)) {
+                .alignmentGuide(.headingTitleCenter) { $0[VerticalAlignment.center] }
+            HStack(alignment: alignment, spacing: scale(Space.base)) {
                 ForEach(Self.connectionParts(of: value, shown: shown), id: \.id) { part($0, markInk: markInk, commands: commands) }
             }
             .layoutPriority(1)
         }
+        // Centred on the name, in a frame the row's height, so the chips' drop leaves the row's other parts in place.
+        .alignmentGuide(VerticalAlignment.center) { $0[.headingTitleCenter] }
+        .frame(height: scale(Size.projectRow))
     }
 
     /// One thing a heading draws beside its name: a connection right after it, the rest on the right.
@@ -435,6 +443,15 @@ struct SectionFoldChevron: View {
             .opacity(folded || hovering ? 1 : 0)
             .accessibilityHidden(true)
     }
+}
+
+private extension VerticalAlignment {
+    /// The heading's name's centre, carried out of the baseline-aligned name and tunnels so the heading centres the
+    /// group on its name, as it does a name with no tunnels, whatever the chips below it reach.
+    enum HeadingTitleCenter: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+    static let headingTitleCenter = VerticalAlignment(HeadingTitleCenter.self)
 }
 
 /// A project header's disclosure chevron, in its surface's secondary ink.
