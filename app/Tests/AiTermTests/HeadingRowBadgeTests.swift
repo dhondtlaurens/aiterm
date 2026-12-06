@@ -138,6 +138,44 @@ import AiTermUI
         #expect(quiet.help == "More SSH connections" && quiet.spoken == "2 more SSH connections" && quiet.items == ["prd", "dr"])
     }
 
+    /// A tunnel's words sit on the name's baseline: the 13 pt name and the 10 pt chip beside it, each centred on its own
+    /// box, left the chip's words 1.5 pt high. Both words here have no descenders, so the lowest row of each is its
+    /// baseline; the name is drawn in the ink, the off tunnel faint, so their pixels tell apart by brightness alone.
+    @MainActor @Test(arguments: InterfaceScale.all)
+    func aTunnelsWordsSitOnTheNamesBaseline(scale: InterfaceScale) throws {
+        let controller = AppController(preferences: InterfacePreferences.scratch())
+        defer { controller.shutdown() }
+        var value = heading(operator: false, jira: [], folded: false, ssh: [Self.tunnels[1]])
+        value.title = "acme"
+        let width: CGFloat = 320
+        let view = HeadingRow(value: value, controller: controller).interfaceScale(scale)
+            .frame(width: width).background(Palette.sidebar).surface(.sidebar)
+        let host = testHost(view, size: CGSize(width: width, height: scale(Size.projectRow)),
+                            appearance: NSAppearance(named: .darkAqua))
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+
+        func ink(_ x: Int, _ y: Int) -> (max: CGFloat, min: CGFloat) {
+            guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return (0, 0) }
+            return (max(c.redComponent, c.greenComponent, c.blueComponent), min(c.redComponent, c.greenComponent, c.blueComponent))
+        }
+        let points = (0..<bitmap.pixelsWide).flatMap { x in (0..<bitmap.pixelsHigh).map { (x, $0) } }
+        // The name: white ink, which the orange mark before it is not. Its last column bounds the chip's search.
+        let name = points.filter { ink($0.0, $0.1).min > 0.6 }
+        let nameEnd = try #require(name.map(\.0).max())
+        let nameBase = try #require(name.map(\.1).max())
+        // The chip: the ink between the name and the row's middle, where nothing else is drawn, at half its peak over the
+        // ground, as the name's threshold is about half its own.
+        let ground = ink(0, 0).max
+        let region = points.filter { $0.0 > nameEnd + 1 && $0.0 < bitmap.pixelsWide / 2 }
+        let peak = try #require(region.map { ink($0.0, $0.1).max }.max())
+        #expect(peak > ground + 0.1, "the off tunnel is drawn after the name")
+        let chip = region.filter { ink($0.0, $0.1).max > (ground + peak) / 2 }
+        let chipBase = try #require(chip.map(\.1).max())
+        #expect(abs(chipBase - nameBase) <= 1, "at ×\(scale.factor) the name's baseline is at \(nameBase) px, the tunnel's at \(chipBase)")
+    }
+
     /// At the narrowest sidebar, a folded heading with a chip for every status, the Jira count on and a tunnel on has no
     /// room for the name's floor even with the tunnel behind `+1`: the name cuts past its floor and the heading still fits
     /// the List's row, at every size. Open with long tunnel names, it fits too. (Add the finished chip and at ×1.15 the
