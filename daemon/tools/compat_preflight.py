@@ -135,15 +135,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agents", default=",".join(CHECKED))
     parser.add_argument("--bin", type=Path, required=True, help="new directory for this run's checked launchers")
+    parser.add_argument("--versions", type=Path, help="a file to write the checked versions into, as JSON (the capability matrix's)")
     ns = parser.parse_args(argv)
     wanted = {name.strip() for name in ns.agents.split(",") if name.strip()}
     if not wanted or wanted - set(CHECKED):
         parser.error("--agents must name one or more of " + ",".join(CHECKED))
     try:
-        prepare(tuple(agent for agent in CHECKED if agent in wanted), ns.bin)
+        versions = prepare(tuple(agent for agent in CHECKED if agent in wanted), ns.bin)
     except (PreflightFailed, OSError) as error:
         print(f"Preflight failed: {error}. Compatibility checks have not started.", file=sys.stderr, flush=True)
         return 1
+    if ns.versions:
+        ns.versions.write_text(json.dumps(versions, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return 0
 
 

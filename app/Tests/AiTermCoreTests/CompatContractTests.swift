@@ -10,6 +10,8 @@ import Testing
 /// gains is one the next capture exercises, and reads each capture with the app's own readers: the
 /// model lists, the headless answers, and every flag the app passes in the CLI's own help. A failure
 /// after a new capture means the CLI changed what the app reads; never regenerate a capture to pass.
+/// Each test judges one agent's capabilities (`compat/capabilities.json`, `swiftTests`), and runs
+/// for the agents `CompatAgent` selects.
 @Suite struct CompatContractTests {
     static let repo = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -69,33 +71,44 @@ import Testing
         let url = compat.appendingPathComponent(name)
         if recording {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try expected.write(to: url)
+            // Atomic: each agent's launch case records the whole file, in parallel, with the same bytes.
+            try expected.write(to: url, options: .atomic)
             return
         }
         let found = try Data(contentsOf: url)
         #expect(found == expected, "compat/\(name) differs from what the app builds: run this suite with AITERM_RECORD_COMPAT=1, then capture again (scripts/compat-check.sh)")
     }
 
-    @Test func theLaunchTemplatesAreWhatTheAppRuns() throws {
-        try Self.check("launch.json", Self.json(Self.launches()))
+    @Test(arguments: CompatAgent.agents())
+    func theLaunchTemplatesAreWhatTheAppRuns(_ agent: AgentKind) throws {
+        let launches = Self.launches()
+        if Self.recording { return try Self.check("launch.json", Self.json(launches)) }
+        let found = Self.object(try Data(contentsOf: Self.compat.appendingPathComponent("launch.json")))
+        #expect(Set(found.keys) == Set(launches.keys), "compat/launch.json names other agents than the app runs")
+        #expect(try Self.json(found[agent.rawValue] ?? [:]) == Self.json(launches[agent.rawValue] ?? [:]),
+                "compat/launch.json differs from what the app runs \(agent.rawValue) with: run this suite with AITERM_RECORD_COMPAT=1, then capture again (scripts/compat-check.sh)")
     }
 
-    @Test func theClaudeDriverTemplateIsWhatTheAppMerges() throws {
+    @Test(.enabled(if: CompatAgent.runs(.claude)))
+    func theClaudeDriverTemplateIsWhatTheAppMerges() throws {
         try Self.check("drivers/claude-settings.json", Self.claudeSettings() + Data("\n".utf8))
     }
 
-    @Test func theCodexDriverTemplateIsWhatTheAppMerges() throws {
+    @Test(.enabled(if: CompatAgent.runs(.codex)))
+    func theCodexDriverTemplateIsWhatTheAppMerges() throws {
         try Self.check("drivers/codex-hooks.toml", Data(Self.codexBlock().utf8))
     }
 
     /// The `aiterm` named hook as the app merges it, which the capture installs in its scratch workspace.
-    @Test func theAntigravityDriverTemplateIsWhatTheAppMerges() throws {
+    @Test(.enabled(if: CompatAgent.runs(.agy)))
+    func theAntigravityDriverTemplateIsWhatTheAppMerges() throws {
         let hooks = try JSONSerialization.data(withJSONObject: [AgyHooks.name: AgyHooks.entry(hookCommand: Self.runtime.postCommand(endpoint: Self.endpoint, route: Harness.agy.hookEndpoint, timeout: "1"))],
                                                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try Self.check("drivers/agy-hooks.json", hooks + Data("\n".utf8))
     }
 
-    @Test func antigravityWorkersLaunchWithTheQuestionDenial() throws {
+    @Test(.enabled(if: CompatAgent.runs(.agy)))
+    func antigravityWorkersLaunchWithTheQuestionDenial() throws {
         let home = try ScratchFolder.make("aiterm-agy-question-")
         defer { try? FileManager.default.removeItem(at: home) }
         let prepared = try WorkerGuardLaunch.prepare(scope: .init(task: UUID(), worktree: home.path, branch: "task",
@@ -129,25 +142,25 @@ import Testing
     /// What the capture's own model is, as the capture note names it.
     static func capturedModel(_ agent: AgentKind) throws -> String { try object(captured(agent, "capture.json"))["model"] as? String ?? "" }
 
-    @Test func nativeSkillQueriesMatchTheCapturedTerminalCatalogues() throws {
+    @Test(arguments: CompatAgent.agents([.agy, .pi]))
+    func nativeSkillQueriesMatchTheCapturedTerminalCatalogues(_ agent: AgentKind) throws {
         struct Probe: Decodable { let arguments: [String], request: String? }
-        for agent in [AgentKind.agy, .pi] {
-            let probe = try JSONDecoder().decode(Probe.self, from: Self.captured(agent, "skills/probe.json"))
-            #expect(agent.harness.skillListArguments == probe.arguments)
-            let output = try Self.text(agent, "skills/commands.jsonl")
-            let reader = NativeSkills { _, _, _ in output }
-            let home = try ScratchFolder.make()
-            if agent == .agy {
-                #expect(reader.antigravityPlugins(home: home).map(\.name) == ["fixture-pack:fixture-check"])
-                continue
-            }
-            #expect(probe.request == NativeSkills.request)
-            let project = try ScratchFolder.make()
-            #expect(reader.discover(agent: .pi, projectPath: project.path, home: home).map(\.name) == ["skill:fixture-check"])
+        let probe = try JSONDecoder().decode(Probe.self, from: Self.captured(agent, "skills/probe.json"))
+        #expect(agent.harness.skillListArguments == probe.arguments)
+        let output = try Self.text(agent, "skills/commands.jsonl")
+        let reader = NativeSkills { _, _, _ in output }
+        let home = try ScratchFolder.make()
+        if agent == .agy {
+            #expect(reader.antigravityPlugins(home: home).map(\.name) == ["fixture-pack:fixture-check"])
+            return
         }
+        #expect(probe.request == NativeSkills.request)
+        let project = try ScratchFolder.make()
+        #expect(reader.discover(agent: .pi, projectPath: project.path, home: home).map(\.name) == ["skill:fixture-check"])
     }
 
-    @Test func claudesCatalogueReadsAsItsOwnModelsAndEfforts() throws {
+    @Test(.enabled(if: CompatAgent.runs(.claude)))
+    func claudesCatalogueReadsAsItsOwnModelsAndEfforts() throws {
         let folder = Self.captures.appendingPathComponent("claude/model-catalog")
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix("-cc.json") }
         try #require(names.count == 1, "the capture holds no single Claude Code model catalogue: \(names)")
@@ -171,7 +184,8 @@ import Testing
         #expect(read.contains { $0.id.contains(model) }, "the catalogue lacks the model the capture ran")
     }
 
-    @Test func codexsModelCacheReadsAsItsOwnModelsAndEfforts() throws {
+    @Test(.enabled(if: CompatAgent.runs(.codex)))
+    func codexsModelCacheReadsAsItsOwnModelsAndEfforts() throws {
         let data = try Self.captured(.codex, "models_cache.json")
         let raw = Self.object(data)["models"] as? [[String: Any]] ?? []
         let expected = raw.compactMap { entry -> (String, [String])? in
@@ -185,7 +199,8 @@ import Testing
         #expect(read.map(\.id).contains(try Self.capturedModel(.codex)))
     }
 
-    @Test func pisModelListReadsAsEveryRow() throws {
+    @Test(.enabled(if: CompatAgent.runs(.pi)))
+    func pisModelListReadsAsEveryRow() throws {
         let output = try Self.text(.pi, "list-models.txt")
         let rows = output.split(whereSeparator: \.isNewline).dropFirst().filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         let read = try PiModelCatalog.parse(output)
@@ -193,7 +208,8 @@ import Testing
         #expect(read.map(\.id).contains(try Self.capturedModel(.pi)))
     }
 
-    @Test func antigravitysModelListReadsAsEveryRow() throws {
+    @Test(.enabled(if: CompatAgent.runs(.agy)))
+    func antigravitysModelListReadsAsEveryRow() throws {
         let output = try Self.text(.agy, "list-models.txt")
         let rows = output.split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         let read = try AgyModelCatalog.parse(output)
@@ -207,16 +223,20 @@ import Testing
 
     private static func ran(_ stdout: String) -> ProcessOutput { ProcessOutput(status: 0, stdout: stdout, stderr: "", timedOut: false) }
 
-    @Test func eachHeadlessAnswerReadsAsTheAppReadsIt() throws {
-        let claude = OracleLaunch.critique(.claude, output: Self.ran(try Self.text(.claude, "headless/challenge.json")), answerFile: nil)
-        #expect(claude?.contains("OK") == true, "Claude's -p --output-format json answer no longer reads: \(String(describing: claude))")
-        let answer = Self.captures.appendingPathComponent("codex/headless/challenge-answer.txt").path
-        let codex = OracleLaunch.critique(.codex, output: Self.ran(try Self.text(.codex, "headless/challenge.jsonl")), answerFile: answer)
-        #expect(codex?.contains("OK") == true, "codex exec's -o answer no longer reads: \(String(describing: codex))")
-        let pi = OracleLaunch.critique(.pi, output: Self.ran(try Self.text(.pi, "headless/challenge.txt")), answerFile: nil)
-        #expect(pi?.contains("OK") == true, "PI's -p answer no longer reads: \(String(describing: pi))")
-        let agy = OracleLaunch.critique(.agy, output: Self.ran(try Self.text(.agy, "headless/challenge.json")), answerFile: nil)
-        #expect(agy?.contains("OK") == true, "Antigravity's -p --output-format json answer no longer reads: \(String(describing: agy))")
+    /// Each agent's headless answer as the capture saved it, and the file the app reads it from.
+    static let headless: [AgentKind: (output: String, answer: String?, how: String)] = [
+        .claude: ("headless/challenge.json", nil, "Claude's -p --output-format json answer"),
+        .codex: ("headless/challenge.jsonl", "codex/headless/challenge-answer.txt", "codex exec's -o answer"),
+        .pi: ("headless/challenge.txt", nil, "PI's -p answer"),
+        .agy: ("headless/challenge.json", nil, "Antigravity's -p --output-format json answer"),
+    ]
+
+    @Test(arguments: CompatAgent.agents())
+    func eachHeadlessAnswerReadsAsTheAppReadsIt(_ agent: AgentKind) throws {
+        let saved = try #require(Self.headless[agent])
+        let answer = saved.answer.map { Self.captures.appendingPathComponent($0).path }
+        let read = OracleLaunch.critique(agent, output: Self.ran(try Self.text(agent, saved.output)), answerFile: answer)
+        #expect(read?.contains("OK") == true, "\(saved.how) no longer reads: \(String(describing: read))")
     }
 
     /// Every option the app passes `agent`, from its templates: a word that starts with a dash, but
@@ -225,7 +245,7 @@ import Testing
         Set((launches()[agent.rawValue] ?? [:]).values.joined().filter { $0.hasPrefix("-") && $0 != "--" && !$0.contains("{") })
     }
 
-    @Test(arguments: AgentKind.allCases)
+    @Test(arguments: CompatAgent.agents())
     func everyFlagTheAppPassesIsOneTheCLIKnows(_ agent: AgentKind) throws {
         let help = try Self.text(agent, "help.txt")
         // Flags --help leaves out are proved by a headless run instead: its answer carries the marker

@@ -1,0 +1,955 @@
+{
+  "about": "The harness capability schema (docs/testing.md, \"The capability matrix\"). vocabulary: each capability. capabilities: each harness's support for each, native (the harness says it), derived (AiTerm infers it) or unsupported, via what, and, for a supported cell nothing tests on purpose, why (untested). catalog: each row of the touchpoint catalog in docs/research/2026-12-05-harness-touchpoints.md, as the capabilities it is. swiftTests: the capabilities each Swift contract test judges (caps) and notes (secondary), for its agent, the agents it is parametrised over, or every agent (null). The capture itself is the `capture` capability, which every harness has.",
+  "vocabulary": {
+    "state.session-start": "A session started, or a new conversation took the tab (/clear, resume)",
+    "state.working": "A turn is working",
+    "state.needs-input": "The agent waits on the person, and why (permission, question, auth)",
+    "state.done": "A turn ended",
+    "state.error": "A turn ended in an error, with its reason and reset time",
+    "state.interrupted": "A turn was interrupted",
+    "state.nested-prompt": "A prompt inside a turn ends and the earlier state returns",
+    "state.your-prompt": "The person's own prompt, shown as theirs",
+    "state.program-status": "The CLI's own state over OSC 7501, as iTerm2 reads it",
+    "identity.placement": "Which tab a post belongs to",
+    "identity.process": "The tab's process is this agent",
+    "identity.conversation": "The conversation id",
+    "identity.transcript": "Where the conversation's transcript is",
+    "identity.version": "The CLI version of the running tab",
+    "identity.cwd": "The agent's working folder",
+    "identity.process-start": "When the tab's process started: a new process in the same tab",
+    "identity.post-origin": "A post from a nested or foreign CLI is rejected",
+    "children.subagents": "A subagent started and ended",
+    "children.subagent-labels": "A subagent's label",
+    "children.teammates": "Teammates of an agent team",
+    "work.background": "Background shells and tasks left running",
+    "usage.limits": "The account's limit windows, each with when it resets",
+    "usage.resets": "Reset credits the account holds to restart a limit early",
+    "usage.context": "How full the context is",
+    "usage.tokens": "The context's token count",
+    "launch.task": "A task tab's launch: model, effort, prompt",
+    "launch.resume": "Resuming a conversation",
+    "launch.review": "A read-only review tab",
+    "launch.headless": "A headless read-only answer",
+    "launch.worker": "A worker launched under the guard",
+    "launch.operator": "The Operator's launch",
+    "catalogue.models": "Models and their efforts",
+    "catalogue.skills": "Skills and commands",
+    "delivery.paste": "A message pasted into a running session lands whole",
+    "delivery.submit": "A pasted message is submitted",
+    "driver.install": "AiTerm's driver installs, repairs and stays owned",
+    "driver.transport": "The driver's posts reach AiTerm",
+    "driver.probe": "The driver's self-test and version probe",
+    "worker.reply": "A worker's last reply, from its transcript",
+    "operator.tools": "The Operator's tools",
+    "operator.gate": "The Operator's shell gate"
+  },
+  "capabilities": {
+    "claude": {
+      "state.session-start": {
+        "support": "native",
+        "via": "hook SessionStart.source"
+      },
+      "state.working": {
+        "support": "native",
+        "via": "hook UserPromptSubmit, session file busy"
+      },
+      "state.needs-input": {
+        "support": "native",
+        "via": "hooks PermissionRequest and Notification, session file waiting"
+      },
+      "state.done": {
+        "support": "native",
+        "via": "hook Stop, session file idle"
+      },
+      "state.error": {
+        "support": "native",
+        "via": "hook StopFailure.error, transcript resetsAt"
+      },
+      "state.interrupted": {
+        "support": "derived",
+        "via": "transcript [Request interrupted"
+      },
+      "state.nested-prompt": {
+        "support": "unsupported",
+        "via": "no such prompt"
+      },
+      "state.your-prompt": {
+        "support": "native",
+        "via": "hook UserPromptSubmit.prompt"
+      },
+      "state.program-status": {
+        "support": "native",
+        "via": "OSC 7501"
+      },
+      "identity.placement": {
+        "support": "derived",
+        "via": "process id through the session-file scan"
+      },
+      "identity.process": {
+        "support": "derived",
+        "via": "argv[0]"
+      },
+      "identity.conversation": {
+        "support": "native",
+        "via": "hook session_id"
+      },
+      "identity.transcript": {
+        "support": "native",
+        "via": "hook transcript_path"
+      },
+      "identity.version": {
+        "support": "native",
+        "via": "session file version"
+      },
+      "identity.cwd": {
+        "support": "native",
+        "via": "hook cwd, session file"
+      },
+      "identity.process-start": {
+        "support": "native",
+        "via": "session file startedAt"
+      },
+      "identity.post-origin": {
+        "support": "native",
+        "via": "hook_event_name, never hookEventName"
+      },
+      "children.subagents": {
+        "support": "native",
+        "via": "hooks SubagentStart and SubagentStop, child transcript tail"
+      },
+      "children.subagent-labels": {
+        "support": "derived",
+        "via": "transcript Agent call"
+      },
+      "children.teammates": {
+        "support": "native",
+        "via": "transcript and Stop.background_tasks"
+      },
+      "work.background": {
+        "support": "native",
+        "via": "Stop.background_tasks, transcript task notifications"
+      },
+      "usage.limits": {
+        "support": "native",
+        "via": "status line rate_limits"
+      },
+      "usage.resets": {
+        "support": "unsupported",
+        "via": "not read"
+      },
+      "usage.context": {
+        "support": "native",
+        "via": "status line"
+      },
+      "usage.tokens": {
+        "support": "native",
+        "via": "status line"
+      },
+      "launch.task": {
+        "support": "native",
+        "via": "--model --effort"
+      },
+      "launch.resume": {
+        "support": "native",
+        "via": "--resume"
+      },
+      "launch.review": {
+        "support": "native",
+        "via": "worker launch, read-only"
+      },
+      "launch.headless": {
+        "support": "native",
+        "via": "-p --output-format json"
+      },
+      "launch.worker": {
+        "support": "native",
+        "via": "--plugin-dir guard hook, --disallowedTools"
+      },
+      "launch.operator": {
+        "support": "native",
+        "via": "--mcp-config, gate hook, --append-system-prompt-file"
+      },
+      "catalogue.models": {
+        "support": "native",
+        "via": "cache/model-catalog, .claude.json"
+      },
+      "catalogue.skills": {
+        "support": "native",
+        "via": "skill folders, plugin cache"
+      },
+      "delivery.paste": {
+        "support": "native",
+        "via": "bracketed paste"
+      },
+      "delivery.submit": {
+        "support": "native",
+        "via": "Enter"
+      },
+      "driver.install": {
+        "support": "native",
+        "via": "settings.json hooks and status line"
+      },
+      "driver.transport": {
+        "support": "native",
+        "via": "command hooks"
+      },
+      "driver.probe": {
+        "support": "native",
+        "via": "file probe, test post"
+      },
+      "worker.reply": {
+        "support": "native",
+        "via": "transcript assistant"
+      },
+      "operator.tools": {
+        "support": "native",
+        "via": "MCP /operator"
+      },
+      "operator.gate": {
+        "support": "native",
+        "via": "PreToolUse hook, onFailure block"
+      }
+    },
+    "codex": {
+      "state.session-start": {
+        "support": "native",
+        "via": "hook SessionStart.source"
+      },
+      "state.working": {
+        "support": "native",
+        "via": "hook UserPromptSubmit, rollout task_started, title spinner"
+      },
+      "state.needs-input": {
+        "support": "native",
+        "via": "hook PermissionRequest"
+      },
+      "state.done": {
+        "support": "native",
+        "via": "hook Stop, rollout task_complete, title"
+      },
+      "state.error": {
+        "support": "unsupported",
+        "via": "nothing reports it"
+      },
+      "state.interrupted": {
+        "support": "native",
+        "via": "rollout turn_aborted"
+      },
+      "state.nested-prompt": {
+        "support": "unsupported",
+        "via": "no such prompt"
+      },
+      "state.your-prompt": {
+        "support": "native",
+        "via": "hook UserPromptSubmit.prompt"
+      },
+      "state.program-status": {
+        "support": "native",
+        "via": "OSC 7501 (idle at turn end)"
+      },
+      "identity.placement": {
+        "support": "native",
+        "via": "header X-AiTerm-iTerm-Session"
+      },
+      "identity.process": {
+        "support": "derived",
+        "via": "argv[0]"
+      },
+      "identity.conversation": {
+        "support": "native",
+        "via": "hook session_id (the thread)"
+      },
+      "identity.transcript": {
+        "support": "derived",
+        "via": "rollout found by its thread"
+      },
+      "identity.version": {
+        "support": "native",
+        "via": "rollout cli_version"
+      },
+      "identity.cwd": {
+        "support": "native",
+        "via": "hook cwd"
+      },
+      "identity.process-start": {
+        "support": "derived",
+        "via": "ps -o lstart"
+      },
+      "identity.post-origin": {
+        "support": "unsupported",
+        "via": "not checked"
+      },
+      "children.subagents": {
+        "support": "native",
+        "via": "hooks SubagentStart and SubagentStop"
+      },
+      "children.subagent-labels": {
+        "support": "derived",
+        "via": "rollout SubAgentActivity"
+      },
+      "children.teammates": {
+        "support": "unsupported",
+        "via": "no teams"
+      },
+      "work.background": {
+        "support": "derived",
+        "via": "rollout exec_command sessions"
+      },
+      "usage.limits": {
+        "support": "native",
+        "via": "rollout token_count.rate_limits"
+      },
+      "usage.resets": {
+        "support": "native",
+        "via": "codex app-server account/rateLimits/read"
+      },
+      "usage.context": {
+        "support": "native",
+        "via": "rollout token_count.info"
+      },
+      "usage.tokens": {
+        "support": "unsupported",
+        "via": "not reported"
+      },
+      "launch.task": {
+        "support": "native",
+        "via": "-m -c model_reasoning_effort"
+      },
+      "launch.resume": {
+        "support": "native",
+        "via": "resume <id>"
+      },
+      "launch.review": {
+        "support": "native",
+        "via": "--sandbox read-only"
+      },
+      "launch.headless": {
+        "support": "native",
+        "via": "exec -o <file>"
+      },
+      "launch.worker": {
+        "support": "native",
+        "via": "PATH shims"
+      },
+      "launch.operator": {
+        "support": "unsupported",
+        "via": "Claude only"
+      },
+      "catalogue.models": {
+        "support": "native",
+        "via": "models_cache.json"
+      },
+      "catalogue.skills": {
+        "support": "native",
+        "via": "skill folders, plugin cache"
+      },
+      "delivery.paste": {
+        "support": "native",
+        "via": "bracketed paste"
+      },
+      "delivery.submit": {
+        "support": "native",
+        "via": "Enter"
+      },
+      "driver.install": {
+        "support": "native",
+        "via": "config.toml hooks"
+      },
+      "driver.transport": {
+        "support": "native",
+        "via": "command hooks"
+      },
+      "driver.probe": {
+        "support": "native",
+        "via": "file probe, test post"
+      },
+      "worker.reply": {
+        "support": "native",
+        "via": "rollout agent_message"
+      },
+      "operator.tools": {
+        "support": "unsupported",
+        "via": "Claude only"
+      },
+      "operator.gate": {
+        "support": "unsupported",
+        "via": "Claude only"
+      }
+    },
+    "agy": {
+      "state.session-start": {
+        "support": "native",
+        "via": "hook SessionStart and post classification"
+      },
+      "state.working": {
+        "support": "native",
+        "via": "hook PreInvocation, status line agent_state"
+      },
+      "state.needs-input": {
+        "support": "native",
+        "via": "status line tool_confirmation_pending, transcript ask_question"
+      },
+      "state.done": {
+        "support": "native",
+        "via": "hook Stop (fullyIdle)"
+      },
+      "state.error": {
+        "support": "unsupported",
+        "via": "Stop.terminationReason, not read"
+      },
+      "state.interrupted": {
+        "support": "unsupported",
+        "via": "nothing reports it"
+      },
+      "state.nested-prompt": {
+        "support": "unsupported",
+        "via": "no such prompt"
+      },
+      "state.your-prompt": {
+        "support": "unsupported",
+        "via": "lastUserInput, not read"
+      },
+      "state.program-status": {
+        "support": "native",
+        "via": "OSC 7501"
+      },
+      "identity.placement": {
+        "support": "native",
+        "via": "header, with the corroboration gate"
+      },
+      "identity.process": {
+        "support": "derived",
+        "via": "argv[0]"
+      },
+      "identity.conversation": {
+        "support": "native",
+        "via": "hook conversationId"
+      },
+      "identity.transcript": {
+        "support": "native",
+        "via": "transcriptPath, or derived"
+      },
+      "identity.version": {
+        "support": "native",
+        "via": "status line version"
+      },
+      "identity.cwd": {
+        "support": "native",
+        "via": "hook cwd"
+      },
+      "identity.process-start": {
+        "support": "unsupported",
+        "via": "not read"
+      },
+      "identity.post-origin": {
+        "support": "derived",
+        "via": "post classification"
+      },
+      "children.subagents": {
+        "support": "derived",
+        "via": "empty lastUserInput, Stop.fullyIdle, status line subagents"
+      },
+      "children.subagent-labels": {
+        "support": "derived",
+        "via": "transcript invoke_subagent"
+      },
+      "children.teammates": {
+        "support": "unsupported",
+        "via": "no teams"
+      },
+      "work.background": {
+        "support": "derived",
+        "via": "transcript, status line task_count"
+      },
+      "usage.limits": {
+        "support": "native",
+        "via": "status line quota"
+      },
+      "usage.resets": {
+        "support": "unsupported",
+        "via": "not reported"
+      },
+      "usage.context": {
+        "support": "native",
+        "via": "status line"
+      },
+      "usage.tokens": {
+        "support": "unsupported",
+        "via": "not reported"
+      },
+      "launch.task": {
+        "support": "native",
+        "via": "--model M-E"
+      },
+      "launch.resume": {
+        "support": "native",
+        "via": "--conversation"
+      },
+      "launch.review": {
+        "support": "native",
+        "via": "deny settings"
+      },
+      "launch.headless": {
+        "support": "native",
+        "via": "-p --output-format json"
+      },
+      "launch.worker": {
+        "support": "native",
+        "via": "--add-dir policy, ask_question denied"
+      },
+      "launch.operator": {
+        "support": "unsupported",
+        "via": "Claude only"
+      },
+      "catalogue.models": {
+        "support": "native",
+        "via": "agy models"
+      },
+      "catalogue.skills": {
+        "support": "native",
+        "via": "agy plugin list --json"
+      },
+      "delivery.paste": {
+        "support": "native",
+        "via": "bracketed paste"
+      },
+      "delivery.submit": {
+        "support": "native",
+        "via": "Enter"
+      },
+      "driver.install": {
+        "support": "native",
+        "via": "hooks.json, settings.json status line"
+      },
+      "driver.transport": {
+        "support": "native",
+        "via": "command hook answering {}"
+      },
+      "driver.probe": {
+        "support": "native",
+        "via": "file probe, test post"
+      },
+      "worker.reply": {
+        "support": "native",
+        "via": "transcript PLANNER_RESPONSE"
+      },
+      "operator.tools": {
+        "support": "unsupported",
+        "via": "Claude only"
+      },
+      "operator.gate": {
+        "support": "unsupported",
+        "via": "Claude only"
+      }
+    },
+    "pi": {
+      "state.session-start": {
+        "support": "native",
+        "via": "extension session_start.reason"
+      },
+      "state.working": {
+        "support": "native",
+        "via": "extension agent_start and turn_start"
+      },
+      "state.needs-input": {
+        "support": "native",
+        "via": "extension ui_prompt_start and ui_prompt_end"
+      },
+      "state.done": {
+        "support": "native",
+        "via": "extension agent_settled"
+      },
+      "state.error": {
+        "support": "unsupported",
+        "via": "nothing reports it"
+      },
+      "state.interrupted": {
+        "support": "unsupported",
+        "via": "nothing reports it"
+      },
+      "state.nested-prompt": {
+        "support": "native",
+        "via": "extension ui_prompt_start and ui_prompt_end"
+      },
+      "state.your-prompt": {
+        "support": "unsupported",
+        "via": "not posted"
+      },
+      "state.program-status": {
+        "support": "native",
+        "via": "OSC 7501"
+      },
+      "identity.placement": {
+        "support": "native",
+        "via": "header"
+      },
+      "identity.process": {
+        "support": "derived",
+        "via": "node with argv[1] pi"
+      },
+      "identity.conversation": {
+        "support": "native",
+        "via": "extension getSessionId()"
+      },
+      "identity.transcript": {
+        "support": "unsupported",
+        "via": "not posted"
+      },
+      "identity.version": {
+        "support": "unsupported",
+        "via": "not posted"
+      },
+      "identity.cwd": {
+        "support": "native",
+        "via": "extension cwd"
+      },
+      "identity.process-start": {
+        "support": "unsupported",
+        "via": "not read"
+      },
+      "identity.post-origin": {
+        "support": "native",
+        "via": "ctx.hasUI before posting"
+      },
+      "children.subagents": {
+        "support": "unsupported",
+        "via": "no subagents"
+      },
+      "children.subagent-labels": {
+        "support": "unsupported",
+        "via": "no subagents"
+      },
+      "children.teammates": {
+        "support": "unsupported",
+        "via": "no teams"
+      },
+      "work.background": {
+        "support": "unsupported",
+        "via": "no background work"
+      },
+      "usage.limits": {
+        "support": "native",
+        "via": "extension relays Codex's limits"
+      },
+      "usage.resets": {
+        "support": "unsupported",
+        "via": "not reported"
+      },
+      "usage.context": {
+        "support": "native",
+        "via": "extension getContextUsage()"
+      },
+      "usage.tokens": {
+        "support": "unsupported",
+        "via": "not reported"
+      },
+      "launch.task": {
+        "support": "native",
+        "via": "--model --thinking"
+      },
+      "launch.resume": {
+        "support": "native",
+        "via": "--session"
+      },
+      "launch.review": {
+        "support": "unsupported",
+        "via": "no review launch"
+      },
+      "launch.headless": {
+        "support": "native",
+        "via": "-p"
+      },
+      "launch.worker": {
+        "support": "unsupported",
+        "via": "no workers"
+      },
+      "launch.operator": {
+        "support": "unsupported",
+        "via": "Claude only"
+      },
+      "catalogue.models": {
+        "support": "native",
+        "via": "pi --list-models"
+      },
+      "catalogue.skills": {
+        "support": "native",
+        "via": "pi --mode rpc get_commands"
+      },
+      "delivery.paste": {
+        "support": "unsupported",
+        "via": "delivery is off: no input box to read"
+      },
+      "delivery.submit": {
+        "support": "unsupported",
+        "via": "delivery is off: no input box to read"
+      },
+      "driver.install": {
+        "support": "native",
+        "via": "extensions/aiterm-status.ts"
+      },
+      "driver.transport": {
+        "support": "native",
+        "via": "Node http over the socket"
+      },
+      "driver.probe": {
+        "support": "native",
+        "via": "pi --mode rpc test"
+      },
+      "worker.reply": {
+        "support": "unsupported",
+        "via": "no workers"
+      },
+      "operator.tools": {
+        "support": "unsupported",
+        "via": "Claude only"
+      },
+      "operator.gate": {
+        "support": "unsupported",
+        "via": "Claude only"
+      }
+    }
+  },
+  "catalog": {
+    "1.1": [
+      "state.session-start"
+    ],
+    "1.2": [
+      "state.working"
+    ],
+    "1.3": [
+      "state.needs-input"
+    ],
+    "1.4": [
+      "state.done"
+    ],
+    "1.5": [
+      "state.error"
+    ],
+    "1.6": [
+      "state.interrupted"
+    ],
+    "1.7": [
+      "state.nested-prompt"
+    ],
+    "1.8": [
+      "state.your-prompt"
+    ],
+    "2.1": [
+      "identity.placement"
+    ],
+    "2.2": [
+      "identity.process"
+    ],
+    "2.3": [
+      "identity.conversation"
+    ],
+    "2.4": [
+      "identity.transcript"
+    ],
+    "2.5": [
+      "identity.version"
+    ],
+    "2.6": [
+      "identity.cwd"
+    ],
+    "2.7": [
+      "identity.process-start"
+    ],
+    "2.8": [
+      "identity.post-origin"
+    ],
+    "3.1": [
+      "children.subagents"
+    ],
+    "3.2": [
+      "children.subagent-labels"
+    ],
+    "3.3": [
+      "children.teammates"
+    ],
+    "3.4": [
+      "work.background"
+    ],
+    "3.5": [
+      "state.needs-input"
+    ],
+    "4.1": [
+      "usage.limits"
+    ],
+    "4.2": [
+      "usage.resets"
+    ],
+    "4.3": [
+      "usage.context"
+    ],
+    "4.4": [
+      "usage.tokens"
+    ],
+    "4.5": [
+      "usage.limits"
+    ],
+    "5.1": [
+      "launch.task"
+    ],
+    "5.2": [
+      "launch.task"
+    ],
+    "5.3": [
+      "launch.resume"
+    ],
+    "5.4": [
+      "launch.review"
+    ],
+    "5.5": [
+      "launch.headless"
+    ],
+    "5.6": [
+      "launch.worker"
+    ],
+    "5.7": [
+      "launch.operator"
+    ],
+    "5.8": [
+      "identity.version"
+    ],
+    "6.1": [
+      "catalogue.models"
+    ],
+    "6.2": [
+      "catalogue.skills"
+    ],
+    "7.1": [
+      "delivery.paste",
+      "delivery.submit"
+    ],
+    "7.2": [
+      "delivery.paste",
+      "delivery.submit"
+    ],
+    "7.3": [
+      "delivery.submit"
+    ],
+    "8.1": [
+      "driver.install"
+    ],
+    "8.2": [
+      "driver.probe"
+    ],
+    "8.3": [
+      "driver.transport"
+    ],
+    "9.1": [
+      "operator.tools"
+    ],
+    "9.2": [
+      "operator.gate"
+    ],
+    "9.3": [
+      "worker.reply"
+    ],
+    "9.4": [
+      "launch.worker"
+    ]
+  },
+  "swiftTests": {
+    "CompatContractTests.theLaunchTemplatesAreWhatTheAppRuns": {
+      "agent": null,
+      "caps": [
+        "launch.task"
+      ],
+      "secondary": [
+        "launch.resume",
+        "launch.review",
+        "launch.worker",
+        "launch.operator"
+      ]
+    },
+    "CompatContractTests.theClaudeDriverTemplateIsWhatTheAppMerges": {
+      "agent": "claude",
+      "caps": [
+        "driver.install"
+      ]
+    },
+    "CompatContractTests.theCodexDriverTemplateIsWhatTheAppMerges": {
+      "agent": "codex",
+      "caps": [
+        "driver.install"
+      ]
+    },
+    "CompatContractTests.theAntigravityDriverTemplateIsWhatTheAppMerges": {
+      "agent": "agy",
+      "caps": [
+        "driver.install"
+      ]
+    },
+    "CompatContractTests.antigravityWorkersLaunchWithTheQuestionDenial": {
+      "agent": "agy",
+      "caps": [
+        "launch.worker"
+      ]
+    },
+    "CompatContractTests.nativeSkillQueriesMatchTheCapturedTerminalCatalogues": {
+      "agent": [
+        "agy",
+        "pi"
+      ],
+      "caps": [
+        "catalogue.skills"
+      ]
+    },
+    "CompatContractTests.claudesCatalogueReadsAsItsOwnModelsAndEfforts": {
+      "agent": "claude",
+      "caps": [
+        "catalogue.models"
+      ]
+    },
+    "CompatContractTests.codexsModelCacheReadsAsItsOwnModelsAndEfforts": {
+      "agent": "codex",
+      "caps": [
+        "catalogue.models"
+      ]
+    },
+    "CompatContractTests.pisModelListReadsAsEveryRow": {
+      "agent": "pi",
+      "caps": [
+        "catalogue.models"
+      ]
+    },
+    "CompatContractTests.antigravitysModelListReadsAsEveryRow": {
+      "agent": "agy",
+      "caps": [
+        "catalogue.models"
+      ]
+    },
+    "CompatContractTests.eachHeadlessAnswerReadsAsTheAppReadsIt": {
+      "agent": null,
+      "caps": [
+        "launch.headless"
+      ]
+    },
+    "CompatContractTests.everyFlagTheAppPassesIsOneTheCLIKnows": {
+      "agent": null,
+      "caps": [
+        "launch.task"
+      ],
+      "secondary": [
+        "launch.resume",
+        "launch.review",
+        "launch.worker",
+        "launch.operator"
+      ]
+    },
+    "CompatTranscriptTests.claudesConversationFileGivesItsLastReply": {
+      "agent": "claude",
+      "caps": [
+        "worker.reply"
+      ]
+    },
+    "CompatTranscriptTests.codexsRolloutGivesItsLastReply": {
+      "agent": "codex",
+      "caps": [
+        "worker.reply"
+      ]
+    }
+  }
+}

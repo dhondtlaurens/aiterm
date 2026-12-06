@@ -23,7 +23,7 @@
 # Add the name when a new test only reads its own target's files; add a row when it reads another's.
 # reads only its own target: PaletteDistinctionTests WorkerTurnTests SignalSavedFormatTests Update2_0_0Tests
 # opt-in, reads outside its target: OperatorEvalRunner SignalOperatorEvalRunner WorkerGuardCodexTests WorkerGuardAgyTests SSHLiveTests
-# daemon readers outside daemon/: test_statusline_shim.py=hooks/claude-statusline-shim.sh test_pi_extension.py=hooks/pi-aiterm-status.ts test_test_activity.py=scripts/test-queue.py test_compat_preflight.py=scripts/compat-check.sh test_agy_statusline_shim.py=hooks/agy-statusline-shim.sh test_helper_receiver_trust.py=hooks/aiterm-hook.sh test_hook_client.py=compat/drivers/codex-hooks.toml
+# daemon readers outside daemon/: test_statusline_shim.py=hooks/claude-statusline-shim.sh test_pi_extension.py=hooks/pi-aiterm-status.ts test_test_activity.py=scripts/test-queue.py test_compat_preflight.py=scripts/compat-check.sh test_agy_statusline_shim.py=hooks/agy-statusline-shim.sh test_helper_receiver_trust.py=hooks/aiterm-hook.sh test_hook_client.py=compat/drivers/codex-hooks.toml test_compat_manifest.py=compat/capabilities.json test_compat_manifest.py=app/Tests/AiTermCoreTests/CompatContractTests.swift test_compat_manifest.py=app/Tests/AiTermTests/CompatTranscriptTests.swift test_compat_manifest.py=docs/research/2026-12-05-harness-touchpoints.md
 
 # The daemon, and what the Swift suites read from it.
 daemon/*	daemon
@@ -42,6 +42,12 @@ daemon/tests/operator_client_probe.py	daemon suite:AiTermCoreTests.SignalOperato
 daemon/tests/fixtures/compat/*	daemon suite:AiTermCoreTests.CompatContractTests suite:AiTermTests.CompatTranscriptTests
 compat/*	suite:AiTermCoreTests.CompatContractTests toolchain
 compat/drivers/*	daemon
+# The capability schema, and what its guard (test_compat_manifest.py) reads beside it: the Swift contract
+# suites' tests, mapped in the schema, and the touchpoint catalog the schema covers.
+compat/capabilities.json	daemon
+app/Tests/AiTermCoreTests/CompatContractTests.swift	daemon
+app/Tests/AiTermTests/CompatTranscriptTests.swift	daemon
+docs/research/2026-12-05-harness-touchpoints.md	daemon
 
 # Swift sources: each target is built into the ones above it, and the test support is shared.
 # The manifest is the toolchain guard's too: it loads it with the pinned Swift and fails on a warning.
