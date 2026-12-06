@@ -91,17 +91,20 @@ scripts/compat-check.sh               # claude,codex,agy,pi
 scripts/compat-check.sh codex
 scripts/compat-check.sh --redo claude # check Claude Code again, whatever passed before
 scripts/compat-check.sh --fresh       # check every CLI again
+scripts/compat-check.sh --judge-only  # judge the captures on disk: no update, capture or delivery check
 ```
 
 Checks each selected CLI against its public latest release and updates it if needed, then captures
 each CLI in fresh windows using the checked executables. Missing CLIs, lookup or update failures and
 version mismatches stop before capture. Runs the delivery check for Claude Code, Codex and Antigravity, then the
-contract suites, and records the versions in `compat/verified.json` only
-when all of it passed. It takes several minutes, opens iTerm2 windows and spends a little quota on
+contract suites (the Swift ones once per CLI), and ends with the capability matrix: each CLI's verdict on every
+capability in `compat/capabilities.json`, failures first (`build/compat-check/matrix.json`). Each CLI whose row has
+no failure is recorded in `compat/verified.json`, whatever the others did. It takes several minutes, opens iTerm2 windows and spends a little quota on
 each CLI's cheapest model; never part of the gate. A capture or delivery check that passed is kept
 in `build/compat-check/state.json` and not run again while the CLI's version and what AiTerm installs
 or drives it with are unchanged, so a rerun after a failure checks only what failed; the contract
-suites always run. It commits nothing. See
+suites always run. `--judge-only` runs only the suites and the matrix over the captures on disk, and never
+writes `compat/verified.json`: how an edited capture or a fixed reader is judged. It commits nothing. See
 [testing](../docs/testing.md#agent-compatibility).
 
 ## Snapshots and README picture

@@ -149,9 +149,9 @@ capture, once scrubbed of the home folder, user name, scratch folder and every a
 capture still holding one is not written. AiTerm's hooks folder, which the drivers run from the
 checkout, reads `/__AITERM_RESOURCE__/hooks/` as in `compat/drivers/`, and the listener's folder
 `/LISTENER_HOME`, wherever they are; any other path in the home folder still refuses the capture. The delivery check runs for Claude Code, Codex and Antigravity beside
-it, and its verdict is read back from its file. Only when that passed and the contract suites below
-pass does `compat/verified.json` record each CLI's major and minor: the line each Settings › Agents
-card shows. A capture or delivery check that passed is kept (`build/compat-check/state.json`) and not
+it, and its verdict is read back from its file. The run ends with the capability matrix (below), and
+`compat/verified.json` records the major and minor of each CLI whose row holds no failure: the line
+each Settings › Agents card shows. One CLI's failure never holds another back. A capture or delivery check that passed is kept (`build/compat-check/state.json`) and not
 run again while the CLI's version and AiTerm's inputs to it (`compat_capture.CAPTURE_INPUTS`,
 `DELIVERY_INPUTS`) are unchanged: a rerun after a failure checks only what failed. `--redo <cli>`
 checks one again, for a capture the contract suites fault on the CLI's own luck (a model that skipped
@@ -163,6 +163,7 @@ changed, and commit both.
 | `compat/launch.json`, `compat/drivers/` | `CompatContractTests`: every command line the app builds, and the Claude settings and Codex hook block it merges, as the capture runs and installs them. A deliberate change records them again (`AITERM_RECORD_COMPAT=1`), then a capture follows. |
 | `daemon/tests/fixtures/compat/<agent>/` | `test_compat_captures.py`: the daemon's hook, status-line, session, transcript, rollout and title readers. `CompatContractTests`: model lists against the raw files (never the fallback), headless answers, every flag the app passes in the CLI's `--help` or a probe. `CompatTranscriptTests`: the Operator's transcript reader. |
 | `compat/verified.json` | `CompatVerifiedTests` for its reading; the bundle check for its copy in the app. |
+| `compat/capabilities.json` | `test_compat_manifest.py`: the schema against the contract tests, the Swift suites' sources and the touchpoint catalog. `test_compat_matrix.py`: the verdicts, and the turns each capture names. |
 
 The capture also records Antigravity's and Pi's installed-skill lists under `skills/`, from an
 unsigned-in scratch home with a synthetic plugin or package; each `skills/probe.json` records the
@@ -170,6 +171,31 @@ CLI version and query used.
 
 A contract failure after a new capture is a CLI change AiTerm must follow: fix the reader, or decide
 the change on purpose. Never edit or regenerate a capture to make a suite pass.
+
+### The capability matrix
+
+`compat/capabilities.json` is the schema of what AiTerm needs from a harness: each capability (a
+state, an identity, children and background work, usage, a launch, a catalogue, delivery, the
+driver, the Operator and workers), each harness's support for it (`native`, `derived` or
+`unsupported`, and through what), and each row of the touchpoint catalog in
+`docs/research/2026-12-05-harness-touchpoints.md` as the capabilities it is. `capture` is the capture
+itself. Every contract test judges one agent's capabilities: a Python test by its `compat` marker
+(`agent`, `caps`, notes in `secondary`), a Swift test by its entry in the schema's `swiftTests`. The
+Swift suites run once per agent with `AITERM_COMPAT_AGENT` (`CompatAgent`), because xUnit names a
+parametrised test once, without its argument. Each scripted capture turn fails what it provokes
+(`compat_matrix.TURN_CAPABILITIES`), and the delivery check judges `delivery.paste` by `pasteSafe`
+and `delivery.submit` by `submitSafe`.
+
+`daemon/tools/compat_matrix.py` gives each cell one verdict: `pass`, `fail` (a test, a turn or the
+delivery check failed, or a mapped test did not run), `untested` (supported, and nothing judged it, or
+every test skipped), `unsupported`, `stale` (this version's capture failed or is missing, so its contract
+cells read an older one; a turn that failed in this run still reads `fail`), or, in a `--judge-only` run,
+`not judged` for the delivery and for the capture unless a capture test failed. A CLI
+is verified when its row holds no `fail` or `stale`, in a run whose runners all finished: a results file
+missing, older than the run or short of what its runner collected, a runner that failed with no
+failing test, or a Swift run missing a mapped test of its agent, verifies no CLI. `test_compat_manifest.py` keeps the schema whole: a cell for every
+harness and capability, every catalog row mapped, every contract test marked or mapped with known
+capabilities, none judging only unsupported cells, and it prints the supported cells nothing tests.
 
 ## Isolation
 

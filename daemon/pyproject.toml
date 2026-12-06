@@ -11,6 +11,8 @@ dev = ["pytest==9.1.1", "pytest-asyncio==1.4.0", "pytest-cov==7.1.0", "ruff==0.1
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+# A compatibility contract test's capabilities (compat/capabilities.json), for the capability matrix.
+markers = ["compat(agent=None, caps=(), secondary=()): the agent and capabilities a compatibility contract test judges"]
 # iterm2 2.30 (pinned) imports websockets.legacy.client, which websockets deprecates on import. The
 # daemon's own code uses no legacy API; this silences only that one warning.
 filterwarnings = ["ignore:websockets.legacy is deprecated:DeprecationWarning:websockets.legacy"]

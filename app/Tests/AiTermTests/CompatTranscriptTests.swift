@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import AiTerm
 @testable import AiTermCore
+import AiTermTestSupport
 
 /// The compatibility check's captures (`daemon/tests/fixtures/compat/`, `scripts/compat-check.sh`)
 /// read by the Operator's transcript reader, which lives in the app: the last thing a Claude Code or
@@ -26,7 +27,8 @@ import Testing
         throw CancellationError()
     }
 
-    @Test func claudesConversationFileGivesItsLastReply() throws {
+    @Test(.enabled(if: CompatAgent.runs(.claude)))
+    func claudesConversationFileGivesItsLastReply() throws {
         let config = ClaudeConfig(Self.captures.appendingPathComponent("claude").path)
         let file = try #require(WorkerTranscript.file(agent: .claude, conversation: try Self.conversation(.claude),
                                                       home: FileManager.default.temporaryDirectory, claudeConfig: config),
@@ -35,7 +37,8 @@ import Testing
         #expect(reply?.isEmpty == false, "no assistant reply reads from Claude's conversation file")
     }
 
-    @Test func codexsRolloutGivesItsLastReply() throws {
+    @Test(.enabled(if: CompatAgent.runs(.codex)))
+    func codexsRolloutGivesItsLastReply() throws {
         // WorkerTranscript looks under <home>/.codex/sessions; the capture keeps them at codex/sessions.
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("compat-home-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: home) }

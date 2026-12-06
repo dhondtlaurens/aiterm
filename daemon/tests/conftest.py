@@ -71,6 +71,57 @@ def pytest_sessionfinish(session, exitstatus):
     # A late worker may try after its fixture teardown. Access is still blocked and fails the run.
     if LIVE_RECORDS.attempts:
         session.exitstatus = 1
+    COMPAT_RESULTS.write(session)
+
+
+class CompatResults:
+    """With AITERM_COMPAT_RESULTS=<file> (scripts/compat-check.sh), each test's `compat` marker and
+    outcome, for the capability matrix (tools/compat_matrix.py): {nodeid, name, agent, caps,
+    secondary, outcome}, with how many tests were collected and the session's exit status, so a run
+    that stopped short reads as incomplete. A test's agent is its marker's, or its `agent` parameter."""
+
+    def __init__(self):
+        self.path = os.environ.get("AITERM_COMPAT_RESULTS")
+        self.tests: dict[str, dict] = {}
+        self.outcomes: dict[str, str] = {}
+
+    def collected(self, items):
+        for item in items:
+            marker = item.get_closest_marker("compat")
+            params = getattr(getattr(item, "callspec", None), "params", {})
+            found = marker.kwargs if marker else {}
+            self.tests[item.nodeid] = {
+                "nodeid": item.nodeid, "name": item.name, "agent": found.get("agent") or params.get("agent"),
+                "caps": list(found.get("caps", ())), "secondary": list(found.get("secondary", ()))}
+
+    def report(self, report):
+        # A failed setup or teardown fails the test; a skip anywhere is a skip.
+        if report.failed:
+            self.outcomes[report.nodeid] = "failed"
+        elif report.skipped and self.outcomes.get(report.nodeid) != "failed":
+            self.outcomes[report.nodeid] = "skipped"
+        elif report.when == "call" and report.nodeid not in self.outcomes:
+            self.outcomes[report.nodeid] = "passed"
+
+    def write(self, session):
+        if not self.path:
+            return
+        results = [test | {"outcome": self.outcomes[nodeid]} for nodeid, test in self.tests.items() if nodeid in self.outcomes]
+        Path(self.path).write_text(json.dumps({"collected": len(self.tests), "exitstatus": int(session.exitstatus),
+                                               "results": results}, indent=2) + "\n", encoding="utf-8")
+
+
+COMPAT_RESULTS = CompatResults()
+
+
+def pytest_collection_modifyitems(config, items):
+    if COMPAT_RESULTS.path:
+        COMPAT_RESULTS.collected(items)
+
+
+def pytest_runtest_logreport(report):
+    if COMPAT_RESULTS.path:
+        COMPAT_RESULTS.report(report)
 
 
 async def wait_until(predicate, timeout=2.0):

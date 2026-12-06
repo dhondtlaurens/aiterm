@@ -80,22 +80,25 @@ unaccounted_readers() {
         print -r -- "${file#$root/}: reads outside its target (#file or #filePath) but no row has suite:$target.$base and it is on no reader line in scripts/test-routes.tsv"
     done
 
-    local entry read_path i routed
+    # A test that reads several paths outside daemon/ is on the line once per path.
+    local entry read_path i routed entries
     for file in $(grep -rlE 'parents\[([2-9]|[1-9][0-9])\]|parents\[1\] */ *"hooks"|\.parent\.parent\.parent' "$root/daemon/tests" --include='*.py' | sort); do
         daemon_found=1
         base="${file:t}"
-        entry=""
-        for line in $daemon_reads; do [[ "$line" == "$base="* ]] && entry="$line"; done
-        if [[ -z "$entry" ]]; then
+        entries=()
+        for line in $daemon_reads; do [[ "$line" == "$base="* ]] && entries+=("$line"); done
+        if (( ! ${#entries} )); then
             print -r -- "${file#$root/}: climbs out of daemon/ but is not on a '# daemon readers outside daemon/:' line in scripts/test-routes.tsv"
             continue
         fi
-        read_path="${entry#*=}"
-        routed=0
-        for (( i = 1; i <= ${#globs}; i++ )); do
-            [[ "$read_path" == ${~globs[i]} ]] && (( ${${=sels[i]}[(Ie)daemon]} )) && routed=1
+        for entry in $entries; do
+            read_path="${entry#*=}"
+            routed=0
+            for (( i = 1; i <= ${#globs}; i++ )); do
+                [[ "$read_path" == ${~globs[i]} ]] && (( ${${=sels[i]}[(Ie)daemon]} )) && routed=1
+            done
+            (( routed )) || print -r -- "${file#$root/}: reads $read_path but no row routes that path to daemon"
         done
-        (( routed )) || print -r -- "${file#$root/}: reads $read_path but no row routes that path to daemon"
     done
 
     (( swift_found )) || print -r -- "app/Tests holds no #file or #filePath reader, so the detection looks broken"
@@ -112,6 +115,9 @@ check "a suite inside a selected target is dropped" target:AiTermTests target:Ai
 check "the plist selects app and design tests" suite:AiTermUITests.DesignRulesTests target:AiTermTests -- app/Sources/AiTerm/Resources/Info.plist
 check "hooks run the daemon and their shared Swift readers" daemon target:AiTermCoreTests target:AiTermTests -- hooks/claude-statusline-shim.sh
 check "the shared private client runs both Swift reader targets" daemon target:AiTermCoreTests target:AiTermTests -- daemon/aitermd/hook_client.py
+check "the capability manifest runs its guard and the Swift contract" daemon suite:AiTermCoreTests.CompatContractTests toolchain -- compat/capabilities.json
+check "the Swift contract suites run the capability guard" daemon target:AiTermCoreTests -- app/Tests/AiTermCoreTests/CompatContractTests.swift
+check "the touchpoint research runs the capability guard" daemon -- docs/research/2026-12-05-harness-touchpoints.md
 check "generated driver templates also run the real-client daemon proof" daemon suite:AiTermCoreTests.CompatContractTests toolchain -- compat/drivers/codex-hooks.toml
 check "the generated Operator client proof runs its Swift owner" daemon suite:AiTermCoreTests.SignalOperatorLaunchTests -- daemon/tests/operator_client_probe.py
 check "the toolchain runs everything" everything toolchain -- .swift-version
@@ -167,6 +173,13 @@ reader_check_fails "a new swift #filePath reader fails, naming the file" "$SCRAT
 copy_tree "$SCRATCH/daemon"
 print -r -- 'APP = Path(__file__).resolve().parents[2] / "app"' >"$SCRATCH/daemon/daemon/tests/test_new_reader.py"
 reader_check_fails "a new daemon test reaching outside daemon/ fails, naming the file" "$SCRATCH/daemon" "daemon/tests/test_new_reader.py"
+
+# A daemon test on the line once per path it reads: each path must be routed to daemon, not only the first.
+copy_tree "$SCRATCH/twopaths"
+print -r -- 'ROOT = Path(__file__).resolve().parents[2]' >"$SCRATCH/twopaths/daemon/tests/test_two_reads.py"
+sed -i '' 's|^# daemon readers outside daemon/:|& test_two_reads.py=compat/drivers/codex-hooks.toml test_two_reads.py=Makefile|' \
+    "$SCRATCH/twopaths/scripts/test-routes.tsv"
+reader_check_fails "a daemon test's second unrouted read fails, naming the path" "$SCRATCH/twopaths" "reads Makefile but no row routes"
 
 # `#file` is a real path in Swift 5 mode, so it is a reader too; `#fileID` is not.
 copy_tree "$SCRATCH/hashfile"

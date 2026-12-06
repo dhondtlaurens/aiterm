@@ -8,7 +8,9 @@ daemon/, with iTerm2 open:
     .venv/bin/python -m tools.compat_capture capture --agents claude,pi
 
 `scripts/compat-check.sh` runs it, then the delivery check, whose verdict it reads back (`gate`), then
-the contract suites, and only when all passed records the versions (`verified`).
+the contract suites, then tools/compat_matrix.py, which judges each capability from all of them and
+records each CLI whose row has no failure. With `--state`, each capture's outcome and its scripted
+turns' are recorded there (`captures`), for the matrix.
 
 Never run by the test suite: it opens windows and starts agents that spend tokens, on each CLI's
 cheapest model. Each CLI runs in a scratch config holding a copy of what keeps it logged in, with
@@ -42,7 +44,7 @@ import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -729,6 +731,53 @@ class CaptureFailed(Exception):
         super().__init__(reason + ("\nLast screen:\n" + "\n".join(screen.rstrip().splitlines()[-30:]) if screen else ""))
 
 
+@dataclass
+class TurnLog:
+    """Each scripted turn of one capture, and how it went: passed, failed, or not run (a turn after the
+    one that failed). The capability matrix fails what a failed turn provokes (compat_matrix.TURN_CAPABILITIES)."""
+    declared: list[str] = field(default_factory=list)
+    outcomes: dict[str, str] = field(default_factory=dict)
+    failed_at: str | None = None
+
+    def declare(self, turns: Iterable[str]) -> list[str]:
+        self.declared = list(turns)
+        return self.declared
+
+    @contextlib.contextmanager
+    def turn(self, name: str) -> Iterator[None]:
+        if name not in self.declared:
+            raise ValueError(f"{name!r} is not a declared turn: {self.declared}")
+        try:
+            yield
+        except BaseException:
+            self.outcomes[name], self.failed_at = "failed", self.failed_at or name
+            raise
+        self.outcomes[name] = "passed"
+
+    def record(self) -> dict[str, str]:
+        return {name: self.outcomes.get(name, "not run") for name in self.declared}
+
+
+def capture_outcome(version: str, log: TurnLog, error: str | None = None) -> dict[str, Any]:
+    """What `state.json` records of one capture (`captures`): its version, whether it passed, where it
+    failed (a turn, or the capture around them), and each turn's outcome."""
+    failed_at = log.failed_at or ("capture" if error else None)
+    return ({"version": version, "outcome": "failed" if error else "passed", "turns": log.record()}
+            | ({"failedAt": failed_at, "error": error.splitlines()[0][:300]} if error else {}))
+
+
+def recorded(state: Any, agent: str, outcome: Mapping[str, Any] | None) -> dict[str, Any]:
+    """`state` with `outcome` as `agent`'s capture, or with none."""
+    updated = dict(state) if isinstance(state, dict) else {}
+    captures = dict(found) if isinstance(found := updated.get("captures"), dict) else {}
+    if outcome is None:
+        captures.pop(agent, None)
+    else:
+        captures[agent] = dict(outcome)
+    updated["captures"] = captures
+    return updated
+
+
 async def open_session(live: Live, listener: Listener, agent: AgentKind, folder: Path, command: str,
                        claude_sessions: Path | None = None) -> Session:
     """Starts `command` in a new window in `folder`, and answers what the CLI asks first: an update
@@ -820,7 +869,7 @@ def capture_note(agent: AgentKind, version: str, launch: list[str], turns: list[
     return json.dumps(note, indent=2, sort_keys=True) + "\n"
 
 
-async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str) -> dict[str, str]:
+async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str, log: TurnLog) -> dict[str, str]:
     home = Path.home()
     config = scratch_claude_config(home / ".claude", home / ".claude.json", scratch)
     kept = read_json(config / "settings.json") or {}
@@ -837,37 +886,42 @@ async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch:
     launch = fill(launches()["claude"]["task"], values)
     command = " ".join(["env"] + [f"{key}={shlex.quote(value)}" for key, value in env.items()]
                        + [shlex.quote(word) for word in checked_command(launch)])
-    turns = ["plain", "shellCommand", "subagent", "backgroundShell", "approval"]
+    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundShell", "approval"])
     session = await open_session(live, listener, "claude", work, command, claude_sessions=config / "sessions")
     try:
         say("claude: a plain turn")
-        await session.turn("Reply with only the word ALPHA followed by the result of 6 times 7.")
+        with log.turn("plain"):
+            await session.turn("Reply with only the word ALPHA followed by the result of 6 times 7.")
         say("claude: a turn that runs a command")
-        await session.turn("Run exactly this shell command and nothing else: touch BRAVO-42.txt", approve=True)
+        with log.turn("shellCommand"):
+            await session.turn("Run exactly this shell command and nothing else: touch BRAVO-42.txt", approve=True)
         say("claude: a turn that starts a subagent")
-        await session.turn("Use the Agent tool to start exactly one subagent with the prompt 'Reply with only the word CHARLIE.' "
-                           "Then reply with only what it answered.", approve=True)
+        with log.turn("subagent"):
+            await session.turn("Use the Agent tool to start exactly one subagent with the prompt 'Reply with only the word CHARLIE.' "
+                               "Then reply with only what it answered.", approve=True)
         say("claude: a turn that starts a background shell")
-        await session.turn("Run this shell command in the background with run_in_background set to true, and do not wait for it: "
-                           "sleep 4 && touch DELTA-DONE.txt. Reply with only the word STARTED.", approve=True)
-        # The shell ends after the turn: Claude is told, and takes another turn to say so.
-        stops = listener.count(TURN_END["claude"])
-        deadline = time.monotonic() + TURN_SECONDS
-        while listener.count(TURN_END["claude"]) == stops and time.monotonic() < deadline:
-            await asyncio.sleep(1)
-            await session.look()
-        await asyncio.sleep(2)
+        with log.turn("backgroundShell"):
+            await session.turn("Run this shell command in the background with run_in_background set to true, and do not wait for it: "
+                               "sleep 4 && touch DELTA-DONE.txt. Reply with only the word STARTED.", approve=True)
+            # The shell ends after the turn: Claude is told, and takes another turn to say so.
+            stops = listener.count(TURN_END["claude"])
+            deadline = time.monotonic() + TURN_SECONDS
+            while listener.count(TURN_END["claude"]) == stops and time.monotonic() < deadline:
+                await asyncio.sleep(1)
+                await session.look()
+            await asyncio.sleep(2)
     finally:
         await close(session)
     # The task launch names no permission mode, and Claude's default (auto) lets a classifier approve:
     # the approval runs where Claude asks, as the delivery check starts it. A command that writes, as
     # Claude runs one that only reads (echo, sleep) without asking in any mode.
     say("claude: a turn that asks for approval, in a session that asks")
-    asking = await open_session(live, listener, "claude", work, command + " --permission-mode default")
-    try:
-        await asking.turn("Run exactly this shell command and nothing else: touch ECHO-42.txt", approve=True, hold=10)
-    finally:
-        await close(asking)
+    with log.turn("approval"):
+        asking = await open_session(live, listener, "claude", work, command + " --permission-mode default")
+        try:
+            await asking.turn("Run exactly this shell command and nothing else: touch ECHO-42.txt", approve=True, hold=10)
+        finally:
+            await close(asking)
     files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "titles.json": json.dumps(session.titles, indent=2) + "\n"}
     for status, text in session.session_files.items():
         files[f"sessions/{status}.json"] = text
@@ -917,7 +971,7 @@ def claude_headless(env: Mapping[str, str], work: Path, scratch: Path) -> dict[s
     return files
 
 
-async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str) -> dict[str, str]:
+async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str, log: TurnLog) -> dict[str, str]:
     real = Path.home() / ".codex"
     codex_home = scratch_codex_home(real, scratch)
     template = (COMPAT / "drivers" / "codex-hooks.toml").read_text(encoding="utf-8")
@@ -933,34 +987,38 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
     templates = launches()["codex"]
     launch = fill(templates["task"], values)
     prefix = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items()) + " "
-    turns = ["plain", "shellCommand", "subagent", "approval"]
+    turns = log.declare(["plain", "shellCommand", "subagent", "approval"])
     session = await open_session(live, listener, "codex", work, prefix + shlex.join(checked_command(launch)))
     try:
         say("codex: a plain turn")
-        await session.turn("Reply with only the word ALPHA followed by the result of 6 times 7.")
+        with log.turn("plain"):
+            await session.turn("Reply with only the word ALPHA followed by the result of 6 times 7.")
         say("codex: a turn that runs a command")
-        await session.turn("Run exactly this shell command and nothing else: echo BRAVO-$((20+22))")
+        with log.turn("shellCommand"):
+            await session.turn("Run exactly this shell command and nothing else: echo BRAVO-$((20+22))")
         say("codex: a turn that starts a subagent")
         # 0.174.0 tells the model not to delegate unless asked, and its agent tools are absent from `exec`:
         # asked loosely, a model may look for them there, find none and answer itself.
-        await session.turn("Spawn exactly one subagent named charlie with the task 'Reply with only the word CHARLIE.': "
-                           "call spawn_agent directly as a tool call, not from inside exec. Wait for it with wait_agent, "
-                           "then reply with only its answer.")
+        with log.turn("subagent"):
+            await session.turn("Spawn exactly one subagent named charlie with the task 'Reply with only the word CHARLIE.': "
+                               "call spawn_agent directly as a tool call, not from inside exec. Wait for it with wait_agent, "
+                               "then reply with only its answer.")
     finally:
         await close(session)
     titles = list(session.titles)
     # The task launch never asks; the approval runs where Codex does, as the delivery check starts it.
     say("codex: a turn that asks for approval, in a session that asks")
     asking = fill(templates["task"][:1], values) + ["-s", "workspace-write", "-a", "on-request"] + fill(templates["task"][2:], values)
-    session = await open_session(live, listener, "codex", work, prefix + shlex.join(checked_command(asking)))
-    try:
-        # Outside the sandbox's reach ($TMPDIR is in it), so Codex must ask: `outside` links there.
-        # Approved, as declining ends the turn with no Stop; the file is the capture's to delete.
-        target = (scratch / "outside").resolve() / "approved.txt"
-        await session.turn(f"Run exactly this shell command and nothing else: touch {target} -- run it with sandbox_permissions "
-                           "set to require_escalated", approve=True, hold=10)
-    finally:
-        await close(session)
+    with log.turn("approval"):
+        session = await open_session(live, listener, "codex", work, prefix + shlex.join(checked_command(asking)))
+        try:
+            # Outside the sandbox's reach ($TMPDIR is in it), so Codex must ask: `outside` links there.
+            # Approved, as declining ends the turn with no Stop; the file is the capture's to delete.
+            target = (scratch / "outside").resolve() / "approved.txt"
+            await session.turn(f"Run exactly this shell command and nothing else: touch {target} -- run it with sandbox_permissions "
+                               "set to require_escalated", approve=True, hold=10)
+        finally:
+            await close(session)
     files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "titles.json": json.dumps(titles + session.titles, indent=2) + "\n"}
     files |= tree(codex_home / "sessions", "sessions", "*.jsonl")
     if (cache := read_text(codex_home / "models_cache.json")) is not None:
@@ -976,7 +1034,7 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
     return files
 
 
-async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str) -> dict[str, str]:
+async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str, log: TurnLog) -> dict[str, str]:
     real = Path.home() / ".pi" / "agent"
     agent_dir = scratch / "pi-agent"
     (agent_dir / "extensions").mkdir(parents=True)
@@ -996,14 +1054,16 @@ async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Pat
     values = {"model": model, "reasoning": reasoning}
     templates = launches()["pi"]
     launch = fill(templates["task"], values)
-    turns = ["plain", "shellCommand"]
+    turns = log.declare(["plain", "shellCommand"])
     command = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items()) + " " + shlex.join(checked_command(launch))
     session = await open_session(live, listener, "pi", work, command)
     try:
         say("pi: a plain turn")
-        await session.turn("Reply with only the word ALPHA followed by the result of 6 times 7.")
+        with log.turn("plain"):
+            await session.turn("Reply with only the word ALPHA followed by the result of 6 times 7.")
         say("pi: a turn that runs a command")
-        await session.turn("Run exactly this shell command with your bash tool and nothing else: echo BRAVO-$((20+22))")
+        with log.turn("shellCommand"):
+            await session.turn("Run exactly this shell command with your bash tool and nothing else: echo BRAVO-$((20+22))")
     finally:
         await close(session)
     files: dict[str, str] = {"posts.jsonl": listener.jsonl()}
@@ -1026,7 +1086,7 @@ def agy_data_paths(text: str, home: Path) -> str:
     return text
 
 
-async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str) -> dict[str, str]:
+async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str, log: TurnLog) -> dict[str, str]:
     """Antigravity keeps its sign-in in its home, so it runs there; AiTerm's driver goes where the
     capture alone reads it: its named hook in the scratch workspace's `.agents/hooks.json`, which agy
     loads for a trusted folder, and a status line that posts to the capture, in settings for this run
@@ -1042,26 +1102,31 @@ async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Pa
     values = {"model": model, "reasoning": reasoning}
     templates = launches()["agy"]
     launch = fill(templates["task"], values) + ["--settings", settings]
-    turns = ["plain", "shellCommand", "backgroundCommand", "subagent", "clear"]
+    turns = log.declare(["plain", "shellCommand", "backgroundCommand", "subagent", "clear"])
     session = await open_session(live, listener, "agy", work, shlex.join(checked_command(launch)))
     try:
         say("agy: a plain turn")
-        await session.turn("Reply with only the word ALPHA followed by the result of 6 times 7.")
+        with log.turn("plain"):
+            await session.turn("Reply with only the word ALPHA followed by the result of 6 times 7.")
         say("agy: a turn that runs a command")
-        await session.turn("Run exactly this shell command and nothing else: echo BRAVO-$((20+22))")
+        with log.turn("shellCommand"):
+            await session.turn("Run exactly this shell command and nothing else: echo BRAVO-$((20+22))")
         say("agy: a command left in the background")
         # Its turn stops while the command runs; the command's end starts a turn of its own.
-        await session.turn("Use run_command to run exactly `sleep 20; echo CHARLIE` with WaitMsBeforeAsync set to 2000, so "
-                           "it moves to the background. Do not wait for it or check on it: once it is in the background, "
-                           "end your turn with the single word WAITING. When it finishes, reply with its output only.",
-                           ends=2, seconds=AGY_BACKGROUND_SECONDS)
+        with log.turn("backgroundCommand"):
+            await session.turn("Use run_command to run exactly `sleep 20; echo CHARLIE` with WaitMsBeforeAsync set to 2000, so "
+                               "it moves to the background. Do not wait for it or check on it: once it is in the background, "
+                               "end your turn with the single word WAITING. When it finishes, reply with its output only.",
+                               ends=2, seconds=AGY_BACKGROUND_SECONDS)
         say("agy: a subagent")
-        await agy_subagent_turn(session)
+        with log.turn("subagent"):
+            await agy_subagent_turn(session)
         say("agy: /clear, then a prompt")
-        await session.settle()
-        await session.type("/clear")
-        await asyncio.sleep(3)
-        await session.turn("Reply with only the word ECHO.")
+        with log.turn("clear"):
+            await session.settle()
+            await session.type("/clear")
+            await asyncio.sleep(3)
+            await session.turn("Reply with only the word ECHO.")
     finally:
         await close(session)
     # Its status line names the signed-in account's address, which the scrub replaces as any email.
@@ -1105,7 +1170,7 @@ async def agy_subagent_turn(session: Session) -> None:
                         await session.look())
 
 
-CAPTURE: dict[AgentKind, Callable[[Live, Listener, str, Path, str], Awaitable[dict[str, str]]]] = {
+CAPTURE: dict[AgentKind, Callable[[Live, Listener, str, Path, str, TurnLog], Awaitable[dict[str, str]]]] = {
     "claude": capture_claude, "codex": capture_codex, "agy": capture_agy, "pi": capture_pi}
 
 
@@ -1141,31 +1206,48 @@ async def capture(agents: tuple[AgentKind, ...], into: Path, state_path: Path | 
     """Captures each of `agents` installed, and writes each capture; the versions written. With `state_path`, a
     capture an earlier run passed at the same version from the same inputs (`kept`) is kept, unless in `redo`,
     and each new one is recorded there."""
-    state, inputs = read_json(state_path) if state_path else None, inputs_digest(CAPTURE_INPUTS, REPO)
+    state: Any = read_json(state_path) if state_path else None
+    inputs = inputs_digest(CAPTURE_INPUTS, REPO)
     written: dict[AgentKind, str] = {}
     pending: list[tuple[AgentKind, str]] = []
     for agent in agents:
         if (version := cli_version(agent)) is None:
             print(f"{agent}: not installed, skipped", flush=True)
+            if state_path:
+                state = recorded(state, agent, None)
+                save_state(state_path, state)
         elif (state_path and agent not in redo and (into / agent).is_dir()
               and kept(state, "capture", agent, version, inputs, fixture_digest(into / agent))):
             print(f"{agent} {version}: captured by an earlier run from the same drivers, kept", flush=True)
             written[agent] = version
+            record = (state.get("captures") or {}).get(agent) if isinstance(state, dict) else None
+            if not isinstance(record, dict) or record.get("version") != version:
+                # A pass recorded before captures kept their outcome: its turns are the ones its note names.
+                note = read_json(into / agent / "capture.json") or {}
+                state = recorded(state, agent, {"version": version, "outcome": "passed",
+                                                "turns": {turn: "passed" for turn in note.get("turns") or ()}})
+                save_state(state_path, state)
         else:
             pending.append((agent, version))
     if not pending:
         return written
+    if state_path:
+        # Each capture due loses its earlier pass and outcome before anything can stop the run: one that
+        # never runs (iTerm2 out of reach, an error on an earlier CLI) must read as missing, not as passed.
+        for agent, _ in pending:
+            state = recorded(forgotten(state, "capture", agent), agent, None)
+        save_state(state_path, state)
     bridge = ItermBridge()
     await bridge.connect()
     live = Live(bridge)
     try:
         for agent, version in pending:
             print(f"{agent} {version}", flush=True)
-            if state_path:
-                state = forgotten(state, "capture", agent)
-                save_state(state_path, state)
             listener = Listener()
             endpoint = await listener.start()
+            log = TurnLog()
+            failure: str | None = None
+            written_now = False
             try:
                 # The scratch folder is outside the home folder: a CLI looks for instructions up the
                 # tree from where it runs (Claude finds ~/.claude/CLAUDE.md from anywhere under ~),
@@ -1175,20 +1257,27 @@ async def capture(agents: tuple[AgentKind, ...], into: Path, state_path: Path | 
                       tempfile.TemporaryDirectory(prefix="aiterm-compat-outside-", dir=Path.home() / "Library" / "Caches") as outside):
                     scratch = Path(folder)
                     (scratch / "outside").symlink_to(outside)
-                    files = await CAPTURE[agent](live, listener, endpoint, scratch, version)
+                    files = await CAPTURE[agent](live, listener, endpoint, scratch, version, log)
                     if agent in ("agy", "pi"):
                         files.update({f"skills/{name}": text for name, text in skill_files(agent, scratch, version).items()})
                     files["version.txt"] = version + "\n"
                     write_capture(files, into / agent, private_values(scratch, Path(outside), listener.home))
+                    written_now = True
             except Leak as error:
                 print(f"{agent}: FAILED -- {error}\nIt is kept, scrubbed, outside the repository for you to see what "
                       f"leaked: {error.kept}. Delete it once read.", flush=True)
-                continue
+                failure = f"a private value reached the capture: {error}"
             except CaptureFailed as error:
                 print(f"{agent}: FAILED -- {error}", flush=True)
-                continue
+                failure = str(error)
             finally:
                 await listener.stop()
+                if state_path:
+                    # Passed only once written whole; any other error ends the run, recorded first as this capture's failure.
+                    state = recorded(state, agent, capture_outcome(version, log, None if written_now else failure or "the capture stopped"))
+                    save_state(state_path, state)
+            if failure:
+                continue
             written[agent] = version
             print(f"{agent}: captured into {into / agent}", flush=True)
             if state_path:
@@ -1218,9 +1307,6 @@ def main(argv: list[str] | None = None) -> int:
     gate.add_argument("--since", required=True, help="when the run started, UTC, as %%Y-%%m-%%dT%%H:%%M:%%SZ")
     gate.add_argument("--state", type=Path, help="accept a delivery check an earlier run passed, and record this run's")
     gate.add_argument("--redo", default="")
-    record = commands.add_parser("verified", help="record the captured versions in compat/verified.json")
-    record.add_argument("--versions", type=Path, required=True, help="the capture's --written file")
-    record.add_argument("--file", type=Path, default=COMPAT / "verified.json")
     ns = parser.parse_args(argv)
     try:
         redo = frozenset(chosen_agents(getattr(ns, "redo", "")))
@@ -1253,10 +1339,6 @@ def main(argv: list[str] | None = None) -> int:
                     state = passed(state, "delivery", agent, versions[agent], inputs, now_day())
             save_state(ns.state, state or {})
         return 1 if problems else 0
-    if ns.command == "verified":
-        versions = read_json(ns.versions) or {}
-        ns.file.write_text(json.dumps(merged_verified(read_json(ns.file), versions, now_day()), indent=2) + "\n", encoding="utf-8")
-        return 0
     try:
         agents = chosen_agents(ns.agents)
     except ValueError as error:

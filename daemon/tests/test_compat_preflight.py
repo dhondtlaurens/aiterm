@@ -45,6 +45,13 @@ def test_updates_selected_clis_and_checks_before_writing_launchers(monkeypatch, 
     assert "update" in installed["codex"][2].read_text().splitlines()
 
 
+def test_main_writes_the_checked_versions_for_the_capability_matrix(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path, agents=("codex", "pi"))
+    versions = tmp_path / "installed.json"
+    assert preflight.main(["--agents", "codex,pi", "--bin", str(tmp_path / "checked"), "--versions", str(versions)]) == 0
+    assert json.loads(versions.read_text()) == {"codex": "1.1.0", "pi": "1.1.0"}
+
+
 def test_current_clis_are_not_updated_and_unselected_clis_are_untouched(monkeypatch, tmp_path):
     installed = setup(monkeypatch, tmp_path, version="1.1.0")
     preflight.prepare(("pi",), tmp_path / "checked")
@@ -155,6 +162,33 @@ def test_script_stops_before_capture_when_preflight_fails(tmp_path):
     assert len(calls) == 1
     assert calls[0].startswith("-m tools.compat_preflight --agents codex --bin ")
     assert "Capturing" not in result.stdout
+
+
+def test_judge_only_runs_the_suites_and_the_matrix_but_never_updates_captures_or_verifies(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    (tmp_path / "scripts").mkdir()
+    bin_dir = tmp_path / "daemon" / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    script = tmp_path / "scripts" / "compat-check.sh"
+    shutil.copy2(root / "scripts" / "compat-check.sh", script)
+    log = tmp_path / "called"
+    for name in ("python", "pytest"):
+        (bin_dir / name).write_text(f"#!/bin/sh\nprintf '%s %s\\n' {name} \"$*\" >> {shlex.quote(str(log))}\nexit 0\n")
+        (bin_dir / name).chmod(0o755)
+    record = f"printf 'test.sh %s %s\\n' \"$AITERM_COMPAT_AGENT\" \"$*\" >> {shlex.quote(str(log))}"
+    (tmp_path / "scripts" / "test.sh").write_text(f"#!/bin/sh\n{record}\n")
+    (tmp_path / "scripts" / "test.sh").chmod(0o755)
+    result = subprocess.run(["zsh", str(script), "--judge-only", "codex,pi"], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    calls = log.read_text().splitlines()
+    tools = ("tools.compat_preflight", "tools.compat_capture ", "tools.delivery_check")
+    assert not [call for call in calls if any(tool in call for tool in tools)]
+    assert calls[0].startswith("pytest -q tests/test_compat_captures.py")
+    assert [call.split(" --xunit-output")[0] for call in calls[1:3]] == [
+        "test.sh codex swift -- --filter Compat(Contract|Transcript)Tests", "test.sh pi swift -- --filter Compat(Contract|Transcript)Tests"]
+    assert calls[3].startswith("python -m tools.compat_matrix matrix --judge-only --agents codex,pi")
+    assert "--swift codex=" in calls[3] and "--swift-exit pi=0" in calls[3]
+    assert len(calls) == 4, "a judge-only run records nothing in compat/verified.json"
 
 
 def test_release_metadata_names_the_current_public_package(monkeypatch):
