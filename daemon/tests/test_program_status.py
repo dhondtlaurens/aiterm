@@ -11,7 +11,7 @@ import pytest
 
 from aitermd.models import Frame, support_dir
 from aitermd.program_status import SHADOW_FILE, ShadowFile, program_status_class
-from aitermd.hook_events import HookEvent
+from aitermd.events import HookEvent
 
 
 @pytest.mark.parametrize(("value", "expected"), [

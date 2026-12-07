@@ -64,7 +64,7 @@ its status line:
 | `Stop` hook | done | However the turn ended: finished, cancelled or failed. `fullyIdle: false` says non-daemon background work still runs: the transcript then says which (below), or a fallback holds the turn until it flushes. `fullyIdle: true` always clears `stop_work`, even when `IsDaemon` commands/crons keep `task_count > 0`. |
 | subagent & foreign hooks | subagentStart / subagentStop / ignored | Hooks are classified against the tab's conversation and its status-line conversation (`classify_agy_post`): an empty `lastUserInput` or a conversation already in `turn.children` is a counted subagent (holds the row at **Working**, never rebinds the tab). A post with non-empty `lastUserInput` that disagrees with the status-line conversation or an already-bound tab conversation is a foreign child (e.g. a nested `agy -p` subprocess or `run_workflow` child agent inheriting `ITERM_SESSION_ID`) and is ignored completely so it can never hijack the tab or clear `stop_work`. Only the tab's own conversation (or a first-bind on a quiet unbound tab, preserving any counted children) updates the tab. |
 | status line `conversation_id`, `task_count`, `subagents` | ownership & work | Only the interactive `agy` TUI posts `/statusline/agy` (never headless `agy -p` or workflow children). A direct post binds the tab's `conversation_id` and derives its CLI `transcript_full.jsonl` path together; switching to another conversation (`/clear`, `/resume`) replaces both and clears prior `stop_work`/`stopped_on`, while first binding an unbound tab preserves counted children. `task_count` (absent when none) and running `subagents` entries (`status == "running"`) adopt background work after a daemon restart as `holdsTurn: true` until the transcript names them (or proves every counted task is `IsDaemon: true`). A reading with no running `subagents` releases any counted `agy` child started more than 5 s earlier so a lost child `Stop` cannot strand a deferred completion at **Working**; a zero `task_count` advances the 5 s cutoff that ends stale commands, while a count at or below the live daemon count releases an anonymous fallback once no non-daemon tasks remain. |
-| status line `agent_state` | tick evidence & corroboration | `working`, `tool_use` and `reviewing` say working, `idle` says done, and `tool_confirmation_pending` says needs input: the sign Antigravity gives that a tool waits for approval. When `agy` calls `ask_question`, its status line switches to `idle` without `tool_confirmation_pending` and no `Stop` hook fires, so the daemon also reads `transcript_full.jsonl` for an unanswered `ask_question` `PLANNER_RESPONSE` and surfaces **Needs input** instead of **Done** (including immediately on the first status line after restart adoption and across held ticks). A working or done reading within a second of a hook is held (and held idle ticks settle only after a transcript read that started at or after the packet arrived); a direct non-held `working -> done` transition reads the transcript before publishing `done` (holding a fallback until a successful read if unreadable) so a command backgrounded since the last tick is never dropped while `task_count` lags. A direct status-line post with `agent_state` is also the sole signal that marks a live `agy` process corroborated (`agy_state_known`, clearing any stale `done` inherited from a replaced process in the same tab and populating `contextPercent` even on a blank initial tab): newly observed/restarted `agy` tabs do not let hooks bind `conversation_id`, `transcript`, or `agy_stop_fully_idle` until `/statusline/agy` speaks (while still allowing `PreInvocation`/`Stop` state updates so standalone headless `agy -p` reviews show **Working**). Until corroborated, unattended `window.close(requireIdle: true)` defers (`{"deferred": true}`), `session.closeIdle` and `session.deliver(requireIdle: true)` refuse, `SignalWorkerIO` holds the stage busy, and `ProjectSignals` waits while any `agy` tab has neither `conversationId` nor `contextPercent`. |
+| status line `agent_state` | tick evidence & corroboration | `working`, `tool_use` and `reviewing` say working, `idle` says done, and `tool_confirmation_pending` says needs input: the sign Antigravity gives that a tool waits for approval. When `agy` calls `ask_question`, its status line switches to `idle` without `tool_confirmation_pending` and no `Stop` hook fires, so the daemon also reads `transcript_full.jsonl` for an unanswered `ask_question` `PLANNER_RESPONSE` and surfaces **Needs input** instead of **Done** (including immediately on the first status line after restart adoption and across held ticks). A working or done reading within a second of a hook is held (and held idle ticks settle only after a transcript read that started at or after the packet arrived); a direct non-held `working -> done` transition reads the transcript before publishing `done` (holding a fallback until a successful read if unreadable) so a command backgrounded since the last tick is never dropped while `task_count` lags. A direct status-line post with `agent_state` is also the sole signal that marks a live `agy` process corroborated (the adapter's `state_known`, clearing any stale `done` inherited from a replaced process in the same tab and populating `contextPercent` even on a blank initial tab): newly observed/restarted `agy` tabs do not let hooks bind `conversation_id`, `transcript`, or its `stop_fully_idle` until `/statusline/agy` speaks (while still allowing `PreInvocation`/`Stop` state updates so standalone headless `agy -p` reviews show **Working**). Until corroborated, unattended `window.close(requireIdle: true)` defers (`{"deferred": true}`), `session.closeIdle` and `session.deliver(requireIdle: true)` refuse, `SignalWorkerIO` holds the stage busy, and `ProjectSignals` waits while any `agy` tab has neither `conversationId` nor `contextPercent`. |
 
 Antigravity names its background work only in the conversation's transcript (the hooks'
 `transcriptPath` or the CLI `transcript_full.jsonl` derived from `/statusline/agy`, read from where
@@ -110,8 +110,8 @@ cannot strand a row — Claude's own session file (`busy`/`thinking`/`running` �
 → needs input, `idle`/`shell` → the turn ended; any other status is ignored rather than read as
 the end of the turn), and for Codex the braille spinner glyph at the head of its tab's iTerm2 title
 and the turn boundaries its rollout records (a turn started or completed, counted only when newer
-than the last hook). Each agent's module under `daemon/aitermd/agents/` maps its own readings to the
-engine's `Evidence`; PI has none.
+than the last hook). Each agent's adapter under `daemon/aitermd/agents/` maps its own readings to the
+engine's `Evidence` and attaches its source's rules (below); PI has none.
 
 Claude Code's folder-trust dialog ("Yes, I trust this folder") comes before all of these: Claude
 loads no hooks and writes no session file until the folder is trusted, so the tab's screen is the
@@ -193,7 +193,17 @@ logged and costs only its own changes. A reading is applied only while the sessi
 captured with (agent, process, conversation) still stands; one that a replacement overtook is
 dropped.
 
-Both lag the hooks, so neither may override a newer one:
+Both lag the hooks, so neither may override a newer one. The engine never asks where evidence came
+from: each source attaches its rules (`EvidenceRules`, `status.py`), and the engine applies them.
+
+| Rule | Meaning | Carried by |
+|---|---|---|
+| after hook | believed only when newer than the last hook | Claude's session file |
+| ends only an active turn | done changes only a turn under way, or one a child holds open | Claude's session file |
+| children keep it working | with children running, done becomes working (the turn's end waits for them), it cannot cover a request for input, and busy proves no recovery of the parent | Claude's session file |
+| boundary | believed only when newer than the last hook and the last boundary (or session start); like a hook, it supersedes the state a prompt interrupted, and a start clears the stop work | Codex's rollout |
+| seen working first | saying done ends a turn only once it said working since the last hook | Codex's title |
+| settle window | working or done within a second of a hook is held, then settles; needs input is believed at once | Antigravity's status line |
 
 - **Claude's session file** counts only if it was written after the last hook that set the state
   (working, needs input or done). Claude rewrites the file after the hook fires; until then it
@@ -427,8 +437,19 @@ where AiTerm knows it, iTerm2's `status`, the `engine` state, when the episode b
 was recorded (`at`), and the seconds since the tab's last hook (`sinceHook`); an unknown value is
 `unknown: true`. Read it by agent and by pair (`status`, `engine`): a pair that recurs is a source
 one of the two lacks, and `sinceHook` says whether the terminal led or lagged the hooks. These
-records decide which of AiTerm's own sources the terminal's word can later replace (Codex's title
-spinner, Claude's session-file status, agy's status-line state and its `ask_question` inference).
+records decide which of AiTerm's own sources the terminal's word can later replace. Each lives in
+its agent's adapter, so retiring one touches only that module, and the engine rule it alone uses:
+
+- Codex's title spinner: the Codex adapter's snapshot evidence (`snapshot_evidence`), with the rule
+  "seen working first";
+- Claude's session-file status: the evidence its session-file read gives (`file_evidence`), with the
+  rules "after hook", "ends only an active turn" and "children keep it working"; the read itself
+  stays for the CLI version, directory, process start and trust screen;
+- agy's status-line state: the agy adapter's status-line handling, with the rule "settle window";
+  without it, the check that the tab's process is the TUI needs another sign, such as the program
+  status having reported;
+- agy's `ask_question` inference: the agy transcript reader's `asking`, and the settle target the
+  adapter's turn state gives (`settled_state`).
 Each CLI's `OSC 7501` sequence is itself checked by the compatibility capture
 (`state.program-status`, `osc7501.json`).
 

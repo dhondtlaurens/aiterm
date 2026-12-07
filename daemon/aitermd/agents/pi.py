@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ..hook_events import HookEvent
-from ..models import ITERM_SESSION_FIELD, SessionInfo, Transition, Usage
+from ..events import HookEvent, SessionReason
+from .adapter import Adapter
+from ..models import HARNESS_BY_AGENT, ITERM_SESSION_FIELD, SessionInfo, Transition, Usage
 from ..text import nonempty_string
 from ..usage import clamped_percent
 from .codex import parse_codex_rate_limits
@@ -34,7 +35,7 @@ PI_EVENTS: dict[str, Transition | None] = {
 # Why PI started a session, when that begins a new conversation. `reload` re-runs the extensions
 # inside the running one -- PI's counterpart of Claude's compaction -- so, like a reason this
 # daemon does not know or an extension too old to send one, it carries metadata only.
-PI_NEW_CONVERSATION_REASONS = frozenset({"startup", "new", "resume", "fork"})
+PI_NEW_CONVERSATION_REASONS: dict[str, SessionReason] = {"startup": "new", "new": "new", "resume": "resume", "fork": "fork"}
 
 
 def parse_pi_hook(p: dict[str, Any]) -> HookEvent | None:
@@ -44,8 +45,11 @@ def parse_pi_hook(p: dict[str, Any]) -> HookEvent | None:
     if name is None or name not in PI_EVENTS:
         return None
     kind = PI_EVENTS[name]
-    if name == "session_start" and nonempty_string(p.get("reason")) in PI_NEW_CONVERSATION_REASONS:
-        kind = "sessionStart"
+    reason: SessionReason | None = None
+    if name == "session_start":
+        # A reload, a reason this daemon does not know, or none: the running conversation, as a compaction.
+        reason = PI_NEW_CONVERSATION_REASONS.get(nonempty_string(p.get("reason")) or "", "compact")
+        kind = None if reason == "compact" else "sessionStart"
     return HookEvent(
         agent="pi",
         kind=kind,
@@ -53,7 +57,8 @@ def parse_pi_hook(p: dict[str, Any]) -> HookEvent | None:
         cwd=nonempty_string(p.get("cwd")),
         iterm_session_id=nonempty_string(p.get(ITERM_SESSION_FIELD)),
         context_percent=clamped_percent(p.get("context_percent")),
-        event_name=name,
+        reason=reason,
+        outcome="done" if kind == "done" else None,
     )
 
 
@@ -81,3 +86,19 @@ def trust_screens(status: StatusEngine, sessions: list[SessionInfo]) -> list[str
     session yet, while its row is idle, and any tab the dialog holds now, to see it close."""
     return [s.session_id for s in sessions if s.agent == "pi" and s.job_pid and (
         (s.conversation_id is None and s.state == "idle") or status.showing_trust_prompt(s.session_id))]
+
+
+class PiAdapter(Adapter):
+    """PI, as AiTerm drives it."""
+    harness = HARNESS_BY_AGENT["pi"]
+
+    @staticmethod
+    def parse_hook(body: dict[str, Any]) -> HookEvent | None:
+        return parse_pi_hook(body)
+
+    @staticmethod
+    def parse_usage(body: dict[str, Any], now: int) -> tuple[str, Usage] | None:
+        return parse_pi_usage(body, now)
+
+    def trust_screens(self, sessions: list[SessionInfo]) -> list[str]:
+        return trust_screens(self.context.status, sessions)

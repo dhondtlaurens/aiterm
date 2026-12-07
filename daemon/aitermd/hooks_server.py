@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
 from . import mcp
-from .agents import HOOK_PARSERS, STATUSLINE_PARSERS
+from .agents import HOOK_PARSERS, MCP_HOOKS, STATUSLINE_PARSERS
 from .models import ITERM_SESSION_FIELD
 from .hook_client import prepare_endpoint
 
@@ -254,35 +254,32 @@ class HookServer:
             payload.pop(ITERM_SESSION_FIELD, None)
 
     async def _handle_mcp(self, writer: asyncio.StreamWriter, message: dict[str, Any], headers: dict[str, str]) -> None:
-        """Small stateless Streamable HTTP MCP server used by Codex's Stop hook.
+        """Small stateless Streamable HTTP MCP server for the hooks an agent delivers as tool calls (`agents.MCP_HOOKS`).
 
-        Codex command hooks are spawned with the session cwd. Once Superpowers removes that
-        directory, even an absolute curl command cannot start. The MCP connection is established
-        while the worktree still exists, so its tool call remains available for the final event.
+        A CLI spawns its command hooks in the session's folder. Once a finished worktree is removed, even an
+        absolute curl command cannot start there. The MCP connection is established while the worktree still
+        exists, so its tool call remains available for the final event.
         """
-        tools = [{
-            "name": "post_codex_hook",
-            "description": "Deliver a Codex lifecycle event to the local AiTerm daemon.",
-            "inputSchema": {"type": "object", "additionalProperties": True},
-        }]
+        tools = [{"name": hook.name, "description": hook.description,
+                  "inputSchema": {"type": "object", "additionalProperties": True}} for hook in MCP_HOOKS.values()]
 
-        pending: dict[str, Any] | None = None
+        pending: tuple[str, dict[str, Any]] | None = None
 
         async def call(request: dict[str, Any]) -> dict[str, Any]:
             nonlocal pending
             request_id, params = request.get("id"), request.get("params")
             name = params.get("name") if isinstance(params, dict) else None
             arguments = params.get("arguments") if isinstance(params, dict) else None
-            if name != "post_codex_hook" or not isinstance(arguments, dict):
+            if not isinstance(name, str) or (hook := MCP_HOOKS.get(name)) is None or not isinstance(arguments, dict):
                 return mcp.error(request_id, -32602, "invalid tool call")
             payload = dict(arguments)
             self._add_iterm_session(payload, headers)
-            pending = payload
+            pending = hook.route, payload
             return mcp.answer(request_id, mcp.tool_result({}))
 
         await self._reply(writer, *await mcp.serve(message, tools, "aiterm-hooks", call))
         if pending is not None:
-            await self._deliver("/hook/codex", pending)
+            await self._deliver(*pending)
 
     @staticmethod
     async def _reply(writer: asyncio.StreamWriter, status: int, text: str) -> None:

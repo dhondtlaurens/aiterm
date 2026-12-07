@@ -2,20 +2,15 @@
 from __future__ import annotations
 import asyncio
 import logging
-import os
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
 from typing import Any
 
 from .agents import HOOK_PARSERS, REPORTED_USAGE_PARSERS, STATUSLINE_PARSERS, USAGE_PARSERS
-from .agents.agy import AgyReading, AgyTranscripts, classify_agy_post
-from .agents.codex import CodexThreads
-from .hook_events import HookEvent, TickState
-from .models import AgentKind
-from .offload import run_detached
+from .agents.adapter import Adapters, StatuslinePrep
+from .events import HookEvent, TickState
 from .publisher import Publisher
 from .resolver import SessionResolver
-from .status import STATUSLINE_SETTLE_SECONDS, Evidence, StatusEngine
+from .status import StatusEngine
 from .usage import UsageStore
 
 log = logging.getLogger(__name__)
@@ -27,8 +22,6 @@ RETICK_SECONDS = 1.0
 # classified as its agent. iTerm2 can take a few polls to name the job a launch typed: PI runs its
 # launch prompt the moment it starts, and its `agent_start` would otherwise be lost for the turn.
 PLACE_SECONDS = 5.0
-# How long an Antigravity Stop waits for its transcript to say what still runs, read off the event loop.
-AGY_READ_SECONDS = 1.0
 
 
 def _first_line(prompt: str | None) -> str:
@@ -38,17 +31,15 @@ def _first_line(prompt: str | None) -> str:
 
 
 class HookRouter:
-    """Places each post on a tab through the resolver, binds a Codex tab's thread, applies the post
+    """Places each post on a tab through the resolver, tells the agent's adapter a post placed by evidence, applies the post
     to the status engine or the usage store, and publishes what changed. Knows nothing of HTTP or of
     iTerm2."""
 
-    def __init__(self, resolver: SessionResolver, codex_threads: CodexThreads, status: StatusEngine, usage: UsageStore,
+    def __init__(self, resolver: SessionResolver, adapters: Adapters, status: StatusEngine, usage: UsageStore,
                  clock: Callable[[], float], publisher: Publisher,
                  tick: Callable[[], Awaitable[None]] | None = None, retick_seconds: float = RETICK_SECONDS,
-                 place_seconds: float = PLACE_SECONDS, agy_transcripts: AgyTranscripts | None = None):
-        self.resolver, self.codex_threads = resolver, codex_threads
-        # Shared with the tick's reading, which carries on from where a Stop's read stopped.
-        self.agy_transcripts = agy_transcripts or AgyTranscripts(lambda: self.clock())
+                 place_seconds: float = PLACE_SECONDS):
+        self.resolver, self.adapters = resolver, adapters
         self.status, self.usage, self.clock, self.publisher = status, usage, clock, publisher
         # `tick` re-reads iTerm2 into the registry: the service's own, which already shares one pass
         # between callers that ask together.
@@ -95,13 +86,15 @@ class HookRouter:
             usage = tick.usage
             if usage and (usage.five_hour or usage.seven_day or usage.spend) and self.usage.set(agent, usage):
                 await self.publisher.usage_changed()
-            if (tick.context_percent is not None or "context_window" in body or tick.state is not None or tick.version
+            if (tick.context_percent is not None or tick.reports_context or tick.state is not None or tick.version
                     or tick.task_count is not None or tick.running_subagents is not None):
                 async with self._in_order:
                     post = HookEvent(agent, None, tick.session_id, tick.cwd,
                                      iterm_session_id=tick.iterm_session_id,
                                      context_percent=tick.context_percent, context_tokens=tick.context_tokens, transcript=tick.transcript)
-                    ticked = await self._place_and_apply(post, body, statusline=True, tick_state=tick.state,
+                    ticked = await self._place_and_apply(post, statusline=True, claims_conversation=tick.claims_conversation,
+                                                         transcript_is_tabs=tick.transcript_is_tabs,
+                                                         tick_state=tick.state,
                                                          cli_version=tick.version, task_count=tick.task_count,
                                                          running_subagents=tick.running_subagents)
                 if ticked:
@@ -125,7 +118,7 @@ class HookRouter:
         try:
             if previous is not None:
                 await asyncio.shield(previous)
-            changed = await self._place_in_order(ev, body)
+            changed = await self._place_in_order(ev)
         finally:
             done.set_result(None)
             if source and self._sources.get(source) is done:
@@ -136,17 +129,17 @@ class HookRouter:
         await self.publisher.session_changed(changed)
         return None
 
-    async def _place_in_order(self, ev: HookEvent, body: dict[str, Any]) -> list[str] | None:
+    async def _place_in_order(self, ev: HookEvent) -> list[str] | None:
         """Places and applies `ev`. An unplaced post waits for a tick without holding up other sources'
         posts, then tries once more; one from a tab still read as a shell keeps trying for
         `place_seconds`, while iTerm2 names its job."""
         async with self._in_order:
-            changed = await self._place_and_apply(ev, body)
+            changed = await self._place_and_apply(ev)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + (self._place_seconds if self._from_unnamed_tab(ev) else 0.0)
         while changed is None and await self._tick_for_unplaced():
             async with self._in_order:
-                changed = await self._place_and_apply(ev, body)
+                changed = await self._place_and_apply(ev)
             if loop.time() >= deadline:
                 break
         return changed
@@ -168,94 +161,52 @@ class HookRouter:
         tab = self.status.reg.get(ev.iterm_session_id.rpartition(":")[2])
         return tab is not None and tab.agent == "shell"
 
-    async def _place_and_apply(self, ev: HookEvent, body: dict[str, Any], *, statusline: bool = False,
+    async def _place_and_apply(self, ev: HookEvent, *, statusline: bool = False, claims_conversation: bool = False,
+                               transcript_is_tabs: bool = True,
                                tick_state: TickState | None = None, cli_version: str | None = None,
                                task_count: int | None = None,
                                running_subagents: tuple[str, ...] | None = None) -> list[str] | None:
-        """The sessions `ev` changed, once placed on its tab; None when it places on none."""
-        sid, direct = await self._resolve_post(ev.agent, ev.session_id, ev.cwd, ev.iterm_session_id, ev.event_name)
+        """The sessions `ev` changed, once placed on its tab; None when it places on none. `claims_conversation` and
+        `transcript_is_tabs` are the status line's policies (`StatusLine`)."""
+        sid, direct = await self._resolve_post(ev)
         if sid is None:
             return None
+        adapter = self.adapters[ev.agent]
         tab = self.status.reg.get(sid)
-        if not statusline and ev.agent == "agy":
-            role = classify_agy_post(
-                ev,
-                tab.conversation_id if tab is not None else None,
-                statusline_conversation=self.status.agy_statusline_conversation(sid),
-                tab_busy=self.status.agy_tab_busy(sid),
-                known_children=self.status.child_ids(sid),
-            )
+        if not statusline:
+            role = adapter.post_role(sid, tab, ev)
             if role == "subagent":
-                return await self._apply_agy_subagent(sid, ev)
+                return await adapter.apply_child_post(sid, ev)
             if role == "foreign":
                 return []
         # Placed by evidence -- the agent's pid, or the tab id its hook carries -- rather than by a pin or
         # the directory, either of which can name a sibling tab.
         # The post came from the agent itself, so its cwd is the agent's — the only source
-        # there is for a Codex or PI session, neither of which has a polled session file. What it
-        # runs, its conversation and where that is written are the tab's only when the post was placed
-        # by evidence: another agent in the same worktree, a headless review there, is placed by the
-        # directory alone.
+        # there is for an agent without a polled session file. What it runs, its conversation and where
+        # that is written are the tab's only when the post was placed by evidence: another agent in the
+        # same worktree, a headless review there, is placed by the directory alone.
         own = sid == direct
         changed: list[str] = []
-        # Before a direct (non-held) missed-Stop transition from working/needsInput to done — or on the first
-        # corroborated status line of an adopted/restarted agy tab — read the transcript off-loop BEFORE
-        # marking the process corroborated or applying its metadata/state, so a concurrent `window.close`
-        # or snapshot during the await never observes an idle corroborated tab while an unanswered
-        # `ask_question` or background task is still being checked.
-        agy_reading: AgyReading | None = None
-        agy_read_attempted = False
-        agy_read_path: str | None = None
-        if statusline and own and ev.agent == "agy" and tick_state == "done" and tab is not None:
-            was_known = self.status.agy_state_known(sid)
-            same_or_first = (tab.conversation_id is None or ev.session_id is None
-                             or tab.conversation_id == ev.session_id)
-            read_path = tab.transcript if (same_or_first and tab.transcript is not None) else ev.transcript
-            turn = self.status.turn(sid)
-            outside_settle = turn is None or self.clock() - turn.hook_at >= STATUSLINE_SETTLE_SECONDS
-            needs_fresh_read = (
-                same_or_first and read_path is not None and (
-                    (tab.state in ("working", "needsInput") and outside_settle)
-                    or (not was_known and (turn is None or not turn.agy_transcript_read))
-                )
-            )
-            if needs_fresh_read and read_path is not None:
-                pre_pid = tab.job_pid
-                agy_read_attempted = True
-                agy_read_path = read_path
-                agy_reading = await self._read_agy(read_path)
-                tab = self.status.reg.get(sid)
-                if tab is None or tab.agent != "agy" or tab.job_pid != pre_pid:
-                    return []
-        if statusline and own and ev.agent == "agy" and (tick_state is not None or self.status.agy_state_known(sid)):
-            changed += self.status.apply_agy_statusline_identity(sid, ev.session_id, ev.transcript)
-        awaiting_agy_statusline = (
-            not statusline and ev.agent == "agy"
-            and tab is not None and tab.conversation_id is None
-            and self.status.agy_awaiting_statusline(sid)
-        )
-        conversation = ev.conversation_id if own and not statusline and not awaiting_agy_statusline else None
-        transcript = ev.transcript if own and not (statusline and ev.agent == "agy") and not awaiting_agy_statusline else None
-        if statusline and transcript and ev.agent == "claude" and tab is not None and tab.agent == "claude":
+        prep = StatuslinePrep()
+        if statusline and own:
+            prep = await adapter.prepare_statusline(sid, tab, ev, tick_state)
+            if prep.dropped:
+                return []
+            tab = self.status.reg.get(sid)
+            changed += adapter.statusline_identity(sid, ev, tick_state)
+        # A hook post from a process that has not reported its status line yet names no conversation of the tab's.
+        held = not statusline and adapter.awaits_statusline(sid, tab)
+        conversation = ev.conversation_id if own and not statusline and not held else None
+        transcript = ev.transcript if own and (not statusline or transcript_is_tabs) and not held else None
+        if claims_conversation and transcript and tab is not None and tab.agent == ev.agent:
             # The PID-placed status line can name the first parent. Across a resume it can arrive
             # before the parent's hook, so never pair its path with a different known conversation.
             if tab.conversation_id is None:
                 conversation = ev.session_id
             elif tab.conversation_id != ev.session_id:
                 transcript = None
-        context_percent = ev.context_percent
-        if statusline and ev.agent == "agy":
-            if not self.status.agy_state_known(sid) and (not own or tick_state is None):
-                # Startup packets (such as `agent_state: "authenticating"`) or indirect cwd-matched sibling
-                # packets report `used_percentage: 0` before this tab's own TUI has reported a usable turn
-                # state. Leave `context_percent` unset until corroborated so Swift's `isUncorroboratedAgy`
-                # does not treat the tab as ready prematurely.
-                context_percent = None
-            elif own and tick_state is not None and context_percent is None and tab is not None and tab.context_percent is None:
-                # A healthy agy TUI at its initial blank prompt sends used_percentage=0 with empty conversation_id;
-                # keep context_percent populated on any corroborated status-line post so Swift distinguishes a quiet
-                # initial agy tab from an uncorroborated restarted process.
-                context_percent = 0
+        context_percent = (adapter.statusline_context(sid, tab, own, tick_state, ev.context_percent) if statusline
+                           else ev.context_percent)
         changed += self.status.apply_metadata(sid, context=context_percent, cwd=ev.cwd if not statusline else None,
                                               context_tokens=ev.context_tokens if own and statusline else None,
                                               clear_context_tokens=statusline and own,
@@ -266,72 +217,24 @@ class HookRouter:
             self.status.reg.set_cli_version(sid, cli_version)
         # What a status line says of the turn checks the hooks, for the tab it provably came from only.
         if tick_state is not None and own:
-            if statusline and ev.agent == "agy":
-                changed += self.status.mark_agy_state_known(sid)
-            effective_state = tick_state
-            if ev.agent == "agy" and tick_state == "done":
-                if agy_read_attempted:
-                    if agy_reading is not None:
-                        changed += self.status.apply_agy_reading(sid, agy_reading)
-                    elif ((tab is not None and tab.state in ("working", "needsInput"))
-                          or (task_count or 0) > 0
-                          or (agy_read_path is not None and os.path.exists(agy_read_path))):
-                        # Missed-Stop transition, positive task count, or timed-out/unreadable existing transcript
-                        # on adoption: hold a fallback until a subsequent tick succeeds. A non-existent transcript
-                        # on an adopted post-/clear idle tab with task_count == 0 has no transcript to wait on.
-                        self.status.mark_agy_missed_stop_unreadable(sid)
-                if self.status.agy_asking(sid):
-                    effective_state = "needsInput"
-            changed += self.status.apply_evidence(sid, Evidence(effective_state, self.clock(), "agy_statusline"))
+            read, evidence = adapter.statusline_state(sid, tab, tick_state, prep, task_count)
+            changed += read
+            if evidence is not None:
+                changed += self.status.apply_evidence(sid, evidence)
         if (task_count is not None or running_subagents is not None) and own:
-            changed += self.status.apply_agy_statusline_work(sid, task_count, running_subagents)
-        # An Antigravity Stop names no work; its transcript says what still runs when the Stop says something does.
-        if (ev.agent == "agy" and ev.event_name == "Stop" and ev.fully_idle is False
-                and own and ev.transcript and not awaiting_agy_statusline):
-            if (reading := await self._read_agy(ev.transcript)) is not None:
-                ev = replace(ev, background_work=self.status.agy_stop_work(sid, reading))
+            changed += adapter.statusline_work(sid, task_count, running_subagents)
+        if own and not held:
+            ev = await adapter.before_event(sid, ev)
         # A new session forgets the tab's subagents and deferred completion — only for a tab the post
         # provably came from. A stale pin or a shared directory could otherwise wipe another tab's turn.
         starts_elsewhere = ev.kind == "sessionStart" and sid != direct
         if not starts_elsewhere:
             changed += self.status.apply_event(sid, ev)
-            if ev.kind == "sessionStart" and body.get("source") != "clear":
+            if ev.kind == "sessionStart" and ev.reason != "clear":
                 self._prompted.discard(sid)
-        if ev.event_name == "UserPromptSubmit":
+        if ev.submitted:
             changed += self._note_prompt(sid, ev.prompt)
         return changed
-
-    async def _apply_agy_subagent(self, sid: str, ev: HookEvent) -> list[str]:
-        """An Antigravity subagent's post, from its parent's tab (agents.agy.is_subagent_post): a child of the tab's
-        turn, never the tab's own conversation or state. It counts from its start or any model call, and ends with a
-        Stop that leaves nothing of its own running; one that does (`fullyIdle: false`) keeps it counted."""
-        child = ev.session_id
-        if ev.kind in ("sessionStart", "working"):
-            return [] if child in self.status.child_ids(sid) else self.status.subagent_started(sid, child)
-        if ev.event_name == "Stop" and ev.fully_idle is True:
-            changed: list[str] = []
-            turn = self.status.turn(sid)
-            tab = self.status.reg.get(sid)
-            if (tab is not None and tab.transcript is not None and turn is not None
-                    and turn.deferred_done and child in turn.children and len(turn.children) == 1):
-                if (reading := await self._read_agy(tab.transcript)) is not None:
-                    changed += self.status.apply_agy_reading(sid, reading)
-                else:
-                    self.status.mark_agy_missed_stop_unreadable(sid)
-            changed += self.status.subagent_stopped(sid, child)
-            return list(dict.fromkeys(changed))
-        return []
-
-    async def _read_agy(self, path: str) -> AgyReading | None:
-        """An Antigravity transcript, read off the event loop; None if it cannot be read in AGY_READ_SECONDS."""
-        reading = run_detached(lambda: self.agy_transcripts.read(path))
-        # A read that outlives the wait still settles; its failure is retrieved here, not reported as unretrieved.
-        reading.add_done_callback(lambda done: done.cancelled() or done.exception())
-        done, _ = await asyncio.wait({reading}, timeout=AGY_READ_SECONDS)
-        if not done or reading.exception() is not None:
-            log.warning("reading the Antigravity transcript %s failed or took over %.0f s", path, AGY_READ_SECONDS)
-            return None
-        return reading.result()
 
     def forget_session(self, sid: str) -> None:
         self._prompted.discard(sid)
@@ -374,12 +277,12 @@ class HookRouter:
             return False
         return True
 
-    async def _resolve_post(self, agent: AgentKind, session_id: str | None, cwd: str | None,
-                      iterm_session_id: str | None = None, hook_event: str | None = None) -> tuple[str | None, str | None]:
-        sid, direct = await self.resolver.resolve_with_evidence(agent, session_id, cwd, iterm_session_id)
+    async def _resolve_post(self, ev: HookEvent) -> tuple[str | None, str | None]:
+        agent, session_id = ev.agent, ev.session_id
+        sid, direct = await self.resolver.resolve_with_evidence(agent, session_id, ev.cwd, ev.iterm_session_id)
         if sid is not None:
             self.resolver.bind(sid, agent, session_id)
-            # Only a post placed by evidence says which thread the tab runs: a pin or the directory can name a sibling.
-            if agent == "codex" and session_id and sid == direct:
-                self.codex_threads.bind(sid, session_id, hook_event)
+            # Only a post placed by evidence says what the tab runs: a pin or the directory can name a sibling.
+            if session_id and sid == direct:
+                self.adapters[agent].placed_by_evidence(sid, session_id, ev)
         return sid, direct

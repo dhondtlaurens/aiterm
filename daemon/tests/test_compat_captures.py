@@ -673,20 +673,20 @@ def test_agy_tells_a_subagents_posts_from_a_conversation_of_the_tabs_own():
 
 def agy_stops() -> list[Any]:
     stops = [parse_agy_hook(body) for body in hooks("agy") if body.get("hookEventName") == "Stop"]
-    assert stops and all(stop is not None and stop.fully_idle is not None for stop in stops), stops
+    assert stops and all(stop is not None and stop.more_work is not None for stop in stops), stops
     return stops
 
 
 @compat("agy", "work.background")
 def test_agy_stop_says_work_is_left_running():
     own, _ = agy_conversations()
-    assert any(stop.session_id == own[0] and stop.fully_idle is False for stop in agy_stops()), "no Stop left work running"
+    assert any(stop.session_id == own[0] and stop.more_work is True for stop in agy_stops()), "no Stop left work running"
 
 
 @compat("agy", "children.subagents")
 def test_agy_stop_says_a_subagent_ended():
     _, children = agy_conversations()
-    assert any(stop.session_id in children and stop.fully_idle is True for stop in agy_stops()), "no subagent ended"
+    assert any(stop.session_id in children and stop.more_work is False for stop in agy_stops()), "no subagent ended"
 
 
 def agy_transcript_read(folder: Path) -> tuple[Any, set[str]]:

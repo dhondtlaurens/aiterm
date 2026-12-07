@@ -197,9 +197,11 @@ async def make_service(tmp_path, sock_dir):
         if supervisor is None or isinstance(supervisor, dict):
             options = {"launch_iterm": LaunchRecorder(), **(supervisor or {})}
             supervisor = ItermSupervisor(iterm, rpc.broadcast, lambda: rpc.client_count, **options)
+        # The adapters read Claude's session files and Codex's rollouts under tmp_path, unless a test gives its own.
+        files = {"claude": {"files": overrides.pop("claude_files", None) or ClaudeSessionFiles(tmp_path / "claude-sessions")},
+                 "codex": {"files": overrides.pop("codex_files", None) or CodexSessionFiles(tmp_path / "codex-sessions")}}
         arguments = {"hooks": HookServer(on_post=None, socket_path=Path(sock_dir) / f"h{len(built)}/hooks.sock"),
-                     "claude_files": ClaudeSessionFiles(tmp_path / "claude-sessions"),
-                     "clock": lambda: 1000, "codex_files": CodexSessionFiles(tmp_path / "codex-sessions"),
+                     "clock": lambda: 1000, "adapter_options": files,
                      "operator_folder": tmp_path / "operator-runs",
                      "program_status_path": tmp_path / "program-status-shadow.jsonl", **overrides}
         arguments.setdefault("test_activity", TestActivityReader(tmp_path / "test-runs", clock=arguments["clock"]))

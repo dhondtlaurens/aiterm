@@ -55,7 +55,7 @@ apply. An explicit `scripts/test.sh all` always executes the suite.
 | `AiTermTests` | Main-actor owner lifetimes, store/daemon wiring, launch/adoption, user controls, focused observation, keyboard and AppKit behavior. |
 | `AiTermUITests` | Primitive layout, appearance, token use, palette distinction and module boundaries. |
 | `AiTermTestSupport` | Isolated repositories, scripted hosts/daemon, scratch defaults and current structured model fixtures. |
-| `daemon/tests` | Registry/status/delivery decisions, telemetry placement, RPC/HTTP framing, iTerm adapter behavior, wire/schema contracts and bounded polling work. |
+| `daemon/tests` | Registry/status/delivery decisions, telemetry placement, RPC/HTTP framing, iTerm adapter behavior, wire/schema contracts and bounded polling work. `test_agent_boundary.py` scans every daemon module outside `agents/` for agent names, agent event names and agent imports in strings, names and imports, against an exact allowlist: the `models.HARNESSES` rows and their trust prompts (declarative data the Swift `SupportTierTests` reads), `hook_client.py`'s route copy (it imports nothing from the package; `test_hooks_server.py` checks it against the adapters' routes) and the Operator gate's `PreToolUse` answer. A new agent literal fails the test, and so does one the allowlist no longer needs. |
 | Script guards/fixtures | Queue ownership/FIFO/crash recovery, route readers, compiler pin, result validation, gate history and the release precondition, and bundle resources/signing. |
 
 Keep one rule test for each meaningful alternative, plus enough owner/real-adapter integration to

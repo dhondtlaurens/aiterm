@@ -224,3 +224,13 @@ def teammate_task_stop(value="skin-a", task="tq1abcdef", description="Build skin
 def teammate_task(task="tq1abcdef", description="Build skin A", status="running"):
     """A teammate as a Stop's `background_tasks` lists it: running for as long as it lives, idle or not."""
     return {"id": task, "type": "teammate", "status": status, "description": description}
+
+
+def adapters_for(registry, *, status=None, iterm=None, clock=lambda: 1000.0, claude_files=None, codex_threads=None):
+    """The service's adapters over `registry`, with the Claude files and Codex threads a test reads, if it gives them."""
+    from aitermd.agents import build_adapters
+    from aitermd.agents.adapter import AdapterContext
+    from aitermd.status import StatusEngine
+    options = {"claude": {"files": claude_files} if claude_files is not None else {},
+               "codex": {"threads": codex_threads} if codex_threads is not None else {}}
+    return build_adapters(AdapterContext(registry, status or StatusEngine(registry, clock), iterm, clock), options)

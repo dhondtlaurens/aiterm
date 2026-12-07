@@ -13,18 +13,26 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
-from .. import corroboration
-from ..hook_events import SIMPLE_EVENTS, HookEvent, StatusLine, session_start, subagent_event, submitted_prompt
+from .. import corroboration, protocol
+from ..events import HookEvent, NeedsInputKind, ShellReading, ShellTask, StatusLine, TranscriptTail
+from .hook_payloads import SIMPLE_EVENTS, session_start, simple_event, subagent_event
 from ..jsonl import JsonlCursor, records_newest_first
-from ..models import ITERM_SESSION_FIELD, BackgroundJob, SessionInfo, Teammate, TranscriptWork, Usage, UsageWindow
+from .adapter import Adapter, AdapterContext, TickPhase, TickRead
+from ..models import (HARNESS_BY_AGENT, ITERM_SESSION_FIELD, BackgroundJob, SessionInfo, Teammate, TranscriptWork, Usage,
+                      UsageWindow)
+from ..rpc_params import param
+from ..rpc_server import RpcError
 from ..sessions import SessionRegistry
-from ..status import Evidence, EvidenceState, StatusEngine
+from ..status import Evidence, EvidenceRules, EvidenceState, StatusEngine
 from ..text import iso_seconds, nonempty_string
 from ..usage import clamped_percent, finite_number, usage_window
 
 # -- hooks and status line -----------------------------------------------------------------------
-NEEDS_INPUT_NOTIFICATIONS = {"permission_prompt", "agent_needs_input", "elicitation_dialog", "elicitation_url_dialog"}
+NEEDS_INPUT_NOTIFICATIONS: dict[str, NeedsInputKind] = {"permission_prompt": "permission", "agent_needs_input": "question",
+                                                        "elicitation_dialog": "elicitation", "elicitation_url_dialog": "elicitation"}
 
+# The `workspace.snapshot` param the app names Claude's configuration folder with, which the reply echoes.
+CONFIG_DIRECTORY_PARAM = "claudeConfigDirectory"
 # Observed native task-notification outcomes: terminal display evidence, never a success verdict.
 CLAUDE_TERMINAL_TASK_STATUSES = frozenset({"completed", "failed", "killed", "stopped"})
 
@@ -145,28 +153,32 @@ def _claude_event(p: dict[str, Any]) -> HookEvent | None:
     name = nonempty_string(p.get("hook_event_name"))
     sid, cwd = nonempty_string(p.get("session_id")), nonempty_string(p.get("cwd"))
     if name == "SessionStart":
-        return HookEvent("claude", session_start(p), sid, cwd, event_name=name)
+        kind, reason = session_start(p)
+        return HookEvent("claude", kind, sid, cwd, reason=reason)
     if name in {"SubagentStart", "SubagentStop"}:
         if (child := subagent_event(name, p)) is None:
             return None
         transcript = _claude_subagent_transcript(p, child[1]) if name == "SubagentStart" else None
-        return HookEvent("claude", child[0], sid, cwd, subagent_id=child[1], subagent_transcript=transcript, event_name=name,
+        return HookEvent("claude", child[0], sid, cwd, subagent_id=child[1], subagent_transcript=transcript,
                          subagent_label=nonempty_string(p.get("agent_type")))
     if name == "Stop":
         tasks = p.get("background_tasks")
         return HookEvent("claude", "done", sid, cwd, running_subagents=_claude_running_subagents(tasks),
-                         background_work=_claude_background_work(tasks), display_shells=_claude_display_shells(tasks), event_name=name)
+                         background_work=_claude_background_work(tasks), display_shells=_claude_display_shells(tasks),
+                         outcome="done", explicit=True)
     if name == "StopFailure":
         # Fired in place of Stop when an API error ended the turn; Claude Code names one it cannot tell `unknown`.
-        return HookEvent("claude", "done", sid, cwd, event_name=name, stop_error=nonempty_string(p.get("error")) or "unknown")
+        return HookEvent("claude", "done", sid, cwd, outcome="error", explicit=True,
+                         error=nonempty_string(p.get("error")) or "unknown")
     if name in SIMPLE_EVENTS:
-        return HookEvent("claude", SIMPLE_EVENTS[name], sid, cwd, event_name=name, prompt=submitted_prompt(name, p))
+        fields = simple_event(name, p)
+        return HookEvent("claude", fields.pop("kind"), sid, cwd, **fields)
     if name == "Notification":
         nt = nonempty_string(p.get("notification_type"))
-        if nt in NEEDS_INPUT_NOTIFICATIONS:
-            return HookEvent("claude", "needsInput", sid, cwd, event_name=name)
+        if (needs := NEEDS_INPUT_NOTIFICATIONS.get(nt or "")) is not None:
+            return HookEvent("claude", "needsInput", sid, cwd, needs=needs)
         if nt == "agent_completed":
-            return HookEvent("claude", "done", sid, cwd, event_name=name)
+            return HookEvent("claude", "done", sid, cwd, outcome="done")
     return None
 
 
@@ -210,6 +222,7 @@ def parse_claude_statusline(p: dict[str, Any], now: int) -> StatusLine:
         nonempty_string(p.get(ITERM_SESSION_FIELD)),
         _context_percent(p),
         nonempty_string(p.get("transcript_path")), _context_tokens(p),
+        reports_context="context_window" in p, claims_conversation=True,
     )
 
 
@@ -349,11 +362,15 @@ FILE_STATUS: dict[str, EvidenceState] = {
 }
 
 
+# Claude rewrites its session file after a hook fires, and keeps it busy while children run.
+SESSION_FILE_RULES = EvidenceRules(after_hook=True, ends_only_active_turn=True, children_keep_working=True)
+
+
 def file_evidence(status: str, written_at: float) -> Evidence | None:
     """What a session file written at `written_at` with `status` says of the turn. A status this
     daemon does not know says nothing -- least of all that the turn ended."""
     state = FILE_STATUS.get(status)
-    return Evidence(state, written_at, "claude_file") if state is not None else None
+    return Evidence(state, written_at, SESSION_FILE_RULES) if state is not None else None
 
 
 # -- subagent transcripts ------------------------------------------------------------------------
@@ -363,16 +380,6 @@ TAIL_BYTES = 64 * 1024
 # The text Claude Code writes as a user message when it aborts an agent's run: Esc, or its stream
 # watchdog ("Agent stalled: no progress for 600s"). Mid-tool it reads "... for tool use]".
 INTERRUPTED = "[Request interrupted by user"
-
-
-@dataclass(frozen=True, slots=True)
-class TranscriptTail:
-    """What the end of a subagent's transcript says; `written_at` is its wall-clock mtime."""
-    written_at: float
-    # When the last record ends the child's run -- an interruption, or a SubagentStop hook that ran with no prompt before
-    # it for the child to answer -- the time that record gives, or `written_at` when it gives none. Claude writes in
-    # batches, so a record can reach the file well after its time. None while the last record is no such end.
-    ended_at: float | None
 
 
 def _user_content(record: dict[str, Any]) -> str | list[Any] | None:
@@ -497,18 +504,6 @@ _MESSAGE_TYPE = re.compile(r'\A\s*\{\s*"type"\s*:\s*"([^"]+)"')
 _MESSAGE_TIME = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
 # How Claude Code words a teammate_terminated message (2.1.331): "NAME has shut down."
 _SHUT_DOWN = re.compile(r"\A(.+?) has shut down\.?\Z")
-
-
-@dataclass(frozen=True, slots=True)
-class ShellTask:
-    job: BackgroundJob
-    started_at: float
-
-
-@dataclass(frozen=True, slots=True)
-class ShellReading:
-    tasks: tuple[ShellTask, ...]
-    ended: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -888,7 +883,7 @@ def session_file_plan(registry: SessionRegistry, status: StatusEngine, files: Cl
                         if current.conversation_id is None:
                             changed += status.apply_metadata(sid, conversation=file.session_id)
                         if current.job_pid == file.pid and current.conversation_id == file.session_id and file.started_at is not None:
-                            changed += status.confirm_claude_start(sid, file.started_at)
+                            changed += status.confirm_process_start(sid, file.started_at)
                     registry.set_cli_version(sid, file.version)
                 elif session.job_pid and (session.state == "idle" or status.showing_trust_prompt(sid)):
                     screens.append(sid)
@@ -970,3 +965,69 @@ def stop_plan(registry: SessionRegistry, status: StatusEngine, reader: StopTrans
         return changed
 
     return corroboration.ReadPlan("the stopped worker transcript read", read if stopped else None, {}, apply, keys, key)
+
+
+class ClaudeAdapter(Adapter):
+    """Claude Code, as AiTerm drives it."""
+    harness = HARNESS_BY_AGENT["claude"]
+    # A Claude already running when AiTerm first saw it may have launched work before its conversation was named.
+    adopts_work = True
+    # A shell that execs Claude on its own process starts a new turn.
+    resets_on_reclassification = True
+
+    def __init__(self, context: AdapterContext, files: ClaudeSessionFiles | None = None) -> None:
+        super().__init__(context)
+        self.files = files or ClaudeSessionFiles()
+        self.subagent_transcripts = SubagentTranscripts()
+        self.background_transcripts = BackgroundTranscripts(clock=context.clock)
+        self.stop_transcripts = StopTranscripts()
+        # Claude's folder as the app last named it, which a snapshot echoes as it was sent: the app compares
+        # the strings, and pathlib would spell some paths otherwise ("a/./b" as "a/b").
+        self._directory: str | None = None
+
+    @staticmethod
+    def parse_hook(body: dict[str, Any]) -> HookEvent | None:
+        return parse_claude_hook(body)
+
+    @staticmethod
+    def parse_statusline(body: dict[str, Any], now: int) -> StatusLine:
+        return parse_claude_statusline(body, now)
+
+    @staticmethod
+    def parse_reported_usage(reading: Any, now: int) -> Usage | None:
+        return parse_claude_rate_limit_event(reading, now)
+
+    def known_pid(self, conversation: str) -> int | None:
+        return self.files.known_pid(conversation)
+
+    def find_pid(self, conversation: str) -> int | None:
+        return self.files.indexed_pid(conversation) or self.files.pid_for_session(conversation)
+
+    def identity_plan(self, sessions: list[SessionInfo], screens: list[str]) -> corroboration.ReadPlan[Any] | None:
+        return session_file_plan(self.context.registry, self.context.status, self.files, sessions, screens)
+
+    def tick_reads(self, phase: TickPhase, sessions: list[SessionInfo]) -> tuple[TickRead, ...]:
+        context = self.context
+        if phase == "children":
+            return (TickRead("releasing dead subagents", lambda: subagent_plan(context.status, self.subagent_transcripts)),)
+        if phase == "shells":
+            return (TickRead("reading Claude background shells", lambda: self.background_plan(sessions)),)
+        if phase == "stops":
+            return (TickRead("reading stopped workers' recovery and usage resets",
+                             lambda: stop_plan(context.registry, context.status, self.stop_transcripts, context.clock)),)
+        return ()
+
+    def background_plan(self, sessions: list[SessionInfo]) -> corroboration.ReadPlan[dict[str, BackgroundReading | None]]:
+        """The tick's read of each Claude tab's background shells (`background_plan`)."""
+        return background_plan(self.context.status, self.background_transcripts, sessions)
+
+    def configure(self, params: Mapping[str, Any]) -> None:
+        if CONFIG_DIRECTORY_PARAM in params:
+            directory = param(params, CONFIG_DIRECTORY_PARAM, str)
+            if not Path(directory).is_absolute():
+                raise RpcError(protocol.BAD_PARAMS, f"{CONFIG_DIRECTORY_PARAM} must be an absolute path")
+            self._directory = directory
+            self.files.configure(Path(directory))
+
+    def snapshot_fields(self) -> dict[str, Any]:
+        return {CONFIG_DIRECTORY_PARAM: self._directory if self._directory is not None else str(self.files.root.parent)}

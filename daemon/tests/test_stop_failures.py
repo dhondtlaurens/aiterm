@@ -19,7 +19,7 @@ def claude_file(engine, session_id, file_status, written_at):
 
 
 def stop_plan(svc):
-    return claude.stop_plan(svc.registry, svc.status, svc.stop_transcripts, svc.clock)
+    return claude.stop_plan(svc.registry, svc.status, svc.adapters["claude"].stop_transcripts, svc.clock)
 
 
 def iso(at: float) -> str:
@@ -125,11 +125,11 @@ def stop_failure(error: str | None = "rate_limit", **extra) -> dict:
                                         ("authentication_failed", "authentication_failed"), (None, "unknown"), ("", "unknown")])
 def test_a_stop_failure_ends_the_turn_with_its_error(error, said):
     ev = parse_claude_hook(stop_failure(error))
-    assert (ev.kind, ev.stop_error, ev.event_name, ev.transcript) == ("done", said, "StopFailure", "/p/c-4242.jsonl")
+    assert (ev.kind, ev.error, (ev.outcome, ev.explicit), ev.transcript) == ("done", said, ("error", True), "/p/c-4242.jsonl")
 
 
 def test_a_plain_stop_carries_no_error():
-    assert parse_claude_hook({**BASE, "hook_event_name": "Stop"}).stop_error is None
+    assert parse_claude_hook({**BASE, "hook_event_name": "Stop"}).error is None
 
 
 # -- the session ---------------------------------------------------------------------------------
@@ -356,7 +356,7 @@ async def test_resumed_activity_is_published_after_a_failure_with_a_child_still_
         published.append((name, payload))
 
     svc.publisher.broadcast = capture
-    file = svc.claude_files.root / "4242.json"
+    file = svc.adapters["claude"].files.root / "4242.json"
     file.write_text(json.dumps({"pid": 4242, "sessionId": "c-4242", "cwd": "/wt", "status": "busy", "version": "2.1.310"}))
     clock.now = T0 + 3
     os.utime(file, (clock.now, clock.now))

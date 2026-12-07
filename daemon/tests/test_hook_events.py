@@ -330,17 +330,18 @@ def test_a_type_confused_notification_type_is_ignored(bad):
     assert parse_claude_hook({**BASE, "hook_event_name": "Notification", "notification_type": bad}) is None
 
 
-@pytest.mark.parametrize("parse,payload", [
-    (parse_claude_hook, {**BASE, "hook_event_name": "Stop"}),
-    (parse_claude_hook, {**BASE, "hook_event_name": "SubagentStart", "agent_id": "c1"}),
-    (parse_codex_hook, {**BASE, "hook_event_name": "SessionStart"}),
-    (parse_codex_hook, {**BASE, "hook_event_name": "Stop"}),
-    (parse_pi_hook, {**PI_BASE, "hook_event_name": "agent_start"}),
+@pytest.mark.parametrize("parse,payload,said", [
+    (parse_claude_hook, {**BASE, "hook_event_name": "Stop"}, ("done", None, True)),
+    (parse_claude_hook, {**BASE, "hook_event_name": "SubagentStart", "agent_id": "c1"}, ("subagentStart", None, False)),
+    (parse_codex_hook, {**BASE, "hook_event_name": "SessionStart"}, ("sessionStart", "new", False)),
+    (parse_codex_hook, {**BASE, "hook_event_name": "Stop"}, ("done", None, True)),
+    (parse_pi_hook, {**PI_BASE, "hook_event_name": "agent_start"}, ("working", None, False)),
 ])
-def test_an_event_carries_the_name_its_harness_gave_it(parse, payload):
-    # The resolver binds a Codex thread by which event bound it, from the event rather than the raw body.
+def test_an_event_carries_what_its_harness_said_of_it(parse, payload, said):
+    # The resolver binds a Codex thread by which event bound it -- a child's, a session start, the turn's own end --
+    # from the event rather than the raw body.
     ev = parse(payload)
-    assert ev is not None and ev.event_name == payload["hook_event_name"]
+    assert ev is not None and (ev.kind, ev.reason, ev.explicit) == said
 
 
 def test_a_hook_names_its_sessions_conversation():

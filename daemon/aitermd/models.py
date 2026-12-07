@@ -55,6 +55,9 @@ class Harness:
     # What an idle or working CLI draws at the start of its input line (delivery.shows_input_box): the
     # positive sign that the screen is the CLI's own and recognised, which no prompt marker proves.
     input_box: tuple[str, ...] = ()
+    # The interpreters its executable is a script for: iTerm2 reports the foreground command as the interpreter's,
+    # with the script's path, its basename the agent's name, as its first argument (classify_agent).
+    runs_under: tuple[str, ...] = ()
 
 
 CLAUDE_TRUST_PROMPT = ("Yes, I trust this folder", "Do you trust the files in this folder?")
@@ -96,8 +99,8 @@ HARNESSES: tuple[Harness, ...] = (
             # Its input sits in a ruled frame and its lists number their options under the same arrow, as Claude's do.
             input_box=(">",), numbered_menus=True),
     # An in-process extension. Its folder-trust dialog comes before the extension's first post, so
-    # the screen is the only sign of it, as for Claude.
-    Harness("pi", "/hook/pi", trust_prompt=PI_TRUST_PROMPT),
+    # the screen is the only sign of it, as for Claude. Its npm and Homebrew executable is a Node script.
+    Harness("pi", "/hook/pi", trust_prompt=PI_TRUST_PROMPT, runs_under=("node", "nodejs")),
 )
 
 HARNESS_BY_AGENT: dict[AgentKind, Harness] = {h.agent: h for h in HARNESSES}
@@ -121,7 +124,6 @@ TERMINAL_TAG = "aiterm_terminal"
 # The key of an Operator's extra worker tab (open_tab), on that one tab beside its task tag: it tells
 # the tab apart from its task's first worker and from the task's other extra tabs. Never inherited.
 TAB_TAG = "aiterm_tab"
-CODEX_THREAD_TAG = "aiterm_codex_thread"
 # The tab's user variable an AiTerm branch title is kept in; the tab's title interpolates it.
 TITLE_TAG = "aiterm_title"
 
@@ -146,12 +148,13 @@ def classify_agent(command_line: str | None) -> AgentKind:
     name = os.path.basename(first).casefold()
     if name in AGENT_BINARIES:
         return name
-    # PI's npm/Homebrew executable is a Node script. After its `#!/usr/bin/env node`
-    # shebang is resolved, iTerm reports the real foreground command as
-    # `.../node .../pi`, not as `pi`. Match that exact script basename only; an
-    # arbitrary Node process remains a shell session.
-    if name in {"node", "nodejs"} and len(argv) > 1 and os.path.basename(argv[1]).casefold() == "pi":
-        return "pi"
+    # A CLI whose executable is a script: after its shebang (`#!/usr/bin/env node`) is resolved, iTerm
+    # reports the real foreground command as `.../node .../<agent>`, not as `<agent>`. Match that exact
+    # script basename only; an arbitrary interpreter process remains a shell session.
+    script = os.path.basename(argv[1]).casefold() if len(argv) > 1 else None
+    for harness in HARNESSES:
+        if name in harness.runs_under and script == harness.agent:
+            return harness.agent
     return "shell"
 
 

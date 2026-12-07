@@ -3,44 +3,55 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from .hook_events import HookEvent
-from .models import BackgroundJob, State, StoppedOn, TranscriptWork
+from .events import HookEvent, ShellReading, TranscriptTail
+from .models import AgentKind, BackgroundJob, State, StoppedOn, TranscriptWork
 from .screens import shows_trust_prompt as shows_trust_prompt
 from .sessions import SessionRegistry
 
 if TYPE_CHECKING:
-    from .agents.agy import AgyReading, AgyTask
-    from .agents.claude import ShellReading, TranscriptTail
-
-# How long Antigravity's status line can take to count a command after it went to the background: agy 1.5.18 took
-# about two seconds (docs/research/2026-11-26-antigravity-background-work.md).
-AGY_COUNT_LAG_SECONDS = 5.0
-# Sentinel task_ids for status-line / Stop(fullyIdle=False) fallback jobs that hold the turn when the transcript has
-# not yet named the task or subagent.
-AGY_FALLBACK_TASK = "__agy_background__"
-AGY_STATUSLINE_SUBAGENT_PREFIX = "__agy_subagent__:"
+    from .agents.adapter import Adapter, TurnState
 # The states a tick's evidence can claim of a turn.
 EvidenceState = Literal["working", "needsInput", "done"]
-# Where tick evidence comes from: Claude's session file, the spinner in a Codex tab's title, a turn
-# boundary in a Codex rollout, or Antigravity's status line. Each agent module under `agents/` maps its
-# own readings.
-EvidenceSource = Literal["claude_file", "codex_title", "codex_rollout", "agy_statusline"]
-# How long after a hook Antigravity's status line is not believed to say working or done: it runs on
-# the same change of state, and its post can land after the hook's while still describing the moment
-# before. A tool waiting for approval is believed at once: it may be reported once only, and no hook
-# follows it faster than a person answers.
+# How long after a hook evidence with a settle window is not believed to say working or done: its
+# source runs on the same change of state, and its report can land after the hook's while still
+# describing the moment before. Needs input is believed at once: it may be reported once only, and no
+# hook follows it faster than a person answers.
 STATUSLINE_SETTLE_SECONDS = 1.0
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceRules:
+    """How evidence from one source ranks against the hooks. Each agent module under `agents/` attaches
+    its source's rules to the evidence it emits; the engine applies the rules, never the source's name.
+
+    - `after_hook`: believed only when newer than the last hook.
+    - `ends_only_active_turn`: done changes only a turn under way, or one a child holds open.
+    - `children_keep_working`: with children running, done becomes working (deferring the turn's end),
+      it cannot cover a request for input, and busy proves no recovery of the parent.
+    - `boundary`: an explicit turn boundary, believed only when newer than the last hook and the last
+      boundary; like a hook, it supersedes the state a prompt interrupted.
+    - `seen_working_first`: its saying done ends a turn only once it said working since the last hook.
+    - `settle_window`: working or done within `STATUSLINE_SETTLE_SECONDS` of a hook is held, not
+      dropped, and lands once the window passes; needs input is believed at once; it moves only
+      between needs input and working or idle, and to done only from a turn under way."""
+    after_hook: bool = False
+    ends_only_active_turn: bool = False
+    children_keep_working: bool = False
+    boundary: bool = False
+    seen_working_first: bool = False
+    settle_window: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class Evidence:
     """What a corroborating source read on the tick says of a session's turn: the state it claims,
-    the wall-clock time it speaks for, and the source, which decides how it ranks against the hooks."""
+    the wall-clock time it speaks for, and its source's rules, which decide how it ranks against the
+    hooks."""
     state: EvidenceState
     at: float
-    source: EvidenceSource
+    rules: EvidenceRules
 
 
 @dataclass(slots=True)
@@ -66,11 +77,12 @@ class Turn:
     # When a hook last said what the turn is doing. The tick's corroborating signals lag the hooks:
     # a session file written before then speaks for an earlier moment.
     hook_at: float = float("-inf")
-    # Whether a Codex title has shown a spinner since the last hook said working. Codex draws it a
-    # moment after UserPromptSubmit; its absence before then does not end a turn.
-    spun: bool = False
-    # Last explicit rollout boundary applied; an unchanged event never restores stale state.
-    rollout_at: float = float("-inf")
+    # Whether evidence that must be seen working first has said working since the last hook said so: a
+    # source that shows a turn a moment after the hook (a spinner) does not end it by not showing it yet.
+    seen_working: bool = False
+    # The last turn boundary applied, or the session's start; an unchanged boundary never restores
+    # stale state.
+    boundary_at: float = float("-inf")
     # The subagents running, by id.
     children: dict[str, _Child] = field(default_factory=dict)
     # A repeated child id may still have cached metadata for its previous run: use its
@@ -89,22 +101,8 @@ class Turn:
     shell_snapshot: tuple[BackgroundJob, ...] | None = None
     shell_snapshot_at: float = float("-inf")
     shell_snapshot_valid: bool = True
-    # Antigravity's status line counts background tasks (`task_count`) and lists running subagents, while the
-    # transcript names each task (and whether it is `IsDaemon: true`). `agy_ended_before` is the watermark before
-    # which a zero count ended every task seen; `agy_stop_fully_idle` and `agy_stop_at` record the latest explicit
-    # Stop's verdict; `agy_stop_awaiting_work` is True only while an explicit Stop(fullyIdle=False) (or unreadable
-    # missed-Stop read) is still waiting for its first non-daemon task to appear in the transcript.
-    agy_tasks: tuple[AgyTask, ...] = ()
-    agy_ended_before: float = float("-inf")
-    agy_task_count: int = 0
-    agy_statusline_subagents: tuple[str, ...] = ()
-    agy_stop_fully_idle: bool | None = None
-    agy_stop_at: float = float("-inf")
-    agy_stop_awaiting_work: bool = False
-    agy_read_failed: bool = False
-    agy_asking: bool = False
-    agy_transcript_read: bool = False
-    agy_read_started_at: float = float("-inf")
+    # What the tab's adapter keeps of this turn beside the engine's (`TurnState`), forgotten with it.
+    adapter: Any = None
 
 
 class StatusEngine:
@@ -115,9 +113,10 @@ class StatusEngine:
         # `monotonic` orders SubagentStop against the transcript read's start.
         self._clock, self._monotonic = clock, monotonic
         self._turns: dict[str, Turn] = {}
-        # First observation of a Claude process still eligible for adoption. A SessionStart or a switch
-        # away from its initial conversation retires this fallback.
-        self._claude_observed_at: dict[str, float] = {}
+        # First observation of a process whose adapter adopts the work it started before naming its conversation
+        # (`Adapter.adopts_work`), while still eligible. A SessionStart or a switch away from its initial conversation
+        # retires this fallback.
+        self._observed_at: dict[str, float] = {}
         # The conversation each tab's context fill was read from, where the reading named one: a change
         # of conversation clears a fill only when it was another conversation's.
         self._context_of: dict[str, str] = {}
@@ -132,14 +131,8 @@ class StatusEngine:
         # and the tick applies it once the window has passed (settle_held_ticks), so a lost Stop cannot
         # leave a row working -- unless the row has moved on since, as a done row the person opened.
         self._held_ticks: dict[str, tuple[Evidence, State]] = {}
-        # The tab's own conversation as last reported by its interactive `/statusline/agy` TUI. Cleared only on
-        # process exit/replace or close (never on a conversation switch, which updates it).
-        self._agy_statusline_conv: dict[str, str] = {}
-        # Antigravity tabs whose live process has been corroborated by a direct `/statusline/agy` state reading
-        # (never by a hook alone, since nested `agy -p` / workflow child hooks share the parent's tab id).
-        self._agy_state_known: set[str] = set()
-        # Antigravity tabs whose newly observed/restarted process has not yet sent `/statusline/agy`.
-        self._agy_awaiting_statusline: set[str] = set()
+        # What each harness's adapter keeps beside the engine's turns, and its say as the engine applies things.
+        self._turn_states, self._no_turn_state = _turn_states(self)
 
     def now(self) -> float:
         """Current wall-clock time on the engine's clock."""
@@ -147,7 +140,8 @@ class StatusEngine:
 
     def turn(self, session_id: str) -> Turn | None:
         """What the engine remembers of the session's turn, if anything: a view for inspection, by a
-        test or a diagnosis, and not to be changed through. The engine's own methods change it."""
+        test or a diagnosis, and not to be changed through. The engine's own methods change it, and an
+        adapter's turn state (`turn_state`) through `ensure_turn`."""
         return self._turns.get(session_id)
 
     def _turn(self, session_id: str) -> Turn:
@@ -155,15 +149,31 @@ class StatusEngine:
             turn = self._turns[session_id] = Turn()
         return turn
 
-    def observe_claude_process(self, session_id: str, since: float) -> None:
-        """Remember the fallback boundary until Claude names its own transcript."""
-        self._claude_observed_at[session_id] = since
+    def ensure_turn(self, session_id: str) -> Turn:
+        """The session's turn, made if it has none: for an adapter's turn state, which keeps its own beside it."""
+        return self._turn(session_id)
 
-    def confirm_claude_start(self, session_id: str, started_at: float) -> list[str]:
-        """Use the matching PID file's start once, while the initial conversation still owns the fallback."""
-        if session_id not in self._claude_observed_at or started_at > self._clock():
+    def turn_state(self, agent: AgentKind) -> TurnState:
+        """What the agent's adapter keeps beside the engine's turns (`Adapter.turn_state`)."""
+        return self._turn_states.get(agent, self._no_turn_state)
+
+    def held(self, session_id: str) -> bool:
+        """Whether a status-line reading the settle window held back waits for the session."""
+        return session_id in self._held_ticks
+
+    def drop_held(self, session_id: str) -> None:
+        """Forgets the session's held status-line reading: something newer said what the turn does."""
+        self._held_ticks.pop(session_id, None)
+
+    def observe_process(self, session_id: str, since: float) -> None:
+        """Remember the fallback boundary of a process that adopts its work, until it names its own transcript."""
+        self._observed_at[session_id] = since
+
+    def confirm_process_start(self, session_id: str, started_at: float) -> list[str]:
+        """Use the start the process's own file gives once, while the initial conversation still owns the fallback."""
+        if session_id not in self._observed_at or started_at > self._clock():
             return []
-        del self._claude_observed_at[session_id]
+        del self._observed_at[session_id]
         turn = self._turn(session_id)
         if turn.work_since == started_at:
             return []
@@ -186,13 +196,11 @@ class StatusEngine:
         self._held_ticks.pop(session_id, None)
         turn = self._turn(session_id)
         if kind == "sessionStart":
-            if ev.agent == "agy" and self.agy_awaiting_statusline(session_id):
+            if not self.turn_state(ev.agent).admits_session_start(session_id, ev):
                 return []
             self.reset_turn(session_id)
             self._turn(session_id).work_since = self._clock()
-            session = self.reg.get(session_id)
-            if session is not None and session.agent == "codex":
-                self._turn(session_id).rollout_at = self._clock()
+            self._turn(session_id).boundary_at = self._clock()
             # Another conversation: what stopped the last one's turn is not this one's.
             cleared = self.reg.set_stopped_on(session_id, None)
             return [session_id] if self._show_children(session_id) or cleared else []
@@ -207,83 +215,60 @@ class StatusEngine:
         turn.hook_at = self._clock()
         released: list[str] = []
         # A new turn, or one its Stop ended cleanly, is past whatever stopped the last; a StopFailure says what stopped this one.
-        if kind == "working" or ev.event_name in ("Stop", "StopFailure"):
-            stopped = StoppedOn(ev.stop_error, at=turn.hook_at) if ev.stop_error else None
+        if kind == "working" or ev.explicit:
+            stopped = StoppedOn(ev.error, at=turn.hook_at) if ev.error else None
             released += [session_id] if self.reg.set_stopped_on(session_id, stopped) else []
+        hooks = self.turn_state(ev.agent)
+        if not hooks.event_landing(session_id, ev, turn):
+            return []
         # What the session waits on once its turn ends, said by the Stop; a new turn waits on nothing yet. A subagent
         # this engine does not count holds nothing up.
-        awaiting = ev.agent == "agy" and self.agy_awaiting_statusline(session_id)
-        if ev.agent == "agy":
-            if kind == "working":
-                turn.agy_stop_fully_idle = None
-                turn.agy_stop_at = float("-inf")
-                turn.agy_stop_awaiting_work = False
-                turn.agy_read_failed = False
-                turn.agy_asking = False
-            elif ev.event_name == "Stop":
-                if awaiting:
-                    s = self.reg.get(session_id)
-                    if turn.children or s is None or s.state != "working":
-                        return []
-                else:
-                    turn.agy_stop_fully_idle = ev.fully_idle
-                    turn.agy_stop_at = turn.hook_at
-                    turn.agy_stop_awaiting_work = False
-                    turn.agy_asking = False
-                    if ev.fully_idle is True:
-                        turn.agy_read_failed = False
         if (work := ev.background_work if kind == "done" else () if kind == "working" else None) is not None:
             work = tuple(job for job in work if job.agent_id is None or job.agent_id in turn.children)
-            if (ev.agent == "agy" and not awaiting and ev.event_name == "Stop"
-                    and ev.fully_idle is False and not work and not turn.children):
-                turn.agy_stop_awaiting_work = True
+        hooks.work_noted(session_id, ev, turn, work)
+        if work is not None:
             released += [session_id] if self.reg.set_stop_work(session_id, work) else []
-        elif (ev.agent == "agy" and not awaiting and ev.event_name == "Stop"
-              and ev.fully_idle is False and not turn.children):
-            turn.agy_stop_awaiting_work = True
         if kind == "done" and (running_subagents := ev.running_subagents) is not None:
             # A child the Stop no longer lists is gone, SubagentStop or not; the last one lands a
             # completion an earlier turn deferred, before this one lands its own.
             for child_id in [c for c in turn.children if c not in running_subagents]:
                 released += self._subagent_ended(session_id, child_id)
-        if ev.event_name == "Stop" or ev.display_shells is not None:
+        if (ev.explicit and ev.outcome != "error") or ev.display_shells is not None:
             turn.shell_snapshot, turn.shell_snapshot_at = ev.display_shells, self._clock()
             turn.shell_snapshot_valid = ev.display_shells is not None
-        changed = released + self._apply_state(session_id, kind, turn.hook_at, source="hook")
-        if ev.agent == "agy" and kind == "done" and self._reconcile_agy_stop_work(session_id):
+        changed = released + self._apply_state(session_id, kind, turn.hook_at, rules=None)
+        if kind == "done" and hooks.state_landed(session_id):
             changed.append(session_id)
         return list(dict.fromkeys(changed + ([session_id] if self._show_children(session_id) else [])))
 
     def apply_evidence(self, session_id: str, evidence: Evidence) -> list[str]:
         """What a corroborating source read on the tick says of the session's turn (Evidence), so a
         missed hook cannot strand its row."""
-        return self._apply_state(session_id, evidence.state, evidence.at, source=evidence.source)
+        return self._apply_state(session_id, evidence.state, evidence.at, rules=evidence.rules)
 
-    def _apply_state(self, session_id: str, target: State, at: float, *,
-                     source: Literal["hook"] | EvidenceSource) -> list[str]:
-        """Land a turn signal, retaining each source's freshness and new-turn semantics.
-        Corroborating busy files and spinners do not start another turn or discard a deferred Stop."""
+    def _apply_state(self, session_id: str, target: State, at: float, *, rules: EvidenceRules | None) -> list[str]:
+        """Land a turn signal: a hook's when `rules` is None, otherwise evidence ranked by its rules.
+        Corroborating evidence does not start another turn or discard a deferred Stop."""
         s = self.reg.get(session_id)
         if s is None:
             return []
-        if source == "codex_title":
+        if rules is not None and rules.seen_working_first:
             if target == "working":
-                # Codex draws its spinner a moment after UserPromptSubmit: only once it has been seen
-                # can its absence end the turn.
-                self._turn(session_id).spun = True
-            elif s.state != "working" or (current := self._turns.get(session_id)) is None or not current.spun:
+                # Only once the source has shown the turn can its not showing it end the turn.
+                self._turn(session_id).seen_working = True
+            elif s.state != "working" or (current := self._turns.get(session_id)) is None or not current.seen_working:
                 return []
         turn = self._turns.get(session_id)
-        if source == "agy_statusline":
+        if rules is not None and rules.settle_window:
             # Needs-input at a tool's approval and working again once it is answered, which no hook
             # reports; done when a Stop was missed. An idle tab -- one a restarted daemon found mid-turn
-            # -- takes working or needs-input from it, as from Claude's file or Codex's spinner; a stale
-            # working reading after a Stop finds the row done, not idle. Done only ends a turn under way.
-            # A newer reading replaces a held one; one inside the window is held, not believed yet.
+            # -- takes working or needs-input from it, as from other evidence; a stale working reading
+            # after a Stop finds the row done, not idle. Done only ends a turn under way. A newer
+            # reading replaces a held one; one inside the window is held, not believed yet.
             self._held_ticks.pop(session_id, None)
             if target != "needsInput" and turn is not None and at - turn.hook_at < STATUSLINE_SETTLE_SECONDS:
                 if target != "idle":  # tick evidence never says idle
-                    self._held_ticks[session_id] = (Evidence(target, at, source), s.state)
+                    self._held_ticks[session_id] = (Evidence(target, at, rules), s.state)
                 return []
             allowed = {"needsInput": ("working", "idle"), "working": ("needsInput", "idle"), "done": ("working", "needsInput")}
             if s.state not in allowed[target]:
@@ -291,49 +276,47 @@ class StatusEngine:
             if target in ("working", "needsInput"):
                 turn = self._turn(session_id)
                 if target == "working":
-                    turn.agy_stop_fully_idle = None
-                    turn.agy_stop_awaiting_work = False
-                    turn.agy_read_failed = False
-                    turn.agy_asking = False
-        if source == "claude_file":
-            # A file no newer than the last hook is ignored: Claude rewrites it after the hook fires,
-            # and until then it still describes the moment before -- `busy` under a fresh permission
-            # prompt.
-            if turn is not None and at <= turn.hook_at:
-                return []
-            # A file that says the turn ended changes only a turn under way, or one a child holds open.
-            if target == "done" and s.state not in ("working", "needsInput") and not (turn is not None and turn.children):
-                return []
-        if source == "codex_rollout":
+                    self.turn_state(s.agent).status_working(session_id, turn)
+        # Evidence no newer than the last hook is ignored where its source rewrites it after the hook
+        # fires: until then it still describes the moment before -- busy under a fresh permission prompt.
+        if rules is not None and rules.after_hook and turn is not None and at <= turn.hook_at:
+            return []
+        # Evidence that the turn ended changes only a turn under way, or one a child holds open.
+        if (rules is not None and rules.ends_only_active_turn and target == "done"
+                and s.state not in ("working", "needsInput") and not (turn is not None and turn.children)):
+            return []
+        boundary = rules is not None and rules.boundary
+        if boundary:
             turn = self._turn(session_id)
-            if at <= max(turn.hook_at, turn.rollout_at):
+            if at <= max(turn.hook_at, turn.boundary_at):
                 return []
-            turn.rollout_at = at
-        # Claude's file stays busy while children run past their parent's StopFailure. Only
-        # the parent's transcript can corroborate recovery then; a busy child proves none.
-        child_file = source == "claude_file" and turn is not None and bool(turn.children)
-        active = target in ("working", "needsInput") and not (child_file and target == "working")
+            turn.boundary_at = at
+        # Evidence that stays busy while children run past their parent's StopFailure: only the
+        # parent's transcript can corroborate recovery then; a busy child proves none.
+        child_busy = rules is not None and rules.children_keep_working and turn is not None and bool(turn.children)
+        active = target in ("working", "needsInput") and not (child_busy and target == "working")
         changed = self.reg.set_stopped_on(session_id, None) if active else False
         if target == "done" and turn is not None and turn.children:
-            # A Claude file cannot cover an input request, or even defer its completion.
-            if source == "claude_file" and s.state == "needsInput":
+            keeps_working = rules is not None and rules.children_keep_working
+            # Such evidence cannot cover an input request, or even defer its completion.
+            if keeps_working and s.state == "needsInput":
                 return []
             self._defer_done(turn)
-            # Only the file also corroborates that the children are still working.
-            if source != "claude_file":
+            # Only it also corroborates that the children are still working.
+            if not keeps_working:
                 return []
             target = "working"
-        if source in ("hook", "codex_rollout"):
+        if rules is None or boundary:
             turn = self._turn(session_id)
             # An explicit boundary supersedes the state a prompt interrupted.
             turn.before_prompt, turn.prompts_open = None, 0
             if target == "working":
                 turn.deferred_done = False
-                if source == "hook" or s.state != "working":
-                    turn.spun = False
-                if source == "codex_rollout":
+                if rules is None or s.state != "working":
+                    turn.seen_working = False
+                if boundary:
                     changed = self.reg.set_stop_work(session_id, ()) or changed
-        return [session_id] if self.reg.set_state(session_id, target, preserve_stop=child_file) or changed else []
+        return [session_id] if self.reg.set_state(session_id, target, preserve_stop=child_busy) or changed else []
 
     def apply_metadata(self, session_id: str, *, context: int | None = None, cwd: str | None = None,
                        context_tokens: int | None = None, clear_context_tokens: bool = False,
@@ -357,13 +340,13 @@ class StatusEngine:
                 # resumed Claude's status line can come before its SessionStart, already the new one's.
                 self.reg.set_context(session_id, None)
                 self._context_of.pop(session_id, None)
-            if s.agent != "claude" or previous_conversation is not None:
-                self._claude_observed_at.pop(session_id, None)
+            if not _adapter(s.agent).adopts_work or previous_conversation is not None:
+                self._observed_at.pop(session_id, None)
                 if (turn := self._turns.get(session_id)) is not None:
                     turn.work_since, turn.shell_snapshot = None, None
             self._hide_work(session_id)
             changed.append(session_id)
-        if transcript and (since := self._claude_observed_at.get(session_id)) is not None:
+        if transcript and (since := self._observed_at.get(session_id)) is not None:
             self._turn(session_id).work_since = since
         if (context_tokens is not None or clear_context_tokens) and self.reg.set_context_tokens(session_id, context_tokens):
             changed.append(session_id)
@@ -403,120 +386,33 @@ class StatusEngine:
         self._trust_prompts.discard(session_id)
         self._held_ticks.pop(session_id, None)
         self._context_of.pop(session_id, None)
-        self._agy_statusline_conv.pop(session_id, None)
-        self._agy_state_known.discard(session_id)
-        self._agy_awaiting_statusline.discard(session_id)
+        for state in self._turn_states.values():
+            state.forget(session_id)
 
-    def agy_process_changed(self, session_id: str) -> None:
-        """Forgets per-process Antigravity identity and corroboration when a tab's process starts or is replaced."""
-        self._agy_statusline_conv.pop(session_id, None)
-        self._agy_state_known.discard(session_id)
-        if (s := self.reg.get(session_id)) is not None and s.agent == "agy":
-            self._agy_awaiting_statusline.add(session_id)
-        else:
-            self._agy_awaiting_statusline.discard(session_id)
+    def process_refusal(self, session_id: str) -> str | None:
+        """Why text may not yet be typed into, or the tab closed under, the tab's process, as its adapter says
+        (`TurnState.process_refusal`); None once it may."""
+        session = self.reg.get(session_id)
+        return self.turn_state(session.agent).process_refusal(session_id) if session is not None else None
 
-    def mark_agy_state_known(self, session_id: str) -> list[str]:
-        """Marks an Antigravity process corroborated by a direct `/statusline/agy` state reading.
-        If the newly observed/replacement process inherited a stale `done` from the previous process in the tab,
-        resets it to `idle` so the new process's `working`/`needsInput` reading is accepted."""
-        was_awaiting = session_id in self._agy_awaiting_statusline
-        self._agy_state_known.add(session_id)
-        self._agy_awaiting_statusline.discard(session_id)
-        if was_awaiting:
-            if (turn := self._turns.get(session_id)) is not None:
-                # A hook from before corroboration (e.g. a nested child's) must not hold the parent's first status line.
-                turn.hook_at = float("-inf")
-            if (s := self.reg.get(session_id)) is not None and s.state == "done":
-                return [session_id] if self.reg.set_state(session_id, "idle") else []
-        return []
-
-    def agy_state_known(self, session_id: str) -> bool:
-        """Whether this Antigravity process has supplied direct `/statusline/agy` state evidence."""
-        return session_id in self._agy_state_known
-
-    def agy_awaiting_statusline(self, session_id: str) -> bool:
-        """Whether a newly observed Antigravity process has not yet supplied its own `/statusline/agy` reading."""
-        return session_id in self._agy_awaiting_statusline
-
-    def agy_asking(self, session_id: str) -> bool:
-        """Whether the tab's Antigravity transcript currently has an unanswered `ask_question` call."""
-        turn = self._turns.get(session_id)
-        return turn is not None and turn.agy_asking and turn.agy_stop_fully_idle is None
-
-    def agy_statusline_conversation(self, session_id: str) -> str | None:
-        return self._agy_statusline_conv.get(session_id)
-
-    def agy_tab_busy(self, session_id: str) -> bool:
-        """Whether an agy tab currently has active foreground or background work."""
-        s = self.reg.get(session_id)
-        if s is None:
-            return False
-        if s.state in ("working", "needsInput") or bool(s.stop_work):
-            return True
-        turn = self._turns.get(session_id)
-        if turn is None:
-            return False
-        return bool(turn.children) or any(
-            t.seen_at > turn.agy_ended_before and not t.is_daemon for t in turn.agy_tasks
-        )
-
-    def apply_agy_statusline_identity(self, session_id: str, conversation: str | None,
-                                      transcript: str | None) -> list[str]:
-        """Applies the interactive `/statusline/agy` TUI's authoritative `conversation_id` and derived CLI transcript.
-        Switching away from a previously bound conversation (/clear, /resume) resets the turn, clears old stop_work
-        and stopped_on, and replaces the transcript unconditionally so a tick before SessionStart never reads the old
-        transcript. First bind on an unbound tab preserves any counted children."""
-        s = self.reg.get(session_id)
-        if s is None or not conversation:
-            return []
-        self._agy_statusline_conv[session_id] = conversation
-        changed: list[str] = []
-        previous = s.conversation_id
-        if previous != conversation:
-            if previous is not None:
-                self.reset_turn(session_id)
-                if self.reg.set_stop_work(session_id, ()):
-                    changed.append(session_id)
-                if self.reg.set_stopped_on(session_id, None):
-                    changed.append(session_id)
-                if self.reg.set_state(session_id, "idle"):
-                    changed.append(session_id)
-                self.reg.set_transcript(session_id, transcript, replace=True)
-            else:
-                if s.transcript is None and transcript is not None:
-                    self.reg.set_transcript(session_id, transcript)
-                if (turn := self._turns.get(session_id)) is not None:
-                    for child in turn.children.values():
-                        if child.conversation is None:
-                            child.conversation = conversation
-            changed += self.apply_metadata(session_id, conversation=conversation)
-            if previous is None and self._show_children(session_id):
-                changed.append(session_id)
-        elif s.transcript is None and transcript is not None:
-            self.reg.set_transcript(session_id, transcript)
-        if s.transcript is not None:
-            self._turn(session_id)
-        return list(dict.fromkeys(changed))
-
-    def settle_held_ticks(self, *, require_agy_read: bool = False) -> list[str]:
+    def settle_held_ticks(self, *, require_read: bool = False) -> list[str]:
         """Applies each held status-line reading whose settle window has passed with no hook or newer
         reading after it: it is then the tab's latest word on its turn. Run on every tick. When
-        `require_agy_read` is true (service ticks), a held Antigravity idle tick with a transcript waits
-        until an Antigravity transcript read started at or after the packet arrived."""
+        `require_read` is true (service ticks), the tab's adapter may hold a reading back until its own
+        read of what the tab runs has caught up with it (`TurnState.settle_ready`)."""
         now, changed = self._clock(), []
         for session_id, (held, state_then) in list(self._held_ticks.items()):
             turn = self._turns.get(session_id)
             if turn is None or now - turn.hook_at >= STATUSLINE_SETTLE_SECONDS:
                 s = self.reg.get(session_id)
-                if (require_agy_read and s is not None and s.agent == "agy" and held.state == "done"
-                        and s.transcript is not None and (turn is None or turn.agy_read_started_at < held.at)):
+                if require_read and s is not None and not self.turn_state(s.agent).settle_ready(session_id, held, turn):
                     continue
                 del self._held_ticks[session_id]
                 if s is not None and s.state == state_then:
-                    target = "needsInput" if (s.agent == "agy" and held.state == "done" and self.agy_asking(session_id)) else held.state
-                    changed += self._apply_state(session_id, target, now, source=held.source)
-                    if s.agent == "agy" and self._reconcile_agy_stop_work(session_id):
+                    hooks = self.turn_state(s.agent)
+                    changed += self._apply_state(session_id, hooks.settled_state(session_id, held.state), now,
+                                                 rules=held.rules)
+                    if hooks.state_landed(session_id):
                         changed.append(session_id)
         return list(dict.fromkeys(changed))
 
@@ -525,7 +421,7 @@ class StatusEngine:
         session started, or another process took over the tab. A child whose SubagentStop was lost
         would otherwise hold the row at working for good."""
         self._turns.pop(session_id, None)
-        self._claude_observed_at.pop(session_id, None)
+        self._observed_at.pop(session_id, None)
         self._hide_work(session_id)
 
     def _hide_work(self, session_id: str) -> bool:
@@ -618,8 +514,16 @@ class StatusEngine:
             self._behind_input(turn, "done")
             return [session_id] if shown else []
         landed = self.reg.set_state(session_id, "done")
-        reconciled = s.agent == "agy" and self._reconcile_agy_stop_work(session_id)
+        reconciled = self.turn_state(s.agent).state_landed(session_id)
         return [session_id] if landed or reconciled or shown else []
+
+    def end_subagent(self, session_id: str, subagent_id: str | None) -> list[str]:
+        """A child of the session's turn ended, whatever said so; the last lands a completion the turn deferred."""
+        return self._subagent_ended(session_id, subagent_id)
+
+    def show_children(self, session_id: str) -> bool:
+        """Puts the children counted now on the session (`_show_children`); says whether that changed it."""
+        return self._show_children(session_id)
 
     def _show_children(self, session_id: str) -> bool:
         """Puts the children counted now on the session, and says whether that changed it: the subagents its Stop
@@ -678,143 +582,9 @@ class StatusEngine:
         changed = self.reg.set_shown_shells(session_id, shells) or changed
         return [session_id] if changed else []
 
-    @staticmethod
-    def _agy_live_tasks(turn: Turn) -> tuple[list[AgyTask], list[AgyTask]]:
-        """Live transcript tasks partitioned into (non_daemon, daemon)."""
-        live = [t for t in turn.agy_tasks if t.seen_at > turn.agy_ended_before]
-        return [t for t in live if not t.is_daemon], [t for t in live if t.is_daemon]
-
-    def mark_agy_missed_stop_unreadable(self, session_id: str) -> None:
-        """Records that a direct missed-Stop status-line transition could not read the transcript in time, so
-        ended-turn reconciliation holds a fallback until a later tick reads it."""
-        if self.reg.get(session_id) is None:
-            return
-        self._turn(session_id).agy_read_failed = True
-
-    def _reconcile_agy_stop_work(self, session_id: str) -> bool:
-        """Unifies `stop_work` for an ended Antigravity turn across `Stop(fullyIdle=False)`, tick transcript reads,
-        status-line adoption, and missed `Stop` transitions. Returns whether `stop_work` changed."""
-        s, turn = self.reg.get(session_id), self._turns.get(session_id)
-        if s is None or s.agent != "agy" or turn is None or s.state not in ("idle", "done"):
-            return False
-        if turn.agy_stop_fully_idle is True:
-            return self.reg.set_stop_work(session_id, ())
-        non_daemon, daemons = self._agy_live_tasks(turn)
-        counted_subagents = [job for job in s.stop_work if job.agent_id is not None and job.agent_id in turn.children]
-        jobs: list[BackgroundJob] = [BackgroundJob(t.kind, t.command, task_id=t.task_id) for t in non_daemon] + counted_subagents
-        if non_daemon or turn.children:
-            turn.agy_stop_awaiting_work = False
-        if not non_daemon:
-            if turn.agy_stop_fully_idle is False:
-                if (turn.agy_stop_awaiting_work and not turn.children) or turn.agy_task_count > len(daemons):
-                    jobs.append(BackgroundJob("task", "Background task", task_id=AGY_FALLBACK_TASK))
-            else:
-                # Adoption or missed-Stop floor (`agy_stop_fully_idle is None`).
-                if turn.agy_task_count > len(daemons) or (turn.agy_read_failed and not turn.agy_statusline_subagents):
-                    jobs.append(BackgroundJob("task", "Background task", task_id=AGY_FALLBACK_TASK))
-        if not turn.children and turn.agy_statusline_subagents:
-            jobs += [BackgroundJob("subagent", label, task_id=f"{AGY_STATUSLINE_SUBAGENT_PREFIX}{i}")
-                     for i, label in enumerate(turn.agy_statusline_subagents)]
-        return self.reg.set_stop_work(session_id, tuple(jobs))
-
-    def apply_task_count(self, session_id: str, count: int) -> list[str]:
-        """Backward-compatible wrapper for status-line task counts without subagent lists."""
-        return self.apply_agy_statusline_work(session_id, count, None)
-
-    def apply_agy_statusline_work(self, session_id: str, count: int | None,
-                                  running_subagents: tuple[str, ...] | None) -> list[str]:
-        """Applies Antigravity status-line background work (`task_count` and running `subagents`).
-        Creates a turn on adoption when work is reported, updates the zero-count watermark, releases post-lag
-        fallback holds, and reconciles ended-turn `stop_work`."""
-        s = self.reg.get(session_id)
-        if s is None or (count is None and running_subagents is None):
-            return []
-        turn = self._turns.get(session_id)
-        if turn is None:
-            if not (count and count > 0) and not running_subagents:
-                return []
-            turn = self._turn(session_id)
-        now = self._clock()
-        if count is not None:
-            turn.agy_task_count = count
-            if count == 0:
-                turn.agy_ended_before = max(turn.agy_ended_before, now - AGY_COUNT_LAG_SECONDS)
-        if running_subagents is not None:
-            turn.agy_statusline_subagents = running_subagents
-        released_children: list[str] = []
-        if running_subagents == () and s.agent == "agy" and turn.children:
-            for child_id, child in list(turn.children.items()):
-                if now - child.started_at > AGY_COUNT_LAG_SECONDS:
-                    released_children += self._subagent_ended(session_id, child_id)
-        _, daemons = self._agy_live_tasks(turn)
-        if (turn.agy_stop_awaiting_work and turn.agy_task_count <= len(daemons)
-                and not turn.agy_statusline_subagents and now - turn.agy_stop_at > AGY_COUNT_LAG_SECONDS):
-            turn.agy_stop_awaiting_work = False
-        changed = self._prune_ended_agy_shells(session_id)
-        changed = self._reconcile_agy_stop_work(session_id) or changed
-        return list(dict.fromkeys(released_children + ([session_id] if changed else [])))
-
-    def _prune_ended_agy_shells(self, session_id: str) -> bool:
-        """Drops Antigravity tasks whose `seen_at` fell behind `agy_ended_before` from `shown_shells`."""
-        s, turn = self.reg.get(session_id), self._turns.get(session_id)
-        if s is None or turn is None or not s.shown_shells:
-            return False
-        running = {task.task_id for task in turn.agy_tasks if task.seen_at > turn.agy_ended_before}
-        return self.reg.set_shown_shells(session_id, tuple(job for job in s.shown_shells if job.task_id in running))
-
-    def agy_running_commands(self, session_id: str, reading: AgyReading) -> tuple[BackgroundJob, ...]:
-        """All live background tasks an Antigravity transcript reading lists (for `shown_shells`), including
-        display-only `IsDaemon: true` tasks."""
-        turn = self._turn(session_id)
-        turn.agy_tasks = reading.tasks
-        turn.agy_transcript_read = True
-        return tuple(BackgroundJob(task.kind, task.command, task_id=task.task_id)
-                     for task in reading.tasks if task.seen_at > turn.agy_ended_before)
-
-    def agy_stop_work(self, session_id: str, reading: AgyReading) -> tuple[BackgroundJob, ...]:
-        """What an Antigravity Stop that says work still runs (`fullyIdle: false`) waits on: the transcript's
-        non-daemon running tasks, then its subagents, each by the prompt it was given and its role. Only a subagent
-        this engine still counts holds anything (_apply_event)."""
-        turn = self._turn(session_id)
-        turn.agy_tasks = reading.tasks
-        turn.agy_transcript_read = True
-        non_daemon, _ = self._agy_live_tasks(turn)
-        return tuple(BackgroundJob(task.kind, task.command, task_id=task.task_id) for task in non_daemon) + tuple(
-            BackgroundJob("subagent", child.prompt, child.conversation, display_label=child.role)
-            for child in reading.subagents)
-
-    def apply_agy_reading(self, session_id: str, reading: AgyReading | None, *,
-                          read_at: float | None = None) -> list[str]:
-        """Refreshes an Antigravity tab's shown tasks from its transcript, reconciles ended-turn `stop_work`
-        (promoting newly flushed non-daemon tasks and dropping ended ones), surfaces unanswered `ask_question`
-        prompts as `needsInput`, and names counted subagents by role."""
-        session = self.reg.get(session_id)
-        if session is None or session.agent != "agy":
-            return []
-        turn = self._turn(session_id)
-        turn.agy_read_started_at = max(turn.agy_read_started_at, self._clock() if read_at is None else read_at)
-        if reading is None:
-            if session.state in ("working", "needsInput") or session_id in self._held_ticks:
-                turn.agy_read_failed = True
-            changed = self.reg.set_shown_shells(session_id, None)
-            changed = self._reconcile_agy_stop_work(session_id) or changed
-            return [session_id] if self._show_children(session_id) or changed else []
-        turn.agy_read_failed = False
-        turn.agy_asking = reading.asking
-        shells = self.agy_running_commands(session_id, reading)
-        changed = self.reg.set_shown_shells(session_id, shells)
-        if reading.asking and turn.agy_stop_fully_idle is None:
-            self._held_ticks.pop(session_id, None)
-            changed = self.reg.set_state(session_id, "needsInput") or changed
-        changed = self._reconcile_agy_stop_work(session_id) or changed
-        for child in reading.subagents:
-            if (counted := turn.children.get(child.conversation)) is not None and child.role:
-                counted.display_label = child.role
-        return [session_id] if self._show_children(session_id) or changed else []
-
-    def apply_codex_terminals(self, session_id: str, shells: tuple[BackgroundJob, ...] | None) -> list[str]:
-        """Shows the background terminals a Codex tab's rollout has running (SessionInfo.shown_shells), None while the
-        rollout cannot be read. They hold nothing: neither the turn's state nor the Operator reads them."""
+    def apply_shown_shells(self, session_id: str, shells: tuple[BackgroundJob, ...] | None) -> list[str]:
+        """Shows the background shells a reading has running (SessionInfo.shown_shells), None while it cannot be
+        read. They hold nothing: neither the turn's state nor the Operator reads them."""
         if self.reg.get(session_id) is None:
             return []
         return [session_id] if self.reg.set_shown_shells(session_id, shells) else []
@@ -872,9 +642,8 @@ class StatusEngine:
         displayed = (session := self.reg.get(session_id)) is not None and (
             session.shown_subagents is not None or session.shown_shells is not None)
         self.reset_turn(session_id)
-        self._agy_statusline_conv.pop(session_id, None)
-        self._agy_state_known.discard(session_id)
-        self._agy_awaiting_statusline.discard(session_id)
+        for state in self._turn_states.values():
+            state.exited(session_id)
         self._trust_prompts.discard(session_id)
         cleared = self.reg.set_stop_work(session_id, ())
         cleared = self.reg.set_stopped_on(session_id, None) or cleared
@@ -887,3 +656,16 @@ class StatusEngine:
             if (turn := self._turns.get(s.session_id)) is not None and turn.before_prompt == "done":
                 turn.before_prompt = "idle"
         return [s.session_id for s in sessions if s.state == "done" and self.reg.set_state(s.session_id, "idle")]
+
+
+def _adapter(agent: AgentKind) -> type[Adapter]:
+    """The agent's adapter class, for what it knows without state. Imported here: the adapters import the engine."""
+    from .agents import adapter_type
+    return adapter_type(agent)
+
+
+def _turn_states(engine: StatusEngine) -> tuple[dict[AgentKind, TurnState], TurnState]:
+    """Each harness's turn state for `engine`, and the one a tab that runs no agent has, which says nothing."""
+    from .agents import ADAPTER_TYPES
+    from .agents.adapter import TurnState
+    return {t.harness.agent: t.turn_state(engine) for t in ADAPTER_TYPES}, TurnState(engine)

@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from functools import partial
 
-from .agents.claude import ClaudeSessionFiles
+from .agents.adapter import Adapters
 from .offload import run_detached
 from .models import HARNESS_BY_AGENT, AgentKind, SessionInfo
 from .sessions import SessionRegistry
@@ -15,16 +16,16 @@ log = logging.getLogger(__name__)
 
 
 class SessionResolver:
-    def __init__(self, registry: SessionRegistry, claude_files: ClaudeSessionFiles):
-        self.registry, self.claude_files = registry, claude_files
+    def __init__(self, registry: SessionRegistry, adapters: Adapters):
+        self.registry, self.adapters = registry, adapters
         # (agent, the agent's own session id) -> the iTerm2 session it was last resolved to.
         self._pins: dict[tuple[str, str], str] = {}
         self._scan: asyncio.Future[int | None] | None = None
 
     @staticmethod
-    def _scan_finished(done: asyncio.Future[int | None]) -> None:
+    def _scan_finished(agent: AgentKind, done: asyncio.Future[int | None]) -> None:
         if not done.cancelled() and (error := done.exception()) is not None:
-            log.error("the Claude pid scan failed", exc_info=error)
+            log.error("the %s pid scan failed", agent, exc_info=error)
 
     async def resolve_with_evidence(self, agent: AgentKind, session_id: str | None, cwd: str | None,
                               iterm_session_id: str | None = None) -> tuple[str | None, str | None]:
@@ -43,8 +44,8 @@ class SessionResolver:
 
     async def resolve_directly(self, agent: AgentKind, session_id: str | None,
                          iterm_session_id: str | None = None) -> str | None:
-        """The tab a post came from, by evidence rather than inference: the agent's own pid (Claude)
-        or the tab id the hook carries (Codex, PI). A pin or a directory match can be stale."""
+        """The tab a post came from, by evidence rather than inference: the pid the agent's own files name
+        (`placement="pid_file"`) or the tab id the hook carries. A pin or a directory match can be stale."""
         if (harness := HARNESS_BY_AGENT.get(agent)) is None:
             return None
         if harness.placement == "pid_file":
@@ -52,12 +53,12 @@ class SessionResolver:
                 # Even a known file can live on a dead mount. Keep all file I/O off the loop,
                 # under one deadline, and never overlap a scan whose worker is still running.
                 pid = None
+                adapter = self.adapters[agent]
                 if self._scan is not None and not self._scan.done():
-                    pid = self.claude_files.known_pid(session_id)
+                    pid = adapter.known_pid(session_id)
                 else:
-                    scan = self._scan = run_detached(
-                        lambda: self.claude_files.indexed_pid(session_id) or self.claude_files.pid_for_session(session_id))
-                    scan.add_done_callback(self._scan_finished)
+                    scan = self._scan = run_detached(lambda: adapter.find_pid(session_id))
+                    scan.add_done_callback(partial(self._scan_finished, agent))
                     done, _ = await asyncio.wait({scan}, timeout=SCAN_SECONDS)
                     if done:
                         try:

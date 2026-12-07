@@ -195,7 +195,7 @@ s.close()
             assert reply["error"]["code"] == "unauthorized", method
         assert (svc.iterm.windows, svc.iterm.sessions) == before
         assert svc.iterm.sent == [] and svc.iterm.titles == {} and svc.iterm.look_requests == []
-        assert svc._claude_directory is None
+        assert svc.adapters["claude"]._directory is None
         assert svc.deliverer._ownership == {}
         assert svc.rpc.client_count == 0
         assert "result" in await request(reader, writer, "iterm.status")

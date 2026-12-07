@@ -31,7 +31,7 @@ async def test_codex_delivery_recovers_its_checked_version_after_helper_restart(
     await svc.hook_router.handle_hook("/hook/codex", {
         "hook_event_name": "SessionStart", "session_id": "worker-thread", "cwd": "/wt",
         "_aiterm_iterm_session_id": sid})
-    write_rollout(svc.codex_files.root, "worker-thread", [codex_versioned("worker-thread", "0.160.0")])
+    write_rollout(svc.adapters["codex"].files.root, "worker-thread", [codex_versioned("worker-thread", "0.160.0")])
     await svc.tick()
     assert (await svc._h_deliver({"sessionId": sid, "text": "Before outage", "ownership": 1}))["result"] == "delivered"
     await it.disconnect()

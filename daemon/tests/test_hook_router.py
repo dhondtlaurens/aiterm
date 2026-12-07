@@ -11,6 +11,7 @@ from aitermd.resolver import SessionResolver
 from aitermd.sessions import SessionRegistry
 from aitermd.status import StatusEngine
 from aitermd.usage import UsageStore
+from tests.builders import adapters_for
 
 
 class Hooks:
@@ -22,10 +23,12 @@ class Hooks:
         self.on_tick = None
         self.registry, self.usage = SessionRegistry(), UsageStore()
         self.status = StatusEngine(self.registry, lambda: 1000.0)
-        self.resolver = SessionResolver(self.registry, ClaudeSessionFiles(tmp_path / "claude-sessions"))
         self.codex_threads = CodexThreads(self.registry, None)
+        self.adapters = adapters_for(self.registry, status=self.status, claude_files=ClaudeSessionFiles(tmp_path / "claude-sessions"),
+                                     codex_threads=self.codex_threads)
+        self.resolver = SessionResolver(self.registry, self.adapters)
         self.events: list[tuple[str, dict]] = []
-        self.router = HookRouter(self.resolver, self.codex_threads, self.status, self.usage, lambda: 1000.0,
+        self.router = HookRouter(self.resolver, self.adapters, self.status, self.usage, lambda: 1000.0,
                                  Publisher(self._record, self.registry, self.usage), tick=self._tick,
                                  retick_seconds=0.02)
 
@@ -95,7 +98,8 @@ async def test_a_statusline_with_type_confused_fields_changes_nothing(hooks):
 async def test_only_a_post_placed_by_evidence_says_what_a_tab_runs(hooks, monkeypatch):
     # Another Claude in the same worktree -- an agent review run headless there -- is placed by the directory alone.
     [sid] = hooks.tabs(("s1", "claude", 101))
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lambda session: 101 if session == "conversation" else None)
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session",
+                        lambda session: 101 if session == "conversation" else None)
     await hooks.post("/statusline", {"session_id": "conversation", "cwd": "/wt", "model": {"id": "claude-opus-5-5"},
                                      "transcript_path": "/p/conversation.jsonl",
                                      "context_window": {"used_percentage": 40}})
@@ -402,7 +406,7 @@ async def test_claude_file_lookup_does_not_block_hook_event_loop(tmp_path, monke
         lookup_threads.append(threading.get_ident())
         return 101
 
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lookup)
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session", lookup)
     await hooks.post("/hook/claude", {"hook_event_name": "UserPromptSubmit", "session_id": "conversation", "cwd": "/wt"})
     assert hooks.state("s1") == "working"
     assert lookup_threads and loop_thread not in lookup_threads
@@ -413,7 +417,7 @@ async def test_a_conversation_already_indexed_is_placed_without_a_scan(tmp_path,
 
     hooks = Hooks(tmp_path)
     [sid] = hooks.tabs(("s1", "claude", 101))
-    files = hooks.resolver.claude_files
+    files = hooks.resolver.adapters["claude"].files
     files.root.mkdir(parents=True)
     (files.root / "101.json").write_text(json.dumps({"pid": 101, "sessionId": "conversation", "cwd": "/wt"}))
     assert files.read(101) is not None
@@ -443,7 +447,7 @@ async def test_posts_apply_in_arrival_order_when_the_first_resolves_slowly(hooks
             release.wait(5)
         return 101
 
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lookup)
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session", lookup)
     base = {"session_id": "conversation", "cwd": "/wt"}
     start = asyncio.create_task(hooks.post("/hook/claude", {**base, "hook_event_name": "SessionStart", "source": "startup"}))
     await asyncio.to_thread(entered.wait, 5)
@@ -458,7 +462,7 @@ async def test_posts_apply_in_arrival_order_when_the_first_resolves_slowly(hooks
 
 async def test_prompt_typed_after_clear_is_still_yours(hooks, monkeypatch):
     [sid] = hooks.tabs(("s1", "claude", 101))
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lambda _: 101)
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session", lambda _: 101)
     hooks.router.typed_by_you = lambda _: True
     base = {"session_id": "conversation", "cwd": "/wt"}
     await hooks.post("/hook/claude", {**base, "hook_event_name": "UserPromptSubmit", "prompt": "launch prompt"})
@@ -471,7 +475,7 @@ async def test_another_conversations_prompt_in_the_worktree_leaves_a_done_tab_do
     # A review tab whose pid the registry does not know yet, or a headless review, in the same worktree.
     [sid] = hooks.tabs(("s1", "claude", 101))
     pids = {"main": 101}
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lambda session: pids.get(session))
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session", lambda session: pids.get(session))
     main = {"session_id": "main", "cwd": "/wt"}
     await hooks.post("/hook/claude", {**main, "hook_event_name": "UserPromptSubmit", "prompt": "x"})
     await hooks.post("/hook/claude", {**main, "hook_event_name": "Stop"})
@@ -497,9 +501,9 @@ async def test_another_conversations_prompt_in_the_worktree_leaves_a_done_tab_do
 
 async def test_a_directory_placement_goes_to_a_tab_that_runs_no_other_conversation(hooks, monkeypatch):
     [first, second] = hooks.tabs(("s1", "claude", 101), ("s2", "claude", 102))
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lambda session: 102 if session == "two" else None)
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session", lambda session: 102 if session == "two" else None)
     await hooks.post("/hook/claude", {"session_id": "two", "cwd": "/wt", "hook_event_name": "Stop"})
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lambda _session: None)
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session", lambda _session: None)
     # s2 is the most recent tab in /wt, but runs conversation `two`; s1 has none yet.
     await hooks.post("/hook/claude", {"session_id": "one", "cwd": "/wt", "hook_event_name": "UserPromptSubmit", "prompt": "go"})
     assert (hooks.state(first), hooks.state(second)) == ("working", "done")
@@ -508,12 +512,12 @@ async def test_a_directory_placement_goes_to_a_tab_that_runs_no_other_conversati
 async def test_a_conversations_own_posts_still_place_by_directory_on_its_tab(hooks, monkeypatch):
     # Its pid file not found (yet): the tab's own conversation, its subagents and its first startup still land.
     [sid] = hooks.tabs(("s1", "claude", 101))
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lambda _session: None)
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session", lambda _session: None)
     base = {"session_id": "main", "cwd": "/wt"}
     await hooks.post("/hook/claude", {**base, "hook_event_name": "SessionStart", "source": "startup"})
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lambda session: 101 if session == "main" else None)
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session", lambda session: 101 if session == "main" else None)
     await hooks.post("/hook/claude", {**base, "hook_event_name": "UserPromptSubmit", "prompt": "x"})
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lambda _session: None)
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session", lambda _session: None)
     hooks.resolver._pins.clear()
     child = {**base, "agent_id": "child-1", "agent_type": "general-purpose"}
     await hooks.post("/hook/claude", {**child, "hook_event_name": "SubagentStart"})
@@ -525,7 +529,7 @@ async def test_a_conversations_own_posts_still_place_by_directory_on_its_tab(hoo
 
 async def test_current_input_context_belongs_only_to_its_proven_conversation(hooks, monkeypatch):
     first, second = hooks.tabs(("s1", "claude", 101), ("s2", "claude", 102))
-    monkeypatch.setattr(hooks.resolver.claude_files, "pid_for_session", lambda _: 101)
+    monkeypatch.setattr(hooks.resolver.adapters["claude"].files, "pid_for_session", lambda _: 101)
     body = {"session_id": "operator", "cwd": "/wt", "_aiterm_iterm_session_id": first,
             "context_window": {"current_usage": {"input_tokens": 2, "cache_creation_input_tokens": 9227,
                                                    "cache_read_input_tokens": 30010, "output_tokens": 9000}}}

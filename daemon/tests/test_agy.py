@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from aitermd.agents.agy import parse_agy_hook, trust_screens
+from aitermd.agents.agy import AgyPost, parse_agy_hook, trust_screens, agy_turn, turns
 from aitermd.models import ITERM_SESSION_FIELD, classify_agent
 from aitermd.screens import shows_trust_prompt
 
@@ -30,7 +30,7 @@ BASE = {
 def test_agy_hook_mapping(name, kind):
     event = parse_agy_hook({**BASE, "hookEventName": name})
     assert event is not None
-    assert (event.agent, event.kind, event.event_name) == ("agy", kind, name)
+    assert (event.agent, event.kind, event.explicit) == ("agy", kind, name == "Stop")
     assert event.session_id == "c62469da-98ce-4672-be18-99a728393ddb"
     assert event.cwd == "/repo/wt"
     assert event.iterm_session_id == "w0t0p0:ABC"
@@ -338,7 +338,7 @@ async def test_a_held_reading_never_revives_a_turn_the_person_has_since_seen(agy
 import json  # noqa: E402
 
 from aitermd.agents.agy import AgyTranscripts, background_plan, is_subagent_post  # noqa: E402
-from aitermd.hook_events import HookEvent  # noqa: E402
+from aitermd.events import HookEvent  # noqa: E402
 from aitermd.models import work_items  # noqa: E402
 
 PARENT, CHILD = "dbc4da62-8b3e-4062-b9fb-043c40e7a74f", "2e0afd67-5d5a-45f0-a777-e6f3547e9e25"
@@ -382,9 +382,9 @@ def _write(path, *records, mode="a"):
 def test_a_stop_says_whether_work_still_runs_and_each_post_carries_its_prompt():
     running = parse_agy_hook({**BASE, "hookEventName": "Stop", "fullyIdle": False})
     finished = parse_agy_hook({**BASE, "hookEventName": "Stop", "fullyIdle": True})
-    assert (running.fully_idle, finished.fully_idle) == (False, True)
-    assert parse_agy_hook({**BASE, "hookEventName": "PreInvocation"}).fully_idle is None
-    assert parse_agy_hook({**BASE, "hookEventName": "SessionStart", "lastUserInput": ""}).user_input == ""
+    assert (running.more_work, finished.more_work) == (True, False)
+    assert parse_agy_hook({**BASE, "hookEventName": "PreInvocation"}).more_work is None
+    assert parse_agy_hook({**BASE, "hookEventName": "SessionStart", "lastUserInput": ""}).native == AgyPost("")
 
 
 @pytest.mark.parametrize("event,tab,child", [
@@ -403,7 +403,7 @@ def test_a_stop_says_whether_work_still_runs_and_each_post_carries_its_prompt():
 ])
 def test_a_post_of_another_conversation_is_a_subagents_unless_it_starts_one_with_a_prompt(event, tab, child):
     kind, conversation, said = event
-    assert is_subagent_post(HookEvent("agy", kind, conversation, "/repo/wt", user_input=said), tab) is child
+    assert is_subagent_post(HookEvent("agy", kind, conversation, "/repo/wt", native=AgyPost(said)), tab) is child
     assert not is_subagent_post(HookEvent("claude", kind, conversation, "/repo/wt"), tab)
 
 
@@ -520,7 +520,7 @@ async def test_a_new_conversation_of_the_tabs_own_still_takes_the_tab(agy_hooks)
 
 def _read(hooks, sid):
     """The tick's Antigravity read of the tab, applied."""
-    plan = background_plan(hooks.status, hooks.router.agy_transcripts, [hooks.registry.get(sid)])
+    plan = background_plan(hooks.status, hooks.adapters["agy"].transcripts, [hooks.registry.get(sid)])
     return plan.apply(plan.read())
 
 
@@ -674,31 +674,31 @@ def test_classify_agy_post_distinguishes_own_subagent_and_foreign_nested_session
     from aitermd.agents.agy import classify_agy_post
     nested = "99999999-1111-2222-3333-444444444444"
     # Subagents carry an empty prompt or a conversation already counted as a child.
-    assert classify_agy_post(HookEvent("agy", "sessionStart", CHILD, "/repo", user_input=""), PARENT) == "subagent"
+    assert classify_agy_post(HookEvent("agy", "sessionStart", CHILD, "/repo", native=AgyPost("")), PARENT) == "subagent"
     assert classify_agy_post(
-        HookEvent("agy", "working", CHILD, "/repo", user_input="prompt"), PARENT, known_children={CHILD}
+        HookEvent("agy", "working", CHILD, "/repo", native=AgyPost("prompt")), PARENT, known_children={CHILD}
     ) == "subagent"
     # When status line names the tab's conversation, any other prompted SessionStart (nested agy -p or workflow agent) is foreign.
     assert classify_agy_post(
-        HookEvent("agy", "sessionStart", nested, "/repo", user_input="Run git status"),
+        HookEvent("agy", "sessionStart", nested, "/repo", native=AgyPost("Run git status")),
         PARENT, statusline_conversation=PARENT,
     ) == "foreign"
     assert classify_agy_post(
-        HookEvent("agy", "done", nested, "/repo", user_input="Run git status"),
+        HookEvent("agy", "done", nested, "/repo", native=AgyPost("Run git status")),
         PARENT, statusline_conversation=PARENT,
     ) == "foreign"
     # Once status line switches to a new conversation (/clear), its hooks are own.
     assert classify_agy_post(
-        HookEvent("agy", "sessionStart", nested, "/repo", user_input="Start fresh"),
+        HookEvent("agy", "sessionStart", nested, "/repo", native=AgyPost("Start fresh")),
         PARENT, statusline_conversation=nested,
     ) == "own"
     # Without status line yet: an unbound tab still accepts the parent's hook; a busy bound tab rejects foreign SessionStart.
-    assert classify_agy_post(HookEvent("agy", "working", PARENT, "/repo", user_input="Run it"), None, tab_busy=True) == "own"
+    assert classify_agy_post(HookEvent("agy", "working", PARENT, "/repo", native=AgyPost("Run it")), None, tab_busy=True) == "own"
     assert classify_agy_post(
-        HookEvent("agy", "sessionStart", nested, "/repo", user_input="probe"), PARENT, tab_busy=True
+        HookEvent("agy", "sessionStart", nested, "/repo", native=AgyPost("probe")), PARENT, tab_busy=True
     ) == "foreign"
     assert classify_agy_post(
-        HookEvent("agy", "sessionStart", nested, "/repo", user_input="Start over"), PARENT, tab_busy=False
+        HookEvent("agy", "sessionStart", nested, "/repo", native=AgyPost("Start over")), PARENT, tab_busy=False
     ) == "own"
 
 
@@ -1065,19 +1065,19 @@ async def test_agy_state_known_requires_direct_status_line_not_nested_child_hook
     tab must not corroborate the tab's state; only a direct /statusline/agy state reading does."""
     nested_conv = "ca60a98c-6120-4e8c-a94a-6d4e80000099"
     [sid] = agy_hooks.tabs(("s1", "agy", 161))
-    assert not agy_hooks.status.agy_state_known(sid)
+    assert not turns(agy_hooks.status).state_known(sid)
 
     await agy_hooks.post("/hook/agy", _post(sid, "SessionStart", conversation=nested_conv,
                                             transcript=tmp_path / "nested.jsonl", said="WF_AGENT_OK"))
     await agy_hooks.post("/hook/agy", _post(sid, "Stop", conversation=nested_conv,
                                             transcript=tmp_path / "nested.jsonl", said="WF_AGENT_OK", fullyIdle=True))
-    assert not agy_hooks.status.agy_state_known(sid)
+    assert not turns(agy_hooks.status).state_known(sid)
 
     # Once the parent's interactive status line arrives, it rebinds to PARENT, marks state known, and restores hold.
     await agy_hooks.post("/statusline/agy", _tick(
         sid, agent_state="idle", conversation_id=PARENT, session_id=PARENT, task_count=1,
     ))
-    assert agy_hooks.status.agy_state_known(sid)
+    assert turns(agy_hooks.status).state_known(sid)
     assert agy_hooks.registry.get(sid).conversation_id == PARENT
     assert _work(agy_hooks, sid) == [("task", "Background task", True)]
 
@@ -1142,7 +1142,7 @@ async def test_ask_question_surfaces_needs_input_across_statusline_idle_and_rest
     reported = str(tmp_path / "antigravity" / "brain" / adopted_conv
                    / ".system_generated" / "logs" / "transcript.jsonl")
     [sid2] = agy_hooks.tabs(("s2", "agy", 163))
-    agy_hooks.status.agy_process_changed(sid2)
+    turns(agy_hooks.status).process_changed(sid2)
     await agy_hooks.post("/statusline/agy", _tick(
         sid2, agent_state="idle", conversation_id=adopted_conv, session_id=adopted_conv,
         transcript_path=reported,
@@ -1156,19 +1156,19 @@ async def test_restarted_agy_ignores_nested_child_before_statusline_and_accepts_
     first status line with agent_state='working' must transition cleanly to working."""
     nested_conv = "ca60a98c-6120-4e8c-a94a-6d4e80000101"
     [sid] = agy_hooks.tabs(("s1", "agy", 164))
-    agy_hooks.status.agy_process_changed(sid)
+    turns(agy_hooks.status).process_changed(sid)
 
     await agy_hooks.post("/hook/agy", _post(sid, "SessionStart", conversation=nested_conv,
                                             transcript=tmp_path / "nested.jsonl", said="WF_AGENT_OK"))
     await agy_hooks.post("/hook/agy", _post(sid, "Stop", conversation=nested_conv,
                                             transcript=tmp_path / "nested.jsonl", said="WF_AGENT_OK", fullyIdle=True))
     assert (agy_hooks.registry.get(sid).conversation_id, agy_hooks.state(sid)) == (None, "idle")
-    assert not agy_hooks.status.agy_state_known(sid)
+    assert not turns(agy_hooks.status).state_known(sid)
 
     await agy_hooks.post("/statusline/agy", _tick(
         sid, agent_state="working", conversation_id=PARENT, session_id=PARENT,
     ))
-    assert agy_hooks.status.agy_state_known(sid)
+    assert turns(agy_hooks.status).state_known(sid)
     assert (agy_hooks.registry.get(sid).conversation_id, agy_hooks.state(sid)) == (PARENT, "working")
 
     # Even if a previous conversation was already `done`, switching conversation via status line resets to idle
@@ -1215,7 +1215,7 @@ async def test_held_idle_with_failed_read_holds_fallback_and_clears_only_on_succ
     await agy_hooks.post("/statusline/agy", _tick(sid, agent_state="idle", conversation_id=PARENT, session_id=PARENT))
 
     # Poll read returns None (unreadable/timed out), then settle window expires.
-    agy_hooks.status.apply_agy_reading(sid, None)
+    turns(agy_hooks.status).apply_reading(sid, None)
     agy_hooks.clock.now += 2.0
     agy_hooks.status.settle_held_ticks()
     assert agy_hooks.state(sid) == "done"
@@ -1310,12 +1310,12 @@ async def test_replacement_agy_process_inheriting_done_accepts_working_statuslin
     `conversation_id`. The new process's first `/statusline/agy` with `working` must clear the stale `done`."""
     [sid] = agy_hooks.tabs(("s1", "agy", 168))
     agy_hooks.registry.set_state(sid, "done")
-    agy_hooks.status.agy_process_changed(sid)
+    turns(agy_hooks.status).process_changed(sid)
 
     await agy_hooks.post("/statusline/agy", _tick(
         sid, agent_state="working", conversation_id=PARENT, session_id=PARENT,
     ))
-    assert agy_hooks.status.agy_state_known(sid)
+    assert turns(agy_hooks.status).state_known(sid)
     assert (agy_hooks.registry.get(sid).conversation_id, agy_hooks.state(sid)) == (PARENT, "working")
 
 
@@ -1324,7 +1324,7 @@ async def test_child_first_restarted_agy_binds_on_parent_statusline_preserving_c
     without binding `conversation_id`, and the parent's first `/statusline/agy` binds PARENT while keeping it
     both counted and visible on the work card."""
     [sid] = agy_hooks.tabs(("s1", "agy", 169))
-    agy_hooks.status.agy_process_changed(sid)
+    turns(agy_hooks.status).process_changed(sid)
 
     tf = tmp_path / "antigravity-cli" / "brain" / PARENT / ".system_generated" / "logs" / "transcript_full.jsonl"
     tf.parent.mkdir(parents=True)
@@ -1356,14 +1356,14 @@ async def test_authenticating_agy_statusline_keeps_context_unset_until_idle(agy_
     The daemon must leave `context_percent` unset until a usable turn state arrives so Swift does not
     treat an authenticating agy process as corroborated."""
     [sid] = agy_hooks.tabs(("s1", "agy", 170))
-    agy_hooks.status.agy_process_changed(sid)
+    turns(agy_hooks.status).process_changed(sid)
 
     await agy_hooks.post("/statusline/agy", _tick(
         sid, agent_state="authenticating", conversation_id="", session_id="",
         context_window={"used_percentage": 0, "context_window_size": 0},
     ))
     s = agy_hooks.registry.get(sid)
-    assert not agy_hooks.status.agy_state_known(sid)
+    assert not turns(agy_hooks.status).state_known(sid)
     assert (s.conversation_id, s.context_percent) == (None, None)
 
     await agy_hooks.post("/statusline/agy", _tick(
@@ -1371,7 +1371,7 @@ async def test_authenticating_agy_statusline_keeps_context_unset_until_idle(agy_
         context_window={"used_percentage": 0, "context_window_size": 1048576},
     ))
     s = agy_hooks.registry.get(sid)
-    assert agy_hooks.status.agy_state_known(sid)
+    assert turns(agy_hooks.status).state_known(sid)
     assert (s.conversation_id, s.context_percent) == (None, 0)
 
 
@@ -1379,14 +1379,14 @@ async def test_indirect_sibling_statusline_does_not_corroborate_uncorroborated_a
     """When a newly opened sibling tab is still classified as a shell, its startup status line can resolve
     by cwd onto an uncorroborated agy tab. That indirect post must not populate `context_percent` on it."""
     sid, sibling_shell = agy_hooks.tabs(("s1", "agy", 171), ("s2", "shell", 172))
-    agy_hooks.status.agy_process_changed(sid)
+    turns(agy_hooks.status).process_changed(sid)
 
     await agy_hooks.post("/statusline/agy", _tick(
         sibling_shell, agent_state="authenticating", conversation_id="", session_id="",
         context_window={"used_percentage": 0, "context_window_size": 0},
     ))
     s = agy_hooks.registry.get(sid)
-    assert not agy_hooks.status.agy_state_known(sid)
+    assert not turns(agy_hooks.status).state_known(sid)
     assert (s.conversation_id, s.context_percent) == (None, None)
 
 
@@ -1474,22 +1474,22 @@ async def test_held_idle_statusline_waits_for_post_packet_transcript_read(agy_ho
     _write(transcript)
     # Pre-packet empty read captured at t0.
     pre_read_at = agy_hooks.clock.now
-    pre_reading = agy_hooks.router.agy_transcripts.read(str(transcript))
+    pre_reading = agy_hooks.adapters["agy"].transcripts.read(str(transcript))
     # Command backgrounds and sends idle inside the 1s settle window at t0 + 0.3.
     agy_hooks.clock.now += 0.3
     _write(transcript, COMMAND_CALL, COMMAND_RUNNING)
     await agy_hooks.post("/statusline/agy", _tick(sid, agent_state="idle", conversation_id=PARENT, session_id=PARENT))
     # Applying the pre-packet reading after the settle window passes must NOT settle `done` with empty work.
     agy_hooks.clock.now += 1.5
-    agy_hooks.status.apply_agy_reading(sid, pre_reading, read_at=pre_read_at)
-    assert agy_hooks.status.settle_held_ticks(require_agy_read=True) == []
+    turns(agy_hooks.status).apply_reading(sid, pre_reading, read_at=pre_read_at)
+    assert agy_hooks.status.settle_held_ticks(require_read=True) == []
     assert agy_hooks.state(sid) == "working"
 
     # A post-packet transcript read picks up the command and lets settle_held_ticks land `done` with holdsTurn=True.
     post_read_at = agy_hooks.clock.now
-    post_reading = agy_hooks.router.agy_transcripts.read(str(transcript))
-    agy_hooks.status.apply_agy_reading(sid, post_reading, read_at=post_read_at)
-    assert agy_hooks.status.settle_held_ticks(require_agy_read=True) == [sid]
+    post_reading = agy_hooks.adapters["agy"].transcripts.read(str(transcript))
+    turns(agy_hooks.status).apply_reading(sid, post_reading, read_at=post_read_at)
+    assert agy_hooks.status.settle_held_ticks(require_read=True) == [sid]
     assert (agy_hooks.state(sid), _work(agy_hooks, sid)) == ("done", [("shell", "sleep 40; echo CHARLIE", True)])
 
 
@@ -1498,7 +1498,7 @@ async def test_top_level_headless_agy_review_shows_working_without_statusline(ag
     move the row to `working` and `Stop` to `done` while leaving `conversation_id` unbound and `agy_state_known`
     False (so restarted interactive tabs remain fail-closed against nested child hooks)."""
     [sid] = agy_hooks.tabs(("s1", "agy", 175))
-    agy_hooks.status.agy_process_changed(sid)
+    turns(agy_hooks.status).process_changed(sid)
     review_conv = "99999999-1111-2222-3333-444444444444"
 
     await agy_hooks.post("/hook/agy", _post(sid, "SessionStart", conversation=review_conv,
@@ -1507,14 +1507,14 @@ async def test_top_level_headless_agy_review_shows_working_without_statusline(ag
                                             transcript=tmp_path / "rev.jsonl", said="Review this diff"))
     assert agy_hooks.state(sid) == "working"
     assert agy_hooks.registry.get(sid).conversation_id is None
-    assert not agy_hooks.status.agy_state_known(sid)
+    assert not turns(agy_hooks.status).state_known(sid)
 
     await agy_hooks.post("/hook/agy", _post(sid, "Stop", conversation=review_conv,
                                             transcript=tmp_path / "rev.jsonl", said="Review this diff", fullyIdle=True))
     assert agy_hooks.state(sid) == "done"
     assert agy_hooks.registry.get(sid).conversation_id is None
-    assert not agy_hooks.status.agy_state_known(sid)
-    assert agy_hooks.status.turn(sid).agy_stop_fully_idle is None
+    assert not turns(agy_hooks.status).state_known(sid)
+    assert agy_turn(agy_hooks.status.turn(sid)).stop_fully_idle is None
 
 
 async def test_last_agy_child_stop_reads_newly_flushed_parent_command_before_landing_done(agy_hooks, tmp_path):

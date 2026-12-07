@@ -15,11 +15,11 @@ from pathlib import Path
 import pytest
 
 from aitermd import service
-from aitermd.agents.codex import CodexSessionFiles
+from aitermd.agents.codex import CodexSessionFiles, parse_codex_hook
 from aitermd.hooks_server import HookServer
 from aitermd.iterm_bridge import ItermUnavailable
 from aitermd.models import BackgroundJob, Frame
-from aitermd.hook_events import HookEvent
+from aitermd.events import HookEvent
 from tests.conftest import FRAME, call, http, post_hook, task_tab, wait_until, settle
 from tests.fake_iterm import FakeIterm
 
@@ -45,7 +45,7 @@ async def stack(make_service):
     svc = make_service()
     await svc.start()
     r, w = await app_connection(svc.rpc.path)
-    yield svc, svc.iterm, svc.claude_files, r, w
+    yield svc, svc.iterm, svc.adapters["claude"].files, r, w
     w.close()
 
 
@@ -173,8 +173,8 @@ async def adopted_claude(make_service, tmp_path):
     now[0] = 104
     await svc.tick()
     # The PID file places the following posts directly. Older files can omit startedAt.
-    svc.claude_files.root.mkdir()
-    write_claude_session(svc.claude_files.root, 400, cwd="/wt")
+    svc.adapters["claude"].files.root.mkdir()
+    write_claude_session(svc.adapters["claude"].files.root, 400, cwd="/wt")
     path = tmp_path / "sid-400.jsonl"
     base = {"session_id": "sid-400", "cwd": "/wt", "transcript_path": str(path)}
 
@@ -231,13 +231,13 @@ async def test_adopted_claude_refines_the_boundary_after_its_status_line_names_t
     assert await listed() == ("working", [])
     # A stale session file or an impossible timestamp cannot widen the boundary.
     for fields in ({"sessionId": "different", "startedAt": 80_000}, {"startedAt": 120_000}):
-        write_claude_session(svc.claude_files.root, 400, **fields)
+        write_claude_session(svc.adapters["claude"].files.root, 400, **fields)
         assert await listed() == ("working", [])
     # The filename matches the tab, but the record belongs to a different process.
-    write_claude_session(svc.claude_files.root, 401, sessionId="sid-400", startedAt=80_000)
-    (svc.claude_files.root / "401.json").replace(svc.claude_files.root / "400.json")
+    write_claude_session(svc.adapters["claude"].files.root, 401, sessionId="sid-400", startedAt=80_000)
+    (svc.adapters["claude"].files.root / "401.json").replace(svc.adapters["claude"].files.root / "400.json")
     assert await listed() == ("working", [])
-    write_claude_session(svc.claude_files.root, 400, startedAt=90_000)
+    write_claude_session(svc.adapters["claude"].files.root, 400, startedAt=90_000)
     assert await listed() == ("working", [ACTIVE_SHELL])
 
 
@@ -248,7 +248,7 @@ async def test_a_resumed_claude_status_line_cannot_lend_its_shells_to_the_previo
     assert await listed() == ("working", [ACTIVE_SHELL])
     resumed = original.with_name("resumed.jsonl")
     _append(resumed, *shell_launch("earlier", "c1", at=101, command="past run"))
-    write_claude_session(svc.claude_files.root, 400, sessionId="resumed")
+    write_claude_session(svc.adapters["claude"].files.root, 400, sessionId="resumed")
     await svc.hook_router.handle_hook("/statusline", {"session_id": "resumed", "transcript_path": str(resumed),
                                                       "context_window": {"used_percentage": 10}})
     assert svc.registry.get(sid).conversation_id == "sid-400"
@@ -283,8 +283,8 @@ async def test_a_replacement_claude_process_gets_its_own_fallback(adopted_claude
         await svc.iterm.user_runs(sid, "zsh", job_pid=400)
         await svc.tick()
     await svc.iterm.user_runs(sid, "claude", job_pid=new_pid)
-    (svc.claude_files.root / "400.json").unlink()
-    write_claude_session(svc.claude_files.root, new_pid, sessionId="sid-400", cwd="/wt")
+    (svc.adapters["claude"].files.root / "400.json").unlink()
+    write_claude_session(svc.adapters["claude"].files.root, new_pid, sessionId="sid-400", cwd="/wt")
     await svc.tick()
     await post("UserPromptSubmit")
     _append(path, *shell_launch(at=111))
@@ -339,7 +339,7 @@ async def test_native_descriptions_are_published_for_existing_children_and_shell
 
 @pytest.mark.parametrize("replacement", ["process", "conversation", "sessionStart", "closed"])
 async def test_background_read_cannot_attach_to_replaced_identity(make_service, tmp_path, monkeypatch, replacement):
-    from aitermd.agents.claude import ShellReading, ShellTask
+    from aitermd.events import ShellReading, ShellTask
     svc, sid, path = await background_session(make_service, tmp_path)
 
     async def replace_during_read(name, work, nothing):
@@ -357,7 +357,7 @@ async def test_background_read_cannot_attach_to_replaced_identity(make_service, 
         return reading
 
     monkeypatch.setattr(svc, "run_check", replace_during_read)
-    assert await svc.observe_background(svc.registry.all()) == []
+    assert await svc.observe(svc.adapters["claude"].background_plan(svc.registry.all())) == []
     session = svc.registry.get(sid)
     assert session is None or session.shown_shells is None
 
@@ -702,7 +702,7 @@ async def test_tick_reads_codex_context_after_a_hook_identifies_the_thread(stack
         "model": "gpt-5.6", "_aiterm_iterm_session_id": sid,
     })
 
-    rollout = svc.codex_files.root / "2026" / "09" / "22" / "rollout-2026-09-22T09-26-25-thread-context.jsonl"
+    rollout = svc.adapters["codex"].files.root / "2026" / "09" / "22" / "rollout-2026-09-22T09-26-25-thread-context.jsonl"
     rollout.parent.mkdir(parents=True)
     rollout.write_text("\n".join(json.dumps(record) for record in [
         {"type": "session_meta", "payload": {"id": "thread-context", "session_id": "thread-context"}},
@@ -723,7 +723,7 @@ async def test_a_codex_hook_placed_only_by_directory_cannot_supply_a_saved_threa
     await svc.hook_router.handle_hook("/hook/codex", {
         "hook_event_name": "SessionStart", "session_id": "headless-thread", "cwd": "/wt"})
     await svc.tick()
-    assert svc.codex_threads.thread(sid) is None
+    assert svc.adapters["codex"].threads.thread(sid) is None
     assert svc.registry.get(sid).conversation_id is None
 
 
@@ -736,7 +736,7 @@ async def test_new_codex_process_cannot_reuse_the_previous_threads_context(stack
         "hook_event_name": "SessionStart", "session_id": "old-thread", "cwd": "/wt",
         "model": "gpt-5.6", "_aiterm_iterm_session_id": sid,
     })
-    rollout = svc.codex_files.root / "2026" / "09" / "22" / "rollout-old-thread.jsonl"
+    rollout = svc.adapters["codex"].files.root / "2026" / "09" / "22" / "rollout-old-thread.jsonl"
     rollout.parent.mkdir(parents=True)
     rollout.write_text(json.dumps({
         "type": "event_msg", "payload": {"type": "token_count", "info": {
@@ -756,7 +756,7 @@ async def test_new_codex_process_cannot_reuse_the_previous_threads_context(stack
     await it.user_runs(sid, "codex", job_pid=108, title="Codex")
     await svc.tick()
 
-    assert svc.codex_threads.thread(sid) is None
+    assert svc.adapters["codex"].threads.thread(sid) is None
     assert svc.registry.get(sid).context_percent is None
 
 
@@ -781,8 +781,8 @@ async def test_a_codex_background_terminal_is_on_the_tabs_work_while_it_runs(sta
     svc, it, files, r, w = stack
     sid = await codex_tab(svc, r, w, "thread-term")
     asked = []
-    svc.codex_files.process_start = lambda pid: asked.append(pid) or rollout_at(0) - 60
-    path = write_rollout(svc.codex_files.root, "thread-term", [codex_meta("thread-term")], day="2026/09/22")
+    svc.adapters["codex"].files.process_start = lambda pid: asked.append(pid) or rollout_at(0) - 60
+    path = write_rollout(svc.adapters["codex"].files.root, "thread-term", [codex_meta("thread-term")], day="2026/09/22")
     await svc.tick()
     state = svc.registry.get(sid).state
     assert (svc.registry.get(sid).to_json()["work"], asked) == ([], [])
@@ -809,9 +809,9 @@ async def test_a_codex_background_terminal_is_on_the_tabs_work_while_it_runs(sta
 async def test_a_resumed_thread_shows_only_the_terminals_its_current_process_started(stack, process_started, shown):
     svc, it, files, r, w = stack
     sid = await codex_tab(svc, r, w, "thread-resumed")
-    svc.codex_files.process_start = lambda pid: process_started
+    svc.adapters["codex"].files.process_start = lambda pid: process_started
     # The earlier process died with "npm test" running: Codex never recorded its completion.
-    write_rollout(svc.codex_files.root, "thread-resumed", [
+    write_rollout(svc.adapters["codex"].files.root, "thread-resumed", [
         codex_meta("thread-resumed"),
         codex_cell("c1", 'text(await tools.exec_command({cmd:"npm test"}));', at=1),
         codex_cell_output("c1", codex_running(4242), at=2),
@@ -842,7 +842,7 @@ async def test_new_codex_hook_before_snapshot_binds_to_the_replacement_process(s
     })
     await svc.tick()
 
-    assert svc.codex_threads.thread(sid) == "new-thread"
+    assert svc.adapters["codex"].threads.thread(sid) == "new-thread"
 
 
 async def test_tick_uses_claude_file_status_and_agent_exit(stack):
@@ -1375,7 +1375,7 @@ async def test_tick_publishes_the_claude_session_files_cwd(stack):
 
 async def test_a_hook_cwd_change_during_a_claude_file_read_is_not_overwritten(make_service, monkeypatch):
     svc = make_service()
-    it, files = svc.iterm, svc.claude_files
+    it, files = svc.iterm, svc.adapters["claude"].files
     _, sid = await it.create_window("/wt", "x", {"aiterm_task": "t1"}, Frame(0, 0, 10, 10))
     await it.user_runs(sid, "claude", job_pid=4242)
     files.root.mkdir(parents=True)
@@ -1412,7 +1412,7 @@ async def test_a_hook_cwd_change_during_a_claude_file_read_is_not_overwritten(ma
 
 async def test_a_codex_permission_hook_during_a_claude_file_read_survives_the_snapshot_title(make_service, monkeypatch):
     svc = make_service()
-    it, files = svc.iterm, svc.claude_files
+    it, files = svc.iterm, svc.adapters["claude"].files
     _, claude = await it.create_window("/wt", "Claude", {"aiterm_task": "t1"}, Frame(0, 0, 10, 10))
     _, codex = await it.create_window("/wt2", "Codex", {"aiterm_task": "t2"}, Frame(0, 0, 10, 10))
     await it.user_runs(claude, "claude", job_pid=4242)
@@ -1516,7 +1516,7 @@ async def test_a_failing_codex_usage_read_does_not_stop_session_polling(stack):
         def rate_limits(self):
             raise OverflowError("cannot convert float infinity to integer")
 
-    svc.codex_files = Broken(files.root.parent / "codex-sessions")
+    svc.adapters["codex"].files = Broken(files.root.parent / "codex-sessions")
     wid = (await call(r, w, "window.createTask", {"taskId": "t1", "cwd": "/wt", "title": "x", "frame": FRAME}))["result"]["windowId"]
     await it.close_window(wid)
     await svc.tick()
@@ -1610,8 +1610,8 @@ async def test_closed_sessions_leave_nothing_behind(stack):
     await svc.tick()
     assert sid not in svc.windows._self_created and sid not in svc.windows._applied_titles
     assert svc.status.turn(sid) is None
-    assert not svc.resolver._pins and not svc.codex_threads._bindings and not svc.codex_threads._written
-    assert not svc.codex_files._paths and not svc.codex_files._missed and not svc.codex_files._rollouts
+    assert not svc.resolver._pins and not svc.adapters["codex"].threads._bindings and not svc.adapters["codex"].threads._written
+    assert not svc.adapters["codex"].files._paths and not svc.adapters["codex"].files._missed and not svc.adapters["codex"].files._rollouts
 
 
 async def test_a_hook_socket_in_use_leaves_no_rpc_socket_behind(make_service, sock_dir):
@@ -1752,13 +1752,13 @@ async def test_a_stopped_child_waits_out_a_transcript_read_that_hangs(stack, tmp
     monkeypatch.setattr(service, "OFF_LOOP_CHECK_SECONDS", 0.05)
     svc, it, files, r, w = stack
     sid, base, child = await _claude_child_in_background(svc, r, w, tmp_path, 944)
-    read, release = svc.subagent_transcripts.read_all, threading.Event()
+    read, release = svc.adapters["claude"].subagent_transcripts.read_all, threading.Event()
 
     def slow(paths):
         release.wait(5)
         return read(paths)
 
-    monkeypatch.setattr(svc.subagent_transcripts, "read_all", slow)
+    monkeypatch.setattr(svc.adapters["claude"].subagent_transcripts, "read_all", slow)
     await svc.hook_router.handle_hook("/hook/claude", {**base, "hook_event_name": "SubagentStop", "agent_id": "a1"})
     _append(child, CHILD_HANDS_BACK, CHILD_HANDED_BACK, CHILD_STOPPED)
     try:
@@ -1778,14 +1778,14 @@ async def test_a_transcript_read_begun_before_the_stop_cannot_say_the_stop_stand
     svc, it, files, r, w = stack
     sid, base, child = await _claude_child_in_background(svc, r, w, tmp_path, 946)
     child.unlink()
-    read, reading, release = svc.subagent_transcripts.read_all, threading.Event(), threading.Event()
+    read, reading, release = svc.adapters["claude"].subagent_transcripts.read_all, threading.Event(), threading.Event()
 
     def held(paths):
         reading.set()
         release.wait(5)
         return read(paths)
 
-    monkeypatch.setattr(svc.subagent_transcripts, "read_all", held)
+    monkeypatch.setattr(svc.adapters["claude"].subagent_transcripts, "read_all", held)
     tick = asyncio.ensure_future(svc.tick())
     try:
         await wait_until(reading.is_set)
@@ -1843,7 +1843,7 @@ async def test_a_prompt_you_type_into_a_worker_is_yours_until_its_turn_ends(make
     now = [500.0]
     svc = make_service(monotonic=lambda: now[0])
     await svc.start()
-    it, files = svc.iterm, svc.claude_files
+    it, files = svc.iterm, svc.adapters["claude"].files
     r, w = await app_connection(svc.rpc.path)
     try:
         wid = (await call(r, w, "window.createTask", {"taskId": "t1", "cwd": "/wt", "title": "x", "frame": FRAME}))["result"]["windowId"]
@@ -1913,7 +1913,7 @@ async def test_a_transcript_read_that_hangs_releases_nothing(stack, tmp_path, mo
         release.wait(5)
         return {}
 
-    monkeypatch.setattr(svc.subagent_transcripts, "read_all", hung)
+    monkeypatch.setattr(svc.adapters["claude"].subagent_transcripts, "read_all", hung)
     try:
         for _ in range(3):
             await asyncio.wait_for(svc.tick(), 1)
@@ -2214,8 +2214,8 @@ async def _claude_tab_busy(svc, r, w, pid, session, user_tab_of=None):
     else:
         sid = await svc.iterm.user_opens_tab(user_tab_of)
     await svc.iterm.user_runs(sid, "claude", job_pid=pid)
-    svc.claude_files.root.mkdir(parents=True, exist_ok=True)
-    (svc.claude_files.root / f"{pid}.json").write_text(json.dumps(
+    svc.adapters["claude"].files.root.mkdir(parents=True, exist_ok=True)
+    (svc.adapters["claude"].files.root / f"{pid}.json").write_text(json.dumps(
         {"pid": pid, "sessionId": session, "cwd": "/wt", "status": "busy", "updatedAt": 1}))
     return sid
 
@@ -2229,7 +2229,7 @@ async def _claude_child_in_background(svc, r, w, tmp_path, pid, *work):
     sid = await _claude_tab_busy(svc, r, w, pid, session)
     await svc.tick()
     # Older than the hooks below, stamped with the daemon's clock (1000 in these tests).
-    os.utime(svc.claude_files.root / f"{pid}.json", (900, 900))
+    os.utime(svc.adapters["claude"].files.root / f"{pid}.json", (900, 900))
     base = {"session_id": session, "cwd": "/wt", "transcript_path": str(tmp_path / f"{session}.jsonl")}
     child = tmp_path / session / "subagents" / "agent-a1.jsonl"
     child.parent.mkdir(parents=True)
@@ -2261,7 +2261,7 @@ async def test_a_tick_that_raises_after_the_snapshot_still_publishes_what_the_sn
     def broken(_raw):
         raise Abort
 
-    monkeypatch.setattr(svc.codex_threads, "restore", broken)
+    monkeypatch.setattr(svc.adapters["codex"].threads, "restore", broken)
     with pytest.raises(Abort):
         await svc.tick()
     # The registry already holds the new agent, so the next tick would diff nothing: the app must hear of it now.
@@ -2328,7 +2328,7 @@ async def test_a_step_before_the_announcements_failing_does_not_cost_them(stack,
     def unrestorable(_raw):
         raise RuntimeError("a store that could not keep up")
 
-    monkeypatch.setattr(svc.codex_threads, "restore", unrestorable)
+    monkeypatch.setattr(svc.adapters["codex"].threads, "restore", unrestorable)
     monkeypatch.setattr(svc.windows, "forget_title", broken)
     with caplog.at_level("ERROR", logger="aitermd.service"):
         await svc.tick()
@@ -2336,7 +2336,7 @@ async def test_a_step_before_the_announcements_failing_does_not_cost_them(stack,
         pass
     assert sorted(forgotten) == sorted([first, moved]), "the second moved session is forgotten though the first raised"
     logged = [rec.getMessage() for rec in caplog.records if rec.name == "aitermd.service"]
-    assert any("Codex threads after the snapshot" in m for m in logged)
+    assert any("codex tab state after the snapshot" in m for m in logged)
     assert all(any(f"moved session {sid}" in m for m in logged) for sid in (first, moved))
 
 
@@ -2359,7 +2359,7 @@ async def test_a_session_that_cannot_be_forgotten_is_still_announced_closed(stac
                                          ("codex_threads", "forget")])
 async def test_a_part_that_cannot_forget_a_closed_session_does_not_keep_the_others_from_it(stack, monkeypatch, caplog, part, method):
     svc, it, files, r, w = stack
-    what = {"windows": "window state", "status": "turn", "resolver": "pins", "codex_threads": "Codex thread"}[part]
+    what = {"windows": "window state", "status": "turn", "resolver": "pins", "codex_threads": "codex state"}[part]
     wid, sid = await task_tab(svc, r, w)
     await it.user_runs(sid, "codex", job_pid=301, title="Codex")
     await svc.tick()
@@ -2367,20 +2367,71 @@ async def test_a_part_that_cannot_forget_a_closed_session_does_not_keep_the_othe
         await svc.hook_router.handle_hook("/hook/codex", {"hook_event_name": event, "session_id": "thread-z", "cwd": "/wt",
                                                           "agent_id": "child", "_aiterm_iterm_session_id": sid})
     await call(r, w, "sessions.setTitles", {"titles": [{"sessionId": sid, "title": "main"}]}, id_=2)
-    assert svc.status.turn(sid) and svc.resolver._pins and svc.codex_threads._bindings and sid in svc.windows._applied_titles
+    assert svc.status.turn(sid) and svc.resolver._pins and svc.adapters["codex"].threads._bindings and sid in svc.windows._applied_titles
 
     def broken(session_id):
         raise RuntimeError("a store that could not forget")
 
-    monkeypatch.setattr(getattr(svc, part), method, broken)
+    monkeypatch.setattr(svc.adapters["codex"].threads if part == "codex_threads" else getattr(svc, part), method, broken)
     with caplog.at_level("ERROR", logger="aitermd.service"):
         await it.close_window(wid)
         await svc.tick()
     assert part == "windows" or sid not in svc.windows._applied_titles
     assert part == "status" or svc.status.turn(sid) is None
     assert part == "resolver" or not svc.resolver._pins
-    assert part == "codex_threads" or not svc.codex_threads._bindings
+    assert part == "codex_threads" or not svc.adapters["codex"].threads._bindings
     assert f"forgetting the {what} of closed session {sid} failed" in [rec.getMessage() for rec in caplog.records]
+
+
+async def test_the_tick_asks_the_adapters_phase_by_phase_in_a_fixed_order(stack, monkeypatch):
+    """A tick asks every adapter at each step, in the adapters' order, and runs the neutral reads between them: usage
+    before iTerm2 is read, then the snapshot's evidence, identity files, trust screens, the trust-prompt read, turn
+    boundaries, children, shells, stops, the test-activity read, transcript work, the settle step, the program status
+    shadow, and after the tick. A read's plan is built when its turn comes, after the reads before it applied."""
+    svc, it, files, r, w = stack
+    await task_tab(svc, r, w)
+    steps: list[tuple[str, ...]] = []
+
+    def record(target, name, step):
+        original = getattr(target, name)
+
+        def recorded(*args, **kwargs):
+            steps.append(step)
+            return original(*args, **kwargs)
+        monkeypatch.setattr(target, name, recorded)
+
+    def record_async(target, name, step):
+        original = getattr(target, name)
+
+        async def recorded(*args, **kwargs):
+            steps.append(step)
+            return await original(*args, **kwargs)
+        monkeypatch.setattr(target, name, recorded)
+
+    for adapter in svc.adapters:
+        agent = adapter.harness.agent
+        for hook in ("tick_started", "usage_check", "snapshot_read", "identity_plan", "trust_screens"):
+            record(adapter, hook, (hook, agent))
+        record_async(adapter, "after_tick", ("after_tick", agent))
+        reads = adapter.tick_reads
+
+        def built(phase, sessions, reads=reads, agent=agent):
+            return tuple(read._replace(plan=lambda read=read: (steps.append((phase, agent)), read.plan())[1])
+                         for read in reads(phase, sessions))
+        monkeypatch.setattr(adapter, "tick_reads", built)
+    record_async(svc.readers, "trust_prompts", ("trust prompts",))
+    record(svc.readers, "tests", ("test activity",))
+    record(svc.status, "settle_held_ticks", ("settle",))
+    record(svc.program_status, "observe", ("program status",))
+    await svc.tick()
+
+    agents = [adapter.harness.agent for adapter in svc.adapters]
+    assert agents == ["claude", "codex", "agy", "pi"]
+    each = lambda hook: [(hook, agent) for agent in agents]  # noqa: E731
+    assert steps == [*each("tick_started"), *each("usage_check"), *each("snapshot_read"), *each("identity_plan"),
+                     *each("trust_screens"), ("trust prompts",), ("turn boundaries", "codex"), ("children", "claude"),
+                     ("shells", "claude"), ("stops", "claude"), ("test activity",), ("transcript work", "agy"),
+                     ("settle",), ("program status",), *each("after_tick")]
 
 
 async def test_a_failing_step_of_the_status_pass_does_not_cost_the_others(stack, monkeypatch, caplog):
@@ -2528,13 +2579,13 @@ async def test_codex_rollouts_are_read_off_the_event_loop(stack):
             self._note("retain")
             super().retain(session_ids)
 
-    svc.codex_files = Recording(files.root.parent / "codex-sessions")
+    svc.adapters["codex"].files = Recording(files.root.parent / "codex-sessions")
     wid, sid = await task_tab(svc, r, w)
     await it.user_runs(sid, "codex", job_pid=402, title="Codex")
     await svc.tick()
     await svc.hook_router.handle_hook("/hook/codex", {"hook_event_name": "SessionStart", "session_id": "thread-off",
                                                       "cwd": "/wt", "_aiterm_iterm_session_id": sid})
-    rollout = svc.codex_files.root / "2026" / "09" / "22" / "rollout-2026-09-22T09-26-25-thread-off.jsonl"
+    rollout = svc.adapters["codex"].files.root / "2026" / "09" / "22" / "rollout-2026-09-22T09-26-25-thread-off.jsonl"
     rollout.parent.mkdir(parents=True)
     rollout.write_text(json.dumps({"type": "event_msg", "payload": {"type": "token_count", "info": {
         "last_token_usage": {"total_tokens": 50}, "model_context_window": 100}}}) + "\n")
@@ -2568,8 +2619,8 @@ async def test_a_codex_context_read_that_timed_out_holds_back_both_reads_until_i
     await svc.tick()
     await svc.hook_router.handle_hook("/hook/codex", {"hook_event_name": "SessionStart", "session_id": "thread-slow",
                                                       "cwd": "/wt", "_aiterm_iterm_session_id": sid})
-    svc.codex_files = FirstReadHangs(files.root.parent / "codex-sessions")
-    rollout = svc.codex_files.root / "2026" / "09" / "22" / "rollout-2026-09-22T09-26-25-thread-slow.jsonl"
+    svc.adapters["codex"].files = FirstReadHangs(files.root.parent / "codex-sessions")
+    rollout = svc.adapters["codex"].files.root / "2026" / "09" / "22" / "rollout-2026-09-22T09-26-25-thread-slow.jsonl"
     rollout.parent.mkdir(parents=True)
     rollout.write_text(json.dumps({"type": "event_msg", "payload": {"type": "token_count", "info": {
         "last_token_usage": {"total_tokens": 50}, "model_context_window": 100}}}) + "\n")
@@ -2598,7 +2649,7 @@ async def test_a_codex_rollout_read_that_hangs_costs_the_tick_its_deadline_not_t
             release.wait(5)
             return None
 
-    svc.codex_files = Hung(files.root.parent / "codex-sessions")
+    svc.adapters["codex"].files = Hung(files.root.parent / "codex-sessions")
     started = time.monotonic()
     try:
         await svc.tick()
@@ -2654,7 +2705,7 @@ async def test_the_tick_reads_each_clis_version_from_its_own_files(stack):
     await svc.tick()
     await svc.hook_router.handle_hook("/hook/codex", {"hook_event_name": "SessionStart", "session_id": "thread-v",
                                                       "cwd": "/wt2", "_aiterm_iterm_session_id": codex})
-    rollout = svc.codex_files.root / "2026" / "09" / "22" / "rollout-2026-09-22T09-26-25-thread-v.jsonl"
+    rollout = svc.adapters["codex"].files.root / "2026" / "09" / "22" / "rollout-2026-09-22T09-26-25-thread-v.jsonl"
     rollout.parent.mkdir(parents=True)
     rollout.write_text(json.dumps({"type": "session_meta", "payload": {"id": "thread-v", "session_id": "thread-v",
                                                                        "cli_version": "0.160.0"}}) + "\n")
@@ -2673,16 +2724,17 @@ async def test_codex_rollout_cannot_change_a_replacement_thread(stack, monkeypat
     wid, sid = await task_tab(svc, r, w)
     await it.user_runs(sid, "codex", job_pid=500, title="Codex")
     await svc.tick()
-    svc.codex_threads.bind(sid, "old-thread", "SessionStart")
+    svc.adapters["codex"].threads.bind(sid, "old-thread", parse_codex_hook({"hook_event_name": "SessionStart", "session_id": "old-thread"}))
 
     async def replaced_during_read(name, work, nothing):
         from aitermd.agents.codex import CodexReading
 
-        svc.codex_threads.bind(sid, "new-thread", "SessionStart")
+        svc.adapters["codex"].threads.bind(sid, "new-thread",
+                                           parse_codex_hook({"hook_event_name": "SessionStart", "session_id": "new-thread"}))
         return {sid: CodexReading(90, "old-version", None)}
 
     monkeypatch.setattr(svc, "run_check", replaced_during_read)
-    assert await svc.observe_codex({sid: "old-thread"}) == []
+    assert await svc.observe(svc.adapters["codex"].rollout_plan({sid: "old-thread"})) == []
     session = svc.registry.get(sid)
     assert (session.context_percent, session.cli_version) == (None, None)
 
@@ -2720,11 +2772,11 @@ async def test_snapshot_uses_app_supplied_claude_directory(stack, tmp_path, monk
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "wrong"))
     response = await call(r, w, "workspace.snapshot", {"claudeConfigDirectory": str(profile)})
     assert response["result"]["claudeConfigDirectory"] == str(profile)
-    assert svc.claude_files.root == sessions
-    assert svc.resolver.claude_files.pid_for_session("moved") == 123
+    assert svc.adapters["claude"].files.root == sessions
+    assert svc.resolver.adapters["claude"].files.pid_for_session("moved") == 123
     other = tmp_path / "other"
     await call(r, w, "workspace.snapshot", {"claudeConfigDirectory": str(other)})
-    assert svc.claude_files.pid_for_session("moved") is None
+    assert svc.adapters["claude"].files.pid_for_session("moved") is None
 
 
 async def test_snapshot_echoes_the_claude_directory_as_the_app_spelled_it(stack, tmp_path):
@@ -2732,16 +2784,16 @@ async def test_snapshot_echoes_the_claude_directory_as_the_app_spelled_it(stack,
     spelled = f"{tmp_path}/./Claude Profile"  # pathlib would spell it without the "./"
     response = await call(r, w, "workspace.snapshot", {"claudeConfigDirectory": spelled})
     assert response["result"]["claudeConfigDirectory"] == spelled
-    assert svc.claude_files.root == tmp_path / "Claude Profile" / "sessions"
+    assert svc.adapters["claude"].files.root == tmp_path / "Claude Profile" / "sessions"
 
 
 @pytest.mark.parametrize("directory", ["", "relative/path", "~/claude"])
 async def test_snapshot_rejects_nonabsolute_claude_directory(stack, directory):
     svc, _, _, r, w = stack
-    root = svc.claude_files.root
+    root = svc.adapters["claude"].files.root
     response = await call(r, w, "workspace.snapshot", {"claudeConfigDirectory": directory})
     assert response["error"]["code"] == "bad_params"
-    assert svc.claude_files.root == root
+    assert svc.adapters["claude"].files.root == root
 
 
 async def test_closed_session_forgets_prompt_attribution(stack):
@@ -2761,7 +2813,7 @@ async def test_tick_recovers_codex_completion_without_stop_or_seen_spinner(stack
     base = {"session_id": "thread-turn", "cwd": "/wt", "_aiterm_iterm_session_id": sid}
     await svc.hook_router.handle_hook("/hook/codex", {**base, "hook_event_name": "SessionStart"})
     await svc.hook_router.handle_hook("/hook/codex", {**base, "hook_event_name": "UserPromptSubmit"})
-    path = svc.codex_files.root / "rollout-2026-10-28-thread-turn.jsonl"
+    path = svc.adapters["codex"].files.root / "rollout-2026-10-28-thread-turn.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     def event(kind, delay):
         return json.dumps({"type": "event_msg", "timestamp": datetime.fromtimestamp(svc.clock() + delay, UTC).isoformat(),
@@ -2780,8 +2832,8 @@ async def _idle_claude_known_by_its_file(svc, r, w, pid, conversation):
     wid = (await call(r, w, "window.createTask", {"taskId": "t1", "cwd": "/wt", "title": "x", "frame": FRAME}))["result"]["windowId"]
     sid = svc.iterm.windows[wid]["sessions"][0]
     await svc.iterm.user_runs(sid, "claude", job_pid=pid)
-    svc.claude_files.root.mkdir(parents=True, exist_ok=True)
-    (svc.claude_files.root / f"{pid}.json").write_text(json.dumps(
+    svc.adapters["claude"].files.root.mkdir(parents=True, exist_ok=True)
+    (svc.adapters["claude"].files.root / f"{pid}.json").write_text(json.dumps(
         {"pid": pid, "sessionId": conversation, "cwd": "/wt", "status": "idle", "updatedAt": 1}))
     await svc.tick()
     return wid, sid
@@ -2835,7 +2887,7 @@ async def test_tick_bounds_file_reads_and_does_not_overlap_a_stuck_reader(make_s
         release.wait(5)
         raise OSError("mount gone")
 
-    target, method = (svc.claude_files, "read") if reader == "claude" else (svc.test_activity, "read")
+    target, method = (svc.adapters["claude"].files, "read") if reader == "claude" else (svc.test_activity, "read")
     monkeypatch.setattr(target, method, stuck)
     try:
         tick = asyncio.create_task(svc.tick())
@@ -3116,7 +3168,7 @@ async def test_first_adopted_agy_idle_defers_close_during_read_and_on_timeout(st
     import json
     svc, it, _, r, w = stack
 
-    # 1. Close arriving WHILE `_read_agy` is awaiting on the first idle status line must defer.
+    # 1. Close arriving WHILE the agy adapter's `read_transcript` is awaiting on the first idle status line must defer.
     ask_conv = "44444444-4444-4444-4444-444444444444"
     tf = tmp_path / "antigravity-cli" / "brain" / ask_conv / ".system_generated" / "logs" / "transcript_full.jsonl"
     tf.parent.mkdir(parents=True)
@@ -3132,14 +3184,14 @@ async def test_first_adopted_agy_idle_defers_close_during_read_and_on_timeout(st
     await svc.tick()
 
     entered, release = asyncio.Event(), asyncio.Event()
-    orig_read = svc.hook_router._read_agy
+    orig_read = svc.adapters["agy"].read_transcript
 
     async def slow_read(path):
         entered.set()
         await release.wait()
         return await orig_read(path)
 
-    monkeypatch.setattr(svc.hook_router, "_read_agy", slow_read)
+    monkeypatch.setattr(svc.adapters["agy"], "read_transcript", slow_read)
     post_task = asyncio.create_task(svc.hook_router.handle_hook("/statusline/agy", {
         "agent_state": "idle", "conversation_id": ask_conv, "session_id": ask_conv, "cwd": "/wt",
         "transcript_path": reported, "_aiterm_iterm_session_id": sid,
@@ -3174,7 +3226,7 @@ async def test_first_adopted_agy_idle_defers_close_during_read_and_on_timeout(st
     async def timed_out_read(_path):
         return None
 
-    monkeypatch.setattr(svc.hook_router, "_read_agy", timed_out_read)
+    monkeypatch.setattr(svc.adapters["agy"], "read_transcript", timed_out_read)
     await svc.hook_router.handle_hook("/statusline/agy", {
         "agent_state": "idle", "conversation_id": timeout_conv, "session_id": timeout_conv, "cwd": "/wt",
         "transcript_path": timeout_reported, "_aiterm_iterm_session_id": sid2,
@@ -3184,7 +3236,7 @@ async def test_first_adopted_agy_idle_defers_close_during_read_and_on_timeout(st
     assert wid2 in it.windows
 
     # Once the transcript is read cleanly on a tick, the fallback clears and close succeeds.
-    monkeypatch.setattr(svc.hook_router, "_read_agy", orig_read)
+    monkeypatch.setattr(svc.adapters["agy"], "read_transcript", orig_read)
     await svc.tick()
     closed = await call(r, w, "window.close", {"windowId": wid2, "owner": {"taskId": "t-timeout"}, "requireIdle": True})
     assert closed["result"] == {}

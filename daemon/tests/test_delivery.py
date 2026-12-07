@@ -1456,13 +1456,13 @@ async def test_close_idle_refuses_uncorroborated_agy(rig):
     rig.registry.set_conversation(rig.sid, "conv-1")
     rig.registry.set_state(rig.sid, "done")
     rig.deliverer.set_ownership(rig.sid, 1)
-    rig.deliverer._agy_state_known = lambda _sid: False
+    rig.deliverer._process_refusal = lambda _sid: "Antigravity has not yet reported its status line"
 
     result = await rig.deliverer.close_idle(rig.sid, 1, "conv-1", TerminalOwner(task_id="t1"))
     assert (result.result, result.code) == ("refused", "prompt")
     assert rig.sid in rig.iterm.sessions
 
-    rig.deliverer._agy_state_known = lambda _sid: True
+    rig.deliverer._process_refusal = lambda _sid: None
     ok = await rig.deliverer.close_idle(rig.sid, 1, "conv-1", TerminalOwner(task_id="t1"))
     assert ok.result == "delivered"
     assert rig.sid not in rig.iterm.sessions
@@ -1505,7 +1505,7 @@ async def test_close_idle_refuses_between_polls_process_replacement(rig):
     rig.registry.set_conversation(rig.sid, "conv-old")
     rig.registry.set_state(rig.sid, "done")
     rig.deliverer.set_ownership(rig.sid, 1)
-    rig.deliverer._agy_state_known = lambda _sid: True
+    rig.deliverer._process_refusal = lambda _sid: None
 
     # New agy process starts without a poll updating the registry.
     await rig.iterm.user_runs(rig.sid, "agy", job_pid=902)

@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from aitermd.agents.claude import FILE_STATUS, ClaudeSessionFiles, file_evidence
+from aitermd.agents.claude import FILE_STATUS, SESSION_FILE_RULES, ClaudeSessionFiles, file_evidence
 from aitermd.status import Evidence
 
 from tests.builders import (
@@ -147,7 +147,7 @@ def test_known_session_lookup_stats_only_its_file(tmp_path, monkeypatch):
     ("idle", "done"), ("shell", "done"),
 ])
 def test_each_session_file_status_is_evidence_of_its_state_at_the_files_write(status, state):
-    assert file_evidence(status, 1234.5) == Evidence(state, 1234.5, "claude_file")
+    assert file_evidence(status, 1234.5) == Evidence(state, 1234.5, SESSION_FILE_RULES)
 
 
 @pytest.mark.parametrize("status", ["compacting", "", "Busy"])
