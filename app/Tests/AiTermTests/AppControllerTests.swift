@@ -1543,7 +1543,7 @@ extension ControllerLifecycleTests {
                                             harnessHome: home, claudeConfig: ClaudeConfig("~/profile"), bundledResourcesURL: nil,
                                             locateAgents: { nil }, setBadge: { _ in }, activateIterm: {}, launchIterm: {},
                                             itermRunning: { true }, backpackPorts: .inert, machineSensor: InertMachineSensor(),
-                                            resetsReader: InertUsageResetsReader(),
+                                            resetsReader: InertUsageResetsReader(), usageCache: .none,
                                             scan: { _, _, _, _, _, _ in scan })
         #expect(controller.signalController.ports.claudeConfig.directory(home: home) == home.appendingPathComponent("profile"))
     }

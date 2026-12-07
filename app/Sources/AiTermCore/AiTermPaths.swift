@@ -25,6 +25,11 @@ public enum AiTermPaths {
             agent == .claude ? "statusline-original.cmd" : "statusline-original-\(agent.rawValue).cmd")
     }
 
+    /// The last usage readings, which the footer starts from after a restart (`UsageCache`).
+    public static func usageCacheURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        supportDirectory(home: home).appendingPathComponent("usage.json")
+    }
+
     public static var socketPath: String { supportDirectory().appendingPathComponent("aitermd.sock").path }
     public static var daemonLogURL: URL { supportDirectory().appendingPathComponent("aitermd.log") }
 

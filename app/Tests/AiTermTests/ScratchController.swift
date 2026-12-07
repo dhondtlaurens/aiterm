@@ -86,7 +86,7 @@ extension AppController {
                              prompter: prompter, setBadge: setBadge, activateIterm: activateIterm, launchIterm: launchIterm,
                              itermRunning: itermRunning, backpackPorts: backpackPorts,
                              backpackSecrets: backpackSecrets, openLocationSettings: openLocationSettings, machineSensor: machineSensor,
-                             resetsReader: resetsReader, ssh: ssh,
+                             resetsReader: resetsReader, usageCache: .none, ssh: ssh,
                              git: git, scan: scan, operatorPorts: operatorPorts ?? .scratch())
         self.init(preferences: preferences, ports: ports,
                   timings: AppTimings(peekDelay: peekDelay, checkoutPollInterval: checkoutPollInterval, toastLifetime: toastLifetime,

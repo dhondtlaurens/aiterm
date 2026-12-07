@@ -628,7 +628,8 @@ public enum SidebarModel {
     /// A window whose `resetsAt` has passed has cleared — whatever percentage it last reported,
     /// that limit is at zero now — so it is dropped rather than drawn. A vendor that has merely
     /// gone quiet keeps its last numbers, drawn like any other: the feeds only move while their
-    /// agent runs, so silence is idleness, and the reset clock already says how old a window is.
+    /// agent runs, so silence is idleness, and the reset clock already says how old a window is. Its last
+    /// numbers outlive a restart too (`UsageCache`), drawn by the same rules.
     ///
     /// `wk` leads every row, then `5h`: Codex often reports only its weekly window, and a shared
     /// first column keeps the rows aligned. Antigravity's row is its Gemini group's quota.

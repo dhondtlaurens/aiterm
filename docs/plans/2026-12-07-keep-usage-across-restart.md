@@ -64,8 +64,8 @@ No daemon, wire, Signal-contract or saved-workspace change.
   rows show their last numbers right away, and `~/Library/Application Support/AiTerm/usage.json` holds them.
 
 ## To-dos
-- [ ] `UsageCache` + `AiTermPaths.usageCacheURL`, with `UsageCacheTests`.
-- [ ] `LiveSessions` loads at init and saves in `receiveUsage`; `AppPorts`/`AppController` wiring, with `.none` in the
+- [x] `UsageCache` + `AiTermPaths.usageCacheURL`, with `UsageCacheTests`.
+- [x] `LiveSessions` loads at init and saves in `receiveUsage`; `AppPorts`/`AppController` wiring, with `.none` in the
       scratch ports, `Fixture.emptyController` and the direct `live()` test; `LiveSessionsUsageTests` restart cases.
-- [ ] Docs: `docs/architecture.md` line, the `LiveSessions` and `usageVendorRows` comments.
-- [ ] Gate green; live check handed to the maintainer.
+- [x] Docs: `docs/architecture.md` line, the `LiveSessions` and `usageVendorRows` comments.
+- [x] Gate green; live check handed to the maintainer.
