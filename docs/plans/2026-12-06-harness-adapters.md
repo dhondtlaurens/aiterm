@@ -102,8 +102,8 @@ Each step is planned in detail (`/psg:plan`) when its entry criteria hold.
 
 ## To-dos
 
-- [ ] Step 1: capability matrix ([slice](2026-12-06-harness-adapters/1-capability-matrix.md)), on `feat/compatibility`.
-- [ ] Step 2: untested cells ([slice](2026-12-06-harness-adapters/2-untested-cells.md)), own branch.
+- [x] Step 1: capability matrix ([slice](2026-12-06-harness-adapters/1-capability-matrix.md)), on `feat/compatibility`.
+- [x] Step 2: untested cells ([slice](2026-12-06-harness-adapters/2-untested-cells.md)), own branch.
 - [ ] Step 3: `OSC 7501` shadow ([slice](2026-12-06-harness-adapters/3-program-status-shadow.md)), own branch; 3c retirement planned after a week of shadow data.
 - [ ] Step 4: daemon adapter contract (plan when step 3's retirements are decided).
 - [ ] Step 5: app adapter (plan after step 4).

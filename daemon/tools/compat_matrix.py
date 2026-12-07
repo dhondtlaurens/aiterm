@@ -58,6 +58,7 @@ TURN_CAPABILITIES: dict[str, tuple[str, ...]] = {
     "backgroundTerminal": ("work.background",),
     "interrupt": ("state.interrupted",),
     "uiPrompt": ("state.nested-prompt", "state.needs-input"),
+    "programStatus": ("state.program-status",),
 }
 # The order failures and rows are told in.
 ORDER = ("fail", "stale", "untested", "not judged", "pass", "unsupported")

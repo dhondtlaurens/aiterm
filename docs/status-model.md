@@ -403,6 +403,35 @@ an agent whose worktree just vanished finishes its final message before the wind
 While that window holds another row's tab (`TaskTeardown.holdsOtherWork`), the app leaves the
 window alone and keeps the row saying Worktree missing until the other row's tab leaves.
 
+## The program status shadow
+
+Each of the four CLIs reports its own turn over `OSC 7501` (`idle`, `working`, `blocked`, and `done`
+at a turn's end; Codex has also been seen ending on `idle`), and iTerm2 keeps it as the session's `status` variable: `working`,
+`waiting` for `blocked`, `done`, `idle`, or `OSC 21337`'s display text (Codex's `Waiting`). The
+daemon reads it with the other variables of every tick (`RawSession.program_status`), and
+compares it, never acting on it, with the state the tick settled (`program_status.py`):
+
+- both sides are classed alike, in any case: working is busy, needs input (`waiting`) is waiting,
+  and done and idle are both rest, because a `done` you have seen turns idle here while iTerm2
+  still says `done`;
+- a value it does not know is recorded once, and never compared; no value (a CLI that has not
+  reported yet, a shell) is never compared;
+- a disagreement is recorded once it has held two ticks in a row, once per episode: again only
+  after the two agreed, or the terminal said nothing comparable, in between. A new process or
+  another agent in the tab starts it over.
+
+Each record is one JSON line in `~/Library/Application Support/AiTerm/program-status-shadow.jsonl`
+(halved past 1 MB, kept across app starts), and one INFO line of the `aitermd.status.shadow`
+logger in `aitermd.log`. A disagreement names the tab (`session`), the `agent`, its CLI `version`
+where AiTerm knows it, iTerm2's `status`, the `engine` state, when the episode began (`since`) and
+was recorded (`at`), and the seconds since the tab's last hook (`sinceHook`); an unknown value is
+`unknown: true`. Read it by agent and by pair (`status`, `engine`): a pair that recurs is a source
+one of the two lacks, and `sinceHook` says whether the terminal led or lagged the hooks. These
+records decide which of AiTerm's own sources the terminal's word can later replace (Codex's title
+spinner, Claude's session-file status, agy's status-line state and its `ask_question` inference).
+Each CLI's `OSC 7501` sequence is itself checked by the compatibility capture
+(`state.program-status`, `osc7501.json`).
+
 ## Why the branch is not iTerm2's to tell
 
 iTerm2's `session.path` is the *shell's* directory. Claude Code chdirs its own process when it

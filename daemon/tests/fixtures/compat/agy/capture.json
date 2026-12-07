@@ -24,7 +24,8 @@
     "backgroundCommand",
     "subagent",
     "clear",
-    "approval"
+    "approval",
+    "programStatus"
   ],
   "version": "1.5.25"
 }
