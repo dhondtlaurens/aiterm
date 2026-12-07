@@ -122,7 +122,7 @@ final class AppController {
         let helper = HelperLink(bundledResourcesURL: bundledResourcesURL, preferences: preferences, findPython: { clientRuntime.resolve()?.python ?? findPython() }, claudeConfig: claudeConfig, harnessHome: harnessHome,
                                 notices: notices, connectionGrace: timings.connectionGrace)
         let daemon: @MainActor () -> (any DaemonCommands)? = { helper.daemon }
-        let live = LiveSessions(workspace: workspace)
+        let live = LiveSessions(workspace: workspace, usageCache: ports.usageCache)
         let tiling = SidebarTiling(preferences: preferences, workspace: workspace, daemon: daemon,
                                    sizeChanged: { helper.interfaceSizeChanged() })
         let checkouts = CheckoutMonitor(live: live, scan: scan, pollInterval: checkoutPollInterval, git: git, workspace: workspace,
@@ -615,6 +615,7 @@ extension AppController {
                      backpackPorts: BackpackPorts = .live(),
                      machineSensor: any MachineSensor = LiveMachineSensor(),
                      resetsReader: any UsageResetsReader = LiveCodexResetsReader(),
+                     usageCache: UsageCache = .file(AiTermPaths.usageCacheURL()),
                      ssh: SSHTunnelPorts? = nil,
                      scan: @escaping CheckoutMonitor.Scanner = {
                          WorkspaceScan.run(cwds: $0, projects: $1, tasks: $2, branches: $3, remotes: $4, diffs: $5)
@@ -631,7 +632,7 @@ extension AppController {
                              openLocationSettings: {
                                  NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!)
                              },
-                             machineSensor: machineSensor, resetsReader: resetsReader,
+                             machineSensor: machineSensor, resetsReader: resetsReader, usageCache: usageCache,
                              ssh: ssh ?? .live(bundledResourcesURL: bundledResourcesURL), git: git, scan: scan,
                              operatorPorts: nil)
         return AppController(preferences: preferences, ports: ports, timings: .live)
