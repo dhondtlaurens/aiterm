@@ -16,11 +16,11 @@ from typing import Any, Literal
 from .. import corroboration
 from ..hook_events import SIMPLE_EVENTS, HookEvent, StatusLine, session_start, subagent_event, submitted_prompt
 from ..jsonl import JsonlCursor, records_newest_first
-from ..models import ITERM_SESSION_FIELD, BackgroundJob, SessionInfo, Teammate, TranscriptWork, Usage
+from ..models import ITERM_SESSION_FIELD, BackgroundJob, SessionInfo, Teammate, TranscriptWork, Usage, UsageWindow
 from ..sessions import SessionRegistry
 from ..status import Evidence, EvidenceState, StatusEngine
 from ..text import iso_seconds, nonempty_string
-from ..usage import clamped_percent, usage_window
+from ..usage import clamped_percent, finite_number, usage_window
 
 # -- hooks and status line -----------------------------------------------------------------------
 NEEDS_INPUT_NOTIFICATIONS = {"permission_prompt", "agent_needs_input", "elicitation_dialog", "elicitation_url_dialog"}
@@ -219,6 +219,28 @@ def parse_claude_rate_limits(rl: Any, updated_at: int) -> Usage:
         rl = {}
     five_hour, seven_day, spend = (usage_window(rl.get(key), "used_percentage") for key in ("five_hour", "seven_day", "spend_limit"))
     return Usage(five_hour, seven_day, spend, updated_at)
+
+
+def parse_claude_rate_limit_event(event: Any, updated_at: int) -> Usage | None:
+    """A `rate_limit_event` of `claude -p --output-format stream-json` (2.1.337), as the psg review script reports it:
+    a headless run draws no status line, and its transcript keeps no rate limits. Its `unifiedWindows` hold each
+    window's used `utilization` as a fraction and `resetsAt` in epoch seconds. It carries no spend limit. None when
+    it names no window."""
+    info = event.get("rate_limit_info") if isinstance(event, dict) and event.get("type") == "rate_limit_event" else None
+    windows = info.get("unifiedWindows") if isinstance(info, dict) else None
+    if not isinstance(windows, dict):
+        return None
+    five_hour, seven_day = (_unified_window(windows.get(key)) for key in ("five_hour", "seven_day"))
+    return Usage(five_hour, seven_day, None, updated_at) if five_hour or seven_day else None
+
+
+def _unified_window(w: Any) -> UsageWindow | None:
+    """One of `unifiedWindows`: the used fraction as a percentage, or None when it is no number."""
+    fraction = finite_number(w.get("utilization")) if isinstance(w, dict) else None
+    if fraction is None or (used := clamped_percent(fraction * 100)) is None:
+        return None
+    resets = finite_number(w.get("resetsAt"))
+    return UsageWindow(used, int(resets) if resets is not None else None)
 
 
 # -- session files -------------------------------------------------------------------------------

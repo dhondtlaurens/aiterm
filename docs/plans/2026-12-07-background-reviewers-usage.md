@@ -67,11 +67,13 @@ AiTerm
   bucket map and reuses `parse_agy_quota`.
 - modify `daemon/aitermd/agents/__init__.py`: `REPORTED_USAGE_PARSERS = {"claude": …, "agy": …}` beside
   `USAGE_PARSERS`.
-- modify `daemon/aitermd/hook_router.py`: `report_usage(vendor, reading)` parses the reading, merges it over the last
-  reading, then `usage.set` and `publisher.usage_changed()`. It is the same path a hook-borne reading takes.
+- modify `daemon/aitermd/usage.py`: `UsageStore.fill(vendor, usage)`, `set` for a reading that names only some
+  windows, keeping the others from the last reading.
+- modify `daemon/aitermd/hook_router.py`: `report_usage(vendor, reading)` parses the reading, `usage.fill`s it and
+  publishes `usage_changed()`, the same path a hook-borne reading takes.
 - modify `daemon/aitermd/service.py`: register `helper.reportUsage`: caller check through `helpers`, then the router.
 - modify `daemon/tests/wire/manifest.json` and add `reply.helper.reportUsage.json`; `test_wire_contract.py` gains the
-  call. `WireContractTests.swift` needs no edit: it reads the manifest.
+  call, made last so no other fixture's reply id moves. `WireContractTests.swift` needs no edit: it reads the manifest.
 - modify `docs/daemon-protocol.md`: the helper intro and table (the new row, the helper-tab exception) and the
   `usage.changed` row ("…or a task's process reported a reviewer's reading").
 - modify `docs/architecture.md`: the Claude and Antigravity usage rows name the reviewer source; the Codex row notes
@@ -106,10 +108,10 @@ No Swift, saved-workspace, Signal or update-script change.
   Antigravity row updates as the agy review ends.
 
 ## To-dos
-- [ ] Parsers: `parse_claude_rate_limit_event` and `parse_agy_usage_command`, with their tests.
-- [ ] `helper.reportUsage`: allowlist, the helper-tab exception in `_owner`, router merge and publish, service
+- [x] Parsers: `parse_claude_rate_limit_event` and `parse_agy_usage_command`, with their tests.
+- [x] `helper.reportUsage`: allowlist, the helper-tab exception in `_owner`, router merge and publish, service
       registration; `test_helper_tabs` cases; wire manifest and fixture.
-- [ ] Docs: `daemon-protocol.md`, `architecture.md`, the `helper_tabs.py` docstring.
+- [x] Docs: `daemon-protocol.md`, `architecture.md`, the `helper_tabs.py` docstring.
 - [ ] Gate green; live check with a manual `node` report; merge AiTerm.
 - [ ] psg: forward Claude's `rate_limit_event`s and agy's `agy usage --json` from the review script, silently ignoring
       any failure; prove it end to end with a real review in an AiTerm task.

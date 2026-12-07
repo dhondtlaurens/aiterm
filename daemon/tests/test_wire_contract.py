@@ -304,6 +304,10 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
         # Additive: an unattended window.close(requireIdle=True) defers when a tab still holds its turn.
         replies["window.close.deferred"] = await app.call("window.close", {
             "windowId": task_window, "owner": {"taskId": TASK_ID}, "requireIdle": True})
+        # A task's own process reporting a headless reviewer's usage: last, so no earlier reply's id moves.
+        replies["helper.reportUsage"] = await app.call("helper.reportUsage", {"vendor": "claude", "reading": {
+            "type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {
+                "five_hour": {"utilization": 0.19, "resetsAt": 1796666400}}}}})
         mark = app.mark()
         await iterm.disconnect()
         events[protocol.ITERM_DISCONNECTED] = await app.event(protocol.ITERM_DISCONNECTED, mark)

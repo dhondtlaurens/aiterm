@@ -44,6 +44,14 @@ class UsageStore:
             self._announced[vendor] = usage
         return changed
 
+    def fill(self, vendor: str, usage: Usage) -> bool:
+        """`set` for a reading that names only some windows: the ones it leaves out are kept from the last
+        reading. A headless reviewer's report carries no spend limit, which the status line does."""
+        if (previous := self._usage.get(vendor)) is not None:
+            usage = replace(usage, five_hour=usage.five_hour or previous.five_hour,
+                            seven_day=usage.seven_day or previous.seven_day, spend=usage.spend or previous.spend)
+        return self.set(vendor, usage)
+
     def failed(self, vendor: str, message: str, at: int) -> bool:
         if self._failures.get(vendor) is not None and self._failures[vendor].message == message:
             return False

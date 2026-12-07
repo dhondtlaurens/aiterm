@@ -102,3 +102,40 @@ def test_failed_retrieval_keeps_last_known_measurement_and_clears_on_success():
     assert reading["retrievalFailure"] == {"message": "Cannot read rollout", "at": 20}
     assert store.set("codex", usage)
     assert store.snapshot()["codex"]["retrievalFailure"] is None
+
+
+# -- a `rate_limit_event` of Claude Code's `--output-format stream-json`, which the psg review script reports ------
+from aitermd.agents.claude import parse_claude_rate_limit_event  # noqa: E402
+
+# The shape claude 2.1.337 printed in `-p` mode, ids made up: `utilization` is the used fraction.
+RATE_LIMIT_EVENT = {
+    "type": "rate_limit_event",
+    "rate_limit_info": {
+        "status": "allowed", "resetsAt": 1796666400, "rateLimitType": "five_hour", "overageStatus": "rejected",
+        "overageDisabledReason": "out_of_credits", "isUsingOverage": False,
+        "unifiedWindows": {"five_hour": {"utilization": 0.19, "resetsAt": 1796666400, "status": "allowed"},
+                           "seven_day": {"utilization": 0.225, "resetsAt": 1797177600, "status": "allowed"}}},
+    "uuid": "00000000-0000-4000-8000-000000000001", "session_id": "00000000-0000-4000-8000-000000000002",
+}
+
+
+def test_a_rate_limit_event_fills_both_windows():
+    assert parse_claude_rate_limit_event(RATE_LIMIT_EVENT, 5) == Usage(
+        UsageWindow(19, 1796666400), UsageWindow(22, 1797177600), None, 5)
+
+
+def test_a_rate_limit_event_names_only_the_windows_it_has():
+    info = RATE_LIMIT_EVENT["rate_limit_info"]
+    event = {**RATE_LIMIT_EVENT, "rate_limit_info": {**info, "unifiedWindows": {
+        "seven_day": {"utilization": 1.4, "resetsAt": "soon"}, "five_hour": {"utilization": float("nan")}}}}
+    assert parse_claude_rate_limit_event(event, 5) == Usage(None, UsageWindow(100, None), None, 5)
+
+
+@pytest.mark.parametrize("event", [
+    None, [], {}, {"type": "assistant"}, {"type": "rate_limit_event"},
+    {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "resetsAt": 1796666400}},
+    {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {"five_hour": {"utilization": "19%"}}}},
+    {**RATE_LIMIT_EVENT, "type": "result"},
+])
+def test_an_event_without_a_window_is_no_reading(event):
+    assert parse_claude_rate_limit_event(event, 5) is None

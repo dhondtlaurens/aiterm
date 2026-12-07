@@ -1,8 +1,9 @@
 """Background helper tabs a task's own process opens without management authority.
 
 A workflow running in one of a task's tabs (the psg review script) opens each reviewer in a background
-tab of that same task, so the row shows the work as background rather than as a turn. The socket is
-otherwise the app's alone (H03), so this is the one thing such a process may do, and the request names
+tab of that same task, so the row shows the work as background rather than as a turn, and reports the
+account usage its headless reviewers print, which no status line carries. The socket is otherwise the
+app's alone (H03), so these are the only things such a process may do, and the request names
 nothing it could aim elsewhere: the kernel says which process is asking, its parent processes say which
 tab it runs in, and that tab's task is the only one it can reach. The app says where each task's
 worktree is (`tasks.setWorktrees`); a tab's live directory says nothing, since a person can `cd` anywhere.
@@ -21,6 +22,7 @@ from . import protocol
 from .iterm_port import ItermPort, TerminalOwner
 from .models import SessionInfo
 from .offload import run_detached
+from .agents import REPORTED_USAGE_PARSERS
 from .process_agents import Process, read_processes
 from .rpc_auth import Caller
 from .rpc_params import guard, param, require_iterm
@@ -61,8 +63,11 @@ def _only(p: Any, allowed: set[str]) -> dict[str, Any]:
 class HelperTabs:
     def __init__(self, iterm: ItermPort, registry: SessionRegistry, tick: Callable[[], Awaitable[None]],
                  create_tab: Callable[[str, str, str, str, str], Awaitable[dict[str, Any]]],
-                 processes: Callable[[], list[Process]] = read_processes):
+                 processes: Callable[[], list[Process]] = read_processes,
+                 report_usage: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None):
         self.iterm, self.registry, self.tick = iterm, registry, tick
+        # HookRouter.report_usage: (vendor, reading), stored as a reading of that vendor's account.
+        self._report_usage = report_usage
         # WindowManager.create_helper_tab: (window, task, cwd, key, command) -> its reply.
         self._create_tab = create_tab
         self.processes = processes
@@ -128,8 +133,24 @@ class HelperTabs:
         session = self.registry.get(session_id)
         return {"exists": bool(session and session.task_id == task and is_helper(session))}
 
-    async def _owner(self, caller: Caller) -> tuple[SessionInfo, str, str]:
-        """The task tab the caller runs in, its task and that task's worktree, or `unauthorized`."""
+    async def report_usage(self, p: Any, caller: Caller) -> dict[str, Any]:
+        """helper.reportUsage: a headless reviewer's account usage, in the vendor CLI's own JSON. Usage is the
+        account's, not the task's: the caller's task only says who may write it. The review script runs in a
+        helper tab, so one may report. No tick: the registry's last view places a review that has been running."""
+        p = _only(p, {"vendor", "reading"})
+        vendor = param(p, "vendor", str)
+        if vendor not in REPORTED_USAGE_PARSERS:
+            raise RpcError(protocol.BAD_PARAMS, f"no usage is reported for {vendor}")
+        reading = param(p, "reading", dict)
+        await self._owner(caller, from_helper_tab=True)
+        if self._report_usage is not None:
+            await self._report_usage(vendor, reading)
+        return {}
+
+    async def _owner(self, caller: Caller, *, from_helper_tab: bool = False) -> tuple[SessionInfo, str, str]:
+        """The task tab the caller runs in, its task and that task's worktree, or `unauthorized`. A tab is
+        known by its job and by the runner iTerm2 named: for a piped review, `resolve_agents` makes the
+        reviewer CLI the job, and the script that asks is that CLI's parent."""
         if caller.uid != os.geteuid():
             raise _unauthorized("the caller runs as another user")
         if self.worktrees is None:
@@ -139,19 +160,19 @@ class HelperTabs:
         except Exception as exc:
             raise _unauthorized("the caller's processes could not be read") from exc
         parents = {process.pid: process.parent for process in processes}
-        by_job = {s.job_pid: s for s in self.registry.all() if s.job_pid}
+        by_job = {pid: s for s in self.registry.all() for pid in (s.iterm_job_pid, s.job_pid) if pid}
         pid, hops = caller.pid, 0
         while pid > 1 and hops < MAX_ANCESTORS:
             # The nearest tab decides: a helper's own reviewer asking is refused, not passed up to its task.
             if (session := by_job.get(pid)) is not None:
-                return self._allowed(session)
+                return self._allowed(session, from_helper_tab)
             pid, hops = parents.get(pid, 0), hops + 1
         raise _unauthorized("the caller does not run in an AiTerm task tab")
 
-    def _allowed(self, session: SessionInfo) -> tuple[SessionInfo, str, str]:
+    def _allowed(self, session: SessionInfo, from_helper_tab: bool) -> tuple[SessionInfo, str, str]:
         assert self.worktrees is not None
         key = session.tab_key
-        if key is not None and not key.startswith(WORKER_PREFIX):
+        if key is not None and not key.startswith(WORKER_PREFIX) and not from_helper_tab:
             raise _unauthorized("a helper tab cannot open helper tabs")
         if session.project_id or session.terminal_id:
             raise _unauthorized("a terminal is not a task")
