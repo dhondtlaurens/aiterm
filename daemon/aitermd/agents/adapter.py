@@ -171,6 +171,13 @@ class Adapter:
         carries none, and it is then read as a hook."""
         return None
 
+    @staticmethod
+    def parse_reported_usage(reading: Any, now: int) -> Usage | None:
+        """The vendor's account usage as a task's own process reports it (`helper.reportUsage`), in the form the
+        harness's headless CLI prints it, which draws no status line; None when it names no window. A harness that
+        implements it accepts such reports."""
+        return None
+
     # -- place -----------------------------------------------------------------------------------------
     def known_pid(self, conversation: str) -> int | None:
         """For a `pid_file` harness: the process id already known to run `conversation`, without file I/O."""

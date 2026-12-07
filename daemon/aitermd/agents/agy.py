@@ -207,6 +207,21 @@ def parse_agy_quota(quota: Any, updated_at: int) -> Usage | None:
     return Usage(five_hour, seven_day, None, updated_at) if five_hour or seven_day else None
 
 
+def parse_agy_usage_command(doc: Any, updated_at: int) -> Usage | None:
+    """What `agy usage --json` prints (agy 1.5.25), as the psg review script reports it after a headless review, whose
+    stream carries no quota: the status line's buckets, grouped under `command.data.groups[].buckets[]` and named by
+    their `id`. Read as the status line's `quota` is; None when it names no Gemini window."""
+    command = doc.get("command") if isinstance(doc, dict) else None
+    data = command.get("data") if isinstance(command, dict) else None
+    groups = data.get("groups") if isinstance(data, dict) else None
+    if not isinstance(groups, list):
+        return None
+    quota = {bucket["id"]: bucket
+             for group in groups if isinstance(group, dict) and isinstance(group.get("buckets"), list)
+             for bucket in group["buckets"] if isinstance(bucket, dict) and isinstance(bucket.get("id"), str)}
+    return parse_agy_quota(quota, updated_at)
+
+
 def _quota_window(bucket: Any) -> UsageWindow | None:
     """One bucket as a window. A reset at the epoch is a window never opened. agy leaves a zero fraction out, so a
     bucket with a reset and no fraction has nothing left. An unused bucket's reset is now plus the window, moving on
@@ -867,6 +882,10 @@ class AgyAdapter(Adapter):
     @staticmethod
     def parse_statusline(body: dict[str, Any], now: int) -> StatusLine:
         return parse_agy_statusline(body, now)
+
+    @staticmethod
+    def parse_reported_usage(reading: Any, now: int) -> Usage | None:
+        return parse_agy_usage_command(reading, now)
 
     def process_changed(self, session_id: str, old: AgentKind | None, new: AgentKind, new_process: bool,
                         since: float) -> None:

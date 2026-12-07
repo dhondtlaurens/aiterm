@@ -112,6 +112,8 @@ HookParser = Callable[[dict[str, Any]], HookEvent | None]
 StatusLineParser = Callable[[dict[str, Any], int], StatusLine]
 # A usage parser also takes the time its windows are stamped with, and returns the vendor whose footer the post fills.
 UsageParser = Callable[[dict[str, Any], int], tuple[str, Usage] | None]
+# Account usage in the form a headless CLI prints it, as a task's own process reports it, stamped `now`.
+ReportedUsageParser = Callable[[Any, int], Usage | None]
 
 
 # -- what the tick's reads give the engine ------------------------------------------------------------

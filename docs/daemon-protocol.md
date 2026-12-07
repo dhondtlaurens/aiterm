@@ -19,8 +19,8 @@ This deliberately removes direct `sessions.list` / `tab.create` access from exte
 They must handle denial without reusing the app's credential. Existing keyed tabs and authenticated
 app-owned Signal operations keep their semantics.
 
-A process running in a task's own tab may call `helper.openTab` and `helper.tabExists` without
-authenticating (`rpc_auth.HELPERS`). The caller's kernel identity decides its task, never the
+A process running in a task's own tab may call `helper.openTab`, `helper.tabExists` and
+`helper.reportUsage` without authenticating (`rpc_auth.HELPERS`). The caller's kernel identity decides its task, never the
 request; see [Helper tabs](#helper-tabs-a-tasks-own-process-calls).
 
 ## Commands the app sends
@@ -66,14 +66,17 @@ effect in the order it was sent.
 
 Not sent by the app. A workflow running in one of a task's tabs (the psg review script) calls these
 unauthenticated. The helper reads the connection's PID and user from the kernel; the nearest AiTerm tab
-whose `jobPid` is among the caller's parent processes is its own, and must be a non-helper tab
-(unkeyed or `worker:`) of a task named in `tasks.setWorktrees`. Anything else is `unauthorized`. The manifest
+whose `jobPid`, or the runner iTerm2 named before a piped reviewer CLI became the tab's job, is the caller
+or among its parent processes is its own, and must be a non-helper tab (unkeyed or `worker:`) of a task
+named in `tasks.setWorktrees`; `helper.reportUsage` also takes a helper tab, where the review script runs.
+Anything else is `unauthorized`. The manifest
 lists them as `externalMethods`.
 
 | Method | What it does |
 |---|---|
 | `helper.openTab` | `{command, cwd?}`: a background tab in the caller's task window, keyed `psg-review-<uuid>` by the helper, running `command; exit` in `cwd` (default the task's worktree; it must resolve inside it, else `unauthorized`). At most eight per task. Answers `{sessionId, tabKey}`. Any other parameter is `bad_params`. The command is typed only once the new tab's task and key are read back. A tab whose tags did not land, or whose command cannot be typed, is closed where it can be and answers `iterm_unavailable`; the command is never typed again |
 | `helper.tabExists` | `{sessionId}`: `{exists}`, true only for a live helper tab of the caller's own task |
+| `helper.reportUsage` | `{vendor, reading}`: a headless reviewer's account usage, in the CLI's own JSON. `claude` takes a `rate_limit_event` of `--output-format stream-json`, `agy` what `agy usage --json` prints; any other vendor, or a reading that is not an object, is `bad_params`. The windows it names replace the vendor's, the others (Claude's spend limit) are kept, stamped with the helper's clock; `usage.changed` follows when that is news. A reading that names no window changes nothing. Answers `{}`. Run without a tick, so a tab the registry has not seen yet is `unauthorized` |
 ## Events the daemon sends
 
 | Event | What it means |
@@ -86,7 +89,7 @@ lists them as `externalMethods`.
 | `window.closed` | the row whose window it was (a task, a terminal, or the Operator's chat outside a handover) has no window; nothing else follows |
 | `session.opened` / `.changed` | a new tab, a new agent, a new state, a new conversation (`conversationId`, which the task saves for its restore); a tab tagged with a row's id in a window the row lacks hands the row that window |
 | `session.closed` | drops one avatar from the group |
-| `usage.changed` | a status-line tick landed, or Codex wrote a new rate-limit record |
+| `usage.changed` | a status-line tick landed, Codex wrote a new rate-limit record, or a task's process reported a headless reviewer's reading (`helper.reportUsage`) |
 | `operator.request` | the Operator's tool call, for the app to answer with `operator.reply` within 30 s; past that the operator is told "AiTerm isn't answering", and with no app attached the daemon answers "AiTerm isn't open" without sending it |
 
 Session payloads carry `work`, one ordered list of what runs beside the agent's turn, each item with

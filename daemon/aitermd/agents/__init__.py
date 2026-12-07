@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ..events import HookParser, StatusLineParser, UsageParser
+from ..events import HookParser, ReportedUsageParser, StatusLineParser, UsageParser
 from ..models import HARNESSES, AgentKind
 from .adapter import Adapter, AdapterContext, Adapters, McpHook
 from .agy import AgyAdapter
@@ -40,6 +40,12 @@ STATUSLINE_PARSERS: dict[str, tuple[AgentKind, StatusLineParser]] = {
 # receive. Each parser returns the vendor whose footer the post fills, and its usage.
 USAGE_PARSERS: dict[str, UsageParser] = {
     t.harness.hook_route: t.parse_usage for t in ADAPTER_TYPES if t.parse_usage is not Adapter.parse_usage}
+# Account usage a task's own process reports (`helper.reportUsage`), by vendor: what a headless CLI prints, which
+# draws no status line -- Claude's stream-json `rate_limit_event`, `agy usage --json`. Codex needs none: `codex exec`
+# writes its rate limits into the rollouts the tick reads.
+REPORTED_USAGE_PARSERS: dict[str, ReportedUsageParser] = {
+    t.harness.agent: t.parse_reported_usage for t in ADAPTER_TYPES
+    if t.parse_reported_usage is not Adapter.parse_reported_usage}
 # The tab variables the adapters keep their state in, in `ADAPTER_TYPES` order: the bridge reads them with every snapshot.
 TAB_VARIABLES: tuple[str, ...] = tuple(v for t in ADAPTER_TYPES for v in t.tab_variables)
 # The hooks delivered as MCP tool calls, by tool name.
