@@ -106,7 +106,7 @@ Each step is planned in detail (`/psg:plan`) when its entry criteria hold.
 - [x] Step 1: capability matrix ([slice](2026-12-06-harness-adapters/1-capability-matrix.md)), on `feat/compatibility`.
 - [x] Step 2: untested cells ([slice](2026-12-06-harness-adapters/2-untested-cells.md)), own branch.
 - [ ] Step 3: `OSC 7501` shadow ([slice](2026-12-06-harness-adapters/3-program-status-shadow.md)), own branch; 3c retirement planned after a week of shadow data.
-- [ ] Step 4: daemon adapter contract ([slice](2026-12-06-harness-adapters/4-daemon-adapter-contract.md)), own branch; planned before 3c, because its evidence contract names no source and 3c's retirements then stay inside `agents/`.
+- [x] Step 4: daemon adapter contract ([slice](2026-12-06-harness-adapters/4-daemon-adapter-contract.md)), own branch; planned before 3c, because its evidence contract names no source and 3c's retirements then stay inside `agents/`.
 - [ ] Step 5: app adapter (plan after step 4).
 - [ ] Step 6: per-session bundles (plan after the hook-trust probes).
 - [ ] Step 7: AiTerm MCP for every harness (plan after step 6).

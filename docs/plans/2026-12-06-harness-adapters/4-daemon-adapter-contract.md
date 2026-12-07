@@ -445,7 +445,7 @@ The architecture paragraph says, in short:
 - [x] 4f. agy turn state into `agents/agy.py`; neutral reading inputs; `apply_shown_shells`.
 - [x] 4g. Evidence rules; neutral `_apply_state` and settle step; the Codex title as snapshot
       evidence; judge-only again.
-- [ ] 4h. Docs; the final allowlist; judge-only after, with its diff; goldens and `app/` byte-equal;
+- [x] 4h. Docs; the final allowlist; judge-only after, with its diff; goldens and `app/` byte-equal;
       the full suite.
 
 Part of [the harness adapters plan](../2026-12-06-harness-adapters.md).
