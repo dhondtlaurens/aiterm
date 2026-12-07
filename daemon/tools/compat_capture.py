@@ -53,10 +53,11 @@ from aitermd.delivery import ESC, open_prompt, shows_update_offer
 from aitermd.hooks_server import HookServer
 from aitermd.iterm_bridge import ItermBridge
 from aitermd.iterm_port import TerminalOwner
-from aitermd.models import MESSAGING_CHECKED, AgentKind, Frame, classify_agent
+from aitermd.agents.claude import INTERRUPTED
+from aitermd.models import ITERM_SESSION_FIELD, MESSAGING_CHECKED, AgentKind, Frame, classify_agent
 
-from tools.delivery_check import (Live, answer_trust, idle, identity, parse_version, read_json, scratch_claude_config, scratch_codex_home,
-                                  screen_settings)
+from tools.delivery_check import (Live, agy_allowed, agy_settings, answer_trust, idle, identity, parse_version, read_json,
+                                  scratch_claude_config, scratch_codex_home, screen_settings)
 from tools.compat_preflight import command as checked_command
 from tools.skill_capture import capture_skills
 
@@ -91,6 +92,8 @@ SESSION_START = frozenset({"SessionStart", "session_start"})
 IDLE_HOLD = 5.0
 # What agy 1.5.18 draws over its input box on start to announce a model, until Esc dismisses it.
 AGY_BANNER = "esc to dismiss"
+# How long a Codex background terminal (`sleep 15`) may take to be recorded as ended.
+CODEX_TERMINAL_SECONDS = 45.0
 # How long agy's background turns may take: a command or subagent that sleeps, and the turn its end starts.
 AGY_BACKGROUND_SECONDS = 240.0
 # The event that ends a turn, as each CLI's driver posts it.
@@ -114,6 +117,83 @@ def fill(words: Iterable[str], values: Mapping[str, str]) -> list[str]:
             word = word.replace("{" + name + "}", value)
         return word
     return [one(word) for word in words]
+
+
+# What a program's name looks like: a process can set its own name to anything, a credential included, and none of
+# that may reach a capture.
+PROGRAM_NAME = re.compile(r"-?[A-Za-z][A-Za-z0-9._+-]{0,31}")
+
+
+def process_words(command_line: str | None) -> list[str]:
+    """A tab's foreground command as iTerm2 reports it, cut to what `models.classify_agent` reads: the name of
+    `argv[0]` and, for a Node process, of the script it runs (`argv[1]`). No path and no argument, so nothing of the
+    home folder or the person's reaches a capture, and only a name shaped like a program's (PROGRAM_NAME)."""
+    try:
+        argv = shlex.split(command_line or "")
+    except ValueError:
+        argv = (command_line or "").split()
+    names = [os.path.basename(word) for word in argv[:2]]
+    if not names or not PROGRAM_NAME.fullmatch(names[0]):
+        return []
+    script = names[1:] if names[0].casefold() in ("node", "nodejs") else []
+    return names[:1] + [name for name in script if PROGRAM_NAME.fullmatch(name)]
+
+
+# The setting that makes Antigravity ask before running any command (delivery_check.agent_command), and the flag the
+# task launch skips every approval with.
+AGY_ASK, AGY_SKIP = {"ask": ["command(*)"]}, "--dangerously-skip-permissions"
+
+
+def agy_asking_launch(launch: list[str], settings: Mapping[str, Any]) -> list[str]:
+    """The task launch made to ask before each command: without the flag that skips approvals, its run-only settings
+    (the status line and the trusted workspace, or no status line posts) plus the rule that asks."""
+    return [word for word in launch if word != AGY_SKIP] + ["--settings", json.dumps({**settings, "permissions": AGY_ASK},
+                                                                                      sort_keys=True)]
+
+
+def rules_added(before: Iterable[str], after: Iterable[str]) -> list[str]:
+    """The rules a CLI allows for good now that it did not before."""
+    known = set(before)
+    return [rule for rule in after if rule not in known]
+
+
+def agy_worker_transcript(full: Path, conversation: str) -> tuple[Path, str]:
+    """Where Antigravity's plain transcript (the one AiTerm reads a worker's reply from, WorkerTranscript) sits beside
+    the full one its hooks name, and the capture's name for it: the path under `~/.gemini/antigravity-cli` the app reads."""
+    return full.with_name("transcript.jsonl"), f"brain/{conversation}/.system_generated/logs/transcript.jsonl"
+
+
+# The word in a command PI's scratch gate asks about, and the gate: an extension of the capture's own, not AiTerm's
+# driver, modelled on PI's bundled permission-gate.ts. It opens a confirm dialog (PI's `ui_prompt_start`, then
+# `ui_prompt_end`) before a bash command naming the word, and only with a screen to show it on. Loaded with no screen
+# and HEADLESS_MARK set, it writes that file: the headless run's proof that PI loaded its extensions.
+GATE_WORD = "GOLF"
+HEADLESS_MARK = "AITERM_COMPAT_HEADLESS_MARK"
+PI_GATE = """import { writeFileSync } from "node:fs";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+export default function (pi: ExtensionAPI) {
+\tpi.on("session_start", (_event, ctx) => {
+\t\tconst mark = process.env.__HEADLESS_MARK__;
+\t\tif (ctx.hasUI || !mark) return undefined;
+\t\twriteFileSync(mark, "loaded\\n");
+\t\treturn undefined;
+\t});
+\tpi.on("tool_call", async (event, ctx) => {
+\t\tif (event.toolName !== "bash" || !ctx.hasUI) return undefined;
+\t\tconst command = String(event.input.command ?? "");
+\t\tif (!command.includes("__GATE_WORD__")) return undefined;
+\t\tconst allowed = await ctx.ui.confirm("Compatibility capture", `Run ${command}?`);
+\t\treturn allowed ? undefined : { block: true, reason: "Declined in the compatibility capture" };
+\t});
+}
+""".replace("__GATE_WORD__", GATE_WORD).replace("__HEADLESS_MARK__", HEADLESS_MARK)
+
+
+def pi_headless_launch(launch: list[str]) -> list[str]:
+    """A headless launch with the extensions PI discovers, as a headless child of an interactive PI loads them: the
+    Oracle's own launch turns them off."""
+    return [word for word in launch if word != "--no-extensions"]
 
 
 def version_line(version: str | None) -> str | None:
@@ -618,6 +698,11 @@ class Session:
     # Whether the tab's foreground process is the agent: until it is, a prompt glyph on the screen is
     # the shell's (a ❯ prompt reads as Claude's input box).
     running: bool = False
+    # Each distinct foreground command the tab ran once its CLI had posted from it, as classify_agent reads it
+    # (process_words): what runs there then is the CLI, by the CLI's own word, not by classify_agent's. What the
+    # shell ran before it (a profile's own commands) is never kept.
+    processes: list[list[str]] = field(default_factory=list)
+    posted: bool = False
 
     async def look(self) -> str:
         """The screen, the tab's title and Claude's session file, as they are now."""
@@ -625,6 +710,10 @@ class Session:
         info = await self.live.bridge.session_info(self.sid)
         if info is not None:
             self.running = classify_agent(info.command_line) == self.agent
+            self.posted = self.posted or any(str(post["body"].get(ITERM_SESSION_FIELD, "")).endswith(self.sid)
+                                             for post in self.listener.posts)
+            if self.posted and (words := process_words(info.command_line)) and words not in self.processes:
+                self.processes.append(words)
             if info.title and info.title not in self.titles:
                 self.titles.append(info.title)
             if self.claude_sessions and info.job_pid:
@@ -672,10 +761,36 @@ class Session:
                     await self.type(text)
                 continue
             if open_prompt(self.agent, screen) == "permission":
-                await asyncio.sleep(hold)
+                await self.hold(hold)
                 await self.live.bridge.send_text(self.sid, "\r" if approve else ESC)
                 await asyncio.sleep(1.5)
             await asyncio.sleep(0.5)
+
+    async def hold(self, seconds: float) -> None:
+        """Waits `seconds`, still looking: what the CLI writes while it waits (Claude's `waiting` session file) is kept."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            await self.look()
+            await asyncio.sleep(0.5)
+
+    async def interrupt(self, text: str, ended: Callable[[], bool], *, after: float = 5.0, seconds: float = TURN_SECONDS) -> None:
+        """Sends `text`, a turn that runs long, and presses Esc `after` seconds into it, once the CLI has taken the prompt:
+        an interrupted turn posts no turn end, so the wait is for `ended`, the CLI's own record of the interruption."""
+        await self.settle()
+        asked = self.listener.count(PROMPTED)
+        await self.type(text)
+        deadline = time.monotonic() + seconds
+        while self.listener.count(PROMPTED) == asked:
+            if time.monotonic() >= deadline:
+                raise CaptureFailed(f"{self.agent}: the prompt to interrupt never reached its hooks", await self.look())
+            await asyncio.sleep(0.5)
+        await self.hold(after)
+        await self.live.bridge.send_text(self.sid, ESC)
+        while not ended():
+            if time.monotonic() >= deadline:
+                raise CaptureFailed(f"{self.agent}: no record of the interruption within {seconds:g} seconds", await self.look())
+            await self.hold(0.5)
+        await self.settle()
 
     async def settle(self, seconds: float = START_SECONDS) -> None:
         """Waits for the CLI's idle screen, answering a hook review on the way; PI draws no input box
@@ -862,6 +977,24 @@ def tree(root: Path, into: str, pattern: str = "*") -> dict[str, str]:
     return found
 
 
+def any_line(root: Path, pattern: str, *needles: str) -> bool:
+    """Whether a file under `root` matching `pattern` has a line holding every one of `needles`: a CLI's own record
+    of what a turn provoked, which no hook posts."""
+    for path in root.rglob(pattern) if root.is_dir() else ():
+        with contextlib.suppress(OSError), path.open(encoding="utf-8", errors="replace") as lines:
+            if any(all(needle in line for needle in needles) for line in lines):
+                return True
+    return False
+
+
+def processes_file(*sessions: Session) -> str:
+    """Each distinct foreground command the capture's tabs ran (process_words), in the order first seen."""
+    seen: list[list[str]] = []
+    for session in sessions:
+        seen += [words for words in session.processes if words not in seen]
+    return json.dumps(seen, indent=2) + "\n"
+
+
 def capture_note(agent: AgentKind, version: str, launch: list[str], turns: list[str], extra: Mapping[str, Any] | None = None) -> str:
     model, reasoning = MODELS[agent]
     note = {"agent": agent, "version": version, "capturedAt": now_day(), "model": model, "reasoning": reasoning,
@@ -886,7 +1019,7 @@ async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch:
     launch = fill(launches()["claude"]["task"], values)
     command = " ".join(["env"] + [f"{key}={shlex.quote(value)}" for key, value in env.items()]
                        + [shlex.quote(word) for word in checked_command(launch)])
-    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundShell", "approval"])
+    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundShell", "clear", "interrupt", "approval"])
     session = await open_session(live, listener, "claude", work, command, claude_sessions=config / "sessions")
     try:
         say("claude: a plain turn")
@@ -897,19 +1030,27 @@ async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch:
             await session.turn("Run exactly this shell command and nothing else: touch BRAVO-42.txt", approve=True)
         say("claude: a turn that starts a subagent")
         with log.turn("subagent"):
+            start = len(listener.posts)
             await session.turn("Use the Agent tool to start exactly one subagent with the prompt 'Reply with only the word CHARLIE.' "
                                "Then reply with only what it answered.", approve=True)
+            await claude_follow_up(session, start, "<agent-message")
         say("claude: a turn that starts a background shell")
         with log.turn("backgroundShell"):
+            start = len(listener.posts)
             await session.turn("Run this shell command in the background with run_in_background set to true, and do not wait for it: "
                                "sleep 4 && touch DELTA-DONE.txt. Reply with only the word STARTED.", approve=True)
-            # The shell ends after the turn: Claude is told, and takes another turn to say so.
-            stops = listener.count(TURN_END["claude"])
-            deadline = time.monotonic() + TURN_SECONDS
-            while listener.count(TURN_END["claude"]) == stops and time.monotonic() < deadline:
-                await asyncio.sleep(1)
-                await session.look()
-            await asyncio.sleep(2)
+            await claude_follow_up(session, start, "<task-notification>")
+        say("claude: /clear, then a prompt")
+        with log.turn("clear"):
+            await session.settle()
+            await session.type("/clear")
+            await asyncio.sleep(3)
+            await session.turn("Reply with only the word FOXTROT.")
+        # Last in the tab: Esc can leave the interrupted prompt in the input box.
+        say("claude: a turn interrupted with Esc")
+        with log.turn("interrupt"):
+            await session.interrupt("Run exactly this shell command and nothing else: sleep 20",
+                                    lambda: any_line(config / "projects", "*.jsonl", INTERRUPTED))
     finally:
         await close(session)
     # The task launch names no permission mode, and Claude's default (auto) lets a classifier approve:
@@ -917,13 +1058,16 @@ async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch:
     # Claude runs one that only reads (echo, sleep) without asking in any mode.
     say("claude: a turn that asks for approval, in a session that asks")
     with log.turn("approval"):
-        asking = await open_session(live, listener, "claude", work, command + " --permission-mode default")
+        # Its session file reads `waiting` while the approval is held.
+        asking = await open_session(live, listener, "claude", work, command + " --permission-mode default",
+                                    claude_sessions=config / "sessions")
         try:
             await asking.turn("Run exactly this shell command and nothing else: touch ECHO-42.txt", approve=True, hold=10)
         finally:
             await close(asking)
-    files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "titles.json": json.dumps(session.titles, indent=2) + "\n"}
-    for status, text in session.session_files.items():
+    files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "titles.json": json.dumps(session.titles, indent=2) + "\n",
+                             "processes.json": processes_file(session, asking)}
+    for status, text in (asking.session_files | session.session_files).items():
         files[f"sessions/{status}.json"] = text
     projects = config / "projects"
     files |= {name: without_account(text) for name, text in tree(projects, "projects", "*.jsonl").items()}
@@ -947,6 +1091,28 @@ async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch:
     files["help.txt"] = help_text("claude", env)
     files["capture.json"] = capture_note("claude", version, launch, turns, {"modelCatalogue": catalogue})
     return files
+
+
+async def claude_follow_up(session: Session, start: int, notice: str) -> None:
+    """When the turn sent after post `start` ended with work still running in the background (its Stop's
+    `background_tasks`), waits for the turn Claude takes on its own once that work ends: the `notice` it prompts itself
+    with, then that turn's Stop. The next prompt typed sooner would queue behind it, and a /clear would carry the notice
+    into the next conversation."""
+    deadline = time.monotonic() + TURN_SECONDS
+    while True:
+        bodies = [post["body"] for post in session.listener.posts[start:] if post["route"] == "/hook/claude"]
+        stops = [index for index, body in enumerate(bodies) if body.get("hook_event_name") == "Stop"]
+        if stops and not any(task.get("status") == "running" for task in bodies[stops[0]].get("background_tasks") or ()
+                             if isinstance(task, dict)):
+            return
+        prompted = next((index for index, body in enumerate(bodies) if body.get("hook_event_name") == "UserPromptSubmit"
+                         and str(body.get("prompt", "")).startswith(notice)), None)
+        if prompted is not None and any(index > prompted for index in stops):
+            await asyncio.sleep(1)
+            return
+        if time.monotonic() >= deadline:
+            raise CaptureFailed(f"claude: no turn of its own on {notice}… within {TURN_SECONDS:g} seconds", await session.look())
+        await session.hold(1)
 
 
 def claude_headless(env: Mapping[str, str], work: Path, scratch: Path) -> dict[str, str]:
@@ -987,8 +1153,9 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
     templates = launches()["codex"]
     launch = fill(templates["task"], values)
     prefix = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items()) + " "
-    turns = log.declare(["plain", "shellCommand", "subagent", "approval"])
+    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundTerminal", "interrupt", "approval"])
     session = await open_session(live, listener, "codex", work, prefix + shlex.join(checked_command(launch)))
+    rollouts = codex_home / "sessions"
     try:
         say("codex: a plain turn")
         with log.turn("plain"):
@@ -1003,9 +1170,26 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
             await session.turn("Spawn exactly one subagent named charlie with the task 'Reply with only the word CHARLIE.': "
                                "call spawn_agent directly as a tool call, not from inside exec. Wait for it with wait_agent, "
                                "then reply with only its answer.")
+        say("codex: a command left running as a background terminal")
+        with log.turn("backgroundTerminal"):
+            await session.turn("Use exec_command to run exactly `sleep 15; echo FOXTROT` with yield_time_ms set to 1000, so it "
+                               "keeps running as a background terminal. Do not wait for it, poll it or check on it: reply with only "
+                               "the word STARTED.")
+            # The rollout records the command's end once the process exits, whether or not the model looks again.
+            deadline = time.monotonic() + CODEX_TERMINAL_SECONDS
+            while not any_line(rollouts, "*.jsonl", '"CommandExecution"', "FOXTROT"):
+                if time.monotonic() >= deadline:
+                    raise CaptureFailed(f"codex: the background terminal's end was not recorded within {CODEX_TERMINAL_SECONDS:g} "
+                                        "seconds", await session.look())
+                await session.hold(1)
+        # Last in the tab: Esc can leave the interrupted prompt in the input box.
+        say("codex: a turn interrupted with Esc")
+        with log.turn("interrupt"):
+            await session.interrupt("Run exactly this shell command and nothing else: sleep 20",
+                                    lambda: any_line(rollouts, "*.jsonl", '"turn_aborted"'))
     finally:
         await close(session)
-    titles = list(session.titles)
+    main, titles = session, list(session.titles)
     # The task launch never asks; the approval runs where Codex does, as the delivery check starts it.
     say("codex: a turn that asks for approval, in a session that asks")
     asking = fill(templates["task"][:1], values) + ["-s", "workspace-write", "-a", "on-request"] + fill(templates["task"][2:], values)
@@ -1019,7 +1203,8 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
                                "set to require_escalated", approve=True, hold=10)
         finally:
             await close(session)
-    files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "titles.json": json.dumps(titles + session.titles, indent=2) + "\n"}
+    files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "titles.json": json.dumps(titles + session.titles, indent=2) + "\n",
+                             "processes.json": processes_file(main, session)}
     files |= tree(codex_home / "sessions", "sessions", "*.jsonl")
     if (cache := read_text(codex_home / "models_cache.json")) is not None:
         files["models_cache.json"] = cache
@@ -1044,6 +1229,7 @@ async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Pat
     (agent_dir / "settings.json").write_text(pi_settings(read_json(real / "settings.json")), encoding="utf-8")
     (agent_dir / "extensions" / "aiterm-status.ts").write_text(
         PI_EXTENSION.read_text(encoding="utf-8").replace(SOCKET_WORD, json.dumps(endpoint)), encoding="utf-8")
+    (agent_dir / "extensions" / "compat-gate.ts").write_text(PI_GATE, encoding="utf-8")
     work = scratch / "work"
     work.mkdir()
     # Its own HOME too, as Codex's: PI reads skills from ~/.agents/skills. Its sign-ins are the copy in
@@ -1054,7 +1240,7 @@ async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Pat
     values = {"model": model, "reasoning": reasoning}
     templates = launches()["pi"]
     launch = fill(templates["task"], values)
-    turns = log.declare(["plain", "shellCommand"])
+    turns = log.declare(["plain", "shellCommand", "uiPrompt"])
     command = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items()) + " " + shlex.join(checked_command(launch))
     session = await open_session(live, listener, "pi", work, command)
     try:
@@ -1064,17 +1250,47 @@ async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Pat
         say("pi: a turn that runs a command")
         with log.turn("shellCommand"):
             await session.turn("Run exactly this shell command with your bash tool and nothing else: echo BRAVO-$((20+22))")
+        say("pi: a turn its scratch gate asks about")
+        with log.turn("uiPrompt"):
+            await pi_prompt_turn(session, f"Run exactly this shell command with your bash tool and nothing else: echo {GATE_WORD}-$((3+4))")
     finally:
         await close(session)
-    files: dict[str, str] = {"posts.jsonl": listener.jsonl()}
+    files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "processes.json": processes_file(session)}
     files["list-models.txt"] = run(["pi", "--offline", "--list-models"], env=env | {"PI_OFFLINE": "1"}, seconds=60).stdout
     say("pi: a headless run")
-    challenge = run(fill(templates["challenge"], values | {"prompt": "Reply with only the word OK.", "folder": str(work),
-                                                           "project": str(work), "answer": ""}), env=env, cwd=work)
-    files["headless/challenge.txt"] = challenge.stdout
+    challenge = fill(templates["challenge"], values | {"prompt": "Reply with only the word OK.", "folder": str(work),
+                                                       "project": str(work), "answer": ""})
+    files["headless/challenge.txt"] = run(challenge, env=env, cwd=work).stdout
+    say("pi: a headless run with its extensions")
+    # A run with no screen must post nothing (ctx.hasUI): run off the loop, so the listener takes any post it makes,
+    # with the extensions discovered, and the gate's mark proving PI loaded them.
+    mark = scratch / "headless-loaded"
+    before = len(listener.posts)
+    await asyncio.to_thread(run, pi_headless_launch(challenge), env=env | {HEADLESS_MARK: str(mark)}, cwd=work)
+    await asyncio.sleep(2)
     files["help.txt"] = help_text("pi", env)
-    files["capture.json"] = capture_note("pi", version, launch, turns)
+    files["capture.json"] = capture_note("pi", version, launch, turns, {"headlessPosts": len(listener.posts) - before,
+                                                                        "headlessLoaded": mark.is_file()})
     return files
+
+
+async def pi_prompt_turn(session: Session, text: str, hold: float = 3.0) -> None:
+    """Sends `text`, waits for the dialog the scratch gate opens (PI's `ui_prompt_start`), holds it open, answers Yes with
+    Enter, its default, and waits for the run to settle."""
+    listener = session.listener
+    opened, settled = listener.count(frozenset({"ui_prompt_start"})), listener.count(TURN_END["pi"])
+    await session.type(text)
+    deadline = time.monotonic() + TURN_SECONDS
+    while listener.count(frozenset({"ui_prompt_start"})) == opened:
+        if time.monotonic() >= deadline:
+            raise CaptureFailed("pi: the gate's dialog never opened", await session.look())
+        await asyncio.sleep(0.5)
+    await session.hold(hold)
+    await session.live.bridge.send_text(session.sid, "\r")
+    while listener.count(TURN_END["pi"]) == settled:
+        if time.monotonic() >= deadline:
+            raise CaptureFailed("pi: no run end after the gate's dialog", await session.look())
+        await asyncio.sleep(0.5)
 
 
 def agy_data_paths(text: str, home: Path) -> str:
@@ -1096,13 +1312,13 @@ async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Pa
     template = (COMPAT / "drivers" / "agy-hooks.json").read_text(encoding="utf-8")
     (work / ".agents" / "hooks.json").write_text(driver_template(template, endpoint), encoding="utf-8")
     statusline = f"env HOME={shlex.quote(str(listener.home))} {shlex.quote(str(REPO / 'hooks/agy-statusline-shim.sh'))}"
-    settings = json.dumps({"statusLine": {"command": statusline, "type": "command"}, "trustedWorkspaces": [str(work)]},
-                          sort_keys=True)
+    run_settings = {"statusLine": {"command": statusline, "type": "command"}, "trustedWorkspaces": [str(work)]}
     model, reasoning = MODELS["agy"]
     values = {"model": model, "reasoning": reasoning}
     templates = launches()["agy"]
-    launch = fill(templates["task"], values) + ["--settings", settings]
-    turns = log.declare(["plain", "shellCommand", "backgroundCommand", "subagent", "clear"])
+    launch = fill(templates["task"], values) + ["--settings", json.dumps(run_settings, sort_keys=True)]
+    asking_launch = agy_asking_launch(fill(templates["task"], values), run_settings)
+    turns = log.declare(["plain", "shellCommand", "backgroundCommand", "subagent", "clear", "approval"])
     session = await open_session(live, listener, "agy", work, shlex.join(checked_command(launch)))
     try:
         say("agy: a plain turn")
@@ -1129,6 +1345,19 @@ async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Pa
             await session.turn("Reply with only the word ECHO.")
     finally:
         await close(session)
+    # The task launch never asks; this session asks before every command, as the delivery check's does, and its
+    # status line says so (`tool_confirmation_pending`). It runs in the person's own home: approved once, with Enter,
+    # it must leave no rule allowed for good there.
+    say("agy: a turn that asks for approval, in a session that asks")
+    with log.turn("approval"):
+        allowed = agy_allowed(Path.home())
+        asking = await open_session(live, listener, "agy", work, shlex.join(checked_command(asking_launch)))
+        try:
+            await asking.turn(f"Run exactly this shell command and nothing else: echo {GATE_WORD}-$((3+4))", approve=True, hold=10)
+        finally:
+            await close(asking)
+        if added := rules_added(allowed, agy_allowed(Path.home())):
+            raise CaptureFailed(f"agy: the approval left rules allowed for good in {agy_settings(Path.home())}, remove them: {added}")
     # Its status line names the signed-in account's address, which the scrub replaces as any email.
     files: dict[str, str] = {"posts.jsonl": agy_data_paths(listener.jsonl(), Path.home())}
     # The transcript of the conversation that ran the background command and the subagent: what AiTerm reads
@@ -1137,14 +1366,20 @@ async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Pa
              and post["body"].get("fullyIdle") is False and post["body"].get("lastUserInput")]
     if not stops or (transcript := read_text(Path(stops[0]["transcriptPath"]))) is None:
         raise CaptureFailed("agy: no transcript of the conversation that left work running")
-    files["transcript.jsonl"] = agy_data_paths(transcript, Path.home())
+    files["transcript_full.jsonl"] = agy_data_paths(transcript, Path.home())
+    # Beside it, the plain transcript a worker's reply is read from (WorkerTranscript), where the app looks for it.
+    plain, name = agy_worker_transcript(Path(stops[0]["transcriptPath"]), stops[0]["conversationId"])
+    if (worker := read_text(plain)) is None:
+        raise CaptureFailed(f"agy: no plain transcript beside the full one, at {plain}")
+    files[name] = agy_data_paths(worker, Path.home())
+    files["processes.json"] = processes_file(session, asking)
     files["list-models.txt"] = run(["agy", "models"], cwd=work, seconds=60).stdout
     say("agy: a headless run")
     challenge = run(fill(templates["challenge"], values | {"prompt": "Reply with only the word OK.", "folder": str(work),
                                                            "project": str(work), "answer": ""}), cwd=work)
     files["headless/challenge.json"] = challenge.stdout
     files["help.txt"] = help_text("agy", {})
-    files["capture.json"] = capture_note("agy", version, launch, turns)
+    files["capture.json"] = capture_note("agy", version, launch, turns, {"approvalLaunch": asking_launch})
     return files
 
 

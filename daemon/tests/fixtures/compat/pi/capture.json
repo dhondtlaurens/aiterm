@@ -1,6 +1,8 @@
 {
   "agent": "pi",
-  "capturedAt": "2026-12-04",
+  "capturedAt": "2026-12-07",
+  "headlessLoaded": true,
+  "headlessPosts": 0,
   "launch": [
     "pi",
     "--model",
@@ -12,7 +14,8 @@
   "reasoning": "low",
   "turns": [
     "plain",
-    "shellCommand"
+    "shellCommand",
+    "uiPrompt"
   ],
   "version": "1.8.0"
 }

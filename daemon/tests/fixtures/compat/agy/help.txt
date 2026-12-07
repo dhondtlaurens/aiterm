@@ -42,6 +42,6 @@ Available subcommands:
   models          List available models
   plugin          Manage plugins (install, uninstall, list, enable, disable)
   plugins         Alias for plugin
-  remote-control  Manage the remote-control background daemon (start, status, stop)
+  remote-control  Connect this machine to web/mobile Remote Control (start, status, stop)
   update          Update CLI
   usage           Show account quota usage

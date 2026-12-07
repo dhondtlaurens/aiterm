@@ -47,6 +47,10 @@ Building without launching is fine: `scripts/make-app.sh` writes `build/AiTerm.a
 - Never block on `DispatchQueue.global()` or inside async tests: it starves the cooperative pool.
   Use a `Thread` and mark blocking suites `.blocking`. `DispatchQueue.main.async` never runs inside
   a main-actor test; use `RunLoop.main.perform`.
+- Run `scripts/test.sh swift` and `scripts/compat-check.sh` from the repository root. From
+  `daemon/`, the toolchain self-check (`scripts/fixtures/check-bundle-verifier.sh`) imports the
+  real `aitermd` instead of its stub and fails, so no Swift test runs: the capability matrix reports
+  `Incomplete: the <agent> Swift contract run wrote no results` and leaves its Swift cells `untested`.
 - `#require` nested inside `#require` fails the whole test target's build.
 - Pixel diffs compare RGB, not RGBA: `getbbox()` on RGBA checks alpha only.
 - An `@Observable` write of an equal value does not notify. ⌘A cannot be a View-menu key, and an

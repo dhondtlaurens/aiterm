@@ -17,6 +17,7 @@ from tests.builders import (
     codex_cell,
     codex_cell_output,
     codex_command_done,
+    codex_command_sessions,
     codex_direct_output,
     codex_exited,
     codex_function_call,
@@ -758,6 +759,54 @@ def test_a_direct_exec_command_shows_its_command(tmp_path):
     with path.open("a") as stream:
         stream.write(json.dumps(codex_command_done(31, at=4)) + "\n")
     assert terminals(files) == []
+
+
+# A cell that prints only the started process's id, as Codex 0.174's model writes one: no result object, no "Process
+# running" line. Codex's own command_sessions says it runs.
+BARE = 'const r=await tools.exec_command({cmd:"sleep 15; echo FOXTROT",yield_time_ms:1000});text(r.output);text(r.session_id);'
+
+
+def test_codexs_command_sessions_show_a_terminal_whose_cell_printed_only_its_id(tmp_path):
+    path = write_rollout(tmp_path, "t", [codex_cell("c1", BARE, at=0), codex_cell_output("c1", "", "70411", at=1),
+                                         codex_command_sessions({70411: "Running"}, at=2)])
+    files = CodexSessionFiles(tmp_path)
+    assert terminals(files) == [("sleep 15; echo FOXTROT", None, started(2))]
+    with path.open("a") as stream:
+        stream.write(json.dumps(codex_command_sessions({70411: "Exited"}, at=9)) + "\n")
+    assert terminals(files) == []
+
+
+def test_a_running_command_session_no_cell_named_is_a_generic_terminal(tmp_path):
+    write_rollout(tmp_path, "t", [codex_cell("c1", ONE, at=0), codex_cell_output("c1", "", at=1),
+                                  codex_command_sessions({515: "Running"}, at=2)])
+    assert terminals(CodexSessionFiles(tmp_path)) == [(GENERIC, GENERIC, started(2))]
+
+
+def test_command_sessions_never_revive_a_terminal_that_ended(tmp_path):
+    write_rollout(tmp_path, "t", [codex_cell("c1", BARE, at=0), codex_cell_output("c1", "", "70411", at=1),
+                                  codex_command_done(70411, at=2), codex_command_sessions({70411: "Running"}, at=3)])
+    assert terminals(CodexSessionFiles(tmp_path)) == []
+
+
+def test_command_sessions_show_a_reused_id_a_later_cell_printed(tmp_path):
+    """Ids are freed on exit: a cell opened after the old process ended prints the same id for a new one."""
+    write_rollout(tmp_path, "t", [codex_cell("c1", BARE, at=0), codex_cell_output("c1", "", "70411", at=1),
+                                  codex_command_sessions({70411: "Running"}, at=2), codex_command_sessions({70411: "Exited"}, at=3),
+                                  codex_cell("c2", BARE, at=4), codex_cell_output("c2", "", "70411", at=5),
+                                  codex_command_sessions({70411: "Running"}, at=6)])
+    assert terminals(CodexSessionFiles(tmp_path)) == [("sleep 15; echo FOXTROT", None, started(6))]
+
+
+def test_an_id_printed_with_its_newline_still_names_its_command(tmp_path):
+    write_rollout(tmp_path, "t", [codex_cell("c1", BARE, at=0), codex_cell_output("c1", "", "70411\n", at=1),
+                                  codex_command_sessions({70411: "Running"}, at=2)])
+    assert terminals(CodexSessionFiles(tmp_path)) == [("sleep 15; echo FOXTROT", None, started(2))]
+
+
+def test_command_sessions_end_a_terminal_a_result_object_reported(tmp_path):
+    write_rollout(tmp_path, "t", [codex_cell("c1", ONE, at=0), codex_cell_output("c1", codex_running(4242), at=1),
+                                  codex_command_sessions({4242: "Exited"}, at=3)])
+    assert terminals(CodexSessionFiles(tmp_path)) == []
 
 
 def test_a_direct_command_that_exited_is_no_terminal(tmp_path):

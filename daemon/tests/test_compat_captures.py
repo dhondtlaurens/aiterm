@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
+from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -17,11 +19,12 @@ from typing import Any
 import pytest
 
 from aitermd.agents.claude import (
-    FILE_STATUS, BackgroundTranscripts, ClaudeSessionFiles, SubagentTranscripts, parse_claude_hook, parse_claude_statusline,
+    FILE_STATUS, INTERRUPTED, BackgroundTranscripts, ClaudeSessionFiles, SubagentTranscripts, parse_claude_hook, parse_claude_statusline,
 )
 from aitermd.agents.codex import CodexSessionFiles, has_spinner, parse_codex_hook, parse_codex_rate_limits
 from aitermd.agents.agy import AgyTranscripts, is_subagent_post, parse_agy_hook, parse_agy_statusline
 from aitermd.agents.pi import parse_pi_hook, parse_pi_usage
+from aitermd.models import classify_agent
 
 CAPTURES = Path(__file__).parent / "fixtures" / "compat"
 # Where each CLI's scratch config sat in the capture's own paths (tools/compat_capture.py), and so
@@ -78,6 +81,43 @@ def test_each_capture_names_the_version_it_was_taken_from(agent):
     assert (CAPTURES / agent / "version.txt").read_text().strip() == note(agent)["version"]
 
 
+@compat(None, "identity.process")
+@pytest.mark.parametrize("agent", AGENTS)
+def test_each_cli_process_classifies_as_its_agent(agent):
+    """The foreground commands the capture's tabs ran, as iTerm2 reported them (cut to what classify_agent reads):
+    the CLI's own reads as its agent, and none as another's."""
+    path = CAPTURES / agent / "processes.json"
+    assert path.is_file(), f"the {agent} capture recorded no processes: run scripts/compat-check.sh --redo {agent}"
+    kinds = {classify_agent(shlex.join(words)) for words in json.loads(path.read_text(encoding="utf-8"))}
+    assert agent in kinds and kinds <= {agent, "shell"}, kinds
+
+
+# The parser of each route a capture's posts arrive on: a hook or a status line.
+def _parsed(route: str, body: dict[str, Any]) -> Any:
+    parsers = {"/hook/claude": parse_claude_hook, "/hook/codex": parse_codex_hook, "/hook/agy": parse_agy_hook,
+               "/hook/pi": parse_pi_hook, "/statusline": lambda b: parse_claude_statusline(b, 0),
+               "/statusline/agy": lambda b: parse_agy_statusline(b, 0)}
+    return parsers[route](body)
+
+
+@compat(None, "identity.placement")
+@pytest.mark.parametrize("agent", ["codex", "agy", "pi"])
+def test_each_post_names_the_tab_it_came_from(agent):
+    """Each post carries the iTerm2 session its driver ran in, and its parser keeps it: one conversation's posts
+    all name one tab. Codex's rate-limit relay through PI is no hook event and is placed the same way, as is an agy
+    status line drawn before its conversation began."""
+    tabs: dict[str, set[str]] = {}
+    for route, body in posts(agent):
+        if body.get("hook_event_name") == "rate_limits":
+            assert body.get("_aiterm_iterm_session_id"), body
+            continue
+        parsed = _parsed(route, body)
+        assert parsed is not None and parsed.iterm_session_id, f"a post lost its tab: {body}"
+        if parsed.session_id is not None:
+            tabs.setdefault(parsed.session_id, set()).add(parsed.iterm_session_id)
+    assert tabs and all(len(found) == 1 for found in tabs.values()), tabs
+
+
 # -- Claude Code -------------------------------------------------------------------------------------
 @compat("claude", "driver.transport")
 def test_claude_posts_every_event_the_capture_raised():
@@ -97,6 +137,16 @@ def test_claude_hook_posts_read_with_their_session_and_folder():
             continue
         assert event is not None, f"{name} no longer reads: {body}"
         assert event.session_id and event.cwd, f"{name} lost its session or folder: {body}"
+
+
+@compat("claude", "identity.post-origin")
+def test_claude_hook_posts_carry_the_name_a_foreign_post_lacks():
+    """Claude names its event `hook_event_name`; a post with camelCase `hookEventName` is another CLI running
+    Claude's hooks, and AiTerm rejects it. Every captured post must read as Claude's, and stop reading once it
+    carries the foreign name."""
+    for body in hooks("claude"):
+        assert isinstance(body.get("hook_event_name"), str) and "hookEventName" not in body, body
+        assert parse_claude_hook(body | {"hookEventName": body["hook_event_name"]}) is None
 
 
 @compat("claude", "state.needs-input")
@@ -122,6 +172,12 @@ def test_claude_session_start_reads_as_a_new_conversation():
     starts = named("claude", "SessionStart")
     assert starts, "Claude Code posted no SessionStart to AiTerm's hook"
     assert parse_claude_hook(starts[0]).kind == "sessionStart"
+    # /clear starts a new conversation in the same process, with a new id, and the next prompt goes to it.
+    cleared = [body for body in starts if body.get("source") == "clear"]
+    assert cleared, f"no SessionStart from /clear: {[body.get('source') for body in starts]}"
+    assert parse_claude_hook(cleared[0]).kind == "sessionStart" and cleared[0]["session_id"] != first_session("claude")
+    assert any(body["session_id"] == cleared[0]["session_id"] for body in named("claude", "UserPromptSubmit")), \
+        "the prompt after /clear did not go to the new conversation"
 
 
 @compat("claude", "children.subagents")
@@ -150,6 +206,19 @@ def claude_ticks() -> list[Any]:
 def test_claude_status_line_gives_its_rate_limits():
     last = claude_ticks()[-1]
     assert last.usage is not None and last.usage.five_hour is not None, "the status line lost its rate limits"
+
+
+@compat("claude", "usage.limits")
+def test_claude_status_line_gives_its_weekly_limit():
+    if not any("seven_day" in (body.get("rate_limits") or {}) for route, body in posts("claude") if route == "/statusline"):
+        # The 5-hour test judges the cell; an account whose plan has no weekly limit only notes it.
+        pytest.skip("the captured account's plan has no weekly limit")
+    assert claude_ticks()[-1].usage.seven_day is not None, "the status line's weekly limit no longer reads"
+
+
+@compat("claude", "usage.tokens")
+def test_claude_status_line_gives_its_context_tokens():
+    assert claude_ticks()[-1].context_tokens, "the status line no longer gives its context in tokens"
 
 
 @compat("claude", "usage.context")
@@ -183,6 +252,27 @@ def test_claude_session_file_names_its_version():
 def test_claude_session_file_status_is_one_aiterm_knows():
     statuses = [parsed.status for parsed in claude_session_files()]
     assert all(status in FILE_STATUS for status in statuses), f"unknown status in {statuses}"
+
+
+@compat("claude", "state.needs-input")
+def test_claude_session_file_reads_a_held_approval_as_needs_input():
+    path = CAPTURES / "claude" / "sessions" / "waiting.json"
+    assert path.is_file(), "no session file read `waiting` while the approval was held"
+    parsed = ClaudeSessionFiles._parse(path, 0.0)
+    assert parsed is not None and FILE_STATUS.get(parsed.status) == "needsInput", parsed
+
+
+@compat("claude", "identity.placement")
+def test_claude_session_file_names_its_process_and_conversation():
+    """AiTerm places a Claude conversation by the process id its session file names: the tab whose job it is."""
+    conversations = {body["session_id"] for body in hooks("claude")}
+    assert all(parsed.pid > 0 and parsed.session_id in conversations for parsed in claude_session_files())
+
+
+@compat("claude", "identity.process-start")
+def test_claude_session_file_names_its_process_start():
+    """`startedAt` tells a new Claude process in the same tab from the one before it."""
+    assert all(parsed.started_at for parsed in claude_session_files()), "the session file no longer names startedAt"
 
 
 def first_session(agent: str) -> str:
@@ -224,6 +314,22 @@ def test_claude_transcript_shows_the_background_shell_start_and_end(tmp_path):
     assert shell in {task.job.task_id for task in running.tasks}, "the background shell's start is not seen"
     ended = BackgroundTranscripts().read_all({"tab": (str(transcript), 0.0)})["tab"]
     assert ended is not None and shell in ended.ended, "the background shell's end is not seen"
+
+
+@compat("claude", "state.interrupted")
+def test_claude_reads_an_interrupted_turn(tmp_path):
+    """Esc writes Claude's interruption into the transcript, and its transcript reader takes that record as the end of
+    the run: not before it, and from it on."""
+    found = [(path, lines, index) for path in sorted((CAPTURES / "claude" / "projects").rglob("*.jsonl"))
+             for lines in [path.read_text(encoding="utf-8").splitlines(keepends=True)]
+             for index, line in enumerate(lines) if INTERRUPTED in line and '"type":"user"' in line.replace(" ", "")]
+    assert found, "no transcript records the interrupted turn"
+    _, lines, index = found[0]
+    before, upto = tmp_path / "before.jsonl", tmp_path / "upto.jsonl"
+    before.write_text("".join(lines[:index]), encoding="utf-8")
+    upto.write_text("".join(lines[:index + 1]), encoding="utf-8")
+    assert SubagentTranscripts().read(str(before)).ended_at is None
+    assert SubagentTranscripts().read(str(upto)).ended_at is not None, "the interruption no longer reads as the run's end"
 
 
 @compat("claude", "children.subagent-labels")
@@ -289,6 +395,54 @@ def codex_reading() -> Any:
     return CodexSessionFiles(CAPTURES / "codex" / "sessions").reading(start.session_id)
 
 
+@compat("codex", "identity.transcript")
+def test_codex_rollout_is_found_by_its_thread():
+    """Codex never names its rollout: AiTerm finds it by the thread its hooks post, under sessions/<date>/."""
+    for thread in {body["session_id"] for body in named("codex", "SessionStart")}:
+        path = CodexSessionFiles(CAPTURES / "codex" / "sessions")._path_for(thread)
+        assert path is not None, f"no rollout found for thread {thread}"
+        meta = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+        assert meta["type"] == "session_meta" and meta["payload"]["id"] == thread, meta
+
+
+def codex_replay(tmp_path: Path, thread: str) -> Iterator[tuple[str, Any]]:
+    """The thread's rollout read as it was written, line by line: each line, and the reading after it."""
+    source = CodexSessionFiles(CAPTURES / "codex" / "sessions")._path_for(thread)
+    assert source is not None, f"no rollout for thread {thread}"
+    copy = tmp_path / source.relative_to(CAPTURES / "codex")
+    copy.parent.mkdir(parents=True)
+    files = CodexSessionFiles(tmp_path / "sessions")
+    for line in source.read_text(encoding="utf-8").splitlines(keepends=True):
+        with open(copy, "a", encoding="utf-8") as f:
+            f.write(line)
+        yield line, files.reading(thread)
+
+
+@compat("codex", "work.background")
+def test_codex_rollout_shows_its_background_terminal_start_and_end(tmp_path):
+    """The command left running past its yield reads as a running background terminal, until its end is recorded."""
+    seen, last = [], None
+    for _, reading in codex_replay(tmp_path, first_session("codex")):
+        seen += [terminal.job.text for terminal in reading.terminals or ()]
+        last = reading
+    assert any("FOXTROT" in text for text in seen), f"the background terminal was never seen running: {seen}"
+    assert last is not None and not any("FOXTROT" in terminal.job.text for terminal in last.terminals or ()), \
+        "the background terminal's end no longer reads"
+
+
+@compat("codex", "state.interrupted")
+def test_codex_rollout_reads_turn_aborted(tmp_path):
+    """Esc aborts the turn: the rollout's turn_aborted takes it out of working."""
+    before = None
+    for line, reading in codex_replay(tmp_path, first_session("codex")):
+        if '"turn_aborted"' in line:
+            assert before is not None and before.turn is not None and before.turn[0] == "working", before
+            assert reading.turn is None, f"turn_aborted no longer ends the turn: {reading.turn}"
+            return
+        before = reading
+    pytest.fail("the rollout records no turn_aborted")
+
+
 @compat("codex", "identity.version")
 def test_codex_rollout_names_its_version():
     assert codex_reading().version == note("codex")["version"], "the rollout no longer names its CLI version"
@@ -300,9 +454,11 @@ def test_codex_rollout_gives_its_context_fill():
 
 
 @compat("codex", "state.done")
-def test_codex_rollout_ends_its_turn():
-    turn = codex_reading().turn
-    assert turn is not None and turn[0] == "done", turn
+def test_codex_rollout_ends_its_turn(tmp_path):
+    """Each turn's task_complete reads as its end. Read as the rollout was written: the capture's last turn is the one it
+    interrupts (test_codex_rollout_reads_turn_aborted)."""
+    ends = [reading.turn for line, reading in codex_replay(tmp_path, first_session("codex")) if '"task_complete"' in line]
+    assert ends and all(turn is not None and turn[0] == "done" for turn in ends), ends
 
 
 @compat("codex", "usage.limits")
@@ -344,6 +500,48 @@ def test_pi_extension_starts_with_its_session_start():
     assert pi_events()[0].kind == "sessionStart"
 
 
+@compat("pi", "state.working")
+def test_pi_agent_start_reads_as_working():
+    starts = [parse_pi_hook(body) for body in named("pi", "agent_start")]
+    assert starts and all(event.kind == "working" for event in starts), starts
+
+
+@compat("pi", "state.done")
+def test_pi_agent_settled_reads_as_done():
+    settled = [parse_pi_hook(body) for body in named("pi", "agent_settled")]
+    assert settled and all(event.kind == "done" for event in settled), settled
+    assert pi_events()[-1].kind == "done", "PI's last post no longer ends its run"
+
+
+@compat("pi", "identity.post-origin")
+def test_pi_headless_run_posts_nothing():
+    """A PI run with no screen (`pi -p`, a headless child's) loads the extension too, which posts nothing without one
+    (`ctx.hasUI`): the capture's headless run, with the listener up, counted its posts, and the scratch gate marked
+    that PI loaded its extensions."""
+    assert note("pi").get("headlessLoaded") is True, "the headless run loaded no extension, so its post count says nothing"
+    assert note("pi").get("headlessPosts") == 0, note("pi").get("headlessPosts", "not counted")
+
+
+@compat("pi", "state.needs-input", "state.nested-prompt")
+async def test_pi_ui_prompt_reads_as_needs_input_and_its_end(tmp_path):
+    """The capture's scratch gate opens a dialog inside a running turn: replayed through the daemon, the tab needs input
+    while it is open, and is working again once it closes."""
+    from tests.test_hook_router import Hooks
+
+    captured = [(route, body) for route, body in posts("pi")]
+    names = [body.get("hook_event_name") for _, body in captured]
+    assert "ui_prompt_start" in names and "ui_prompt_end" in names[names.index("ui_prompt_start"):], names
+    sid = captured[0][1]["_aiterm_iterm_session_id"].rpartition(":")[2]
+    hooks = Hooks(tmp_path)
+    hooks.tabs((sid, "pi", 190))
+    states = {}
+    for route, body in captured:
+        await hooks.post(route, body)
+        if (name := body.get("hook_event_name")) in ("ui_prompt_start", "ui_prompt_end"):
+            states.setdefault(name, hooks.state(sid))
+    assert states == {"ui_prompt_start": "needsInput", "ui_prompt_end": "working"}, states
+
+
 @compat("pi", "usage.context")
 def test_pi_extension_reports_its_context_fill():
     assert any(event.context_percent is not None for event in pi_events()), "PI no longer reports its context"
@@ -365,15 +563,30 @@ def test_agy_hooks_post_every_event_the_capture_raised():
     assert not missing, f"Antigravity no longer runs AiTerm's hook for {sorted(missing)}"
 
 
-def agy_conversations() -> tuple[list[str], set[str]]:
-    """The tab's own conversations, in the order they took it, and its subagents', as the daemon tells them apart
-    (agents.agy.is_subagent_post): each post either is a subagent's or names the tab's conversation, a new one
-    taking the tab only with a SessionStart."""
+def agy_tabs() -> list[str]:
+    """The tabs the agy capture's hooks posted from, in the order each first posted: its main session, then the one that
+    asks for approval."""
+    tabs: list[str] = []
+    for body in hooks("agy"):
+        event = parse_agy_hook(body)
+        assert event is not None and event.iterm_session_id, body
+        if event.iterm_session_id not in tabs:
+            tabs.append(event.iterm_session_id)
+    return tabs
+
+
+def agy_conversations(tab: int = 0) -> tuple[list[str], set[str]]:
+    """One tab's own conversations (the main session's, by default), in the order they took it, and its subagents', as
+    the daemon tells them apart (agents.agy.is_subagent_post): each post either is a subagent's or names the tab's
+    conversation, a new one taking the tab only with a SessionStart. The daemon keeps each tab apart, so this does."""
+    assert len(agy_tabs()) > tab, f"the agy capture posted from {len(agy_tabs())} tabs, not the {tab + 1} it opens"
     own: list[str] = []
     children: set[str] = set()
     for body in hooks("agy"):
         event = parse_agy_hook(body)
         assert event is not None and event.session_id, body
+        if event.iterm_session_id != agy_tabs()[tab]:
+            continue
         if is_subagent_post(event, own[-1] if own else None):
             children.add(event.session_id)
         elif not own or event.session_id != own[-1]:
@@ -446,9 +659,9 @@ def test_agy_stop_says_a_subagent_ended():
 
 def agy_transcript_read(folder: Path) -> tuple[Any, set[str]]:
     """The transcript read line by line as it was written: its last reading, and every command seen running."""
-    path, reader, seen = folder / "transcript.jsonl", AgyTranscripts(), set()
+    path, reader, seen = folder / "transcript_full.jsonl", AgyTranscripts(), set()
     reading = None
-    for line in (CAPTURES / "agy" / "transcript.jsonl").read_text(encoding="utf-8").splitlines(keepends=True):
+    for line in (CAPTURES / "agy" / "transcript_full.jsonl").read_text(encoding="utf-8").splitlines(keepends=True):
         with open(path, "a", encoding="utf-8") as f:
             f.write(line)
         reading = reader.read(str(path))
@@ -473,6 +686,14 @@ def test_agy_transcript_names_its_subagent(tmp_path):
     assert {child.conversation for child in reading.subagents} == children
 
 
+@compat("agy", "children.subagent-labels")
+def test_agy_transcript_labels_its_subagent_by_its_role(tmp_path):
+    """The invoke_subagent call names the subagent's role, its row's label, and the task it was given, its text."""
+    reading, _ = agy_transcript_read(tmp_path)
+    labelled = [child for child in reading.subagents if child.role and "DELTA" in child.prompt]
+    assert labelled, reading.subagents
+
+
 @compat("agy", "work.background")
 def test_agy_status_line_counts_background_commands():
     counts = [parse_agy_statusline(body, 0).task_count for route, body in posts("agy") if route == "/statusline/agy"]
@@ -489,6 +710,22 @@ def agy_ticks() -> list[Any]:
 @compat("agy", "state.working", secondary=("state.done",))
 def test_agy_status_line_reads_its_state():
     assert {tick.state for tick in agy_ticks()} >= {"working", "done"}, [tick.state for tick in agy_ticks()]
+
+
+@compat("agy", "usage.limits")
+def test_agy_status_line_quota_reads_as_its_usage():
+    """On a subscription the status line's `quota` names the Gemini group's five-hour and weekly buckets."""
+    usages = [tick.usage for tick in agy_ticks() if tick.usage is not None]
+    assert usages, "Antigravity's status line quota no longer reads as usage"
+    assert usages[-1].five_hour is not None and usages[-1].seven_day is not None, usages[-1]
+
+
+@compat("agy", "state.needs-input")
+def test_agy_status_line_reads_a_pending_approval_as_needs_input():
+    """The session that asks before each command posts `tool_confirmation_pending` while its approval waits."""
+    asking, _ = agy_conversations(1)
+    states = [tick.state for tick in agy_ticks() if tick.session_id in asking]
+    assert "needsInput" in states, states
 
 
 @compat("agy", "usage.context")

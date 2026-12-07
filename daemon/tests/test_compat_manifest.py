@@ -4,6 +4,7 @@ contract test, Python or Swift, names the agent and the capabilities it judges, 
 unsupported for its agent. The supported cells nothing tests are printed: the matrix's untested list."""
 from __future__ import annotations
 
+import ast
 import json
 import re
 import types
@@ -118,6 +119,51 @@ def test_every_swift_contract_test_is_mapped_and_every_mapping_is_a_test():
 
 def test_every_capture_turn_provokes_known_capabilities():
     assert {cap for caps in TURN_CAPABILITIES.values() for cap in caps} <= set(MANIFEST["vocabulary"])
+
+
+def turn_problems(source: str) -> list[str]:
+    """What is wrong with the scripted turns of a capture module: in each function, every turn it declares
+    (`log.declare([...])`) runs under `log.turn(...)` and judges capabilities (TURN_CAPABILITIES), and every turn it
+    runs is declared."""
+    problems: list[str] = []
+    for function in ast.walk(ast.parse(source)):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        declared: list[str] = []
+        run: set[str] = set()
+        for node in ast.walk(function):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
+                if node.func.attr == "declare" and isinstance(node.args[0], ast.List):
+                    declared += [item.value for item in node.args[0].elts if isinstance(item, ast.Constant) and isinstance(item.value, str)]
+                elif node.func.attr == "turn" and isinstance(node.func.value, ast.Name) and node.func.value.id == "log" \
+                        and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                    run.add(node.args[0].value)
+        name = function.name
+        problems += [f"{name}: turn {turn!r} is not in TURN_CAPABILITIES" for turn in declared if turn not in TURN_CAPABILITIES]
+        problems += [f"{name}: turn {turn!r} is declared but never runs under log.turn" for turn in declared if turn not in run]
+        problems += [f"{name}: turn {turn!r} runs but is not declared" for turn in sorted(run - set(declared))]
+    return problems
+
+
+def test_every_declared_capture_turn_runs_and_judges_capabilities():
+    assert turn_problems((REPO / "daemon/tools/compat_capture.py").read_text(encoding="utf-8")) == []
+
+
+def test_the_turn_guard_catches_an_unmapped_an_unrun_and_an_undeclared_turn():
+    source = """
+async def capture_x(log):
+    log.declare(["plain", "mystery", "idle"])
+    with log.turn("plain"):
+        pass
+    with log.turn("mystery"):
+        pass
+    with log.turn("stray"):
+        pass
+"""
+    assert turn_problems(source) == ["capture_x: turn 'mystery' is not in TURN_CAPABILITIES",
+                                     "capture_x: turn 'idle' is not in TURN_CAPABILITIES",
+                                     "capture_x: turn 'idle' is declared but never runs under log.turn",
+                                     "capture_x: turn 'stray' runs but is not declared"]
 
 
 # -- the guard catches what it is for ------------------------------------------------------------------
