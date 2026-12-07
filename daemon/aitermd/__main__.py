@@ -88,8 +88,6 @@ async def ctl_request(socket_path: str, method: str, params: Any) -> dict[str, A
 
 
 async def run_daemon(ns: argparse.Namespace, *, test_records: Path | None = None) -> None:
-    from .agents.claude import ClaudeSessionFiles
-    from .agents.codex import CodexSessionFiles
     from .connection import ItermSupervisor
     from .hooks_server import HookServer
     from .iterm_bridge import ItermBridge
@@ -107,7 +105,6 @@ async def run_daemon(ns: argparse.Namespace, *, test_records: Path | None = None
     iterm, rpc = ItermBridge(), RpcServer(ns.socket, authority=authority)
     supervisor = ItermSupervisor(iterm, rpc.broadcast, lambda: rpc.client_count, cookies_from_app=ns.cookies_from_app)
     svc = Service(iterm=iterm, rpc=rpc, hooks=HookServer(socket_path=ns.hook_socket),
-                  claude_files=ClaudeSessionFiles(), codex_files=CodexSessionFiles(),
                   clock=time.time, supervisor=supervisor, operator_folder=SINGLE_ROOT,
                   program_status_path=support_dir() / SHADOW_FILE,
                   test_activity=TestActivityReader(test_records) if test_records is not None else None)

@@ -15,7 +15,7 @@ import pytest
 from aitermd import process_agents
 from aitermd.agents import codex as codex_module
 from aitermd.models import Frame, RawSession
-from aitermd.hook_events import HookEvent
+from aitermd.events import HookEvent
 from aitermd.test_activity import TestActivityReader
 from tests.builders import (
     shell_launch as launch,
@@ -89,13 +89,13 @@ async def workspace_at_rest(make_service, tmp_path, *, claude: int, codex: int, 
         (runs / f"run-{index}.json").write_text(json.dumps({
             "run_id": f"run-{index}", "root": f"/checkout-{index}", "suite": "all", "state": "completed",
             "queued_at": 900, "finished_at": 990, "exit_code": 0}))
-    svc.claude_files.root.mkdir(parents=True)
+    svc.adapters["claude"].files.root.mkdir(parents=True)
     pid = 4000
     for index in range(claude):
         pid += 1
         _, sid = await svc.iterm.create_window("/wt", f"claude-{index}", {"aiterm_task": f"c{index}"}, Frame(0, 0, 10, 10))
         await svc.iterm.user_runs(sid, "claude", job_pid=pid)
-        (svc.claude_files.root / f"{pid}.json").write_text(json.dumps(
+        (svc.adapters["claude"].files.root / f"{pid}.json").write_text(json.dumps(
             {"pid": pid, "sessionId": f"conversation-{index}", "cwd": "/wt", "status": "busy", "updatedAt": 1}))
         await svc.tick()
         transcript = tmp_path / f"claude-{index}.jsonl"
@@ -111,7 +111,7 @@ async def workspace_at_rest(make_service, tmp_path, *, claude: int, codex: int, 
         await svc.hook_router.handle_hook("/hook/codex", {
             "hook_event_name": "SessionStart", "session_id": f"thread-{index}", "cwd": "/wt", "model": "gpt-6",
             "_aiterm_iterm_session_id": sid})
-        write_rollout(svc.codex_files.root, f"thread-{index}", [
+        write_rollout(svc.adapters["codex"].files.root, f"thread-{index}", [
             {"type": "session_meta", "payload": {"id": f"thread-{index}", "session_id": f"thread-{index}"}},
             token_count(66_020, 258_400)])
     for index in range(shells):

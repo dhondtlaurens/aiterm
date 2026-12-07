@@ -6,9 +6,12 @@ delivery, window, hook and RPC owners; blocking file reads run off the asyncio l
 `iterm_port.py` is the typed iTerm2 boundary, and only `iterm_bridge.py` imports the SDK;
 `FakeIterm` is type-checked against the port. `screens.py` holds pure screen recognition.
 `corroboration.py` runs each corroborating read: captured on the loop, read off it under a
-deadline, applied on the loop. Agent telemetry lives in one module per agent, `agents/claude.py`,
-`agents/codex.py` and `agents/pi.py`: each parses its agent's hooks and files and maps them to the
-status engine's `Evidence`.
+deadline, applied on the loop. Everything AiTerm knows of an agent CLI lives in its adapter, one module
+per agent under `agents/` (`claude.py`, `codex.py`, `agy.py`, `pi.py`), built on the protocol in
+`agents/adapter.py`: it parses the CLI's hooks, status line and files into AiTerm events and
+`Evidence` with its rules, places posts, plans its tick reads and keeps its own turn state. The
+engine, router, service, delivery and resolver never name an agent; `tests/test_agent_boundary.py`
+holds them to that. Adding a harness is one adapter module and its row in `models.HARNESSES`.
 
 ## Develop and verify
 

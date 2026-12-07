@@ -10,11 +10,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Generic, TypeVar
 
-from .agents.codex import title_evidence
 from .iterm_port import ItermPort
 from .models import AgentKind, SessionInfo
 from .sessions import SessionRegistry
-from .status import StatusEngine
+from .status import Evidence, StatusEngine
 from .screens import shows_trust_prompt
 from .test_activity import ActivityRead, TestActivityReader
 
@@ -62,16 +61,18 @@ class CorroboratingReaders:
     def __init__(self, registry: SessionRegistry, status: StatusEngine, iterm: ItermPort, clock: Callable[[], float]):
         self.registry, self.status, self.iterm, self.clock = registry, status, iterm, clock
 
-    def snapshot(self, sessions: list[SessionInfo], changed: list[str]) -> None:
-        """What the snapshot itself shows: a shell tab whose agent exited, and the title of a Codex tab."""
+    def snapshot(self, sessions: list[SessionInfo], changed: list[str],
+                 evidence: Callable[[SessionInfo, float], Evidence | None]) -> None:
+        """What the snapshot itself shows: a shell tab whose agent exited, and the `evidence` an agent's
+        adapter reads in its tab's snapshot (`Adapter.snapshot_evidence`)."""
         now = self.clock()
         for session in sessions:
             with logged(f"corroborating session {session.session_id}"):
                 if session.agent == "shell":
                     if session.state != "idle":
                         changed += self.status.agent_exited(session.session_id)
-                elif session.agent == "codex":
-                    changed += self.status.apply_evidence(session.session_id, title_evidence(session.title, now))
+                elif (shown := evidence(session, now)) is not None:
+                    changed += self.status.apply_evidence(session.session_id, shown)
 
     async def trust_prompts(self, session_ids: list[str]) -> list[str]:
         screens = await asyncio.gather(*(self.iterm.screen_text(sid) for sid in session_ids), return_exceptions=True)

@@ -4,7 +4,7 @@ import contextlib
 import json
 import pytest
 import pytest_asyncio
-from aitermd import hooks_server
+from aitermd import hook_client, hooks_server
 from aitermd.hooks_server import HookServer
 from tests.conftest import http, http_request as post_json, mcp, operator_post
 
@@ -51,6 +51,13 @@ async def closed_by_server(r):
 
 def test_the_routes_derive_from_the_harness_table():
     assert hooks_server.ROUTES == {"/hook/claude", "/hook/codex", "/hook/pi", "/hook/agy", "/mcp", "/statusline", "/statusline/agy"}
+
+
+def test_the_hook_clients_copy_of_the_agent_routes_matches_the_servers():
+    """hook_client.py runs as `python -I` and imports nothing from the package, so it keeps its own copy of the
+    agents' routes: the copy may not drift from the routes the agents' adapters declare."""
+    client = {route for route in hook_client.ROUTES if route.startswith(("/hook/", "/statusline"))}
+    assert client == hooks_server.ROUTES - {"/mcp"}
 
 
 async def test_post_routes_deliver_body(server):

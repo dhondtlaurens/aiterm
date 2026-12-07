@@ -410,7 +410,7 @@ def test_a_rollout_boundary_is_evidence_of_its_state_at_the_records_time(tmp_pat
         {"type": "event_msg", "timestamp": "1970-01-01T00:01:41.250Z", "payload": {"type": kind}},
     ])
     boundary = CodexSessionFiles(tmp_path).reading("turn-thread").turn
-    assert rollout_evidence(boundary) == Evidence(state, 101.25, "codex_rollout")
+    assert rollout_evidence(boundary) == Evidence(state, 101.25, codex.ROLLOUT_RULES)
 
 
 @pytest.mark.parametrize("title,state", [
@@ -418,7 +418,7 @@ def test_a_rollout_boundary_is_evidence_of_its_state_at_the_records_time(tmp_pat
     ("acme-web", "done"), ("Codex", "done"), ("", "done"),
 ])
 def test_a_codex_title_is_working_evidence_while_it_spins_and_done_evidence_otherwise(title, state):
-    assert title_evidence(title, 50.0) == Evidence(state, 50.0, "codex_title")
+    assert title_evidence(title, 50.0) == Evidence(state, 50.0, codex.TITLE_RULES)
 
 
 def test_plain_assistant_text_is_not_a_completed_turn(tmp_path):

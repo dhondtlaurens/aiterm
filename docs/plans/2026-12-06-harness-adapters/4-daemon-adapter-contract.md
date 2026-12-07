@@ -45,8 +45,9 @@
   - PI behind a runner;
   - Codex trust-prompt recognition.
   Each is listed in the research (§4) for a later branch.
-- **Needs-input kind is carried, not stored.** The kind travels on the event and the evidence, and
-  nothing stores it or puts it on the wire. Step 5 decides whether a row shows it.
+- **Needs-input kind is carried, not stored.** The kind travels on the event, and nothing stores it
+  or puts it on the wire. Evidence carries none: no evidence source says which kind. Step 5 decides
+  whether a row shows it.
 - **Behaviour expectations do not change** (6f's rule). Calls, imports and test setup may change.
   An assertion on a field the contract removes becomes the one-to-one assertion on its neutral
   replacement, and nothing else changes in that test. Examples:
@@ -84,9 +85,11 @@
   - **lifecycle:**
     - process started or replaced on a tab, and whether a reclassification on the same process
       resets the turn (today Claude and agy);
-    - turn reset, agent exited, tab forgotten.
+    - agent exited, tab forgotten.
 
-    These go to **every** adapter, never only to the tab's current agent's. When they fire, the
+    These go to **every** adapter (or its turn state), never only to the tab's current agent's. A turn
+    reset calls none: an adapter's per-turn state lives on the neutral `Turn.adapter` slot, which the
+    reset drops with the turn, and what an adapter keeps per tab outlived a reset before as well. When they fire, the
     tab's `agent` already names its successor:
     - `agent_exited` runs once the tab reads `shell` (`corroboration.py:70-72`);
     - `_forget_session` runs once the registry has dropped the tab;
@@ -127,9 +130,10 @@
 - **`agents/__init__.py`** (as today) builds one adapter per harness, in `HARNESSES` order (claude,
   codex, agy, pi), beside the route tables it already holds (`HOOK_PARSERS`, `STATUSLINE_PARSERS`,
   `USAGE_PARSERS`).
-  `Service` builds the registry with its registry, engine, iTerm2 port, clocks and each agent's file
-  roots. `__main__` and the test `make_service` pass those roots in place of `claude_files` and
-  `codex_files`.
+  `Service` builds them with an `AdapterContext` (registry, engine, iTerm2 port, clock) and optional
+  per-agent `adapter_options`. `__main__` passes none, so each adapter builds its files from the
+  defaults; the test `make_service` passes `ClaudeSessionFiles` and `CodexSessionFiles` objects in
+  place of `claude_files` and `codex_files`.
 - **Dispatch is neutral:** the engine and the router find a session's or a post's adapter by its
   `agent`.
 - **Status-line policies travel as fields of the parsed status line**, set by the parser, never as
@@ -226,8 +230,8 @@ the allowlist has shrunk. Line references are today's (`06cb6862`).
     first observed, for an adapter that adopts work. This covers `_claude_observed_at`,
     `observe_claude_process`, `confirm_claude_start` and `s.agent != "claude"`
     (`status.py:118-120, 158-171, 360-366, 528`).
-  - The engine's neutral `process_confirmed(sid)` asks the session's adapter. agy answers with
-    today's gate and today's refusal text. Delivery and the idle close call it, and return the
+  - The engine's neutral `process_refusal(sid)` asks the session's turn state
+    (`TurnState.process_refusal`). agy answers with today's gate and today's refusal text. Delivery and the idle close call it, and return the
     reason the adapter gives (`delivery.py:262-265, 329-330, 347-348, 516-517`,
     `service.py:97, 228`).
   - `claudeConfigDirectory` becomes the Claude adapter's snapshot param and field. The reply's key
@@ -242,7 +246,8 @@ the allowlist has shrunk. Line references are today's (`06cb6862`).
   - The tick's plans come from the adapters by phase, in exactly today's order (`service.py:404-434`):
     1. snapshot evidence and the tab threads (Codex);
     2. identity files (Claude's session files, which collect trust screens);
-    3. trust screens (PI, agy);
+    3. trust screens (agy, PI: adapter order; they are read together, so only the order of ids in
+       one tick's changed list moved);
     4. the neutral trust-prompt read;
     5. turn boundaries (Codex's rollouts);
     6. children (Claude's subagents);
@@ -328,12 +333,12 @@ the allowlist has shrunk. Line references are today's (`06cb6862`).
 | `daemon/aitermd/agents/claude.py`, `codex.py`, `agy.py`, `pi.py` | modify: each gains its adapter; agy gains its turn state and the router's agy code; each attaches evidence rules |
 | `daemon/aitermd/events.py` | create: the AiTerm events, evidence and its rules |
 | `daemon/aitermd/hook_events.py` | delete (4b) |
-| `daemon/aitermd/status.py` | modify: neutral events, evidence rules, settle step, `process_confirmed`, turn hooks; no agent state |
+| `daemon/aitermd/status.py` | modify: neutral events, evidence rules, settle step, `process_refusal`, turn hooks; no agent state |
 | `daemon/aitermd/hook_router.py` | modify: no raw body or event name, adapter placement and classification, no agy code |
 | `daemon/aitermd/service.py` | modify: adapters by phase, lifecycle hooks, snapshot params through adapters, no agent imports |
-| `daemon/aitermd/delivery.py`, `resolver.py`, `corroboration.py`, `hooks_server.py`, `iterm_bridge.py` | modify: `process_confirmed`, adapter placement, snapshot evidence hook, MCP hook declaration, adapter tab variables |
+| `daemon/aitermd/delivery.py`, `resolver.py`, `corroboration.py`, `hooks_server.py`, `iterm_bridge.py` | modify: `process_refusal`, adapter placement, snapshot evidence hook, MCP hook declaration, adapter tab variables |
 | `daemon/aitermd/models.py` | modify: `runs_under` on `Harness` and PI's row, `classify_agent` reads it; `CODEX_THREAD_TAG` leaves. The `HARNESSES` table's header and row strings stay as `SupportTierTests.swift` reads them |
-| `daemon/aitermd/__main__.py`, `daemon/tests/conftest.py` | modify: pass agent file roots instead of `claude_files` and `codex_files` |
+| `daemon/aitermd/__main__.py`, `daemon/tests/conftest.py` | modify: `__main__` passes no agent files; `make_service` passes the file objects as `adapter_options` |
 | `daemon/tests/test_agent_boundary.py` | create: the guard |
 | `daemon/tests/test_service.py` | modify: a test that a tick runs its observations in the phase order above, if none holds it today |
 | other `daemon/tests/*.py` | modify: imports, calls and setup; an assertion on a removed field becomes its one-to-one neutral assertion, never a behaviour change |
@@ -427,18 +432,18 @@ The architecture paragraph says, in short:
 
 ## To-dos
 
-- [ ] 4a. Judge-only "before" saved; the guard with today's allowlist; `adapter.py`; each agent's
+- [x] 4a. Judge-only "before" saved; the guard with today's allowlist; `adapter.py`; each agent's
       adapter, built in `agents/__init__.py`; the architecture reversal paragraph.
-- [ ] 4b. Turn events: `events.py`, parsers emit them, no event name or raw body outside
+- [x] 4b. Turn events: `events.py`, parsers emit them, no event name or raw body outside
       `agents/`, `hook_payloads.py`, `hook_events.py` deleted; judge-only again.
-- [ ] 4c. Identity and placement: process-id placement, Codex threads, Claude status-line pairing
-      and work boundary, `process_confirmed`, snapshot params, the MCP hook.
-- [ ] 4d. Lifecycle and tick: reclassification, `runs_under`, Codex account usage, plans by phase
+- [x] 4c. Identity and placement: process-id placement, Codex threads, Claude status-line pairing
+      and work boundary, `process_refusal`, snapshot params, the MCP hook.
+- [x] 4d. Lifecycle and tick: reclassification, `runs_under`, Codex account usage, plans by phase
       in today's order, no agent imports in `service.py` or `__main__.py`.
-- [ ] 4e. agy posts: classification, the child path, the status-line block, the `Stop` read into
+- [x] 4e. agy posts: classification, the child path, the status-line block, the `Stop` read into
       the agy adapter.
-- [ ] 4f. agy turn state into `agents/agy.py`; neutral reading inputs; `apply_shown_shells`.
-- [ ] 4g. Evidence rules; neutral `_apply_state` and settle step; the Codex title as snapshot
+- [x] 4f. agy turn state into `agents/agy.py`; neutral reading inputs; `apply_shown_shells`.
+- [x] 4g. Evidence rules; neutral `_apply_state` and settle step; the Codex title as snapshot
       evidence; judge-only again.
 - [ ] 4h. Docs; the final allowlist; judge-only after, with its diff; goldens and `app/` byte-equal;
       the full suite.

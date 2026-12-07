@@ -6,7 +6,7 @@ from aitermd.agents.claude import ClaudeSessionFiles
 from aitermd.models import RawSession
 from aitermd.resolver import SessionResolver
 from aitermd.sessions import SessionRegistry
-from tests.builders import write_claude_session
+from tests.builders import adapters_for, write_claude_session
 
 
 @pytest.fixture
@@ -19,7 +19,7 @@ def world(tmp_path):
         RawSession("x", "w1", 2, "codex", 103, "", "/repo", {}),
     ])
     files = ClaudeSessionFiles(tmp_path)
-    return SessionResolver(reg, files), reg, files
+    return SessionResolver(reg, adapters_for(reg, claude_files=files)), reg, files
 
 
 def claude_file(files, pid, session_id):
@@ -62,7 +62,7 @@ async def test_the_hooks_own_prefixed_tab_id_wins_for_its_agent_only(world):
 async def test_pi_resolves_directly_by_iterm_session(tmp_path):
     reg = SessionRegistry()
     reg.apply_snapshot([RawSession("tab-1", "w1", 0, "pi", 41, "", "/wt", {"aiterm_task": "t1"})])
-    resolver = SessionResolver(reg, ClaudeSessionFiles(tmp_path))
+    resolver = SessionResolver(reg, adapters_for(reg, claude_files=ClaudeSessionFiles(tmp_path)))
     # $ITERM_SESSION_ID carries a pane prefix; iTerm2's API reports only the suffix.
     assert await resolver.resolve_directly("pi", "p-1", "w0t0p0:tab-1") == "tab-1"
 
@@ -155,7 +155,7 @@ async def settle(resolver):
 async def test_a_claude_workers_first_hook_lands_on_its_tab_without_a_pid_file(tmp_path):
     reg = SessionRegistry()
     reg.apply_snapshot([RawSession("worker", "w", 0, "claude", 201, "", "/wt", {"aiterm_task": "t"})])
-    resolver = SessionResolver(reg, ClaudeSessionFiles(tmp_path))
+    resolver = SessionResolver(reg, adapters_for(reg, claude_files=ClaudeSessionFiles(tmp_path)))
     # The PID scan finds no file for the new conversation: the directory places it.
     assert await resolver.resolve_with_evidence("claude", "first", "/wt") == ("worker", None)
     resolver.bind("worker", "claude", "first")

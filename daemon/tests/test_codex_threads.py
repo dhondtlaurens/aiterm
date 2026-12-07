@@ -2,11 +2,16 @@ import json
 
 import pytest
 
-from aitermd.agents.codex import CodexThreads
+from aitermd.agents.codex import CodexThreads, parse_codex_hook
 from aitermd.models import RawSession
 from aitermd.sessions import SessionRegistry
 
 from tests.builders import raw_session as raw
+
+
+def hook(name, thread):
+    """A Codex hook post of `name` naming `thread`, as the router hands it to the binding."""
+    return parse_codex_hook({"hook_event_name": name, "session_id": thread, "cwd": "/repo", "agent_id": "c1"})
 
 
 class Tags:
@@ -62,14 +67,14 @@ async def test_a_thread_restored_after_a_helper_restart_is_not_written_again():
     await w.threads.remember(w.registry.all())
     assert w.tags.writes == []
     # A hook naming another thread is written once, with the process it belongs to.
-    w.threads.bind("s1", "other", "Stop")
+    w.threads.bind("s1", "other", hook("Stop", "other"))
     await w.threads.remember(w.registry.all())
     await w.threads.remember(w.registry.all())
     assert w.tags.writes == [("s1", {"aiterm_codex_thread": json.dumps({"pid": 42, "thread": "other"})})]
 
 
 async def test_a_codex_thread_waits_for_the_next_snapshot_to_learn_its_process(world):
-    world.threads.bind("x", "thread-1", "UserPromptSubmit")
+    world.threads.bind("x", "thread-1", hook("UserPromptSubmit", "thread-1"))
     # The replacement process posts before iTerm2 has reported its pid.
     world.snapshot(RawSession("x", "w1", 2, "codex", 104, "", "/repo", {}))
     assert world.threads.thread("x") == "thread-1"
@@ -79,13 +84,13 @@ async def test_a_codex_thread_waits_for_the_next_snapshot_to_learn_its_process(w
 
 
 async def test_a_stop_binds_the_thread_to_the_process_it_came_from(world):
-    world.threads.bind("x", "thread-1", "Stop")
+    world.threads.bind("x", "thread-1", hook("Stop", "thread-1"))
     world.snapshot(RawSession("x", "w1", 2, "codex", 104, "", "/repo", {}))
     assert world.threads.thread("x") is None
 
 
 @pytest.mark.parametrize("event", ["SubagentStart", "SubagentStop"])
 async def test_a_codex_child_does_not_replace_its_parents_thread(world, event):
-    world.threads.bind("x", "parent", "Stop")
-    world.threads.bind("x", "child", event)
+    world.threads.bind("x", "parent", hook("Stop", "parent"))
+    world.threads.bind("x", "child", hook(event, "child"))
     assert world.threads.thread("x") == "parent"

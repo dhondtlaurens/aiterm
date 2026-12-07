@@ -1,8 +1,9 @@
 import pytest
 from aitermd import status
 from aitermd.agents import claude, codex
-from aitermd.agents.claude import ShellReading, ShellTask, TranscriptTail, parse_claude_hook
-from aitermd.hook_events import HookEvent
+from aitermd.agents.claude import parse_claude_hook
+from aitermd.events import ShellReading, ShellTask, TranscriptTail
+from aitermd.events import HookEvent
 from aitermd.models import BackgroundJob, RawSession, StoppedOn
 from aitermd.sessions import SessionRegistry
 from aitermd.status import Evidence, StatusEngine
@@ -128,7 +129,7 @@ def test_a_new_conversation_does_not_show_old_counted_children(eng):
 
 def test_first_claude_conversation_binding_hides_work_from_an_unidentified_parent(eng):
     engine, reg = eng
-    engine.observe_claude_process("s1", 90)
+    engine.observe_process("s1", 90)
     engine.apply_metadata("s1", transcript="/parent.jsonl")
     engine.apply_event("s1", hook("subagentStart", "unplaced"))
     assert work(reg) == [item("subagent", "Subagent", False)]
@@ -140,25 +141,25 @@ def test_first_claude_conversation_binding_hides_work_from_an_unidentified_paren
 @pytest.mark.parametrize("source", ["clear", "resume"])
 def test_claude_adoption_only_applies_to_the_initial_conversation(eng, clock, source):
     engine, reg = eng
-    engine.observe_claude_process("s1", 90)
+    engine.observe_process("s1", 90)
     engine.apply_metadata("s1", conversation="first", transcript="/parent.jsonl")
     reader = claude.BackgroundTranscripts()
     pending = claude.background_plan(engine, reader, reg.all())
-    engine.confirm_claude_start("s1", 80)
+    engine.confirm_process_start("s1", 80)
     # A background read that began with the fallback can no longer publish its result.
     assert pending.current_key(reg.get("s1")) != pending.keys["s1"]
     engine.apply_event("s1", parse_claude_hook({"hook_event_name": "SessionStart", "source": "compact"}))
     engine.apply_metadata("s1", conversation="first", transcript="/parent.jsonl")
-    engine.confirm_claude_start("s1", 70)
+    engine.confirm_process_start("s1", 70)
     assert engine.turn("s1").work_since == 80
     engine.apply_metadata("s1", conversation="second", transcript="/second.jsonl")
     engine.apply_event("s1", hook("working"))
     engine.apply_metadata("s1", transcript="/second.jsonl")
-    engine.confirm_claude_start("s1", 80)
+    engine.confirm_process_start("s1", 80)
     assert engine.turn("s1").work_since is None
     clock.now = 110
     engine.apply_event("s1", parse_claude_hook({"hook_event_name": "SessionStart", "source": source}))
-    engine.confirm_claude_start("s1", 80)
+    engine.confirm_process_start("s1", 80)
     assert engine.turn("s1").work_since == 110
 
 
@@ -353,7 +354,7 @@ def test_a_claude_file_saying_done_changes_nothing_on_a_turn_not_under_way_witho
     engine, reg = eng
     reg.set_state("s1", start_state)
     reg.set_stopped_on("s1", StoppedOn("rate_limit", at=clock.now))
-    assert engine.apply_evidence("s1", Evidence("done", FRESH, "claude_file")) == []
+    assert engine.apply_evidence("s1", Evidence("done", FRESH, claude.SESSION_FILE_RULES)) == []
     assert (reg.get("s1").state, reg.get("s1").stopped_on) == (start_state, StoppedOn("rate_limit", at=clock.now))
     assert engine.turn("s1") is None
 

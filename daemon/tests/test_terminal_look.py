@@ -17,7 +17,7 @@ async def stack(make_service):
     svc = make_service()
     await svc.start()
     r, w = await app_connection(svc.rpc.path)
-    yield svc, svc.iterm, svc.claude_files, r, w
+    yield svc, svc.iterm, svc.adapters["claude"].files, r, w
     w.close()
 
 

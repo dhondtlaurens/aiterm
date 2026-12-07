@@ -8,7 +8,7 @@ import pytest
 
 from aitermd.agents import claude
 from aitermd.agents.claude import BackgroundTranscripts, parse_claude_hook
-from aitermd.hook_events import HookEvent
+from aitermd.events import HookEvent
 from aitermd.models import BackgroundJob, RawSession, SessionInfo, Teammate, TranscriptWork, work_items
 from aitermd.sessions import SessionRegistry
 from aitermd.status import StatusEngine
@@ -190,7 +190,7 @@ def lead(tmp_path):
     engine, reader, path = StatusEngine(reg, Clock()), BackgroundTranscripts(), tmp_path / "lead.jsonl"
     # The hook's metadata lands before its event: the conversation is named, then its work begins.
     engine.apply_metadata("s1", transcript=str(path), conversation="c")
-    engine.apply_event("s1", HookEvent("claude", "sessionStart", "c", "/x", event_name="SessionStart"))
+    engine.apply_event("s1", HookEvent("claude", "sessionStart", "c", "/x", reason="new"))
 
     def tick(records=None):
         if records is not None:

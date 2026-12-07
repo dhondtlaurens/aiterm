@@ -259,10 +259,11 @@ class Deliverer:
     def __init__(self, iterm: ItermPort, registry: SessionRegistry, policy: Callable[[], Mapping[AgentKind, Verdict]],
                  typing: TypingGuard, *, monotonic: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-                 agy_state_known: Callable[[str], bool] = lambda _sid: True):
+                 process_refusal: Callable[[str], str | None] = lambda _sid: None):
         self.iterm, self.registry, self.policy, self.typing = iterm, registry, policy, typing
         self._monotonic, self._sleep = monotonic, sleep
-        self._agy_state_known = agy_state_known
+        # Why the session's process is not yet confirmed as its CLI's own (`StatusEngine.process_refusal`).
+        self._process_refusal = process_refusal
         self._locks: dict[str, asyncio.Lock] = {}
         self._ownership: dict[str, int] = {}
         # When text was last pasted into each session: a prompt it submits soon after is AiTerm's, not yours.
@@ -326,8 +327,8 @@ class Deliverer:
             session, _ = ready
             if not conversation or session.conversation_id != conversation:
                 return _refused(Refusal("replaced", "another conversation now runs in the session"))
-            if session.agent == "agy" and not self._agy_state_known(session_id):
-                return _refused(Refusal("prompt", "Antigravity has not yet reported its status line"))
+            if (unconfirmed := self._process_refusal(session_id)) is not None:
+                return _refused(Refusal("prompt", unconfirmed))
             if session.state not in ("idle", "done"):
                 return _refused(Refusal("prompt", "the worker has not ended its turn"))
             if _has_holds_turn(session):
@@ -344,8 +345,8 @@ class Deliverer:
                 latest, _policy = current
                 if latest.conversation_id != conversation:
                     raise _CloseRefused(Refusal("replaced", "another conversation now runs in the session"))
-                if latest.agent == "agy" and not self._agy_state_known(session_id):
-                    raise _CloseRefused(Refusal("prompt", "Antigravity has not yet reported its status line"))
+                if (unconfirmed := self._process_refusal(session_id)) is not None:
+                    raise _CloseRefused(Refusal("prompt", unconfirmed))
                 if latest.state not in ("idle", "done"):
                     raise _CloseRefused(Refusal("prompt", "the worker has not ended its turn"))
                 if _has_holds_turn(latest):
@@ -513,8 +514,8 @@ class Deliverer:
                 return Refusal("notChecked",
                                f"{session.agent} {session.cli_version or '(version unknown)'} has not passed the delivery check")
         if require_idle:
-            if session.agent == "agy" and not self._agy_state_known(session_id):
-                return Refusal("prompt", "Antigravity has not yet reported its status line")
+            if (unconfirmed := self._process_refusal(session_id)) is not None:
+                return Refusal("prompt", unconfirmed)
             if session.state not in ("idle", "done"):
                 return Refusal("prompt", "the worker has not ended its turn")
             if _has_holds_turn(session):

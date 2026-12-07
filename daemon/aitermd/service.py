@@ -3,14 +3,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from functools import partial
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
 from . import protocol
-from .agents import agy, claude, codex, pi
-from .agents.claude import BackgroundTranscripts, ClaudeSessionFiles, StopTranscripts, SubagentTranscripts
-from .agents.codex import CODEX_READ, CodexSessionFiles, CodexThreads
+from .agents import adapter_type, build_adapters
+from .agents.adapter import PHASES_AFTER_TESTS, PHASES_BEFORE_TESTS, AdapterContext, TickPhase, UsageCheck
 from .connection import ItermSupervisor
 from .corroboration import CorroboratingReaders, ReadPlan, logged as _logged
 from .delivery import NOT_CHECKED, Deliverer, Verdict, read_policy
@@ -26,7 +26,7 @@ from .program_status import ProgramStatusShadow, ShadowFile
 from .publisher import Publisher
 from .resolver import SessionResolver
 from .rpc_params import frame_param, guard, optional_param, param, require_iterm, owner_param, window_ids_param
-from .rpc_server import RpcError, RpcServer
+from .rpc_server import RpcServer
 from .models import HARNESS_BY_AGENT, AgentKind, RawSession, SessionInfo, work_items
 from .sessions import SessionRegistry, SnapshotDiff
 from .status import StatusEngine
@@ -50,21 +50,18 @@ class Service:
     the supervisor, the hook router and the window manager to them, answers the RPC methods none
     of those own, and polls iTerm2 into the registry."""
 
-    def __init__(self, iterm: ItermPort, rpc: RpcServer, hooks: HookServer, claude_files: ClaudeSessionFiles,
-                 clock: Callable[[], float], codex_files: CodexSessionFiles,
+    def __init__(self, iterm: ItermPort, rpc: RpcServer, hooks: HookServer, clock: Callable[[], float],
                  supervisor: ItermSupervisor | None = None, monotonic: Callable[[], float] = time.monotonic,
                  delivery_policy: Callable[[], Mapping[AgentKind, Verdict]] | None = None,
                  operator_folder: Path | None = None, test_activity: TestActivityReader | None = None,
-                 program_status_path: Path | None = None):
+                 program_status_path: Path | None = None,
+                 adapter_options: Mapping[AgentKind, Mapping[str, Any]] | None = None):
         self.iterm, self.rpc, self.hooks = iterm, rpc, hooks
         # `clock` is the wall clock, in seconds. Fractional: the status engine stamps each hook with
         # it and compares the stamp with a session file's mtime, which a whole second would blur.
-        self.claude_files, self.codex_files, self.clock = claude_files, codex_files, clock
-        # A Claude already present on the first successful snapshot may have launched work since daemon startup.
+        self.clock = clock
+        # An agent already present on the first successful snapshot may have launched work since daemon startup.
         self._initial_snapshot_since: float | None = clock()
-        # Claude's folder as the app last named it, which a snapshot echoes as it was sent: the app compares
-        # the strings, and pathlib would spell some paths otherwise ("a/./b" as "a/b").
-        self._claude_directory: str | None = None
         self.supervisor = supervisor or ItermSupervisor(iterm, rpc.broadcast, lambda: rpc.client_count)
         self.registry = SessionRegistry()
         self.status = StatusEngine(self.registry, clock, monotonic)
@@ -72,10 +69,12 @@ class Service:
         # on (program_status.py); into `program_status_path`, or the log alone when None.
         self.program_status = ProgramStatusShadow(clock, ShadowFile(program_status_path))
         self.usage = UsageStore()
-        self.resolver = SessionResolver(self.registry, claude_files)
-        self.codex_threads = CodexThreads(self.registry, iterm)
+        # One adapter per harness: what AiTerm knows of each agent CLI, which the parts below ask by a tab's agent.
+        # `adapter_options` are each one's own keyword arguments (where it reads its files); none, for the real ones.
+        self.adapters = build_adapters(AdapterContext(self.registry, self.status, iterm, clock), adapter_options)
+        self.resolver = SessionResolver(self.registry, self.adapters)
         self.publisher = Publisher(rpc.broadcast, self.registry, self.usage)
-        self.hook_router = HookRouter(self.resolver, self.codex_threads, self.status, self.usage, clock, self.publisher, tick=self.tick)
+        self.hook_router = HookRouter(self.resolver, self.adapters, self.status, self.usage, clock, self.publisher, tick=self.tick)
         self.hooks.on_post = self.hook_router.handle_hook
         # window.setFrame, window.activate and session.activate each leave a state the next one replaces, and the app
         # sends them from separate tasks; requests are answered concurrently, so they take this in
@@ -94,7 +93,7 @@ class Service:
         self._monotonic = monotonic
         self.typing = TypingGuard(self.iterm.keystroke_epoch)
         self.deliverer = Deliverer(iterm, self.registry, delivery_policy or read_policy, self.typing,
-                                   monotonic=monotonic, agy_state_known=self.status.agy_state_known)
+                                   monotonic=monotonic, process_refusal=self.status.process_refusal)
         self.hook_router.typed_by_you = self._typed_by_you
         self.readers = CorroboratingReaders(self.registry, self.status, iterm, clock)
         # The operator's MCP server, on the hook server's port: its tool calls
@@ -109,9 +108,6 @@ class Service:
         # caller asked before another started and finished has nothing left to read.
         self._ticks_started = 0
         self._last_good_tick = 0
-        self.subagent_transcripts = SubagentTranscripts()
-        self.background_transcripts = BackgroundTranscripts(clock=clock)
-        self.stop_transcripts = StopTranscripts()
         self.test_activity = test_activity or TestActivityReader(clock=clock)
         # Each off-loop check's latest run, by name, while its worker thread may still be running: a
         # thread stuck on a hung mount cannot be cancelled, so no second one is started beside it.
@@ -182,21 +178,15 @@ class Service:
         self.rpc.register_helper("helper.tabExists", self.helpers.tab_exists)
 
     async def _h_snapshot(self, _p: Any) -> dict[str, Any]:
-        if isinstance(_p, dict) and "claudeConfigDirectory" in _p:
-            directory = param(_p, "claudeConfigDirectory", str)
-            if not Path(directory).is_absolute():
-                raise RpcError(protocol.BAD_PARAMS, "claudeConfigDirectory must be an absolute path")
-            self._claude_directory = directory
-            self.claude_files.configure(Path(directory))
+        if isinstance(_p, dict):
+            self.adapters.configure(_p)
         try:
             await self.tick()
         except Exception:  # the last known registry beats no bootstrap at all
             log.exception("tick failed")
         # No await between reading state and returning it. RpcServer writes the reply
         # before yielding, making it a barrier between earlier and later events.
-        return {"protocolVersion": protocol.VERSION, **self.supervisor.snapshot_fields(),
-                "claudeConfigDirectory": self._claude_directory if self._claude_directory is not None
-                else str(self.claude_files.root.parent),
+        return {"protocolVersion": protocol.VERSION, **self.supervisor.snapshot_fields(), **self.adapters.snapshot_fields(),
                 "sessions": [s.to_json() for s in self.registry.all()],
                 "usage": self.usage.snapshot()}
 
@@ -225,7 +215,7 @@ class Service:
                         or session.your_prompt is not None
                         or any(item.holds_turn for item in work_items(session))
                         or (session.test_activity is not None and session.test_activity.state in ("queued", "running"))
-                        or (session.agent == "agy" and not self.status.agy_state_known(sid))):
+                        or self.status.process_refusal(sid) is not None):
                     raise _CloseDeferred()
 
         try:
@@ -333,11 +323,14 @@ class Service:
             self._last_good_tick = number
 
     async def _tick(self) -> None:
-        self.codex_files.begin_tick()
-        try:
-            await self._read_codex_usage()
-        except Exception:  # another process's file must not stop session polling
-            log.exception("reading Codex usage failed")
+        for adapter in self.adapters:
+            adapter.tick_started()
+        for adapter in self.adapters:
+            if (check := adapter.usage_check()) is not None:
+                try:
+                    await self._read_usage(adapter.harness.agent, check)
+                except Exception:  # another process's file must not stop session polling
+                    log.exception("reading %s usage failed", adapter.harness.agent)
         if not self.iterm.is_connected():
             return
         before = {s.session_id: s for s in self.registry.all()}
@@ -368,17 +361,20 @@ class Service:
         new_processes = set(diff.opened + diff.replaced)
         for s in sessions:
             old = before.get(s.session_id)
-            # Reclassification can reveal Claude or Antigravity on the same PID (a shell exec).
-            claude_changed = old is not None and old.agent != s.agent and "claude" in (old.agent, s.agent)
-            agy_changed = old is not None and old.agent != s.agent and "agy" in (old.agent, s.agent)
-            if s.session_id in new_processes or claude_changed or agy_changed:
+            # Reclassification can reveal an agent on the same PID (a shell exec): a new turn for one whose adapter
+            # says so, turning into it or out of it.
+            reclassified = (old is not None and old.agent != s.agent
+                            and (adapter_type(old.agent).resets_on_reclassification
+                                 or adapter_type(s.agent).resets_on_reclassification))
+            if s.session_id in new_processes or reclassified:
                 with _logged(f"observing the new process of session {s.session_id}"):
                     if old is not None:
                         self.status.reset_turn(s.session_id)
-                    if s.session_id in new_processes or agy_changed:
-                        self.status.agy_process_changed(s.session_id)
-                    if s.agent == "claude":
-                        self.status.observe_claude_process(s.session_id, since)
+                    for adapter in self.adapters:
+                        adapter.process_changed(s.session_id, old.agent if old is not None else None, s.agent,
+                                                s.session_id in new_processes, since)
+                    if self.adapters[s.agent].adopts_work:
+                        self.status.observe_process(s.session_id, since)
             # A session moved to another tab or window keeps its id but not its tab's title.
             if old is not None and (old.window_id, old.tab_index) != (s.window_id, s.tab_index):
                 with _logged(f"forgetting the title of moved session {s.session_id}"):
@@ -390,8 +386,9 @@ class Service:
             with _logged("noting sessions that joined or left AiTerm's windows"):
                 self.windows.ownership_changed(moved)
         # Before opened sessions are announced, so that each one's first payload names its conversation.
-        with _logged("restoring the Codex threads after the snapshot"):
-            changed += self.codex_threads.restore(raw)
+        for adapter in self.adapters:
+            with _logged(f"restoring the {adapter.harness.agent} tab state after the snapshot"):
+                changed += adapter.restore(raw)
         for sid in diff.opened:
             with _logged(f"announcing opened session {sid}"):
                 if opened := self.registry.get(sid):
@@ -406,32 +403,32 @@ class Service:
             self.windows.forget_window(wid)
             with _logged(f"announcing closed window {wid}"):
                 await self.rpc.broadcast(protocol.WINDOW_CLOSED, {"windowId": wid})
-        self.readers.snapshot(sessions, changed)
-        threads = codex.tab_threads(self.codex_threads, sessions)
+        self.readers.snapshot(sessions, changed, lambda s, now: self.adapters[s.agent].snapshot_evidence(s, now))
+        for adapter in self.adapters:
+            adapter.snapshot_read(sessions)
         screens: list[str] = []
-        changed += await self.observe(claude.session_file_plan(self.registry, self.status, self.claude_files, sessions, screens))
-        screens += pi.trust_screens(self.status, sessions) + agy.trust_screens(self.status, sessions)
+        for adapter in self.adapters:
+            if (identity := adapter.identity_plan(sessions, screens)) is not None:
+                changed += await self.observe(identity)
+        for adapter in self.adapters:
+            screens += adapter.trust_screens(sessions)
         # Fixed order: hooks arriving during a read supersede the request that reader captured.
-        observations: tuple[tuple[str, Callable[[], Awaitable[list[str]]]], ...] = (
+        observations: list[tuple[str, Callable[[], Awaitable[list[str]]]]] = [
             ("reading the screens for trust prompts", lambda: self.readers.trust_prompts(screens)),
-            ("reading the Codex rollouts", lambda: self.observe_codex(threads)),
-            ("releasing dead subagents", lambda: self.observe(claude.subagent_plan(self.status, self.subagent_transcripts))),
-            ("reading Claude background shells", lambda: self.observe_background(sessions)),
-            ("reading stopped workers' recovery and usage resets",
-             lambda: self.observe(claude.stop_plan(self.registry, self.status, self.stop_transcripts, self.clock))),
+            *self._phase_reads(PHASES_BEFORE_TESTS, sessions),
             ("reading worktree test activity", lambda: self.observe(self.readers.tests(self.test_activity, sessions))),
-            ("reading Antigravity background work",
-             lambda: self.observe(agy.background_plan(self.status, self.hook_router.agy_transcripts, sessions))),
-        )
+            *self._phase_reads(PHASES_AFTER_TESTS, sessions),
+        ]
         for name, observe in observations:
             with _logged(name):
                 changed += await observe()
-        changed += self.status.settle_held_ticks(require_agy_read=True)
+        changed += self.status.settle_held_ticks(require_read=True)
         # Once the tick has settled the engine's state, held agy transitions included: it reads what the tick read, and
         # changes nothing.
         with _logged("comparing the program status shadow"):
             self.program_status.observe(raw, sessions, self._hook_at)
-        await self.codex_threads.remember(sessions)
+        for adapter in self.adapters:
+            await adapter.after_tick(sessions)
 
     def _hook_at(self, session_id: str) -> float | None:
         turn = self.status.turn(session_id)
@@ -450,11 +447,15 @@ class Service:
                 reading = cast(T, {sid: value for sid, value in cast(dict[str, object], reading).items() if sid in current})
         return plan.apply(reading)
 
-    async def observe_background(self, sessions: list[SessionInfo]) -> list[str]:
-        return await self.observe(claude.background_plan(self.status, self.background_transcripts, sessions))
+    def _phase_reads(self, phases: tuple[TickPhase, ...],
+                     sessions: list[SessionInfo]) -> list[tuple[str, Callable[[], Awaitable[list[str]]]]]:
+        """The adapters' reads in `phases`, phase by phase, each phase's in the adapters' order."""
+        return [(read.label, partial(self._observe_built, read.plan))
+                for phase in phases for adapter in self.adapters for read in adapter.tick_reads(phase, sessions)]
 
-    async def observe_codex(self, threads: dict[str, str]) -> list[str]:
-        return await self.observe(codex.rollout_plan(self.registry, self.status, self.codex_threads, self.codex_files, threads))
+    async def _observe_built(self, build: Callable[[], ReadPlan[Any]]) -> list[str]:
+        """`observe`, on a plan built only now: from what the reads before it applied."""
+        return await self.observe(build())
 
     async def run_check(self, name: str, work: Callable[[], T], nothing: T) -> T:
         """`work`, run on a worker thread. It answers `nothing` if it has not finished within
@@ -489,34 +490,30 @@ class Service:
         """Drops what each part keeps of a closed session, each on its own: one that raises keeps
         only its own state, not the others'."""
         for what, forget in (("window state", self.windows.forget_session), ("turn", self.status.forget_session),
-                             ("pins", self.resolver.forget), ("Codex thread", self.codex_threads.forget),
+                             ("pins", self.resolver.forget),
+                             *((f"{adapter.harness.agent} state", adapter.forget) for adapter in self.adapters),
                              ("delivery state", self.deliverer.forget_session),
                              ("last key", self.typing.forget), ("prompt attribution", self.hook_router.forget_session),
                              ("program status shadow", self.program_status.forget)):
             with _logged(f"forgetting the {what} of closed session {session_id}"):
                 forget(session_id)
 
-    async def _read_codex_usage(self) -> None:
-        # Codex writes its account rate limits into every `token_count` record of its rollout
-        # file, so the number arrives the way Claude's does -- as data the agent already emits --
-        # with no subprocess to spawn, time out or kill. Account-wide, hence once per tick rather
-        # than per session, and before the iTerm2 check: the feed does not depend on the terminal.
-        # On a worker thread, as the contexts are: a rollout without a `token_count` is read to its start.
-        def read() -> tuple[dict[str, Any], int | None] | UsageReadFailure | None:
+    async def _read_usage(self, vendor: AgentKind, check: UsageCheck[Any]) -> None:
+        # Account-wide, hence once per tick rather than per session, and before the iTerm2 check: the feed does not
+        # depend on the terminal. On a worker thread, as the contexts are.
+        def read() -> Any:
             try:
-                return self.codex_files.rate_limits()
+                return check.read()
             except Exception as error:  # noqa: BLE001 - distinguish a failed retrieval from absent telemetry
                 return UsageReadFailure(str(error), int(self.clock()))
 
-        found = await self.run_check(CODEX_READ, read, None)
+        found = await self.run_check(check.name, read, None)
         if isinstance(found, UsageReadFailure):
-            if self.usage.failed("codex", found.message, found.at):
+            if self.usage.failed(vendor, found.message, found.at):
                 await self.publisher.usage_changed()
             return
         if found is None:
             return
-        limits, written_at = found
-        usage = codex.parse_codex_rate_limits(limits, written_at if written_at is not None else int(self.clock()))
-        if self.usage.set("codex", usage):
+        if self.usage.set(vendor, check.usage(found)):
             await self.publisher.usage_changed()
 

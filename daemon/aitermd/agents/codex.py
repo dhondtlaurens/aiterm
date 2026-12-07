@@ -17,12 +17,14 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
 from .. import corroboration
-from ..hook_events import SIMPLE_EVENTS, HookEvent, session_start, subagent_event, submitted_prompt
+from ..events import HookEvent
+from .hook_payloads import SIMPLE_EVENTS, session_start, simple_event, subagent_event
 from ..iterm_port import ItermPort
 from ..jsonl import JsonlCursor, records_newest_first
-from ..models import CODEX_THREAD_TAG, ITERM_SESSION_FIELD, BackgroundJob, RawSession, SessionInfo, Usage
+from .adapter import Adapter, AdapterContext, McpHook, TickPhase, TickRead, UsageCheck
+from ..models import HARNESS_BY_AGENT, ITERM_SESSION_FIELD, BackgroundJob, RawSession, SessionInfo, Usage
 from ..sessions import SessionRegistry
-from ..status import Evidence, StatusEngine
+from ..status import Evidence, EvidenceRules, StatusEngine
 from ..text import iso_seconds, nonempty_string
 from ..usage import clamped_percent, finite_number, usage_window
 
@@ -40,18 +42,25 @@ def parse_codex_hook(p: dict[str, Any]) -> HookEvent | None:
     sid, cwd = (nonempty_string(p.get(key)) for key in ("session_id", "cwd"))
     iterm_session_id = nonempty_string(p.get(ITERM_SESSION_FIELD))
     if name == "SessionStart":
-        return HookEvent("codex", session_start(p), sid, cwd, iterm_session_id=iterm_session_id, event_name=name)
+        kind, reason = session_start(p)
+        return HookEvent("codex", kind, sid, cwd, iterm_session_id=iterm_session_id, reason=reason)
     if name in {"SubagentStart", "SubagentStop"}:
         child = subagent_event(name, p)
-        return HookEvent("codex", child[0], sid, cwd, subagent_id=child[1], iterm_session_id=iterm_session_id, event_name=name,
+        return HookEvent("codex", child[0], sid, cwd, subagent_id=child[1], iterm_session_id=iterm_session_id,
                          subagent_label=nonempty_string(p.get("agent_type"))) if child else None
     if name in SIMPLE_EVENTS:
-        return HookEvent("codex", SIMPLE_EVENTS[name], sid, cwd, iterm_session_id=iterm_session_id, event_name=name,
-                         prompt=submitted_prompt(name, p))
+        fields = simple_event(name, p)
+        return HookEvent("codex", fields.pop("kind"), sid, cwd, iterm_session_id=iterm_session_id, **fields)
     return None
 
 
 # -- the tab title -------------------------------------------------------------------------------
+# Codex draws its spinner a moment after UserPromptSubmit: its absence before then does not end a turn.
+TITLE_RULES = EvidenceRules(seen_working_first=True)
+# A rollout's task boundaries are explicit, like a hook's.
+ROLLOUT_RULES = EvidenceRules(boundary=True)
+
+
 def has_spinner(title: str) -> bool:
     """Whether the title starts with the braille spinner Codex draws while its turn runs."""
     return bool(title) and "⠀" <= title[0] <= "⣿"
@@ -61,7 +70,7 @@ def title_evidence(title: str, at: float) -> Evidence:
     """What the tab's title, read at `at`, says of the turn: a spinner, working -- also the reliable
     resume signal after a permission or elicitation answer, which emits no UserPromptSubmit -- and
     none, done."""
-    return Evidence("working" if has_spinner(title) else "done", at, "codex_title")
+    return Evidence("working" if has_spinner(title) else "done", at, TITLE_RULES)
 
 
 # -- rollout files -------------------------------------------------------------------------------
@@ -653,7 +662,7 @@ def rollout_evidence(boundary: tuple[Boundary, float]) -> Evidence:
     """What a rollout's last turn boundary says: working from its start, done from its end, at the
     time the record gives."""
     state, at = boundary
-    return Evidence(state, at, "codex_rollout")
+    return Evidence(state, at, ROLLOUT_RULES)
 
 
 def parse_codex_rate_limits(rl: dict[str, Any], updated_at: int) -> Usage:
@@ -680,6 +689,9 @@ def parse_codex_rate_limits(rl: dict[str, Any], updated_at: int) -> Usage:
 # -- which thread each tab runs ------------------------------------------------------------------
 # Learnt from hooks placed on the tab by evidence, valid only for the process that posted them, and
 # kept on the tab's iTerm2 variable so a helper restart recovers it.
+CODEX_THREAD_TAG = "aiterm_codex_thread"
+
+
 @dataclass(slots=True)
 class CodexBinding:
     """The Codex thread a tab runs, replaced by every Codex hook placed on the tab by evidence. A
@@ -717,18 +729,18 @@ class CodexThreads:
                 restored.append(r.session_id)
         return restored
 
-    def bind(self, session_id: str, thread: str, hook_event: str | None) -> None:
+    def bind(self, session_id: str, thread: str, ev: HookEvent) -> None:
         """Records the thread a Codex hook placed on the tab by evidence names."""
-        if hook_event in ("SubagentStart", "SubagentStop"):
+        if ev.kind in ("subagentStart", "subagentStop"):
             return
         session = self.registry.get(session_id)
         pid = session.job_pid if session else None
         current = self._bindings.get(session_id)
-        if hook_event == "Stop":
+        if ev.explicit:
             # A final hook cannot authorize this thread to follow a future process id. Binding it
             # to the currently observed process makes replacement invalidate it.
             self._bindings[session_id] = CodexBinding(thread, pid, None)
-        elif current is None or current.thread_id != thread or hook_event == "SessionStart":
+        elif current is None or current.thread_id != thread or ev.reason is not None:
             # A different thread, or an explicit resume of the same thread, may belong to a
             # replacement process whose pid iTerm2 has not reported yet.
             self._bindings[session_id] = CodexBinding(thread, pid, self._generation)
@@ -842,7 +854,71 @@ def rollout_plan(registry: SessionRegistry, status: StatusEngine, threads: Codex
                 changed += status.apply_evidence(sid, rollout_evidence(value.turn))
             changed += status.apply_child_labels(sid, value.child_labels, generations[sid])
             if reading is not None:
-                changed += status.apply_codex_terminals(sid, current_terminals(value))
+                changed += status.apply_shown_shells(sid, current_terminals(value))
         return changed
 
     return corroboration.ReadPlan(CODEX_READ, read, dict.fromkeys(captured), apply, keys, key)
+
+
+class CodexAdapter(Adapter):
+    """Codex, as AiTerm drives it."""
+    harness = HARNESS_BY_AGENT["codex"]
+    tab_variables = (CODEX_THREAD_TAG,)
+    # Its Stop hook: Codex spawns command hooks in the session's folder, which a finished worktree may have removed by
+    # then, while the MCP connection it opened at startup still answers.
+    mcp_hooks = (McpHook("post_codex_hook", "Deliver a Codex lifecycle event to the local AiTerm daemon.",
+                         HARNESS_BY_AGENT["codex"].hook_route),)
+
+    def __init__(self, context: AdapterContext, threads: CodexThreads | None = None,
+                 files: CodexSessionFiles | None = None) -> None:
+        super().__init__(context)
+        self.threads = threads or CodexThreads(context.registry, context.iterm)
+        self.files = files or CodexSessionFiles()
+        # The thread each Codex tab runs, as this tick's snapshot left them: what its rollout read goes by.
+        self._tabs: dict[str, str] = {}
+
+    @staticmethod
+    def parse_hook(body: dict[str, Any]) -> HookEvent | None:
+        return parse_codex_hook(body)
+
+    def placed_by_evidence(self, session_id: str, conversation: str, ev: HookEvent) -> None:
+        # Only a post placed by evidence says which thread the tab runs: a pin or the directory can name a sibling.
+        self.threads.bind(session_id, conversation, ev)
+
+    def restore(self, raw: list[RawSession]) -> list[str]:
+        return self.threads.restore(raw)
+
+    def tick_started(self) -> None:
+        self.files.begin_tick()
+
+    def usage_check(self) -> UsageCheck[Any]:
+        # Codex writes its account rate limits into every `token_count` record of its rollout file, so the number
+        # arrives the way Claude's does -- as data the agent already emits -- with no subprocess to spawn, time out or
+        # kill. Under the rollout read's own name: a rollout without a `token_count` is read to its start, and a stuck
+        # read holds both.
+        def usage(found: tuple[dict[str, Any], int | None]) -> Usage:
+            limits, written_at = found
+            return parse_codex_rate_limits(limits, written_at if written_at is not None else int(self.context.clock()))
+        return UsageCheck(CODEX_READ, self.files.rate_limits, usage)
+
+    def snapshot_evidence(self, session: SessionInfo, at: float) -> Evidence | None:
+        return title_evidence(session.title, at)
+
+    def snapshot_read(self, sessions: list[SessionInfo]) -> None:
+        self._tabs = tab_threads(self.threads, sessions)
+
+    def tick_reads(self, phase: TickPhase, sessions: list[SessionInfo]) -> tuple[TickRead, ...]:
+        if phase == "turn boundaries":
+            tabs = self._tabs
+            return (TickRead("reading the Codex rollouts", lambda: self.rollout_plan(tabs)),)
+        return ()
+
+    def rollout_plan(self, tabs: dict[str, str]) -> corroboration.ReadPlan[dict[str, CodexReading | None]]:
+        """The tick's read of the rollouts of the threads `tabs` names (`rollout_plan`)."""
+        return rollout_plan(self.context.registry, self.context.status, self.threads, self.files, tabs)
+
+    async def after_tick(self, sessions: list[SessionInfo]) -> None:
+        await self.threads.remember(sessions)
+
+    def forget(self, session_id: str) -> None:
+        self.threads.forget(session_id)
