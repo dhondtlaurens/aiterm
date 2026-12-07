@@ -80,7 +80,8 @@ Per step, in its slice file:
 - [1. Capability manifest, mapped tests, matrix, per-CLI verification](2026-12-06-harness-adapters/1-capability-matrix.md)
 - [2. Close the untested cells](2026-12-06-harness-adapters/2-untested-cells.md)
 - [3. `OSC 7501` program status in shadow](2026-12-06-harness-adapters/3-program-status-shadow.md)
-- Steps 4–7: planned in detail when their entry criteria hold (below).
+- [4. Daemon adapter contract](2026-12-06-harness-adapters/4-daemon-adapter-contract.md)
+- Steps 5–7: planned in detail when their entry criteria hold (below).
 
 ## Steps 4–7: the roadmap
 
@@ -105,7 +106,7 @@ Each step is planned in detail (`/psg:plan`) when its entry criteria hold.
 - [x] Step 1: capability matrix ([slice](2026-12-06-harness-adapters/1-capability-matrix.md)), on `feat/compatibility`.
 - [x] Step 2: untested cells ([slice](2026-12-06-harness-adapters/2-untested-cells.md)), own branch.
 - [ ] Step 3: `OSC 7501` shadow ([slice](2026-12-06-harness-adapters/3-program-status-shadow.md)), own branch; 3c retirement planned after a week of shadow data.
-- [ ] Step 4: daemon adapter contract (plan when step 3's retirements are decided).
+- [ ] Step 4: daemon adapter contract ([slice](2026-12-06-harness-adapters/4-daemon-adapter-contract.md)), own branch; planned before 3c, because its evidence contract names no source and 3c's retirements then stay inside `agents/`.
 - [ ] Step 5: app adapter (plan after step 4).
 - [ ] Step 6: per-session bundles (plan after the hook-trust probes).
 - [ ] Step 7: AiTerm MCP for every harness (plan after step 6).
