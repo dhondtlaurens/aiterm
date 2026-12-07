@@ -564,6 +564,30 @@
 
   .mk-pane + figcaption { max-width: 360px; }
 
+  /* --- 7 Dec 2026 New Task on an existing branch proposal ------------------------------- */
+  /* A stepped sheet at Sheet.width: SheetLayout's header (Typography.title, the stepper at its
+     trailing edge, Space.section above, Space.block below, a Hairline), content at Space.margin,
+     fields Space.block apart, and SteppedSheetFooter's Space.block × Space.margin row. The base
+     branch column is NewTaskFirstStep.baseBranchWidth. A disabled control is drawn at the
+     system's 0.4, as .ai-select.disabled is. */
+  .nt-sheet { width: 560px; box-sizing: border-box; background: var(--surface); box-shadow: 0 0 0 1px var(--border);
+              border-radius: var(--radius-panel); font: 13px/1.3 var(--font); color: var(--text); }
+  .nt-sheet .nt-head { display: flex; align-items: center; gap: var(--space-gap);
+                       padding: var(--space-section) var(--space-margin) var(--space-block); box-shadow: inset 0 -1px 0 var(--border); }
+  .nt-sheet .nt-head .nt-title { flex: 1; min-width: 0; font: 600 17px/1 var(--font); white-space: nowrap; }
+  .nt-sheet .nt-body { display: flex; flex-direction: column; gap: var(--space-block); padding: var(--space-margin); }
+  .nt-sheet .nt-row { display: flex; align-items: flex-start; gap: var(--space-gap); }
+  .nt-sheet .nt-row > .ai-formfield { flex: 1; min-width: 0; }
+  .nt-sheet .nt-row > .ai-formfield.nt-base { flex: none; width: 190px; }
+  .nt-sheet .ai-field, .nt-sheet .ai-select { width: 100%; }
+  .nt-sheet .ai-help { max-width: none; }
+  .nt-sheet .nt-off { opacity: 0.4; }
+  .nt-sheet .ai-seg { align-self: flex-start; }
+  .nt-sheet .nt-foot { display: flex; align-items: center; gap: var(--space-base);
+                       padding: var(--space-block) var(--space-margin); box-shadow: inset 0 1px 0 var(--border); }
+  .nt-sheet .nt-foot .nt-grow { flex: 1; }
+  .nt-sheet .nt-mark { color: var(--accent); }
+
   /* --- 29 Sep 2026 consistency proposals ---------------------------------------------- */
 
   /* Copy tables on the proposals tab reuse .patterns; the "today" column is struck through. */
@@ -2771,7 +2795,79 @@
     </div>
 
 
-    <p class="no-proposals">No open proposals.</p>
+
+    <div class="section" id="proposal-existing-branch">
+      <p class="eyebrow proposal-flag">Proposal · New Task on an existing branch · 7 Dec 2026</p>
+      <h2>Start a task on a branch that already exists</h2>
+      <p class="why"><strong>Today</strong> New Task always makes a branch: its Branch field is “a new
+        branch, in its own worktree”, and a name that already exists fails at Create with git’s own
+        error. New Review already takes an existing branch, and opens in the task that has it checked
+        out. This gives New Task the same two paths: an existing branch nobody has open gets a new task
+        row and worktree on it; one a task already has checked out gets a new agent tab in that task,
+        with no new row.</p>
+      <p class="why">Agreed so far: both paths, chosen with a <code>SegmentedControl</code>
+        (New / Existing) on the Task step. The Branch input in Existing is New Review’s
+        <code>BranchInput</code>, offering the repository’s branches. Two decisions are open.</p>
+
+      <h3 style="margin-top: var(--space-section)">1 · Where the switch sits</h3>
+      <div class="options">
+        <div class="option pick">
+          <header><span class="letter">A</span><h3>Its own row, directly above the branch fields</h3><span class="rec">Recommended</span></header>
+          <p>The step still opens on the ticket and the name, as it does today. The switch labels the
+            pair under it: <b>New branch</b> or <b>Existing branch</b>, beside <b>Base branch</b>. New is
+            today’s sheet plus one row; Existing changes only the help lines.</p>
+          <div class="figs">
+            <figure class="fig"><div class="scroll"><div class="nt-sheet"><div class="nt-head"><span class="nt-title">New task in aiterm</span><span class="ai-stepper"><i class="on">1</i><b>Task</b><span class="hl"></span><i>2</i><span class="hl"></span><i>3</i></span></div><div class="nt-body"><div class="ai-formfield"><span class="lbl">Ticket (optional)</span><div class="ai-field placeholder">Search by key or title</div><div class="ai-help">A ticket fills in the name and branch.</div></div><div class="ai-formfield"><span class="lbl">Name</span><div class="ai-field">Login retry</div><div class="ai-help">Its name in the sidebar. The branch follows until you change it.</div></div><div class="ai-formfield"><span class="lbl">Branch</span><div class="ai-seg"><span class="on">New</span><span>Existing</span></div></div><div class="nt-row"><div class="ai-formfield"><span class="lbl">New branch</span><div class="ai-field mono">feat/login-retry</div><div class="ai-help">Made for this task, in its own worktree.</div></div><div class="ai-formfield nt-base"><span class="lbl">Base branch</span><div class="ai-select mono"><span>main</span><span class="chev" aria-hidden="true"><svg width="8" height="10" viewBox="0 0 8 10"><path d="M1.5 3.5 4 1l2.5 2.5M1.5 6.5 4 9l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span></div><div class="ai-help">The branch it starts from.</div></div></div></div><div class="nt-foot"><span class="ai-push">Cancel</span><span class="nt-grow"></span><span class="ai-primary">Continue</span></div></div></div><figcaption>New · today’s fields, the switch above them</figcaption></figure>
+            <figure class="fig"><div class="scroll"><div class="nt-sheet"><div class="nt-head"><span class="nt-title">New task in aiterm</span><span class="ai-stepper"><i class="on">1</i><b>Task</b><span class="hl"></span><i>2</i><span class="hl"></span><i>3</i></span></div><div class="nt-body"><div class="ai-formfield"><span class="lbl">Ticket (optional)</span><div class="ai-field placeholder">Search by key or title</div><div class="ai-help">A ticket fills in the name.</div></div><div class="ai-formfield"><span class="lbl">Name</span><div class="ai-field">Login retry</div><div class="ai-help">Its name in the sidebar.</div></div><div class="ai-formfield"><span class="lbl">Branch</span><div class="ai-seg"><span>New</span><span class="on">Existing</span></div></div><div class="nt-row"><div class="ai-formfield"><span class="lbl">Existing branch</span><div class="ai-field mono">fix/session-timeout</div><div class="ai-help">Here or on origin. AiTerm checks it out in a worktree of its own.</div></div><div class="ai-formfield nt-base"><span class="lbl">Base branch</span><div class="ai-select mono"><span>main</span><span class="chev" aria-hidden="true"><svg width="8" height="10" viewBox="0 0 8 10"><path d="M1.5 3.5 4 1l2.5 2.5M1.5 6.5 4 9l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span></div><div class="ai-help">What it merges into.</div></div></div></div><div class="nt-foot"><span class="ai-push">Cancel</span><span class="nt-grow"></span><span class="ai-primary">Continue</span></div></div></div><figcaption>Existing · no task has the branch: a new row and worktree on it</figcaption></figure>
+          </div>
+        </div>
+        <div class="option">
+          <header><span class="letter">B</span><h3>First on the step, above the ticket</h3></header>
+          <p>The choice frames everything under it, but every task now opens on a question most
+            never need, and the sheet no longer opens on the ticket and name.</p>
+          <div class="figs">
+            <figure class="fig"><div class="scroll"><div class="nt-sheet"><div class="nt-head"><span class="nt-title">New task in aiterm</span><span class="ai-stepper"><i class="on">1</i><b>Task</b><span class="hl"></span><i>2</i><span class="hl"></span><i>3</i></span></div><div class="nt-body"><div class="ai-formfield"><span class="lbl">Work on</span><div class="ai-seg"><span>New branch</span><span class="on">Existing branch</span></div></div><div class="ai-formfield"><span class="lbl">Ticket (optional)</span><div class="ai-field placeholder">Search by key or title</div><div class="ai-help">A ticket fills in the name.</div></div><div class="ai-formfield"><span class="lbl">Name</span><div class="ai-field">Login retry</div><div class="ai-help">Its name in the sidebar.</div></div><div class="nt-row"><div class="ai-formfield"><span class="lbl">Branch</span><div class="ai-field mono">fix/session-timeout</div><div class="ai-help">Here or on origin. AiTerm checks it out in a worktree of its own.</div></div><div class="ai-formfield nt-base"><span class="lbl">Base branch</span><div class="ai-select mono"><span>main</span><span class="chev" aria-hidden="true"><svg width="8" height="10" viewBox="0 0 8 10"><path d="M1.5 3.5 4 1l2.5 2.5M1.5 6.5 4 9l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span></div><div class="ai-help">What it merges into.</div></div></div></div><div class="nt-foot"><span class="ai-push">Cancel</span><span class="nt-grow"></span><span class="ai-primary">Continue</span></div></div></div><figcaption>Existing · the switch heads the step</figcaption></figure>
+          </div>
+        </div>
+      </div>
+
+      <h3 style="margin-top: var(--space-section)">2 · When a task already has the branch checked out</h3>
+      <p class="why">Picked by git’s worktree listing, as New Review does
+        (<code>checkoutOwner</code>). No row or worktree is made; the agent opens as a tab in that
+        task’s window, and the row takes the ticket only if it has none. Create on step 3 reads
+        <b>Open in Task</b>, and step 3’s line reads <code>Opens in iTerm2 · task “Session timeout” ·
+        fix/session-timeout</code>. The <code>.worktreeinclude</code> checkbox is not shown.</p>
+      <div class="options">
+        <div class="option pick">
+          <header><span class="letter">A</span><h3>Name and base stay, disabled, showing the task’s own</h3><span class="rec">Recommended</span></header>
+          <p>The step keeps its shape while the branch is typed or picked, so nothing jumps when it
+            matches a task. The disabled fields say plainly what the tab inherits.</p>
+          <div class="figs"><figure class="fig"><div class="scroll"><div class="nt-sheet"><div class="nt-head"><span class="nt-title">New task in aiterm</span><span class="ai-stepper"><i class="on">1</i><b>Task</b><span class="hl"></span><i>2</i><span class="hl"></span><i>3</i></span></div><div class="nt-body"><div class="ai-formfield"><span class="lbl">Ticket (optional)</span><div class="ai-field placeholder">Search by key or title</div><div class="ai-help">It goes to the agent with your prompt.</div></div><div class="ai-formfield"><span class="lbl">Name</span><div class="ai-field nt-off">Session timeout</div><div class="ai-help">The task keeps its name; the tab is titled with the branch.</div></div><div class="ai-formfield"><span class="lbl">Branch</span><div class="ai-seg"><span>New</span><span class="on">Existing</span></div></div><div class="nt-row"><div class="ai-formfield"><span class="lbl">Existing branch</span><div class="ai-field mono">fix/session-timeout</div><div class="ai-help">“Session timeout” has it checked out: the agent opens as a new tab in that task.</div></div><div class="ai-formfield nt-base"><span class="lbl">Base branch</span><div class="ai-select mono nt-off"><span>main</span><span class="chev" aria-hidden="true"><svg width="8" height="10" viewBox="0 0 8 10"><path d="M1.5 3.5 4 1l2.5 2.5M1.5 6.5 4 9l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span></div><div class="ai-help">The task’s own.</div></div></div></div><div class="nt-foot"><span class="ai-push">Cancel</span><span class="nt-grow"></span><span class="ai-primary">Continue</span></div></div></div><figcaption>Existing · “Session timeout” has fix/session-timeout</figcaption></figure></div>
+        </div>
+        <div class="option">
+          <header><span class="letter">B</span><h3>Name and base hidden</h3></header>
+          <p>Shorter, but the fields disappear as the picked branch matches a task and come back as
+            soon as it doesn’t.</p>
+          <div class="figs"><figure class="fig"><div class="scroll"><div class="nt-sheet"><div class="nt-head"><span class="nt-title">New task in aiterm</span><span class="ai-stepper"><i class="on">1</i><b>Task</b><span class="hl"></span><i>2</i><span class="hl"></span><i>3</i></span></div><div class="nt-body"><div class="ai-formfield"><span class="lbl">Ticket (optional)</span><div class="ai-field placeholder">Search by key or title</div><div class="ai-help">It goes to the agent with your prompt.</div></div><div class="ai-formfield"><span class="lbl">Branch</span><div class="ai-seg"><span>New</span><span class="on">Existing</span></div></div><div class="ai-formfield"><span class="lbl">Existing branch</span><div class="ai-field mono">fix/session-timeout</div><div class="ai-help">“Session timeout” has it checked out: the agent opens as a new tab in that task.</div></div></div><div class="nt-foot"><span class="ai-push">Cancel</span><span class="nt-grow"></span><span class="ai-primary">Continue</span></div></div></div><figcaption>Existing · the step shrinks to ticket, switch and branch</figcaption></figure></div>
+        </div>
+      </div>
+
+      <h3 style="margin-top: var(--space-section)">Copy</h3>
+      <div class="table-scroll">
+        <table class="patterns states">
+          <thead><tr><th>Where</th><th>Today</th><th>Proposed</th></tr></thead>
+          <tbody>
+            <tr><td>Ticket help · Existing</td><td><s>A ticket fills in the name and branch.</s></td><td>A ticket fills in the name. With a task’s branch: It goes to the agent with your prompt.</td></tr>
+            <tr><td>Branch label</td><td><s>Branch</s></td><td>New branch / Existing branch, under the Branch switch</td></tr>
+            <tr><td>Branch help · New</td><td><s>A new branch, in its own worktree.</s></td><td>Made for this task, in its own worktree.</td></tr>
+            <tr><td>Branch help · Existing</td><td>—</td><td>Here or on origin. AiTerm checks it out in a worktree of its own.</td></tr>
+            <tr><td>Branch help · a task has it</td><td>—</td><td>“&lt;task&gt;” has it checked out: the agent opens as a new tab in that task.</td></tr>
+            <tr><td>Base help · Existing</td><td><s>The branch it starts from.</s></td><td>What it merges into.</td></tr>
+            <tr><td>Create · a task has it</td><td><s>Create Task</s></td><td>Open in Task</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
 
   </section>
 
