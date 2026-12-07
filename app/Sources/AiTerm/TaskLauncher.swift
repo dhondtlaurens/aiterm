@@ -51,7 +51,16 @@ final class TaskLauncher {
     private var canChangeWorkspace: Bool { workspace.canChangeWorkspace }
     private var state: AppState { workspace.state }
 
+    /// An existing branch some task has checked out opens in that task, as a review's does; any other
+    /// gets a row and worktree of its own (`TaskCreator.create`).
     func createTask(draft: TaskDraft, project: Project) async throws {
+        if draft.branchSource == .existing, let owner = try await checkoutOwner(of: draft.existingBranch, in: project) {
+            return try await openInOwner(owner, branch: draft.existingBranch, noun: "task", project: project,
+                                         command: { [workflow] in try await workflow.tabCommand(draft: draft, in: $0) }) { state, i in
+                if let i, state.tasks[i].jira == nil, let ticket = draft.ticket { state.tasks[i].jira = JiraRef(ticket) }
+                state.rememberChoice(draft, projectId: owner.projectId)
+            }
+        }
         let reserved = state.reservedWorktreeSlugs(projectId: project.id)
         try await create(draft, kind: .task, in: project) { [workflow] in try await workflow.create(draft: draft, project: project, reserved: reserved) }
     }
@@ -61,7 +70,16 @@ final class TaskLauncher {
     /// is asked of git now, not of the saved rows: a task's worktree can have moved to another branch.
     func createReview(draft: ReviewDraft, project: Project) async throws {
         if let owner = try await checkoutOwner(of: draft.branch, in: project) {
-            return try await openReview(draft, in: owner, project: project)
+            return try await openInOwner(owner, branch: draft.branch, noun: "review", project: project,
+                                         command: { [workflow] in try await workflow.reviewCommand(draft: draft, in: $0) }) { state, i in
+                if let i {
+                    if let mr = draft.mr { state.tasks[i].mr = MergeRequestRef(iid: mr.iid, title: mr.title, url: mr.url) }
+                    // The picked ticket goes on a row that has none; one with its own keeps it, the task's
+                    // own ticket, and the review tab's prompt still carries the picked one.
+                    if state.tasks[i].jira == nil, let ticket = draft.ticket { state.tasks[i].jira = JiraRef(ticket) }
+                }
+                state.rememberChoice(draft, projectId: owner.projectId)
+            }
         }
         let reserved = state.reservedWorktreeSlugs(projectId: project.id)
         try await create(draft, kind: .review, in: project) { [workflow] in
@@ -86,10 +104,13 @@ final class TaskLauncher {
         checkouts.refresh()
     }
 
-    /// Start an interactive reviewer in the owner's checkout: a tab in its window, or the first
-    /// tab of a reopened window. No row or checkout is added. Delivery errors go back to the sheet.
-    private func openReview(_ draft: ReviewDraft, in owner: TaskItem, project: Project) async throws {
-        guard canChangeWorkspace else { throw ActionUnavailable("Save or recover the workspace before opening a review.") }
+    /// Start an interactive agent — a reviewer, or a New Task's — in the owner's checkout of `branch`:
+    /// a tab in its window, or the first tab of a reopened window. No row or checkout is added;
+    /// `record` updates the owner's row once the agent is running. Delivery errors go back to the sheet.
+    private func openInOwner(_ owner: TaskItem, branch: String, noun: String, project: Project,
+                             command: (TaskItem) async throws -> String,
+                             record: @escaping (inout AppState, Int?) -> Void) async throws {
+        guard canChangeWorkspace else { throw ActionUnavailable("Save or recover the workspace before opening a \(noun).") }
         guard await FolderCheck.exists(owner.worktreePath) else {
             throw ActionUnavailable("“\(owner.title)” has this branch, but its worktree is missing at \(owner.worktreePath). Restore it or remove the task.")
         }
@@ -98,12 +119,12 @@ final class TaskLauncher {
         defer { work.end(reviewing) }
         let opening = work.begin(.openingTaskWindow, onProject: owner.projectId)
         defer { if let opening { work.end(opening) } }
-        let command = try await workflow.reviewCommand(draft: draft, in: owner)
+        let command = try await command(owner)
         guard let current = state.task(id: owner.id) else { throw ActionUnavailable("“\(owner.title)” was removed.") }
         // Checked again last thing: a checkout in the task's own tab can have moved it meanwhile.
         // Its worktree is never switched back — the review would take over someone's checkout.
-        guard try await checkoutOwner(of: draft.branch, in: project)?.id == owner.id else {
-            throw ActionUnavailable("“\(owner.title)” no longer has \(draft.branch) checked out. Try again to review it where it is now.")
+        guard try await checkoutOwner(of: branch, in: project)?.id == owner.id else {
+            throw ActionUnavailable("“\(owner.title)” no longer has \(branch) checked out. Try again to open it where it is now.")
         }
         var opened = false
         if let wid = current.windowId {
@@ -118,18 +139,12 @@ final class TaskLauncher {
         }
         if !opened {
             guard let window = try await openWindow(for: current, command: command, with: daemon) else {
-                throw ActionUnavailable("The task was removed while opening its review.")
+                throw ActionUnavailable("The task was removed while opening its \(noun).")
             }
             if let failure = window.commandError { throw ActionUnavailable("Opened the window, but its agent didn’t start: \(failure)") }
         }
         workspace.mutate { state in
-            if let i = state.tasks.firstIndex(where: { $0.id == owner.id }) {
-                if let mr = draft.mr { state.tasks[i].mr = MergeRequestRef(iid: mr.iid, title: mr.title, url: mr.url) }
-                // The picked ticket goes on a row that has none; one with its own keeps it, the task's
-                // own ticket, and the review tab's prompt still carries the picked one.
-                if state.tasks[i].jira == nil, let ticket = draft.ticket { state.tasks[i].jira = JiraRef(ticket) }
-            }
-            state.rememberChoice(draft, projectId: owner.projectId)
+            record(&state, state.tasks.firstIndex(where: { $0.id == owner.id }))
         }
         focus.browse(.task(owner.id))
     }

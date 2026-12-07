@@ -65,7 +65,7 @@ it or type, not when the sheet focuses it.
 
 | Keys | Action |
 | --- | --- |
-| ⌘Return | Continue, then Create Task/Create Review/Create Signal, Add or Save as the button says. A review of an existing task's branch offers Open in Task/Open in Review. |
+| ⌘Return | Continue, then Create Task/Create Review/Create Signal, Add or Save as the button says. A review, or a new task, on a branch an existing task has checked out offers Open in Task/Open in Review. |
 | ⌘1…⌘4 | Return to a completed step when it is available. Future steps cannot be skipped. Clicking a completed check does the same. |
 | Return | Pick a highlighted dropdown result; insert a newline in a prompt, description or query editor. No sheet-wide commit. In Rename, Add Divider and New Terminal, Return presses the primary button too. |
 | Escape | Close the current popup first, then cancel. Every step has Cancel; Back and the completed steps go back. |

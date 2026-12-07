@@ -10,9 +10,9 @@ struct CreationFailure: Equatable {
     /// not a closure, as `OperationIssue.Action` is: the app maps it to its call, and a failure
     /// stays `Equatable`.
     enum Recovery: Equatable {
-        /// The project's own folder switched off the review's branch, onto `to`, its default.
+        /// The project's own folder switched off the branch a review or task checks out, onto `to`, its default.
         case switchProjectFolder(off: String, to: String)
-        /// The review's diverged branch rebased onto origin's.
+        /// The diverged branch a review or task checks out, rebased onto origin's.
         case rebase(String)
         /// Explicit consent to an empty first commit on the task's unborn base.
         case initializeRepository(on: String)
@@ -27,8 +27,8 @@ struct CreationFailure: Equatable {
 
         var help: String {
             switch self {
-            case .switchProjectFolder(_, let target): "Switches the project’s folder to \(target), then creates the review."
-            case .rebase(let branch): "Rebases your \(branch) onto origin’s, then creates the review."
+            case .switchProjectFolder(_, let target): "Switches the project’s folder to \(target), then tries again."
+            case .rebase(let branch): "Rebases your \(branch) onto origin’s, then tries again."
             case .initializeRepository(let branch): "Creates an empty first commit on \(branch), then retries task creation. Your staged and unstaged files stay uncommitted in the project folder."
             }
         }

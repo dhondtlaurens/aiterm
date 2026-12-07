@@ -2,8 +2,8 @@ import Foundation
 import AiTermCore
 
 /// What the helper reports is running now: every iTerm2 tab it can see, each agent's usage, and
-/// the context fill each sidebar row's shown tab reports. Nothing here is saved; the workspace it is
-/// matched against is.
+/// the context fill each sidebar row's shown tab reports. Only the usage readings are kept, in a cache
+/// (`UsageCache`) the next launch starts from; the workspace the tabs are matched against is saved on its own.
 @MainActor
 @Observable
 final class LiveSessions {
@@ -34,9 +34,13 @@ final class LiveSessions {
     private let workspace: WorkspaceStore
     @ObservationIgnored private let sessionsHooks = HookList<[SessionInfo]>()
     @ObservationIgnored private let rowSessionsHooks = HookList<Void>()
+    @ObservationIgnored private let usageCache: UsageCache
 
-    init(workspace: WorkspaceStore) {
+    /// `usage` starts from the readings `usageCache` kept, so a restart does not empty the footer.
+    init(workspace: WorkspaceStore, usageCache: UsageCache = .none) {
         self.workspace = workspace
+        self.usageCache = usageCache
+        usage = usageCache.load()
     }
 
     /// Adds `hook` to what hears of every change to `sessions`.
@@ -91,7 +95,9 @@ final class LiveSessions {
         merged.claude = keep(.claude, reported.claude, usage.claude)
         merged.codex = keep(.codex, reported.codex, usage.codex)
         merged.agy = keep(.agy, reported.agy, usage.agy)
+        guard merged != usage else { return }
         usage = merged
+        usageCache.save(merged)
     }
 
     /// The fill of `row`'s shown tab under its provider, or a closed row's last; empty with nothing selected.

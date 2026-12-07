@@ -11,6 +11,8 @@ public enum WorktreeError: Error, Equatable, LocalizedError {
     /// lacks while origin has `remote` it lacks; either is `nil` when git could not count them.
     case branchDiverged(String, local: Int?, remote: Int?)
     case branchNotOnOrigin(String)
+    /// A task's existing branch that is neither here nor on origin.
+    case branchMissing(String)
     /// A folder git does not know as a worktree, outside the project's `.worktrees/`.
     case notAWorktree(String)
     /// "Pull main", or a rebase onto origin's, in a project with no `origin`.
@@ -35,16 +37,17 @@ public enum WorktreeError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .branchCheckedOut(let branch, let path):
-            return "“\(branch)” is checked out at \(path). Switch that checkout to another branch, then review it."
+            return "“\(branch)” is checked out at \(path). Switch that checkout to another branch, then try again."
         case .branchInProjectFolder(let branch, let path, let target, false):
-            return "“\(branch)” is checked out in \(folderName(path)) itself. Switch that folder to \(target), and the review gets a worktree of its own."
+            return "“\(branch)” is checked out in \(folderName(path)) itself. Switch that folder to \(target), and AiTerm checks it out in a worktree of its own."
         case .branchInProjectFolder(let branch, let path, _, true):
-            return "“\(branch)” is checked out in \(folderName(path)), with uncommitted changes. Commit or stash them there, then review it."
+            return "“\(branch)” is checked out in \(folderName(path)), with uncommitted changes. Commit or stash them there, then try again."
         case .branchDiverged(let branch, let local, let remote):
             return "Your local “\(branch)” has \(commits(local)) that \(local == 1 ? "isn’t" : "aren’t") on origin, "
                 + "and origin has \(commits(remote)) it doesn’t."
         case .branchNotOnOrigin(let branch):
             return "“\(branch)” is not on origin, so a review couldn’t push to it. A fork’s branch is not supported."
+        case .branchMissing(let branch): return "“\(branch)” doesn’t exist here or on origin."
         case .notAWorktree(let path): return "\(path) is not a worktree of this project, so it was left in place."
         case .noOrigin: return "This project has no origin to pull from."
         case .noLocalBranch(let branch): return "There is no local “\(branch)” to bring up to date."

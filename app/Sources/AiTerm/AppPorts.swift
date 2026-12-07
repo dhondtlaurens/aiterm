@@ -12,6 +12,7 @@ import AiTermCore
 /// `backpackSecrets` where it keeps the hotspot's password; `openLocationSettings` is where its Allow… sends the person
 /// once macOS will not ask. `machineSensor` reads the Mac's load for the footer; the battery is `backpackPorts.power`.
 /// `resetsReader` reads the usage-limit resets Codex holds, by running `codex app-server`: a test's never does.
+/// `usageCache` keeps the last usage readings for the next launch (`usage.json`): a test's and a snapshot's keep nothing.
 /// `ssh` is how a project's SSH connections run (`SSHTunnels`): a test's and a snapshot's start nothing and end nothing.
 /// `launchIterm` starts iTerm2 when AiTerm starts while `itermRunning` says it is not, and when a row is chosen while it is away.
 /// `operatorPorts` are what the Operator reaches: its folder, the agents' home, notifications;
@@ -39,6 +40,7 @@ struct AppPorts {
     var openLocationSettings: @MainActor () -> Void
     var machineSensor: any MachineSensor
     var resetsReader: any UsageResetsReader
+    var usageCache: UsageCache
     /// The SSH connections' tunnels: their passwords, how ssh starts, and the record a crash leaves.
     var ssh: SSHTunnelPorts
     var git: any GitRunning

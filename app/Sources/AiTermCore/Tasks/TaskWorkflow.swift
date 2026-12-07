@@ -101,9 +101,19 @@ public struct TaskWorkflow: Sendable {
     /// The selected reviewer's ordinary interactive command in the task that owns the branch.
     /// No checkout is made, so command preparation errors return to the sheet for a retry.
     public func reviewCommand(draft: ReviewDraft, in task: TaskItem) async throws -> String {
-        let prompt = Self.prompt(of: draft), git = git
+        try await tabCommand(draft: draft, prompt: Self.prompt(of: draft), in: task)
+    }
+
+    /// The agent command a New Task on a branch `task` already has checked out starts its tab with:
+    /// the draft's agent, model, reasoning and prompt, in `task`'s worktree.
+    public func tabCommand(draft: TaskDraft, in task: TaskItem) async throws -> String {
+        try await tabCommand(draft: draft, prompt: Self.prompt(of: draft), in: task)
+    }
+
+    private func tabCommand(draft: some AgentDraft, prompt: String?, in task: TaskItem) async throws -> String {
+        let git = git, agent = draft.agent, model = draft.model, reasoning = draft.reasoning
         return try await BackgroundWork.run(on: GitLanes.shared.lane(for: task.worktreePath)) {
-            try AgentCommand.build(agent: draft.agent, model: draft.model, reasoning: draft.reasoning,
+            try AgentCommand.build(agent: agent, model: model, reasoning: reasoning,
                                    prompt: prompt, worktreePath: task.worktreePath, git: git)
         }
     }

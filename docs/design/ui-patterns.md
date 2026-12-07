@@ -147,7 +147,7 @@ of its current picks.
 
 | Pattern | Decisions in order |
 | --- | --- |
-| `NewTaskSheet` | Task (ticket, name, branch beside its base) → Agent → Prompt. |
+| `NewTaskSheet` | Task (ticket, name, New / Existing branch beside its base) → Agent → Prompt. An existing branch a task has checked out shows that task's name and base, disabled, and creates as Open in Task. |
 | `NewReviewSheet` | Review (merge request, ticket, name, branch) → Agent → Prompt. |
 | `SignalSheet` | Signal → Starts when → Agents (Agent on a project signal) → Prompt → Done when. Its kind is where it was made; the title says “New Operator signal” or “New project signal”. |
 | `SignalTriggerStep`, `SignalMatchPreview` | A Start or Done trigger: Reads (Jira, GitLab, GitHub), Describe it with its Write button on the label row, the query, and on Start the complete-read preview. |

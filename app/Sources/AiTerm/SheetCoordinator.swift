@@ -271,6 +271,9 @@ final class SheetCoordinator {
                                  context: creationContext(project: project, catalogue: catalogue, failure: catalogueFailure),
                                  searchIssues: TaskCreationModel.ticketSearcher(for: project, jira: jira, gitLab: gitLab, remote: remote),
                                  jiraConnected: jira != nil,
+                                 owningTask: { [weak workspace] branch, checkouts in
+                                     workspace?.state.task(checkingOut: branch, in: project.id, worktrees: checkouts)
+                                 },
                                  createTask: { try await launcher.createTask(draft: $0, project: project) },
                                  recover: { try await launcher.recover($0, in: project) })
     }
