@@ -24,3 +24,7 @@ STATUSLINE_PARSERS: dict[str, tuple[AgentKind, StatusLineParser]] = {
 # Account usage a hook post carries, by route: PI's extension relays the rate limits its providers
 # receive. Each parser returns the vendor whose footer the post fills, and its usage.
 USAGE_PARSERS = {"/hook/pi": pi.parse_pi_usage}
+# Account usage a task's own process reports (`helper.reportUsage`), by vendor: what a headless CLI prints, which
+# draws no status line -- Claude's stream-json `rate_limit_event`, `agy usage --json`. Codex needs none: `codex exec`
+# writes its rate limits into the rollouts the tick reads.
+REPORTED_USAGE_PARSERS = {"claude": claude.parse_claude_rate_limit_event, "agy": agy.parse_agy_usage_command}

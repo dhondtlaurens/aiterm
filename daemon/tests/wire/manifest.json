@@ -43,6 +43,7 @@
   ],
   "externalMethods": [
     "helper.openTab",
+    "helper.reportUsage",
     "helper.tabExists"
   ],
   "fixtures": {
@@ -78,6 +79,9 @@
       ],
       "helper.openTab": [
         "reply.helper.openTab.json"
+      ],
+      "helper.reportUsage": [
+        "reply.helper.reportUsage.json"
       ],
       "helper.tabExists": [
         "reply.helper.tabExists.json"

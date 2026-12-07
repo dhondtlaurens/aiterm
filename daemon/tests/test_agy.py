@@ -1535,3 +1535,45 @@ async def test_last_agy_child_stop_reads_newly_flushed_parent_command_before_lan
     await agy_hooks.post("/hook/agy", _post(sid, "Stop", conversation=CHILD,
                                             transcript=tmp_path / "c.jsonl", said="", fullyIdle=True))
     assert (agy_hooks.state(sid), _work(agy_hooks, sid)) == ("done", [("shell", "sleep 40; echo CHARLIE", True)])
+
+
+# -- `agy usage --json`, which the psg review script reports after a headless review ------------------------------
+from aitermd.agents.agy import parse_agy_usage_command  # noqa: E402
+
+# The shape `agy usage --json` printed (agy 1.5.25): the buckets of the status line's `quota`, grouped, under
+# `command.data`. Descriptions shortened.
+USAGE_COMMAND = {
+    "conversation_id": "", "status": "SUCCESS", "response": "Gemini Models\tWeekly Limit Remaining\t90%\t…",
+    "command": {"name": "usage", "data": {"description": "Within each group, models share a weekly limit…", "groups": [
+        {"name": "Gemini Models", "buckets": [
+            {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.8981462121009827,
+             "reset_time": "2026-12-10T11:29:36Z"},
+            {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.9701167941093445,
+             "reset_time": "2026-12-03T16:29:36Z"}]},
+        {"name": "Claude and GPT models", "buckets": [
+            {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 0.2, "reset_time": "2026-12-10T11:29:36Z"},
+            {"id": "3p-5h", "window": "5h", "remaining_fraction": 0.2, "reset_time": "2026-12-03T16:29:36Z"}]}]}},
+}
+
+
+def test_the_usage_command_reads_the_gemini_buckets_as_the_status_line_does():
+    assert parse_agy_usage_command(USAGE_COMMAND, 1000) == Usage(
+        UsageWindow(3, FIVE_HOUR_RESET), UsageWindow(10, WEEK_RESET), None, 1000)
+
+
+def test_the_usage_command_shares_the_quota_rules():
+    # An unused bucket's reset moves with the clock; the epoch is a window never opened.
+    groups = [{"buckets": [{"id": "gemini-5h", "remaining_fraction": 1, "reset_time": "2026-12-03T16:30:02Z"},
+                           {"id": "gemini-weekly", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}]}]
+    assert parse_agy_usage_command({"command": {"data": {"groups": groups}}}, 1000) == Usage(
+        UsageWindow(0, None), None, None, 1000)
+
+
+@pytest.mark.parametrize("doc", [
+    None, [], "usage", {}, {"command": None}, {"command": {"data": []}}, {"command": {"data": {"groups": "x"}}},
+    {"command": {"data": {"groups": [None, {"buckets": "x"}, {"buckets": [None, {"id": 3}, {"remaining_fraction": 1}]}]}}},
+    {"command": {"data": {"groups": [{"buckets": [{"id": "3p-5h", "remaining_fraction": 0.5,
+                                                    "reset_time": "2026-12-03T16:29:36Z"}]}]}}},
+])
+def test_a_usage_command_without_a_gemini_window_is_no_reading(doc):
+    assert parse_agy_usage_command(doc, 1000) is None

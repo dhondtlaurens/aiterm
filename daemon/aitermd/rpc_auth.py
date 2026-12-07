@@ -17,10 +17,11 @@ from typing import Any
 AUTHENTICATE = "connection.authenticate"
 DIAGNOSTICS = frozenset(("iterm.status", "usage.get"))
 # What a process running inside one of a task's own tabs may ask without management authority: a
-# background helper tab of that same task, and whether one is still open. Their handlers are given the
-# connection's kernel identity, which decides the task; nothing in the request does (`helper_tabs`).
-# Listed by name, so management stays the default for every other method, new ones included.
-HELPERS = frozenset(("helper.openTab", "helper.tabExists"))
+# background helper tab of that same task, whether one is still open, and to report the account usage its
+# headless reviewers print. Their handlers are given the connection's kernel identity, which decides the
+# task; nothing in the request does (`helper_tabs`). Listed by name, so management stays the default for
+# every other method, new ones included.
+HELPERS = frozenset(("helper.openTab", "helper.tabExists", "helper.reportUsage"))
 
 
 @dataclass(frozen=True)

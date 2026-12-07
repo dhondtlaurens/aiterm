@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
 
-from .agents import HOOK_PARSERS, STATUSLINE_PARSERS, USAGE_PARSERS
+from .agents import HOOK_PARSERS, REPORTED_USAGE_PARSERS, STATUSLINE_PARSERS, USAGE_PARSERS
 from .agents.agy import AgyReading, AgyTranscripts, classify_agy_post
 from .agents.codex import CodexThreads
 from .hook_events import HookEvent, TickState
@@ -81,6 +81,12 @@ class HookRouter:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
         self._pending_tick = None
+
+    async def report_usage(self, vendor: str, reading: dict[str, Any]) -> None:
+        """A headless reviewer's account usage, as a task's own process reports it (`helper.reportUsage`): the
+        windows it names, over the vendor's last reading. One that names none changes nothing."""
+        if (usage := REPORTED_USAGE_PARSERS[vendor](reading, int(self.clock()))) is not None and self.usage.fill(vendor, usage):
+            await self.publisher.usage_changed()
 
     async def handle_hook(self, path: str, body: dict[str, Any]) -> None:
         if (statusline := STATUSLINE_PARSERS.get(path)) is not None:

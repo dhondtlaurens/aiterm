@@ -4,10 +4,12 @@ import json
 import os
 import sys
 
+from dataclasses import replace as dc_replace
+
 import pytest
 
 from aitermd.helper_tabs import HELPER_PREFIX, MAX_HELPER_TABS
-from aitermd.models import TAB_TAG, TASK_TAG, Frame
+from aitermd.models import TAB_TAG, TASK_TAG, Frame, Usage, UsageWindow
 from aitermd.process_agents import Process
 from aitermd.rpc_auth import AUTHENTICATE, DIAGNOSTICS, HELPERS, Caller
 from aitermd.rpc_server import RpcError
@@ -56,8 +58,8 @@ async def refused(coro) -> str:
     return caught.value.code
 
 
-def test_the_allowlist_is_exactly_the_two_helper_methods():
-    assert HELPERS == {"helper.openTab", "helper.tabExists"}
+def test_the_allowlist_is_exactly_the_three_helper_methods():
+    assert HELPERS == {"helper.openTab", "helper.tabExists", "helper.reportUsage"}
     assert not HELPERS & DIAGNOSTICS
 
 
@@ -290,14 +292,126 @@ with s.makefile('rb') as replies:
     # The child is the peer now: its parent is this process, which leads to the tab.
     svc.helpers.processes = chain((child.pid, os.getpid()), (os.getpid(), job(svc, sid)))
     management = sorted(set(svc.rpc.methods) - {AUTHENTICATE, *DIAGNOSTICS, *HELPERS})
-    requests = [{"id": 0, "method": "helper.openTab", "params": {"command": "true"}}]
-    requests += [{"id": i + 1, "method": m, "params": {}} for i, m in enumerate(management)]
+    requests = [{"id": 0, "method": "helper.openTab", "params": {"command": "true"}},
+                {"id": 1, "method": "helper.reportUsage", "params": {"vendor": "claude", "reading": CLAUDE_EVENT}}]
+    requests += [{"id": i + 2, "method": m, "params": {}} for i, m in enumerate(management)]
     stdout, stderr = await asyncio.wait_for(child.communicate(json.dumps(requests).encode()), 10)
     assert child.returncode == 0, stderr
     replies = [json.loads(line) for line in stdout.splitlines()]
     opened = replies[0]["result"]
     assert svc.iterm.sessions[opened["sessionId"]].window_id == window
+    assert replies[1]["result"] == {} and svc.usage.snapshot()["claude"]["fiveHour"]["usedPercent"] == 19
     assert "tasks.setWorktrees" in management
-    for method, reply in zip(management, replies[1:], strict=True):
+    for method, reply in zip(management, replies[2:], strict=True):
         assert reply["error"]["code"] == "unauthorized", method
     app_w.close()
+
+
+# -- helper.reportUsage: a background reviewer's account usage ------------------------------------------------------
+CLAUDE_EVENT = {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {
+    "five_hour": {"utilization": 0.19, "resetsAt": 1796666400}, "seven_day": {"utilization": 0.22, "resetsAt": 1797177600}}}}
+AGY_USAGE = {"command": {"data": {"groups": [{"buckets": [
+    {"id": "gemini-5h", "remaining_fraction": 0.97, "reset_time": "2026-12-03T16:29:36Z"},
+    {"id": "gemini-weekly", "remaining_fraction": 0.9, "reset_time": "2026-12-10T11:29:36Z"}]}]}}}
+
+
+def counted(svc) -> list[None]:
+    """Each `usage.changed` the service publishes, as an entry."""
+    published, publish = [], svc.publisher.usage_changed
+
+    async def recording():
+        published.append(None)
+        await publish()
+    svc.publisher.usage_changed = recording
+    return published
+
+
+async def review_tab(svc, worktree):
+    """A helper tab running the review script (the runner iTerm2 names), whose reviewer CLI `resolve_agents` made
+    the tab's job: the script that reports is that job's parent, not its child."""
+    await ready(svc, worktree)
+    helper = (await svc.helpers.open_tab({"command": "node review.mjs --here"}, Caller(SCRIPT, ME)))["sessionId"]
+    runner, reviewer = 8000, 8001
+    svc.iterm.sessions[helper] = dc_replace(svc.iterm.sessions[helper], job_pid=reviewer, command_line="claude",
+                                            iterm_job_pid=runner, iterm_command_line="node review.mjs --here")
+    await svc.tick()
+    svc.helpers.processes = chain((reviewer, runner), (runner, 1))
+    return runner
+
+
+async def test_a_review_script_in_a_helper_tab_reports_its_reviewers_usage(make_service, worktree):
+    svc = make_service()
+    runner = await review_tab(svc, worktree)
+    published = counted(svc)
+
+    assert await svc.helpers.report_usage({"vendor": "claude", "reading": CLAUDE_EVENT}, Caller(runner, ME)) == {}
+    assert await svc.helpers.report_usage({"vendor": "agy", "reading": AGY_USAGE}, Caller(runner, ME)) == {}
+
+    usage = svc.usage.snapshot()
+    assert usage["claude"] == Usage(UsageWindow(19, 1796666400), UsageWindow(22, 1797177600), None, 1000).to_json()
+    assert usage["agy"]["fiveHour"]["usedPercent"] == 3 and usage["agy"]["sevenDay"]["usedPercent"] == 10
+    assert len(published) == 2
+
+
+async def test_a_task_tabs_own_process_may_report_too(make_service, worktree):
+    # The review falls back to running in the agent's tab when AiTerm opens no helper tab.
+    svc = make_service()
+    await ready(svc, worktree)
+    await svc.helpers.report_usage({"vendor": "claude", "reading": CLAUDE_EVENT}, Caller(SCRIPT, ME))
+    assert svc.usage.snapshot()["claude"]["fiveHour"]["usedPercent"] == 19
+
+
+async def test_a_report_keeps_the_windows_it_does_not_name(make_service, worktree):
+    # No rate_limit_event carries Claude's spend limit, which the status line does.
+    svc = make_service(clock=lambda: 2000)
+    runner = await review_tab(svc, worktree)
+    svc.usage.set("claude", Usage(UsageWindow(5, 1796666400), UsageWindow(9, 1797177600), UsageWindow(40, 1798000000), 1500))
+    await svc.helpers.report_usage({"vendor": "claude", "reading": CLAUDE_EVENT}, Caller(runner, ME))
+    assert svc.usage.snapshot()["claude"] == Usage(
+        UsageWindow(19, 1796666400), UsageWindow(22, 1797177600), UsageWindow(40, 1798000000), 2000).to_json()
+
+
+async def test_a_report_that_says_nothing_new_publishes_nothing(make_service, worktree):
+    svc = make_service()
+    runner = await review_tab(svc, worktree)
+    published = counted(svc)
+    for reading in (CLAUDE_EVENT, CLAUDE_EVENT, {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed"}}):
+        assert await svc.helpers.report_usage({"vendor": "claude", "reading": reading}, Caller(runner, ME)) == {}
+    assert len(published) == 1
+
+
+@pytest.mark.parametrize("params", [
+    {"vendor": "codex", "reading": {}}, {"vendor": "pi", "reading": {}}, {"vendor": 3, "reading": {}},
+    {"vendor": "claude", "reading": []}, {"vendor": "claude"}, {"reading": CLAUDE_EVENT},
+    {"vendor": "claude", "reading": CLAUDE_EVENT, "session": "x"}, None,
+])
+async def test_a_malformed_report_is_bad_params(make_service, worktree, params):
+    svc = make_service()
+    runner = await review_tab(svc, worktree)
+    assert await refused(svc.helpers.report_usage(params, Caller(runner, ME))) == "bad_params"
+    assert svc.usage.snapshot()["claude"] is None
+
+
+@pytest.mark.parametrize("case", ["unrelated", "other user", "no map yet", "terminal"])
+async def test_a_report_from_outside_a_task_is_unauthorized(make_service, worktree, case):
+    svc = make_service()
+    runner, other = await review_tab(svc, worktree), 7777
+    caller = Caller(runner, ME)
+    if case == "unrelated":
+        caller, svc.helpers.processes = Caller(other, ME), chain((other, 99), (99, 1))
+    elif case == "other user":
+        caller = Caller(runner, ME + 1)
+    elif case == "no map yet":
+        svc.helpers.worktrees = None
+    else:
+        _, terminal = await svc.iterm.create_window(worktree, "t", {"aiterm_project": "p", "aiterm_terminal": "x"}, FRAME)
+        await svc.tick()
+        caller, svc.helpers.processes = Caller(other, ME), chain((other, job(svc, terminal)))
+    assert await refused(svc.helpers.report_usage({"vendor": "claude", "reading": CLAUDE_EVENT}, caller)) == "unauthorized"
+    assert svc.usage.snapshot()["claude"] is None
+
+
+async def test_a_helper_tab_still_cannot_open_helper_tabs(make_service, worktree):
+    svc = make_service()
+    runner = await review_tab(svc, worktree)
+    assert await refused(svc.helpers.open_tab({"command": "true"}, Caller(runner, ME))) == "unauthorized"
