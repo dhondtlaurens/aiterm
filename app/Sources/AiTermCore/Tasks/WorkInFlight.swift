@@ -135,7 +135,7 @@ public enum TaskOperation: Equatable, Sendable {
     /// A new task's or review's first window opening: its row is in the workspace before the window
     /// is, and the creation opens it.
     case opening
-    /// A review opening as a tab in the task's window.
+    /// A review, or a New Task on its branch, opening as a tab in the task's window.
     case reviewing
     /// Removed by the person: its window, its worktree, maybe its branch, then its row.
     case removing

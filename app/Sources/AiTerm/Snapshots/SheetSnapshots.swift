@@ -17,6 +17,18 @@ enum SheetSnapshots {
             Snapshot("step1-worktreeinclude.png") {
                 taskSheet(step: 1, draft: picked(), worktreeIncludes: [".env", "certs/dev.pem"])
             },
+            // Existing: a branch no task has gets a worktree of its own; one a task has opens in it.
+            Snapshot("step1-existing.png") { taskSheet(step: 1, draft: existing("feat-gift-card")) },
+            Snapshot("step1-existing-owner.png") {
+                let owner = Fixture().working
+                return taskSheet(step: 1, draft: existing(owner.branch), owner: owner)
+            },
+            Snapshot("step3-existing-owner.png") {
+                let owner = Fixture().working
+                var draft = existing(owner.branch)
+                draft.promptText = "Add the retry the review asked for."
+                return taskSheet(step: TaskCreation.promptStep, draft: draft, owner: owner)
+            },
             Snapshot("step2-agent.png") { taskSheet(step: TaskCreation.agentStep, draft: picked()) },
             Snapshot("step3-prompt.png") {
                 var draft = picked()
@@ -268,17 +280,26 @@ enum SheetSnapshots {
     /// New Task on `step`, its ticket search answered with `tickets`, and `worktreeIncludes` as if
     /// the project's `.worktreeinclude` had selected them.
     private static func taskSheet(step: Int, draft: TaskDraft, ticketsOpen: Bool = false,
-                                  worktreeIncludes: [String] = [], results: [JiraTicket]? = nil) -> NewTaskSheet {
-        let model = taskModel(draft)
+                                  worktreeIncludes: [String] = [], results: [JiraTicket]? = nil, owner: TaskItem? = nil) -> NewTaskSheet {
+        let model = taskModel(draft, owner: owner)
         if let results { model.results = results }
         model.worktreeIncludes = worktreeIncludes
         return NewTaskSheet(model: model).seeded(step: step, ticketsOpen: ticketsOpen)
     }
 
-    private static func taskModel(_ draft: TaskDraft) -> TaskCreationModel {
+    /// The draft on an existing `branch`, named as a person would name it.
+    private static func existing(_ branch: String) -> TaskDraft {
+        var draft = draft()
+        draft.setTitle("Session timeout")
+        draft.branchSource = .existing; draft.existingBranch = branch
+        return draft
+    }
+
+    private static func taskModel(_ draft: TaskDraft, owner: TaskItem? = nil) -> TaskCreationModel {
         let model = TaskCreationModel(project: Fixture().project, draft: draft,
                                       context: CreationContext(home: Fixture.home, catalogue: Fixture.catalogue, defaults: Fixture.defaults, git: Fixture.git),
-                                      searchIssues: { _ in tickets }, createTask: { _ in })
+                                      searchIssues: { _ in tickets }, owningTask: { branch, _ in branch == owner?.branch ? owner : nil },
+                                      createTask: { _ in })
         model.results = tickets
         return model
     }

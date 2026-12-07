@@ -4,8 +4,8 @@
 
 New Task can start on a branch that already exists. A branch some task already has checked out
 gets a new agent tab in that task, with no new row; any other existing branch, local or on origin,
-gets a new task row with a worktree on it. Today New Task always runs `git worktree add -b`, so an
-existing name fails at Create with git's own error.
+gets a new task row with a worktree on it. Before this change New Task always ran `git worktree add -b`,
+so an existing name failed at Create with git's own error.
 
 ## Approach
 
@@ -14,7 +14,8 @@ branch; fast-forward when behind origin, keep unpushed commits when ahead, refus
 (the existing rebase recovery) or one checked out elsewhere (the existing switch-folder recovery
 when it is the project folder); a branch only on origin gets a local branch tracking it. The
 worktree is task-named (`BranchNaming.worktreeSlug`) with the task lock reason, and the base is the
-one the person picks, defaulting to the repository's default branch.
+one the person picks, defaulting to the repository's default branch, and must exist here or on
+origin (`branchMissing` otherwise): nothing in the checkout would catch a mistyped one.
 
 Decided while planning (design-system Proposals tab, 7 Dec 2026):
 
@@ -45,17 +46,21 @@ contract changes.
   an existing branch beside `create`.
 - **modify** `app/Sources/AiTermCore/Git/Repository+Worktrees.swift`: `addReviewWorktree`'s
   preparation and checkout take the lock kind, so a task reuses them with the task lock.
-- **modify** `app/Sources/AiTermCore/Tasks/TaskWorkflow.swift`: `create` dispatches on the mode;
-  `reviewCommand` takes any `AgentDraft`.
+- **modify** `app/Sources/AiTermCore/Git/WorktreeError.swift`: the refusals a task now shares say
+  "then try again" / "AiTerm checks it out in a worktree of its own" rather than "review it"; a new
+  `branchMissing` for a task's branch on neither side, where a review says it cannot push.
+- **modify** `app/Sources/AiTermCore/Tasks/TaskWorkflow.swift`: a `tabCommand` for a task draft
+  beside `reviewCommand`, both on one builder. (`TaskCreator.create` dispatches on the mode, so
+  `TaskWorkflow.create` is unchanged.)
 - **modify** `app/Sources/AiTerm/TaskLauncher.swift`: `createTask` asks `checkoutOwner` in Existing;
   `openReview` becomes a shared open-in-owner used by both sheets.
 - **modify** `app/Sources/AiTerm/TaskCreationModel.swift`, `app/Sources/AiTerm/SheetCoordinator.swift`:
   owner lookup and checkouts as the review model has them; the create label and destination.
 - **modify** `app/Sources/AiTerm/Views/NewTaskSheet.swift`: the switch, labels, copy and the
   disabled owner state; `canAdvance` for Existing; skills loaded from the owner's worktree.
-- **modify** `app/Sources/AiTerm/CreationModel.swift`: `CreationFailure.Recovery.help` says "then
-  creates the review" for the switch-folder and rebase recoveries; New Task now offers both, so the
-  wording names the sheet's own action.
+- **modify** `app/Sources/AiTerm/CreationModel.swift`: `CreationFailure.Recovery.help` said "then
+  creates the review" for the switch-folder and rebase recoveries; New Task now offers both, so it
+  says "then tries again", which fits either sheet.
 - **modify** `app/Sources/AiTerm/Snapshots/SheetSnapshots.swift`: New Task step 1 in Existing and
   in the owner case.
 - **modify** `docs/architecture.md` (TaskCreator's existing-branch path), `docs/keyboard.md`
@@ -71,7 +76,7 @@ contract changes.
 - `TaskWorkflowTests`: dispatch by mode.
 - `TaskCreationModelTests`: mode switching keeps both branch texts, a ticket fills only the name in
   Existing, owner detection, the create label and destination, skills read from the owner's
-  worktree; the recovery help names a task for New Task and a review for New Review.
+  worktree; the recovery help names neither sheet.
 - A launcher test after `ReviewInTaskTests`: an Existing task whose branch a task holds opens a tab
   in it and adds no row.
 - `NewTaskSheet` `canAdvance` in Existing, with and without an owner.
@@ -82,8 +87,8 @@ contract changes.
 
 ## To-dos
 
-- [ ] Core: an existing-branch worktree for a task on the review's preparation, with its tests
-- [ ] Workflow and launcher: dispatch by mode and open in the owning task, with tests
-- [ ] Model: mode, owner lookup, label and destination, with tests
-- [ ] Sheet: switch, copy and disabled owner state, and the snapshots
-- [ ] Docs, then delete the proposal and sync the design system
+- [x] Core: an existing-branch worktree for a task on the review's preparation, with its tests
+- [x] Workflow and launcher: dispatch by mode and open in the owning task, with tests
+- [x] Model: mode, owner lookup, label and destination, with tests
+- [x] Sheet: switch, copy and disabled owner state, and the snapshots
+- [x] Docs, then delete the proposal and sync the design system

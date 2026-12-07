@@ -335,6 +335,15 @@ import Darwin
         #expect(try git.run(["worktree", "list", "--porcelain"], in: repo).contains("locked"))
     }
 
+    /// A task on a branch only origin has gets the same tracking branch a review does, locked as a
+    /// task's: its kind is the only thing on disk that says whose branch it is.
+    @Test func aTaskOnABranchOnlyOriginHasTracksItAndIsLockedAsATask() throws {
+        let repo = try repoWithRemoteOnlyBranch()
+        let path = try Repository(repo, git: git).addExistingBranchWorktree(slug: "mr-branch", branch: "feat/mr-branch", kind: .task)
+        #expect(try git.run(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], in: path) == "origin/feat/mr-branch")
+        #expect(try Repository(repo, git: git).worktree(at: path)?.lockReason == Worktree.taskLockReason)
+    }
+
     /// A `--single-branch` clone's `remote.origin.fetch` covers only its own branch, so `git fetch
     /// origin <branch>` brings the commits but leaves `refs/remotes/origin/<branch>` unwritten.
     /// Without that ref, a branch origin has reads as one it lacks, and a base is a stale one.
@@ -431,9 +440,9 @@ import Darwin
     @Test func aBranchInTheProjectFolderSaysWhatSwitchingWouldDo() {
         let folder = "/Users/sam/Sites/acme-storefront"
         #expect(WorktreeError.branchInProjectFolder("shop-412", at: folder, switchTo: "main", hasChanges: false).errorDescription
-                == "“shop-412” is checked out in acme-storefront itself. Switch that folder to main, and the review gets a worktree of its own.")
+                == "“shop-412” is checked out in acme-storefront itself. Switch that folder to main, and AiTerm checks it out in a worktree of its own.")
         #expect(WorktreeError.branchInProjectFolder("shop-412", at: folder, switchTo: "main", hasChanges: true).errorDescription
-                == "“shop-412” is checked out in acme-storefront, with uncommitted changes. Commit or stash them there, then review it.")
+                == "“shop-412” is checked out in acme-storefront, with uncommitted changes. Commit or stash them there, then try again.")
     }
 
     /// A folder someone already moved off the branch has nothing left to switch.

@@ -244,6 +244,49 @@ struct TaskCreationModelTests {
         #expect(NewTaskSheet.canAdvance(step: 1, model: model))
     }
 
+    // -- an existing branch -----------------------------------------------------------
+
+    /// A branch a task has checked out opens in that task: the label, the destination and Continue
+    /// follow it, and a new branch never has an owner.
+    @Test func anExistingBranchATaskHasOpensInThatTask() {
+        let project = Project.make(name: "Repo", path: "/tmp/repo", addedAt: Date())
+        let owner = TaskItem.make(project: project.id, title: "Session timeout", branch: "fix/session-timeout", worktreePath: "/tmp/repo/.worktrees/session-timeout")
+        let draft = TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil)
+        let model = TaskCreationModel(project: project, draft: draft, context: .scratch(), searchIssues: { _ in [] },
+                                      owningTask: { branch, _ in branch == owner.branch ? owner : nil }, createTask: { _ in })
+        #expect(model.owningTask == nil && model.createLabel == "Create Task")
+        model.draft.branchSource = .existing
+        model.draft.existingBranch = "fix/session-timeout"
+        #expect(model.owningTask?.id == owner.id)
+        #expect(model.createLabel == "Open in Task")
+        #expect(model.destination == .existing(owner))
+        #expect(NewTaskSheet.canAdvance(step: 1, model: model), "the task's own name stands in for an empty one")
+        model.draft.baseBranch = ""
+        #expect(NewTaskSheet.canAdvance(step: 1, model: model), "and its own base for an empty one")
+        model.draft.baseBranch = "main"
+        model.draft.existingBranch = "fix/other"
+        #expect(model.owningTask == nil && model.createLabel == "Create Task")
+        #expect(model.destination == .worktree(project: project, slug: "other", branch: "fix/other"))
+        #expect(!NewTaskSheet.canAdvance(step: 1, model: model), "a new row needs a name")
+        model.draft.existingBranch = "fix/session-timeout"
+        model.draft.branchSource = .new
+        #expect(model.owningTask == nil, "a new branch is never a task's")
+    }
+
+    @Test func anEmptyExistingBranchDisablesContinue() {
+        let model = fixture()
+        model.draft.branchSource = .existing
+        #expect(!NewTaskSheet.canAdvance(step: 1, model: model))
+        model.draft.existingBranch = "fix/topic"
+        #expect(NewTaskSheet.canAdvance(step: 1, model: model))
+    }
+
+    /// A recovery's help says what it does and that the create runs again, in either sheet.
+    @Test func aRecoverysHelpNamesNoOneSheet() {
+        #expect(CreationFailure.Recovery.switchProjectFolder(off: "fix/x", to: "main").help == "Switches the project’s folder to main, then tries again.")
+        #expect(CreationFailure.Recovery.rebase("fix/x").help == "Rebases your fix/x onto origin’s, then tries again.")
+    }
+
     private func fixture(search: @escaping @MainActor (String) async throws -> [JiraTicket] = { _ in [] },
                          agent: AgentKind = .claude, model: String = "sonnet",
                          available: Set<AgentKind> = Set(AgentKind.allCases),
@@ -267,10 +310,13 @@ private final class ReadCounter: Sendable {
 }
 
 extension TaskCreationModelTests {
-    /// The body of the `SteppedSheet` a sheet's body wraps in its loads.
+    /// The body of the `SteppedSheet` a sheet's body wraps in its loads, however many modifiers deep.
     @MainActor static func drawFrame(of body: some View) {
         func draw<Frame: View>(_ frame: Frame) { _ = frame.body }
-        if let frame = Mirror(reflecting: body).descendant("content") as? any View { draw(frame) }
+        func isModified(_ value: Any) -> Bool { String(describing: type(of: value)).hasPrefix("ModifiedContent<") }
+        var node: Any = body
+        while isModified(node), let inner = Mirror(reflecting: node).descendant("content") { node = inner }
+        if !isModified(node), let frame = node as? any View { draw(frame) }
         else { Issue.record("no frame under the sheet's loads") }
     }
 }

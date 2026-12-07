@@ -67,7 +67,10 @@ common directory, so a project's folder and its worktrees share one and work on 
 waits for another's. Manual creation, worker checkout, restore, removal, pull, rebase,
 and the merged-branch check run there through `TaskWorkflow` or the lanes directly; a
 head or an unsaved-work question runs on the shared pool. `TaskCreator` owns branch/worktree
-creation; worker retry reuses the existing worktree and its original baseline. Scheduling, focus,
+creation: a task's new branch, or an existing one checked out as a review's is (fetched,
+fast-forwarded when behind, refused when diverged or checked out elsewhere) but locked as a task's.
+An existing branch some task already has checked out is not checked out again: `TaskLauncher`
+opens the new agent as a tab in that task, as it does a review of it. Worker retry reuses the existing worktree and its original baseline. Scheduling, focus,
 claim validation and uncertainty belong to their callers.
 
 `TaskLauncher` starts manual tasks, restores archived rows, makes a worker's checkout and opens a

@@ -5,6 +5,11 @@ public struct TaskDraft: AgentDraft, Equatable, Sendable {
     public private(set) var title = ""
     /// The whole branch, automatically named until the person edits it.
     public private(set) var branch = "feat/"
+    /// Whether the task makes `branch` or checks out `existingBranch`: step 1's New / Existing switch.
+    public var branchSource = BranchSource.new
+    /// The branch Existing checks out as it is. Apart from `branch`, so switching back to New finds
+    /// the automatic name still following the title.
+    public var existingBranch = ""
     public var baseBranch: String, agent: AgentKind, model: String, reasoning: String?
     public var promptText = "", appendTicket = true
     /// Whether the new worktree starts with what the project's `.worktreeinclude` selects: step 1's
@@ -14,8 +19,16 @@ public struct TaskDraft: AgentDraft, Equatable, Sendable {
     private var titleEdited = false, branchEdited = false
     private var automaticPrefix = BranchType.feat
 
-    /// No directory while the automatic branch has only its prefix, or an edited branch is blank.
+    public enum BranchSource: Equatable, Sendable { case new, existing }
+
+    /// The branch the task works on: the new one it makes, or the existing one it checks out.
+    public var workingBranch: String { branchSource == .new ? branch : existingBranch }
+
+    /// No directory while the automatic branch has only its prefix, or an edited or existing branch is blank.
     public var worktreeSlug: String {
+        if branchSource == .existing {
+            return existingBranch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : BranchNaming.worktreeSlug(branch: existingBranch)
+        }
         guard !branch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               branchEdited || branch != automaticPrefix.rawValue + "/" else { return "" }
         return BranchNaming.worktreeSlug(branch: branch)
@@ -36,7 +49,8 @@ public struct TaskDraft: AgentDraft, Equatable, Sendable {
                          model: preference.model, reasoning: preference.reasoning)
     }
 
-    /// Clearing the ticket keeps the type it chose: nothing else has a better idea of the work.
+    /// Clearing the ticket keeps the type it chose: nothing else has a better idea of the work. In
+    /// Existing it names the task only: the automatic new branch it renames is not the one used.
     public mutating func apply(ticket: JiraTicket?) {
         self.ticket = ticket
         if !titleEdited { title = ticket?.summary ?? title }
@@ -94,15 +108,37 @@ public enum TaskCreator {
     public static func create(draft: TaskDraft, project: Project, reserved: Set<String> = [], git: any GitRunning) throws -> Made {
         guard isNamed(draft.title) else { throw Failure.emptyTitle }
         guard !draft.model.isEmpty else { throw Failure.emptyModel }
-        guard try BranchNaming.isValid(draft.branch, git: git) else { throw Failure.invalidBranch(draft.branch) }
+        let branch = draft.workingBranch
+        guard !branch.trimmingCharacters(in: .whitespaces).isEmpty,
+              try BranchNaming.isValid(branch, git: git) else { throw Failure.invalidBranch(branch) }
         let repository = Repository(project.path, git: git)
-        let slug = BranchNaming.unused(BranchNaming.worktreeSlug(branch: draft.branch), in: project.path, reserved: reserved,
+        let slug = BranchNaming.unused(BranchNaming.worktreeSlug(branch: branch), in: project.path, reserved: reserved,
                                        registered: try repository.registeredWorktreeFolders())
-        let path = try repository.addTaskWorktree(slug: slug, branch: draft.branch, base: draft.baseBranch)
-        let task = TaskItem(id: UUID(), projectId: project.id, title: draft.title, branch: draft.branch, worktreePath: path, baseBranch: draft.baseBranch,
+        // A new branch starts from its base, so git refuses one it cannot find; an existing branch
+        // only merges into it, so it is looked for here, here or on origin, before anything is made.
+        if draft.branchSource == .existing { try requireBase(draft.baseBranch, in: repository) }
+        // An existing branch is checked out as it is, prepared as a review's (fetched, fast-forwarded
+        // when behind, refused when diverged or checked out elsewhere), but locked as a task's.
+        let path = draft.branchSource == .existing
+            ? try repository.addExistingBranchWorktree(slug: slug, branch: branch, kind: .task)
+            : try repository.addTaskWorktree(slug: slug, branch: branch, base: draft.baseBranch)
+        let task = TaskItem(id: UUID(), projectId: project.id, title: draft.title, branch: branch, worktreePath: path, baseBranch: draft.baseBranch,
                             jira: draft.ticket.map(JiraRef.init), agent: draft.agent, model: draft.model, reasoning: draft.reasoning,
                             firstPrompt: draft.promptText.isEmpty ? nil : draft.promptText, appendTicket: draft.appendTicket, createdAt: Date(), windowId: nil)
         return Made(task: task, worktreeInclude: copyIncludes(draft.copiesWorktreeInclude, from: repository, into: path))
+    }
+
+    /// `base` known here, or on origin: fetched first when only origin could have it — a branch
+    /// published since the last fetch, or one a single-branch clone never fetches — and, offline,
+    /// whatever was last fetched. Missing from both, it is `branchMissing`.
+    private static func requireBase(_ base: String, in repository: Repository) throws {
+        let origin = "refs/remotes/origin/" + base
+        guard try repository.commit(base) == nil, try repository.commit(origin) == nil else { return }
+        if try repository.hasOrigin {
+            Log.git.attempt("Fetching \(base) before checking it as a base", level: .default) { try repository.fetchFromOrigin(base) }
+            if try repository.commit(origin) != nil { return }
+        }
+        throw WorktreeError.branchMissing(base)
     }
 
     public static func createReview(draft: ReviewDraft, project: Project, reserved: Set<String> = [], git: any GitRunning) throws -> Made {

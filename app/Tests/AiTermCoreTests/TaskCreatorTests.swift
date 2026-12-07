@@ -325,6 +325,99 @@ import Foundation
         #expect(e as? TaskCreator.Failure == .invalidBranch("feat/bad..name"))
     }
 
+    // -- a task on an existing branch -----------------------------------------------
+
+    /// Existing checks the branch out as it is, in a worktree named and locked as a task's: no new
+    /// branch, and the base the person picked.
+    @Test func aTaskOnAnExistingBranchChecksItOutInATaskWorktree() throws {
+        try git.run(["checkout", "-q", "-b", "fix/session-timeout"], in: repo)
+        try git.run(["commit", "-q", "--allow-empty", "-m", "earlier work"], in: repo)
+        let tip = try head(repo)
+        try git.run(["checkout", "-q", "-"], in: repo)
+        var d = TaskDraft.initial(project: project, state: .empty, git: git, home: bareHome, defaults: defaults)
+        d.setTitle("Session timeout")
+        d.branchSource = .existing; d.existingBranch = "fix/session-timeout"
+        let task = try TaskCreator.create(draft: d, project: project, git: .hermetic()).task
+        #expect(task.kind == .task)
+        #expect(task.branch == "fix/session-timeout")
+        #expect(task.worktreePath == repo + "/.worktrees/session-timeout")
+        #expect(task.baseBranch == d.baseBranch)
+        #expect(try head(task.worktreePath) == tip)
+        let listing = try Repository(repo, git: git).worktrees()
+        #expect(listing.first { $0.branch == "fix/session-timeout" }?.lockReason == Worktree.taskLockReason)
+        let branches = try git.run(["for-each-ref", "--format=%(refname:short)", "refs/heads"], in: repo)
+        #expect(!branches.contains("feat/session-timeout"), "no new branch is made from the name")
+    }
+
+    /// Switching to Existing and back loses neither branch: the automatic new name keeps following
+    /// the title, and the slug follows the mode.
+    @Test func switchingTheBranchSourceKeepsBothBranches() {
+        var d = TaskDraft.initial(project: project, state: .empty, git: git, home: bareHome, defaults: defaults)
+        d.setTitle("Login retry")
+        d.branchSource = .existing; d.existingBranch = "fix/session-timeout"
+        #expect(d.workingBranch == "fix/session-timeout")
+        #expect(d.worktreeSlug == "session-timeout")
+        d.setTitle("Login retries")
+        d.branchSource = .new
+        #expect(d.workingBranch == "feat/login-retries")
+        #expect(d.worktreeSlug == "login-retries")
+    }
+
+    /// In Existing, a ticket names the task and never picks the branch.
+    @Test func aTicketFillsOnlyTheNameOfATaskOnAnExistingBranch() {
+        var d = TaskDraft.initial(project: project, state: .empty, git: git, home: bareHome, defaults: defaults)
+        d.branchSource = .existing; d.existingBranch = "fix/session-timeout"
+        d.apply(ticket: JiraTicket(key: "WEB-2", summary: "Timeout", description: nil, issueType: "Bug", status: nil, url: "https://x/browse/WEB-2"))
+        #expect(d.title == "Timeout")
+        #expect(d.workingBranch == "fix/session-timeout")
+    }
+
+    @Test func anEmptyOrInvalidExistingBranchIsRejectedBeforeTouchingGit() {
+        var d = TaskDraft.initial(project: project, state: .empty, git: git, home: bareHome, defaults: defaults)
+        d.setTitle("x"); d.branchSource = .existing
+        let blank = #expect(throws: (any Error).self) { try TaskCreator.create(draft: d, project: project, git: .hermetic()) }
+        #expect(blank as? TaskCreator.Failure == .invalidBranch(""))
+        d.existingBranch = "feat/bad..name"
+        let bad = #expect(throws: (any Error).self) { try TaskCreator.create(draft: d, project: project, git: .hermetic()) }
+        #expect(bad as? TaskCreator.Failure == .invalidBranch("feat/bad..name"))
+    }
+
+    /// An existing branch only merges into its base, so nothing in git would catch a mistyped one:
+    /// create does, before any worktree is made.
+    @Test func anExistingBranchWithABaseThatIsNowhereIsRefused() throws {
+        try git.run(["branch", "fix/topic"], in: repo)
+        var d = TaskDraft.initial(project: project, state: .empty, git: git, home: bareHome, defaults: defaults)
+        d.setTitle("Topic"); d.branchSource = .existing; d.existingBranch = "fix/topic"; d.baseBranch = "mian"
+        #expect(throws: WorktreeError.branchMissing("mian")) {
+            try TaskCreator.create(draft: d, project: project, git: .hermetic())
+        }
+        #expect(!FileManager.default.fileExists(atPath: repo + "/.worktrees/topic"))
+    }
+
+    /// A base only origin has, published since the last fetch, is fetched rather than refused.
+    @Test func anExistingBranchsBaseOnlyOriginHasIsFetched() throws {
+        let remote = (repo as NSString).deletingLastPathComponent + "/origin-\(UUID().uuidString).git"
+        try git.run(["clone", "-q", "--bare", repo, remote], in: (repo as NSString).deletingLastPathComponent)
+        try git.run(["remote", "add", "origin", remote], in: repo)
+        try git.run(["--git-dir", remote, "branch", "release/1", "HEAD"], in: remote)
+        try git.run(["branch", "fix/topic"], in: repo)
+        var d = TaskDraft.initial(project: project, state: .empty, git: git, home: bareHome, defaults: defaults)
+        d.setTitle("Topic"); d.branchSource = .existing; d.existingBranch = "fix/topic"; d.baseBranch = "release/1"
+        let task = try TaskCreator.create(draft: d, project: project, git: .hermetic()).task
+        #expect(task.baseBranch == "release/1")
+        #expect(try Repository(repo, git: git).commit("refs/remotes/origin/release/1") != nil)
+    }
+
+    /// A branch neither here nor on origin is named as missing, not as a review's push problem.
+    @Test func anExistingBranchThatIsNowhereIsRefused() {
+        var d = TaskDraft.initial(project: project, state: .empty, git: git, home: bareHome, defaults: defaults)
+        d.setTitle("x"); d.branchSource = .existing; d.existingBranch = "feat/nowhere"
+        #expect(throws: WorktreeError.branchMissing("feat/nowhere")) {
+            try TaskCreator.create(draft: d, project: project, git: .hermetic())
+        }
+        #expect(!FileManager.default.fileExists(atPath: repo + "/.worktrees/nowhere"))
+    }
+
     @Test func testAnEmptyModelIsRejectedBeforeTouchingGit() {
         var d = TaskDraft.initial(project: project, state: .empty, git: git, home: bareHome, defaults: defaults)
         d.setTitle("No model")
