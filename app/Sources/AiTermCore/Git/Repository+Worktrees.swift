@@ -89,9 +89,20 @@ extension Repository {
     /// refusal comes before anything is created, and no failure path deletes a branch that holds
     /// anything origin lacks — this one is someone's merge request.
     public func addReviewWorktree(slug: String, branch: String) throws -> String {
-        let prepared = try prepareReviewBranch(branch)
+        try addExistingBranchWorktree(slug: slug, branch: branch, kind: .review)
+    }
+
+    /// A worktree on `branch` as it already exists, prepared as a review's is (`addReviewWorktree`)
+    /// and locked as `kind`'s: New Task's Existing branch takes it as a task, whose lock is what
+    /// marks it one on disk. A task's branch on neither side is `branchMissing`, never a review's
+    /// push refusal.
+    public func addExistingBranchWorktree(slug: String, branch: String, kind: TaskKind) throws -> String {
+        let prepared: (fromOrigin: Bool, onOrigin: Bool)
+        do { prepared = try prepareReviewBranch(branch) }
+        catch WorktreeError.branchNotOnOrigin(let missing) where kind != .review { throw WorktreeError.branchMissing(missing) }
         let worktreePath = try prepareWorktree(slug: slug)
-        try addWorktree(at: worktreePath, on: branch, lockReason: Worktree.reviewLockReason, fromOrigin: prepared.fromOrigin)
+        let lockReason = kind == .review ? Worktree.reviewLockReason : Worktree.taskLockReason
+        try addWorktree(at: worktreePath, on: branch, lockReason: lockReason, fromOrigin: prepared.fromOrigin)
         if prepared.onOrigin { setUpstream(of: branch) }
         return worktreePath
     }

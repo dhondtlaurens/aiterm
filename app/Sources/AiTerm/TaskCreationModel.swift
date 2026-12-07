@@ -2,23 +2,40 @@ import Foundation
 import AiTermCore
 
 /// New Task's part of `CreationModel`: it searches the project's tickets, names the worktree
-/// after the task, and its prompt carries the ticket.
-struct TaskCreation: CreationKind {
+/// after the task, and its prompt carries the ticket. On an existing branch it follows which task
+/// already has that branch checked out, as New Review does.
+@MainActor
+@Observable
+final class TaskCreation: CreationKind {
     typealias Draft = TaskDraft
     typealias Item = JiraTicket
 
     /// Whether Jira was connected when the sheet opened: the placeholder names only GitLab's issues
     /// when it was not.
-    var jiraConnected = true
+    let jiraConnected: Bool
+    fileprivate let recovery: @MainActor (CreationFailure.Recovery) async throws -> Void
+    fileprivate let findOwner: (String, [Worktree]) -> TaskItem?
+    fileprivate(set) var checkouts: [Worktree] = []
+    fileprivate(set) var owningTask: TaskItem?
 
-    var recovery: @MainActor (CreationFailure.Recovery) async throws -> Void = { _ in
-        throw ActionUnavailable("Repository initialization is unavailable. Create the first commit in the project folder, then retry.")
+    init(jiraConnected: Bool, findOwner: @escaping (String, [Worktree]) -> TaskItem?,
+         recovery: (@MainActor (CreationFailure.Recovery) async throws -> Void)?) {
+        self.jiraConnected = jiraConnected; self.findOwner = findOwner
+        self.recovery = recovery ?? { _ in
+            throw ActionUnavailable("Repository initialization is unavailable. Create the first commit in the project folder, then retry.")
+        }
     }
 
     func recover(_ recovery: CreationFailure.Recovery) async throws { try await self.recovery(recovery) }
 
     func draftChanged(from old: TaskDraft, in model: TaskCreationModel) {
-        if old.baseBranch != model.draft.baseBranch { model.dropFailure() }
+        let new = model.draft
+        if old.baseBranch != new.baseBranch { model.dropFailure() }
+        if old.branchSource != new.branchSource || old.existingBranch != new.existingBranch {
+            model.findOwningTask()
+            // A refusal and its fix were about the branch the draft has just left.
+            model.dropFailure()
+        }
     }
 
     func slug(for draft: TaskDraft) -> String { draft.worktreeSlug }
@@ -32,13 +49,45 @@ extension CreationModel where Kind == TaskCreation {
     convenience init(project: Project, draft: TaskDraft, context: CreationContext,
                      searchIssues: @escaping @MainActor (String) async throws -> [JiraTicket],
                      jiraConnected: Bool = true,
+                     owningTask: @escaping (_ branch: String, _ checkouts: [Worktree]) -> TaskItem? = { _, _ in nil },
                      createTask: @escaping @MainActor (TaskDraft) async throws -> Void,
                      recover: (@MainActor (CreationFailure.Recovery) async throws -> Void)? = nil) {
-        var kind = TaskCreation()
-        kind.jiraConnected = jiraConnected
-        if let recover { kind.recovery = recover }
+        let kind = TaskCreation(jiraConnected: jiraConnected, findOwner: owningTask, recovery: recover)
         self.init(kind: kind, project: project, draft: draft, context: context,
                   search: searchIssues, submit: createTask)
+        findOwningTask()
+    }
+
+    /// The task an Existing branch would open in, because its worktree has the branch checked out
+    /// now, against the last `loadCheckouts`; nil for a new branch. Found when either changes, never
+    /// on a render, as New Review's is.
+    var owningTask: TaskItem? { kind.owningTask }
+
+    fileprivate func findOwningTask() {
+        kind.owningTask = draft.branchSource == .existing && !draft.existingBranch.isEmpty
+            ? kind.findOwner(draft.existingBranch, kind.checkouts) : nil
+    }
+
+    /// What git reports checked out, read off the main actor when the sheet opens. Unknown, no task
+    /// is found to own the branch, and git refuses the task's own worktree if one does.
+    func loadCheckouts() async {
+        let path = project.path, git = git
+        let found = await Log.git.attempt("Listing the worktrees of \(path)") {
+            try await BackgroundWork.run { try Repository(path, git: git).worktrees() }
+        }
+        guard !Task.isCancelled else { return }
+        kind.checkouts = found ?? []
+        findOwningTask()
+    }
+
+    /// Create's label: Open in Task when the branch is a task's, as New Review's is.
+    var createLabel: String { owningTask.map { "Open in \($0.kindName)" } ?? "Create Task" }
+
+    /// Where the window opens: the owning task's, or a new worktree.
+    var destination: Destination? {
+        if let owningTask { return .existing(owningTask) }
+        guard !worktreeSlug.isEmpty else { return nil }
+        return .worktree(project: project, slug: worktreeSlug, branch: draft.workingBranch)
     }
 
     /// The ticket field's placeholder names what it searches: the linked Jira projects, or — with
