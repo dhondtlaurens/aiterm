@@ -94,6 +94,7 @@ async def run_daemon(ns: argparse.Namespace, *, test_records: Path | None = None
     from .hooks_server import HookServer
     from .iterm_bridge import ItermBridge
     from .operator_mcp import SINGLE_ROOT
+    from .program_status import SHADOW_FILE
     from .rpc_server import RpcServer
     from .service import Service
     from .test_activity import TestActivityReader
@@ -108,6 +109,7 @@ async def run_daemon(ns: argparse.Namespace, *, test_records: Path | None = None
     svc = Service(iterm=iterm, rpc=rpc, hooks=HookServer(socket_path=ns.hook_socket),
                   claude_files=ClaudeSessionFiles(), codex_files=CodexSessionFiles(),
                   clock=time.time, supervisor=supervisor, operator_folder=SINGLE_ROOT,
+                  program_status_path=support_dir() / SHADOW_FILE,
                   test_activity=TestActivityReader(test_records) if test_records is not None else None)
     await svc.start()
     watchdog = asyncio.get_running_loop().create_task(

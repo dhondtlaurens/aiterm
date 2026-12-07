@@ -22,6 +22,7 @@ from .keystrokes import YOUR_PROMPT_SECONDS, TypingGuard
 from .offload import run_detached
 from .operator_mcp import OperatorRoute
 from .operator_session import OperatorSessionTokens
+from .program_status import ProgramStatusShadow, ShadowFile
 from .publisher import Publisher
 from .resolver import SessionResolver
 from .rpc_params import frame_param, guard, optional_param, param, require_iterm, owner_param, window_ids_param
@@ -53,7 +54,8 @@ class Service:
                  clock: Callable[[], float], codex_files: CodexSessionFiles,
                  supervisor: ItermSupervisor | None = None, monotonic: Callable[[], float] = time.monotonic,
                  delivery_policy: Callable[[], Mapping[AgentKind, Verdict]] | None = None,
-                 operator_folder: Path | None = None, test_activity: TestActivityReader | None = None):
+                 operator_folder: Path | None = None, test_activity: TestActivityReader | None = None,
+                 program_status_path: Path | None = None):
         self.iterm, self.rpc, self.hooks = iterm, rpc, hooks
         # `clock` is the wall clock, in seconds. Fractional: the status engine stamps each hook with
         # it and compares the stamp with a session file's mtime, which a whole second would blur.
@@ -66,6 +68,9 @@ class Service:
         self.supervisor = supervisor or ItermSupervisor(iterm, rpc.broadcast, lambda: rpc.client_count)
         self.registry = SessionRegistry()
         self.status = StatusEngine(self.registry, clock, monotonic)
+        # The terminal's own word on each agent's turn beside the engine's, recorded where they disagree and never acted
+        # on (program_status.py); into `program_status_path`, or the log alone when None.
+        self.program_status = ProgramStatusShadow(clock, ShadowFile(program_status_path))
         self.usage = UsageStore()
         self.resolver = SessionResolver(self.registry, claude_files)
         self.codex_threads = CodexThreads(self.registry, iterm)
@@ -136,6 +141,7 @@ class Service:
         await self.hook_router.stop()
         await self.supervisor.stop()
         await self.rpc.stop()
+        await self.program_status.writer.close()
 
     async def _poll_forever(self) -> None:
         while True:
@@ -421,7 +427,15 @@ class Service:
             with _logged(name):
                 changed += await observe()
         changed += self.status.settle_held_ticks(require_agy_read=True)
+        # Once the tick has settled the engine's state, held agy transitions included: it reads what the tick read, and
+        # changes nothing.
+        with _logged("comparing the program status shadow"):
+            self.program_status.observe(raw, sessions, self._hook_at)
         await self.codex_threads.remember(sessions)
+
+    def _hook_at(self, session_id: str) -> float | None:
+        turn = self.status.turn(session_id)
+        return turn.hook_at if turn is not None and turn.hook_at != float("-inf") else None
 
     async def observe(self, plan: ReadPlan[T]) -> list[str]:
         reading = plan.nothing if plan.read is None else await self.run_check(plan.name, plan.read, plan.nothing)
@@ -477,7 +491,8 @@ class Service:
         for what, forget in (("window state", self.windows.forget_session), ("turn", self.status.forget_session),
                              ("pins", self.resolver.forget), ("Codex thread", self.codex_threads.forget),
                              ("delivery state", self.deliverer.forget_session),
-                             ("last key", self.typing.forget), ("prompt attribution", self.hook_router.forget_session)):
+                             ("last key", self.typing.forget), ("prompt attribution", self.hook_router.forget_session),
+                             ("program status shadow", self.program_status.forget)):
             with _logged(f"forgetting the {what} of closed session {session_id}"):
                 forget(session_id)
 

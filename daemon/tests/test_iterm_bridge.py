@@ -1297,7 +1297,7 @@ def _variables_bridge(monkeypatch, windows: dict[str, list[list[str]]], closed: 
         if status == "OK":
             values = {"commandLine": "-zsh", "jobPid": 123, "autoName": session_id, "path": "/x",
                       "user.aiterm_task": "t1", "user.aiterm_project": None, "user.aiterm_terminal": None,
-                      "user.aiterm_tab": None, "user.aiterm_codex_thread": None}
+                      "user.aiterm_tab": None, "user.aiterm_codex_thread": None, "status": None}
             values.update((session_values or {}).get(session_id, {}))
             reply.variable_response.values.extend(json.dumps(values[name]) for name in gets)
         return reply
@@ -1452,6 +1452,15 @@ async def test_session_info_reads_one_session_where_it_is(monkeypatch):
     assert requests == [("s3", list(VARIABLES))], "only that session is read"
     assert await bridge.session_info("gone") is None
     assert await bridge.session_info("s4") is None, "closed between the hierarchy and its read"
+
+
+async def test_a_snapshot_reads_the_program_status_in_the_same_request(monkeypatch):
+    # iTerm2's `status` (OSC 7501): the last variable of the one request, so none is added per tick.
+    bridge, requests = _variables_bridge(monkeypatch, {"w1": [["s1"], ["s2"]]}, session_values={"s1": {"status": "working"},
+                                                                                                "s2": {"status": ""}})
+    out = await bridge.snapshot()
+    assert [s.program_status for s in out] == ["working", None]
+    assert requests == [(sid, list(VARIABLES)) for sid in ("s1", "s2")] and VARIABLES[-1] == "status"
 
 
 async def test_a_snapshot_recovers_the_codex_thread_saved_on_its_process(monkeypatch):
@@ -1974,7 +1983,8 @@ def closing_sdk(monkeypatch):
             raise state.fail
         values = {'commandLine': '-zsh', 'jobPid': 123, 'autoName': sid, 'path': '/synthetic',
                   'user.aiterm_task': state.tags.get(sid), 'user.aiterm_project': state.projects.get(sid),
-                  'user.aiterm_terminal': state.terminals.get(sid), 'user.aiterm_tab': None, 'user.aiterm_codex_thread': None}
+                  'user.aiterm_terminal': state.terminals.get(sid), 'user.aiterm_tab': None, 'user.aiterm_codex_thread': None,
+                  'status': None}
         result = iterm2.api_pb2.ServerOriginatedMessage()
         result.variable_response.status = iterm2.api_pb2.VariableResponse.Status.Value('OK')
         result.variable_response.values.extend(json.dumps(values[key]) for key in gets)

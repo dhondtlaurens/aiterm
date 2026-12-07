@@ -2,12 +2,16 @@
 and refuses to write, and the verified list it keeps. The capture itself runs only by hand."""
 import base64
 import json
+import os
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
-from tools.compat_capture import (Leak, account_values, chosen_agents, claude_settings, codex_config, delivery_problems, fill, leaks,
-                                  merged_verified, pi_settings, private_terms, scrub, secrets, version_line, without_account, write_capture)
+from tools.compat_capture import (CaptureFailed, Leak, account_values, chosen_agents, claude_settings, codex_config, delivery_problems,
+                                  fill, leaks, merged_verified, osc_file, osc_records, pi_settings, private_terms, program_status_record,
+                                  pty_status_turn, scrub, secrets, version_line, without_account, write_capture)
 
 HOME = Path("/Users/someone")
 SCRATCH = HOME / "Library" / "Caches" / "aiterm-compat-claude-x1"
@@ -432,3 +436,189 @@ def test_the_inputs_of_a_step_follow_its_imports_through_the_daemon(tmp_path):
     assert found == {"tools/check.py", "aitermd/__init__.py", "aitermd/delivery.py", "aitermd/screens.py", "aitermd/text.py",
                      "aitermd/agents/__init__.py", "aitermd/agents/claude.py"}
     assert REPO / "daemon" / "aitermd" / "screens.py" in DELIVERY_INPUTS
+
+
+# -- the program status turn (OSC 7501) ----------------------------------------------------------------------------------
+def _b64(text: str) -> str:
+    return base64.b64encode(text.encode()).decode()
+
+
+def test_a_program_status_record_reads_its_fields_and_decodes_its_message():
+    assert program_status_record("state=working:app=probe") == {"state": "working", "app": "probe"}
+    assert program_status_record(f"state=blocked:kind=permission:id=startup/trust:msg={_b64('Trust this folder?')}") \
+        == {"state": "blocked", "kind": "permission", "id": "startup/trust", "msg": "Trust this folder?"}
+    # The shorthand the research notes wrote, with the state first and unnamed.
+    assert program_status_record("done") == {"state": "done"}
+    # A message with no padding is still base64; one that is not base64 at all is the text itself, never dropped.
+    assert program_status_record("state=working:msg=" + _b64("ab").rstrip("=")) == {"state": "working", "msg": "ab"}
+    assert program_status_record("state=working:msg=not base64!") == {"state": "working", "msg": "not base64!"}
+
+
+def test_osc_records_reads_each_7501_record_once_and_not_the_query():
+    raw = (b"\x1b]7501;?\x1b\\" + b"\x1b]0;title\x07" + b"\x1b]7501;state=idle\x07"
+           + b"\x1b]21337;status=Working\x07" + b"\x1b]7501;state=working\x1b\\" + b"\x1b]7501;state=do")
+    records, end = osc_records(raw, 0)
+    assert records == [{"state": "idle"}, {"state": "working"}]
+    more, _ = osc_records(raw + b"ne\x1b\\", end)
+    assert more == [{"state": "done"}], "a record split across reads is read once it is whole"
+
+
+def test_a_program_status_message_is_decoded_before_the_scrub_so_a_credential_in_it_is_caught(tmp_path):
+    # The CLI's msg= is base64: left encoded, a token or an address inside it reads as noise to leaks() (step 2 once kept
+    # a base64 npm auth string that way). Decoded first, the scrub replaces it, and no encoded copy is kept.
+    text = "Approve Bash: curl -H 'Authorization: Bearer access-secret-token' -d someone@example.org"
+    encoded = _b64(text)
+    assert leaks(f"msg={encoded}", listed()) == [], "what the encoded form would have let through"
+    file = osc_file([{"t": 1.0, **program_status_record(f"state=blocked:kind=permission:msg={encoded}")}])
+    assert encoded not in file and text in file
+    write_capture({"osc7501.json": file}, tmp_path / "codex", listed())
+    written = (tmp_path / "codex" / "osc7501.json").read_text(encoding="utf-8")
+    assert "access-secret-token" not in written and "someone@example.org" not in written and encoded not in written
+    assert json.loads(written)[0]["msg"].startswith("Approve Bash: curl -H 'Authorization: Bearer ACCOUNT")
+    # A path of the person's inside a message refuses the capture, as it does anywhere else.
+    home = program_status_record("state=working:msg=" + _b64("Reading /Users/someone/.claude/CLAUDE.md"))
+    with pytest.raises(Leak):
+        write_capture({"osc7501.json": osc_file([home])}, tmp_path / "claude", listed())
+
+
+# A stand-in TUI: it asks for OSC 7501 and reports only once answered, as Claude does; it needs its pty as its controlling
+# terminal (/dev/tty); then idle, a prompt, working, an approval it waits on, working, and done -- or error, when a query
+# was answered twice or the prompt did not arrive as a bracketed paste.
+FAKE_CLI = r'''
+import base64, os, sys, time, tty
+tty.setraw(0)
+os.close(os.open("/dev/tty", os.O_RDWR))
+mode = sys.argv[1]
+if "FAKE_PID" in os.environ:
+    with open(os.environ["FAKE_PID"], "w") as pid:
+        pid.write(str(os.getpid()))
+if mode == "noisy":
+    # Restores its screen as it exits, more than the pty holds: until someone reads it, its exit waits on that output.
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: (os.write(1, b"x" * 300_000), os._exit(0)))
+got = b""
+def emit(payload):
+    os.write(1, b"\x1b]7501;" + payload.encode() + b"\x1b\\")
+def wait_for(needle):
+    global got
+    start = len(got)
+    while needle not in got[start:]:
+        got += os.read(0, 1024)
+# Bracketed paste on, then the status query split across two writes, then DA1.
+os.write(1, b"\x1b[?2004h\x1b]75")
+time.sleep(0.3)
+os.write(1, b"01;?\x1b\\\x1b[c")
+wait_for(b"\x1b]7501;?")
+# A read too short to pass the query: a terminal that scanned the last bytes again would answer it twice.
+os.write(1, b".")
+time.sleep(0.3)
+if mode == "silent":
+    time.sleep(60)
+emit("state=idle")
+if mode == "redraw":
+    # Repeats its idle as it redraws, until the prompt comes.
+    import threading
+    prompted = threading.Event()
+    def redraw():
+        while not prompted.wait(0.1):
+            emit("state=idle")
+    threading.Thread(target=redraw, daemon=True).start()
+if mode == "trust":
+    emit("state=blocked:kind=permission:id=startup/trust")
+    wait_for(b"\r")
+    emit("state=idle")
+wait_for(b"\x1b[201~\r")
+if mode == "redraw":
+    prompted.set()
+emit("state=working:msg=" + base64.b64encode(b"Running the command").decode())
+if mode in ("approve", "trust"):
+    emit("state=blocked:kind=permission:msg=" + base64.b64encode(b"Approve Bash: touch x").decode())
+    wait_for(b"\r")
+    emit("state=working")
+    emit("state=working")
+time.sleep(0.5)
+got += os.read(0, 1024) if __import__("select").select([0], [], [], 0)[0] else b""
+# Each query answered once, as a terminal does, and the prompt pasted whole.
+pasted = b"\x1b[200~" + sys.argv[2].encode() + b"\x1b[201~"
+once = got.count(b"\x1b]7501;?\x1b\\") == 1 and got.count(b"\x1b[?62;22c") == 1 and pasted in got
+# The folder by the name it was opened with, as a terminal's shell gives it, not the one its links resolve to.
+once = once and os.environ.get("PWD") == sys.argv[3]
+emit("state=done" if once else "state=error")
+time.sleep(60)
+'''
+
+QUICK = {"start_seconds": 10.0, "turn_seconds": 10.0, "ready_hold": 0.3, "approval_hold": 0.3, "linger": 0.3}
+
+
+def _fake(tmp_path: Path, mode: str, prompt: str) -> list[str]:
+    script = tmp_path / "fake_cli.py"
+    script.write_text(FAKE_CLI, encoding="utf-8")
+    return [sys.executable, "-I", str(script), mode, prompt, str(tmp_path)]
+
+
+def _states(records: list[dict]) -> list[str]:
+    return [record.get("state") or "sent " + record["sent"] for record in records]
+
+
+def test_the_pty_turn_answers_the_status_query_sends_the_prompt_and_approves(tmp_path):
+    records = pty_status_turn(_fake(tmp_path, "approve", "Run it"), {}, tmp_path, "Run it", approve=True, **QUICK)
+    assert _states(records) == ["idle", "sent prompt", "working", "blocked", "sent approve", "working", "done"]
+    assert records[2]["msg"] == "Running the command" and records[3]["kind"] == "permission"
+    assert all(isinstance(record["t"], float) for record in records)
+
+
+def test_the_pty_turn_trusts_the_folder_before_its_prompt(tmp_path):
+    records = pty_status_turn(_fake(tmp_path, "trust", "Run it"), {}, tmp_path, "Run it", approve=True, **QUICK)
+    assert _states(records)[:4] == ["idle", "blocked", "sent trust", "idle"]
+    assert _states(records)[-1] == "done"
+
+
+def test_a_cli_that_must_not_be_trusted_fails_the_turn_rather_than_trust(tmp_path):
+    # Antigravity keeps what a trust prompt answers in the person's own settings.
+    with pytest.raises(CaptureFailed, match="asked to trust"):
+        pty_status_turn(_fake(tmp_path, "trust", "Run it"), {}, tmp_path, "Run it", approve=True, trust=False, **QUICK)
+
+
+def test_the_pty_turn_names_its_folder_as_opened_through_a_link(tmp_path):
+    # /var is a link to /private/var on macOS: the CLI must see the folder by the name the run's settings trust.
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "link").symlink_to(real)
+    script = _fake(tmp_path, "plain", "Say hi")
+    records = pty_status_turn(script[:-1] + [str(tmp_path / "link")], {}, tmp_path / "link", "Say hi", approve=False, **QUICK)
+    assert _states(records)[-1] == "done"
+
+
+def test_a_cli_that_redraws_its_idle_still_gets_its_prompt(tmp_path):
+    records = pty_status_turn(_fake(tmp_path, "redraw", "Say hi"), {}, tmp_path, "Say hi", approve=False, **QUICK)
+    states = _states(records)
+    assert states[:2] == ["idle", "sent prompt"] and states[-2:] == ["working", "done"], states
+    assert states.count("idle") <= 2, "repeats are kept once (one more may land after the prompt)"
+
+
+def test_the_pty_turn_without_an_approval_ends_on_done(tmp_path):
+    records = pty_status_turn(_fake(tmp_path, "plain", "Say hi"), {}, tmp_path, "Say hi", approve=False, **QUICK)
+    assert _states(records) == ["idle", "sent prompt", "working", "done"]
+
+
+def test_a_cli_that_writes_as_it_exits_is_still_stopped(tmp_path):
+    # Its pty is read until it has gone: a CLI whose exit output fills the pty otherwise never finishes exiting.
+    marker = tmp_path / "pid"
+    started = time.monotonic()
+    records = pty_status_turn(_fake(tmp_path, "noisy", "Say hi"), {"FAKE_PID": str(marker)}, tmp_path, "Say hi", approve=False,
+                              **QUICK)
+    assert _states(records)[-1] == "done"
+    assert time.monotonic() - started < 15
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(marker.read_text()), 0)
+
+
+def test_a_cli_that_never_reports_fails_the_turn_and_is_stopped(tmp_path):
+    marker = tmp_path / "pid"
+    started = time.monotonic()
+    with pytest.raises(CaptureFailed, match="no OSC 7501 idle"):
+        pty_status_turn(_fake(tmp_path, "silent", "x"), {"FAKE_PID": str(marker)}, tmp_path, "x", approve=False,
+                        **(QUICK | {"start_seconds": 1.0}))
+    assert time.monotonic() - started < 8
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(marker.read_text()), 0)

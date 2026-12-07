@@ -92,6 +92,38 @@ def test_each_cli_process_classifies_as_its_agent(agent):
     assert agent in kinds and kinds <= {agent, "shell"}, kinds
 
 
+# The CLIs whose pty turn runs an approval (tools/compat_capture.py, `programStatus`): PI asks none.
+ASKS_APPROVAL = ("claude", "codex", "agy")
+
+
+def osc7501(agent: str) -> list[dict[str, Any]]:
+    note(agent)
+    path = CAPTURES / agent / "osc7501.json"
+    if not path.is_file():
+        pytest.fail(f"the {agent} capture recorded no OSC 7501 turn: run scripts/compat-check.sh --redo {agent}")
+    records: list[dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))
+    return records
+
+
+@compat(None, "state.program-status")
+@pytest.mark.parametrize("agent", AGENTS)
+def test_each_cli_reports_program_status_over_osc_7501(agent):
+    """What the CLI reported over OSC 7501 in a pty from the prompt on, as iTerm2's `status` variable takes it: working,
+    then the turn's end -- `done`, or for Codex `idle` -- and, where the turn ran an approval, `blocked` for a permission
+    between the two."""
+    records = osc7501(agent)
+    prompt = next(i for i, record in enumerate(records) if record.get("sent") == "prompt")
+    states = [record for record in records[prompt:] if "state" in record]
+    assert [record["state"] for record in states[:1]] == ["working"], states
+    assert states[-1]["state"] == "done" or (agent == "codex" and states[-1]["state"] == "idle"), states
+    blocked = [record for record in states[1:-1] if record["state"] == "blocked"]
+    if agent in ASKS_APPROVAL:
+        assert any(record.get("kind") == "permission" for record in blocked), states
+        assert any(record.get("sent") == "approve" for record in records[prompt:]), "the approval was answered"
+    else:
+        assert not blocked, states
+
+
 # The parser of each route a capture's posts arrive on: a hook or a status line.
 def _parsed(route: str, body: dict[str, Any]) -> Any:
     parsers = {"/hook/claude": parse_claude_hook, "/hook/codex": parse_codex_hook, "/hook/agy": parse_agy_hook,
@@ -756,19 +788,28 @@ def test_agy_capture_holds_no_account_address():
 
 @compat("agy", "children.subagents")
 async def test_agy_captured_subagent_turn_recovers_when_child_final_stop_is_dropped(tmp_path):
-    """Replay the checked-in agy capture without the child's final Stop (post 77): once the status line
-    reports `completed` past AGY_COUNT_LAG_SECONDS, the deferred parent completion lands."""
+    """Replay the checked-in agy capture without the child's final Stop: once the status line reports `completed` past
+    AGY_COUNT_LAG_SECONDS, the parent's completion lands, whether its last Stop came before that line (deferred until
+    then) or after it (agy 1.5.25 sends it either way)."""
     from tests.test_hook_router import Hooks
 
     own, children = agy_conversations()
     parent, child = own[0], next(iter(children))
     captured = posts("agy")
-    # Locate the subagent turn: from the child's SessionStart through the status line reporting `completed`.
+    # Locate the subagent turn: from the child's SessionStart through the status line reporting `completed`, and through
+    # the Stop that ends the parent's last run before that line, wherever it falls.
     start = next(i for i, (r, b) in enumerate(captured)
                  if r == "/hook/agy" and b.get("hookEventName") == "SessionStart" and b.get("conversationId") == child)
-    end = next(i for i in range(start, len(captured))
-               if captured[i][0] == "/statusline/agy"
-               and any(s.get("status") == "completed" for s in (captured[i][1].get("subagents") or [])))
+    completed = next(i for i in range(start, len(captured))
+                     if captured[i][0] == "/statusline/agy"
+                     and any(s.get("status") == "completed" for s in (captured[i][1].get("subagents") or [])))
+
+    def parents(event: str, indices: range) -> list[int]:
+        return [i for i in indices if captured[i][0] == "/hook/agy" and captured[i][1].get("conversationId") == parent
+                and captured[i][1].get("hookEventName") == event]
+
+    last_run = parents("PreInvocation", range(start, completed))[-1]
+    end = max(completed, parents("Stop", range(last_run, len(captured)))[0])
     sid = captured[start][1]["_aiterm_iterm_session_id"].rpartition(":")[2]
 
     now = [1000.0]

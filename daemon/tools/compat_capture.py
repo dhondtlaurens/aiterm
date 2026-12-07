@@ -31,17 +31,24 @@ import argparse
 import ast
 import asyncio
 import base64
+import binascii
 import contextlib
 import datetime
+import fcntl
 import hashlib
 import json
 import os
+import pty
 import re
+import select
 import shlex
 import shutil
+import signal
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
@@ -1002,6 +1009,208 @@ def capture_note(agent: AgentKind, version: str, launch: list[str], turns: list[
     return json.dumps(note, indent=2, sort_keys=True) + "\n"
 
 
+# -- the program status turn (OSC 7501), in a pty without iTerm2 -----------------------------------
+# A whole OSC 7501 record (BEL or ST ends it), and the terminal queries a CLI asks before it reports, answered as
+# iTerm2 answers them: OSC 7501's own (Claude reports nothing until it is answered), DA1, and the cursor's position.
+OSC_7501 = re.compile(rb"\x1b\]7501;([^\x07\x1b]*)(?:\x07|\x1b\\)")
+TERMINAL_REPLIES: tuple[tuple[re.Pattern[bytes], bytes], ...] = (
+    (re.compile(rb"\x1b\]7501;\?(?:\x07|\x1b\\)"), b"\x1b]7501;?\x1b\\"),
+    (re.compile(rb"\x1b\[0?c"), b"\x1b[?62;22c"),
+    (re.compile(rb"\x1b\[\??6n"), b"\x1b[1;1R"),
+)
+# What the CLI's pty measures, as the capture's iTerm2 window does.
+PTY_SIZE = (50, 160)
+# How long the CLI's idle (or a blocked start) must hold before the script answers it; how long an approval is held
+# open before Enter approves it; and how long the pty is read after the turn ends, for what the CLI reports then.
+PTY_READY_HOLD = 3.0
+PTY_APPROVAL_HOLD = 2.0
+PTY_LINGER = 2.0
+# Runs the CLI with the pty as its controlling terminal (a TUI opens /dev/tty), which a Popen child, unlike a forked
+# one, does not take by itself. Popen, not pty.fork: the turn runs on a worker thread, and forking a threaded process
+# copies its locks mid-use.
+CONTROLLING_TTY = "import fcntl, os, sys, termios; fcntl.ioctl(0, termios.TIOCSCTTY, 0); os.execvp(sys.argv[1], sys.argv[1:])"
+SCREEN_CODES = re.compile(rb"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()=>78][0-9A-Za-z]?")
+
+
+def decoded_message(value: str) -> str:
+    """A record's `msg`, base64 by the protocol, as the text it encodes: the only form the capture keeps, so the scrub
+    and leaks() read what the CLI said. A value that is not base64 is that text already."""
+    try:
+        return base64.b64decode(value + "=" * (-len(value) % 4), validate=True).decode("utf-8", "replace")
+    except (binascii.Error, ValueError):
+        return value
+
+
+def program_status_record(payload: str) -> dict[str, str]:
+    """One OSC 7501 record (`state=blocked:kind=permission:msg=<base64>`) as its fields, its message decoded. A first
+    field with no name is the state."""
+    record: dict[str, str] = {}
+    for index, part in enumerate(payload.split(":")):
+        key, named, value = part.partition("=")
+        if named:
+            record[key] = value
+        elif index == 0 and key:
+            record["state"] = key
+    if "msg" in record:
+        record["msg"] = decoded_message(record["msg"])
+    return record
+
+
+def osc_records(raw: bytes, start: int) -> tuple[list[dict[str, str]], int]:
+    """The whole OSC 7501 records in `raw` from `start`, but its query, and where the next read starts."""
+    records = []
+    for match in OSC_7501.finditer(raw, start):
+        start = match.end()
+        if (payload := match.group(1).decode("utf-8", "replace")) != "?":
+            records.append(program_status_record(payload))
+    return records, start
+
+
+def osc_file(records: list[dict[str, Any]]) -> str:
+    return json.dumps(records, indent=1, sort_keys=True) + "\n"
+
+
+def pty_status_turn(argv: list[str], env: Mapping[str, str], cwd: Path, prompt: str, *, approve: bool, trust: bool = True,
+                    start_seconds: float = START_SECONDS, turn_seconds: float = TURN_SECONDS, ready_hold: float = PTY_READY_HOLD,
+                    approval_hold: float = PTY_APPROVAL_HOLD, linger: float = PTY_LINGER) -> list[dict[str, Any]]:
+    """Runs the CLI `argv` in a pty of its own, with no iTerm2, and records the program status it reports over OSC 7501
+    through one turn: each record (program_status_record) and each thing the script sent (`sent`: `trust`, `prompt`,
+    `approve`), with its time. The script answers what a terminal answers, trusts the folder with Enter if the CLI asks
+    before its first idle (or, without `trust`, fails: a CLI that keeps that answer in the person's own settings must be
+    trusted by its run's settings instead), pastes `prompt` once idle has held, approves each approval with Enter when `approve`, and
+    stops the CLI once a `done` or `idle` follows a `working` after the prompt. Blocking: run it off the event loop.
+    Nothing but the records is kept; the screen goes into a failure's message alone."""
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", *PTY_SIZE, 0, 0))
+    environment = {key: value for key, value in os.environ.items() if key not in ("TMUX", "TMUX_PANE")}
+    try:
+        process = subprocess.Popen([sys.executable, "-I", "-c", CONTROLLING_TTY, *argv], stdin=slave, stdout=slave, stderr=slave,
+                                   cwd=cwd, start_new_session=True,
+                                   # PWD as a terminal's shell sets it: the folder by the name it was opened with, which
+                                   # the run's settings trust, not the one its links resolve to (/var is /private/var).
+                                   env=environment | dict(env) | {"TERM": "xterm-256color", "PWD": str(cwd)})
+    except BaseException:
+        os.close(master)
+        raise
+    finally:
+        os.close(slave)
+    began = time.monotonic()
+    raw = bytearray()
+    records: list[dict[str, Any]] = []
+    read_to = asked_to = 0
+    prompted: int | None = None  # the index of the prompt's record
+    answered = -1  # the last blocked record answered
+    ended: float | None = None
+    deadline, changed = began + start_seconds, began
+
+    def note(record: dict[str, Any]) -> bool:
+        """Keeps `record` unless it repeats the last one (a TUI redrawing): whether it was kept."""
+        if records and {k: v for k, v in records[-1].items() if k != "t"} == record:
+            return False
+        records.append({"t": round(time.monotonic() - began, 1), **record})
+        return True
+
+    def send(what: str, data: bytes) -> None:
+        os.write(master, data)
+        note({"sent": what})
+
+    def failed(reason: str) -> CaptureFailed:
+        return CaptureFailed(reason, SCREEN_CODES.sub(b"", bytes(raw)).decode("utf-8", "replace"))
+
+    try:
+        while ended is None or time.monotonic() - ended < linger:
+            readable, _, _ = select.select([master], [], [], 0.2)
+            if readable:
+                try:
+                    chunk = os.read(master, 65536)
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    raise failed(f"{argv[0]} exited before its turn ended")
+                raw += chunk
+                # Each query once: the next read starts after the last one answered, or a query's length before the end,
+                # where one may have arrived in part.
+                scan_from, asked_to = asked_to, max(asked_to, len(raw) - 16)
+                for query, reply in TERMINAL_REPLIES:
+                    for match in query.finditer(raw, scan_from):
+                        os.write(master, reply)
+                        asked_to = max(asked_to, match.end())
+                found, read_to = osc_records(bytes(raw), read_to)
+                for record in found:
+                    # A repeat is no change: a CLI that redraws its idle must not hold the script back for good.
+                    if note(record):
+                        changed = time.monotonic()
+            now = time.monotonic()
+            if ended is not None:
+                continue
+            at = max((i for i, record in enumerate(records) if "state" in record), default=-1)
+            state = records[at]["state"] if at >= 0 else None
+            held = now - changed
+            if prompted is None:
+                if state == "idle" and held >= ready_hold:
+                    # Pasted as iTerm2 pastes, in brackets where the CLI asked for them, then Enter once it has landed.
+                    text = prompt.encode()
+                    os.write(master, b"\x1b[200~" + text + b"\x1b[201~" if b"\x1b[?2004h" in raw else text)
+                    time.sleep(0.8)
+                    send("prompt", b"\r")
+                    prompted, deadline, changed = len(records) - 1, now + turn_seconds, time.monotonic()
+                elif state == "blocked" and records[at].get("kind") != "auth" and held >= ready_hold and at > answered:
+                    if not trust:
+                        raise failed(f"{argv[0]}: asked to trust its folder, which its run's settings should trust already")
+                    answered = at
+                    send("trust", b"\r")
+                    changed = time.monotonic()
+            else:
+                if approve and state == "blocked" and held >= approval_hold and at > max(answered, prompted):
+                    answered = at
+                    send("approve", b"\r")
+                    changed = time.monotonic()
+                worked = next((i for i in range(prompted, len(records)) if records[i].get("state") == "working"), None)
+                if worked is not None and state in ("done", "idle") and at > worked:
+                    ended = now
+            if ended is None and now >= deadline:
+                if prompted is None:
+                    raise failed(f"{argv[0]}: no OSC 7501 idle to send the prompt to within {start_seconds:g} seconds")
+                raise failed(f"{argv[0]}: no OSC 7501 done or idle after working within {turn_seconds:g} seconds of the prompt")
+        return records
+    finally:
+        stop_in_pty(process, master)
+
+
+def stop_in_pty(process: subprocess.Popen[bytes], master: int, seconds: float = 3.0) -> None:
+    """Ends the CLI's process group, SIGTERM then SIGKILL, reading its pty all the while, then closes the pty. A TUI
+    restores its screen as it exits: more than the pty holds, unread, and its exit waits on that output for good."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, sig)
+        deadline = time.monotonic() + seconds
+        while process.poll() is None and time.monotonic() < deadline:
+            if select.select([master], [], [], 0.1)[0]:
+                try:
+                    if not os.read(master, 65536):
+                        time.sleep(0.1)
+                except OSError:
+                    time.sleep(0.1)
+        if process.poll() is not None:
+            break
+    os.close(master)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=seconds)
+
+
+async def program_status_turn(argv: list[str], env: Mapping[str, str], cwd: Path, prompt: str, *, approve: bool,
+                              trust: bool = True) -> str:
+    """pty_status_turn on a worker thread, so the listener goes on taking the CLI's hook posts, as `osc7501.json`."""
+    return osc_file(await asyncio.to_thread(pty_status_turn, argv, env, cwd, prompt, approve=approve, trust=trust))
+
+
+def agy_trusted(home: Path) -> list[str]:
+    """The folders Antigravity trusts for good, as its own settings hold them."""
+    settings = read_json(agy_settings(home))
+    found = settings.get("trustedWorkspaces") if isinstance(settings, dict) else None
+    return [folder for folder in found if isinstance(folder, str)] if isinstance(found, list) else []
+
+
 async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str, log: TurnLog) -> dict[str, str]:
     home = Path.home()
     config = scratch_claude_config(home / ".claude", home / ".claude.json", scratch)
@@ -1019,7 +1228,7 @@ async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch:
     launch = fill(launches()["claude"]["task"], values)
     command = " ".join(["env"] + [f"{key}={shlex.quote(value)}" for key, value in env.items()]
                        + [shlex.quote(word) for word in checked_command(launch)])
-    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundShell", "clear", "interrupt", "approval"])
+    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundShell", "clear", "interrupt", "approval", "programStatus"])
     session = await open_session(live, listener, "claude", work, command, claude_sessions=config / "sessions")
     try:
         say("claude: a plain turn")
@@ -1088,6 +1297,12 @@ async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch:
     files["claude-state.json"] = json.dumps({key: state[key] for key in ("additionalModelOptionsCache",) if key in state},
                                             indent=2, sort_keys=True) + "\n"
     files |= claude_headless(env, work, scratch)
+    # Last, once its posts and transcripts are kept: what it adds to them is no other turn's.
+    say("claude: an approval turn in a pty, for its program status (OSC 7501)")
+    with log.turn("programStatus"):
+        files["osc7501.json"] = await program_status_turn(checked_command(launch) + ["--permission-mode", "default"], env, work,
+                                                          "Run exactly this shell command and nothing else: touch HOTEL-7501.txt",
+                                                          approve=True)
     files["help.txt"] = help_text("claude", env)
     files["capture.json"] = capture_note("claude", version, launch, turns, {"modelCatalogue": catalogue})
     return files
@@ -1153,7 +1368,7 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
     templates = launches()["codex"]
     launch = fill(templates["task"], values)
     prefix = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items()) + " "
-    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundTerminal", "interrupt", "approval"])
+    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundTerminal", "interrupt", "approval", "programStatus"])
     session = await open_session(live, listener, "codex", work, prefix + shlex.join(checked_command(launch)))
     rollouts = codex_home / "sessions"
     try:
@@ -1214,6 +1429,12 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
                                                            "project": str(work), "answer": str(answer)}), env=env, cwd=work)
     files["headless/challenge.jsonl"] = challenge.stdout
     files["headless/challenge-answer.txt"] = read_text(answer) or ""
+    say("codex: an approval turn in a pty, for its program status (OSC 7501)")
+    with log.turn("programStatus"):
+        target = (scratch / "outside").resolve() / "program-status.txt"
+        files["osc7501.json"] = await program_status_turn(
+            checked_command(asking), env, work, f"Run exactly this shell command and nothing else: touch {target} -- run it with "
+            "sandbox_permissions set to require_escalated", approve=True)
     files["help.txt"] = help_text("codex", env)
     files["capture.json"] = capture_note("codex", version, launch, turns, {"approvalLaunch": asking})
     return files
@@ -1240,7 +1461,7 @@ async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Pat
     values = {"model": model, "reasoning": reasoning}
     templates = launches()["pi"]
     launch = fill(templates["task"], values)
-    turns = log.declare(["plain", "shellCommand", "uiPrompt"])
+    turns = log.declare(["plain", "shellCommand", "uiPrompt", "programStatus"])
     command = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items()) + " " + shlex.join(checked_command(launch))
     session = await open_session(live, listener, "pi", work, command)
     try:
@@ -1268,8 +1489,14 @@ async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Pat
     before = len(listener.posts)
     await asyncio.to_thread(run, pi_headless_launch(challenge), env=env | {HEADLESS_MARK: str(mark)}, cwd=work)
     await asyncio.sleep(2)
+    headless_posts = len(listener.posts) - before
+    # After the headless count, which the pty session's own posts must not join. PI asks no approval.
+    say("pi: a turn in a pty, for its program status (OSC 7501)")
+    with log.turn("programStatus"):
+        files["osc7501.json"] = await program_status_turn(checked_command(launch), env, work, "Reply with only the word HOTEL.",
+                                                          approve=False)
     files["help.txt"] = help_text("pi", env)
-    files["capture.json"] = capture_note("pi", version, launch, turns, {"headlessPosts": len(listener.posts) - before,
+    files["capture.json"] = capture_note("pi", version, launch, turns, {"headlessPosts": headless_posts,
                                                                         "headlessLoaded": mark.is_file()})
     return files
 
@@ -1318,7 +1545,7 @@ async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Pa
     templates = launches()["agy"]
     launch = fill(templates["task"], values) + ["--settings", json.dumps(run_settings, sort_keys=True)]
     asking_launch = agy_asking_launch(fill(templates["task"], values), run_settings)
-    turns = log.declare(["plain", "shellCommand", "backgroundCommand", "subagent", "clear", "approval"])
+    turns = log.declare(["plain", "shellCommand", "backgroundCommand", "subagent", "clear", "approval", "programStatus"])
     session = await open_session(live, listener, "agy", work, shlex.join(checked_command(launch)))
     try:
         say("agy: a plain turn")
@@ -1374,6 +1601,20 @@ async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Pa
     files[name] = agy_data_paths(worker, Path.home())
     files["processes.json"] = processes_file(session, asking)
     files["list-models.txt"] = run(["agy", "models"], cwd=work, seconds=60).stdout
+    # In the session that asks, in the person's home as the approval turn: it too must leave no rule allowed for good.
+    say("agy: an approval turn in a pty, for its program status (OSC 7501)")
+    # Trusted by its run's settings alone: a trust prompt answered there would be kept in the person's own settings.
+    with log.turn("programStatus"):
+        allowed, trusted = agy_allowed(Path.home()), agy_trusted(Path.home())
+        try:
+            files["osc7501.json"] = await program_status_turn(checked_command(asking_launch), {}, work,
+                                                              "Run exactly this shell command and nothing else: echo HOTEL-$((3+4))",
+                                                              approve=True, trust=False)
+        finally:
+            # Checked whether or not the turn passed: what it left behind is the person's to know about first.
+            if added := rules_added(allowed, agy_allowed(Path.home())) + rules_added(trusted, agy_trusted(Path.home())):
+                raise CaptureFailed(f"agy: the pty turn left rules or trusted folders for good in {agy_settings(Path.home())}, "
+                                    f"remove them: {added}")
     say("agy: a headless run")
     challenge = run(fill(templates["challenge"], values | {"prompt": "Reply with only the word OK.", "folder": str(work),
                                                            "project": str(work), "answer": ""}), cwd=work)
