@@ -1,6 +1,13 @@
 {
   "agent": "agy",
-  "capturedAt": "2026-12-04",
+  "approvalLaunch": [
+    "agy",
+    "--model",
+    "gemini-4-hydrogen-low",
+    "--settings",
+    "{\"permissions\": {\"ask\": [\"command(*)\"]}, \"statusLine\": {\"command\": \"env HOME=/LISTENER_HOME /__AITERM_RESOURCE__/hooks/agy-statusline-shim.sh\", \"type\": \"command\"}, \"trustedWorkspaces\": [\"/SCRATCH/work\"]}"
+  ],
+  "capturedAt": "2026-12-07",
   "launch": [
     "agy",
     "--dangerously-skip-permissions",
@@ -16,7 +23,8 @@
     "shellCommand",
     "backgroundCommand",
     "subagent",
-    "clear"
+    "clear",
+    "approval"
   ],
-  "version": "1.5.24"
+  "version": "1.5.25"
 }

@@ -107,6 +107,25 @@ import Testing
         try Self.check("drivers/agy-hooks.json", hooks + Data("\n".utf8))
     }
 
+    /// PI loads AiTerm's extension from `~/.pi/agent/extensions/`, where the app installs the bundled
+    /// `hooks/pi-aiterm-status.ts` with its socket filled in; the capture installs the same file, the
+    /// socket filled in the same way (a JSON string literal), into its scratch agent dir.
+    @Test(.enabled(if: CompatAgent.runs(.pi)))
+    func thePiDriverInstallsTheExtensionTheCaptureLoads() throws {
+        let home = try ScratchFolder.make("aiterm-pi-driver-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let hooks = Self.repo.appendingPathComponent("hooks")
+        let source = try #require(Harness.pi.bundledResource?.load(fromHooks: hooks), "PI's bundled extension does not load")
+        // A socket path that JSON writes the same in Swift and Python, which escape a slash differently.
+        try PiDriver(home: home, endpoint: HookEndpoint(socketPath: "hooks.sock"), source: source).install()
+        let installed = try String(contentsOf: home.appendingPathComponent(PiDriver.path), encoding: .utf8)
+        let captured = try String(contentsOf: hooks.appendingPathComponent("pi-aiterm-status.ts"), encoding: .utf8)
+        #expect(captured.components(separatedBy: "__AITERM_HOOK_SOCKET__").count == 2,
+                "the capture fills one socket placeholder, __AITERM_HOOK_SOCKET__ (compat_capture.SOCKET_WORD)")
+        #expect(installed == captured.replacingOccurrences(of: "__AITERM_HOOK_SOCKET__", with: "\"hooks.sock\""),
+                "the extension the app installs is not the one the capture loads")
+    }
+
     @Test(.enabled(if: CompatAgent.runs(.agy)))
     func antigravityWorkersLaunchWithTheQuestionDenial() throws {
         let home = try ScratchFolder.make("aiterm-agy-question-")
@@ -182,6 +201,25 @@ import Testing
         #expect(expected.contains { !$0.1.isEmpty }, "no model publishes efforts in the catalogue")
         let model = try Self.capturedModel(.claude)
         #expect(read.contains { $0.id.contains(model) }, "the catalogue lacks the model the capture ran")
+    }
+
+    /// The extra options Claude Code keeps in `.claude.json` (`additionalModelOptionsCache`, its
+    /// 1M-context variants) join the catalogue's models, each under its own id and label.
+    @Test(.enabled(if: CompatAgent.runs(.claude)))
+    func claudesStateAddsItsExtraModelOptions() throws {
+        let state = try Self.captured(.claude, "claude-state.json")
+        let options = (Self.object(state)["additionalModelOptionsCache"] as? [[String: Any]] ?? [])
+            .compactMap { option in (option["value"] as? String).map { ($0, option["label"] as? String) } }
+        try #require(!options.isEmpty, "claude-state.json holds no additionalModelOptionsCache entry where the app looks")
+        let folder = Self.captures.appendingPathComponent("claude/model-catalog")
+        let catalogue = try FileManager.default.contentsOfDirectory(atPath: folder.path).first { $0.hasSuffix("-cc.json") }
+            .map { try Data(contentsOf: folder.appendingPathComponent($0)) }
+        let read = ModelFiles.claudeModels(catalogJSON: catalogue, settingsJSON: nil, claudeJSON: state)
+        for (id, label) in options {
+            let model = read.first { $0.id == id }
+            #expect(model != nil, "the extra option \(id) does not read as a model")
+            #expect(model?.label == label ?? id)
+        }
     }
 
     @Test(.enabled(if: CompatAgent.runs(.codex)))

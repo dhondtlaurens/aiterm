@@ -135,6 +135,16 @@ def codex_command_done(process_id, command="sleep 30", at=2):
         "exit_code": 0}}}
 
 
+def codex_command_sessions(sessions, at=2):
+    """Codex's own list of the thread's command sessions that changed (`world_state`, 0.174): by id, `Running` or
+    `Exited`, the way it writes them."""
+    listed = {str(pid): ({"session_id": pid, "status": status, "in_use": False} if status == "Running" else {"status": status})
+              for pid, status in sessions.items()}
+    return {"timestamp": codex_at(at), "type": "world_state",
+            "payload": {"full": False, "state": {"command_sessions": {"sessions": listed, "omitted": 0,
+                                                                      "polling_unavailable": False}}}}
+
+
 def write_claude_session(root, pid, **fields):
     (root / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": f"sid-{pid}", "cwd": "/w", "status": "busy",
                                                   "updatedAt": 1, **fields}))

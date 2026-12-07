@@ -63,7 +63,8 @@
       },
       "state.error": {
         "support": "native",
-        "via": "hook StopFailure.error, transcript resetsAt"
+        "via": "hook StopFailure.error, transcript resetsAt",
+        "untested": "StopFailure needs a failed API call (a rate limit, a billing error), which a capture cannot provoke cheaply"
       },
       "state.interrupted": {
         "support": "derived",
@@ -79,7 +80,8 @@
       },
       "state.program-status": {
         "support": "native",
-        "via": "OSC 7501"
+        "via": "OSC 7501",
+        "untested": "slice 3 of the harness adapters plan adds its test"
       },
       "identity.placement": {
         "support": "derived",
@@ -123,7 +125,8 @@
       },
       "children.teammates": {
         "support": "native",
-        "via": "transcript and Stop.background_tasks"
+        "via": "transcript and Stop.background_tasks",
+        "untested": "an agent team runs a session per teammate, which no capture turn starts"
       },
       "work.background": {
         "support": "native",
@@ -151,11 +154,13 @@
       },
       "launch.resume": {
         "support": "native",
-        "via": "--resume"
+        "via": "--resume",
+        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
       },
       "launch.review": {
         "support": "native",
-        "via": "worker launch, read-only"
+        "via": "worker launch, read-only",
+        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
       },
       "launch.headless": {
         "support": "native",
@@ -163,11 +168,13 @@
       },
       "launch.worker": {
         "support": "native",
-        "via": "--plugin-dir guard hook, --disallowedTools"
+        "via": "--plugin-dir guard hook, --disallowedTools",
+        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
       },
       "launch.operator": {
         "support": "native",
-        "via": "--mcp-config, gate hook, --append-system-prompt-file"
+        "via": "--mcp-config, gate hook, --append-system-prompt-file",
+        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
       },
       "catalogue.models": {
         "support": "native",
@@ -175,7 +182,8 @@
       },
       "catalogue.skills": {
         "support": "native",
-        "via": "skill folders, plugin cache"
+        "via": "skill folders, plugin cache",
+        "untested": "discovery reads the person's own skill folders and plugin cache, which a scratch home cannot hold"
       },
       "delivery.paste": {
         "support": "native",
@@ -195,7 +203,8 @@
       },
       "driver.probe": {
         "support": "native",
-        "via": "file probe, test post"
+        "via": "file probe, test post",
+        "untested": "the app's self-test from Settings (a file probe and a test post), covered by unit tests; the driver template tests cover what it checks"
       },
       "worker.reply": {
         "support": "native",
@@ -203,11 +212,13 @@
       },
       "operator.tools": {
         "support": "native",
-        "via": "MCP /operator"
+        "via": "MCP /operator",
+        "untested": "the Operator capture is step 7 of the harness adapters plan"
       },
       "operator.gate": {
         "support": "native",
-        "via": "PreToolUse hook, onFailure block"
+        "via": "PreToolUse hook, onFailure block",
+        "untested": "the Operator capture is step 7 of the harness adapters plan"
       }
     },
     "codex": {
@@ -245,7 +256,8 @@
       },
       "state.program-status": {
         "support": "native",
-        "via": "OSC 7501 (idle at turn end)"
+        "via": "OSC 7501 (idle at turn end)",
+        "untested": "slice 3 of the harness adapters plan adds its test"
       },
       "identity.placement": {
         "support": "native",
@@ -273,7 +285,8 @@
       },
       "identity.process-start": {
         "support": "derived",
-        "via": "ps -o lstart"
+        "via": "ps -o lstart",
+        "untested": "AiTerm reads it from the process table (ps -o lstart), not from the CLI"
       },
       "identity.post-origin": {
         "support": "unsupported",
@@ -293,7 +306,7 @@
       },
       "work.background": {
         "support": "derived",
-        "via": "rollout exec_command sessions"
+        "via": "rollout exec results and command_sessions"
       },
       "usage.limits": {
         "support": "native",
@@ -301,7 +314,8 @@
       },
       "usage.resets": {
         "support": "native",
-        "via": "codex app-server account/rateLimits/read"
+        "via": "codex app-server account/rateLimits/read",
+        "untested": "read live from codex app-server (account/rateLimits/read), which the capture does not call"
       },
       "usage.context": {
         "support": "native",
@@ -317,11 +331,13 @@
       },
       "launch.resume": {
         "support": "native",
-        "via": "resume <id>"
+        "via": "resume <id>",
+        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
       },
       "launch.review": {
         "support": "native",
-        "via": "--sandbox read-only"
+        "via": "--sandbox read-only",
+        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
       },
       "launch.headless": {
         "support": "native",
@@ -329,7 +345,8 @@
       },
       "launch.worker": {
         "support": "native",
-        "via": "PATH shims"
+        "via": "PATH shims",
+        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
       },
       "launch.operator": {
         "support": "unsupported",
@@ -341,7 +358,8 @@
       },
       "catalogue.skills": {
         "support": "native",
-        "via": "skill folders, plugin cache"
+        "via": "skill folders, plugin cache",
+        "untested": "discovery reads the person's own skill folders and plugin cache, which a scratch home cannot hold"
       },
       "delivery.paste": {
         "support": "native",
@@ -361,7 +379,8 @@
       },
       "driver.probe": {
         "support": "native",
-        "via": "file probe, test post"
+        "via": "file probe, test post",
+        "untested": "the app's self-test from Settings (a file probe and a test post), covered by unit tests; the driver template tests cover what it checks"
       },
       "worker.reply": {
         "support": "native",
@@ -411,7 +430,8 @@
       },
       "state.program-status": {
         "support": "native",
-        "via": "OSC 7501"
+        "via": "OSC 7501",
+        "untested": "slice 3 of the harness adapters plan adds its test"
       },
       "identity.placement": {
         "support": "native",
@@ -483,11 +503,13 @@
       },
       "launch.resume": {
         "support": "native",
-        "via": "--conversation"
+        "via": "--conversation",
+        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
       },
       "launch.review": {
         "support": "native",
-        "via": "deny settings"
+        "via": "deny settings",
+        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
       },
       "launch.headless": {
         "support": "native",
@@ -527,7 +549,8 @@
       },
       "driver.probe": {
         "support": "native",
-        "via": "file probe, test post"
+        "via": "file probe, test post",
+        "untested": "the app's self-test from Settings (a file probe and a test post), covered by unit tests; the driver template tests cover what it checks"
       },
       "worker.reply": {
         "support": "native",
@@ -577,7 +600,8 @@
       },
       "state.program-status": {
         "support": "native",
-        "via": "OSC 7501"
+        "via": "OSC 7501",
+        "untested": "slice 3 of the harness adapters plan adds its test"
       },
       "identity.placement": {
         "support": "native",
@@ -649,7 +673,8 @@
       },
       "launch.resume": {
         "support": "native",
-        "via": "--session"
+        "via": "--session",
+        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
       },
       "launch.review": {
         "support": "unsupported",
@@ -693,7 +718,8 @@
       },
       "driver.probe": {
         "support": "native",
-        "via": "pi --mode rpc test"
+        "via": "pi --mode rpc test",
+        "untested": "the app's self-test from Settings (a file probe and a test post), covered by unit tests; the driver template tests cover what it checks"
       },
       "worker.reply": {
         "support": "unsupported",
@@ -947,6 +973,24 @@
     },
     "CompatTranscriptTests.codexsRolloutGivesItsLastReply": {
       "agent": "codex",
+      "caps": [
+        "worker.reply"
+      ]
+    },
+    "CompatContractTests.thePiDriverInstallsTheExtensionTheCaptureLoads": {
+      "agent": "pi",
+      "caps": [
+        "driver.install"
+      ]
+    },
+    "CompatContractTests.claudesStateAddsItsExtraModelOptions": {
+      "agent": "claude",
+      "caps": [
+        "catalogue.models"
+      ]
+    },
+    "CompatTranscriptTests.antigravitysTranscriptGivesItsLastReply": {
+      "agent": "agy",
       "caps": [
         "worker.reply"
       ]

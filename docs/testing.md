@@ -195,7 +195,9 @@ is verified when its row holds no `fail` or `stale`, in a run whose runners all 
 missing, older than the run or short of what its runner collected, a runner that failed with no
 failing test, or a Swift run missing a mapped test of its agent, verifies no CLI. `test_compat_manifest.py` keeps the schema whole: a cell for every
 harness and capability, every catalog row mapped, every contract test marked or mapped with known
-capabilities, none judging only unsupported cells, and it prints the supported cells nothing tests.
+capabilities, none judging only unsupported cells, every turn a capture declares run under `log.turn` and mapped in
+`TURN_CAPABILITIES`, and it prints the supported cells nothing tests. A supported cell no capture can provoke carries
+its reason in the schema (`untested`), and the matrix shows the reason beside the cell.
 
 ## Isolation
 

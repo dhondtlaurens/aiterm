@@ -107,9 +107,11 @@ class CodexReading(NamedTuple):
 # -- background terminals in a rollout -----------------------------------------------------------
 # A command Codex left running past its yield is a background terminal. The rollout never records its start as such:
 # what shows it is an exec result that names its `session_id` and no `exit_code` (a code-mode cell's printed result
-# object, or a direct call's "Process running with session ID N"), or a later `write_stdin` naming the id. Its end is
-# the `CommandExecution` item Codex records once the process exits, by the same id as `process_id`. Ids are random in
-# 1,000-99,999 and freed on exit, so they are reused.
+# object, or a direct call's "Process running with session ID N"), a later `write_stdin` naming the id, or, from 0.174,
+# Codex's own list of the thread's command sessions (a `world_state` record's `command_sessions`, `Running`), which
+# also shows a process whose cell printed nothing but its id. Its end is the `CommandExecution` item Codex records once
+# the process exits, by the same id as `process_id`, or that list's `Exited`. Ids are random in 1,000-99,999 and freed
+# on exit, so they are reused.
 MAX_TERMINALS = 256
 MAX_CELLS = 256
 MAX_ENDED = 4096
@@ -117,7 +119,9 @@ GENERIC_TERMINAL = "Background terminal"
 # Lines that can carry any of it, so every other line stays unparsed: a cell's source or a direct call naming the exec
 # tools, a `wait` call, an output naming a running process or a yielded cell, a command's completion.
 _TERMINAL_MARKERS = (b"exec_command", b"write_stdin", b'"wait"', b'session_id\\"', b"Script running",
-                     b"Process running", b'"CommandExecution"')
+                     b"Process running", b'"CommandExecution"', b'"command_sessions"')
+# An output text that is a process id alone, which a cell printed for Codex's command sessions to name (`named`).
+_BARE_ID = re.compile(rb'"text":\s*"(?:\s|\\[nrt])*\d{1,9}(?:\s|\\[nrt])*"')
 # A printed exec result whose process still runs: Codex serialises `chunk_id`, `wall_time_seconds`, then `exit_code`
 # for a process that exited or `session_id` for one that runs.
 _RUNNING_RESULT = re.compile(r'\{"chunk_id":\s*"[^"]*",\s*"wall_time_seconds":\s*[-+0-9.eE]+,\s*"session_id":\s*(\d+)\b')
@@ -252,30 +256,34 @@ class _Terminals:
     An end cancels only a running report from a cell that was already open when the end was recorded: Codex can record
     a completion just before the cell (or the `wait` that continues it) delivers a result it buffered while the process
     ran. A running report from a cell opened since is a new process under a reused id. A `write_stdin` naming an id
-    the rollout has not shown ended infers it still runs; a poll never revives an id that ended."""
+    the rollout has not shown ended infers it still runs; a poll never revives an id that ended. Codex's own command
+    sessions say a process runs or exited as they are, so a `Running` one shows, under the command of the cell that
+    printed its id when one did (`named`), and an `Exited` one ends. A `Running` id that ended shows again only when a
+    cell opened since printed it: a new process under a reused id, as for a running report."""
     running: dict[str, CodexTerminal] = field(default_factory=dict)
     ended: dict[str, int] = field(default_factory=dict)
     cells: dict[str, _Cell] = field(default_factory=dict)
     cell_ids: dict[str, str] = field(default_factory=dict)
     waits: dict[str, str] = field(default_factory=dict)
     completions: int = 0
+    # A process id a cell's output printed alone: that cell's command when it is known exactly, and when it opened.
+    named: dict[str, tuple[str | None, int]] = field(default_factory=dict)
 
     def copy(self) -> _Terminals:
         return _Terminals(dict(self.running), dict(self.ended), dict(self.cells), dict(self.cell_ids), dict(self.waits),
-                          self.completions)
+                          self.completions, dict(self.named))
 
     def take(self, record: dict[str, Any], payload: dict[str, Any]) -> None:
         at = iso_seconds(record.get("timestamp"))
         kind = payload.get("type")
         call = nonempty_string(payload.get("call_id"))
-        if kind == "item_completed":
+        if record.get("type") == "world_state":
+            self.command_sessions(payload, at)
+        elif kind == "item_completed":
             item = payload.get("item")
             if isinstance(item, dict) and item.get("type") == "CommandExecution":
                 if (process := _process_id(item.get("process_id"))) is not None:
-                    self.completions += 1
-                    self.ended[process] = self.completions
-                    self.ended[process] = self.ended.pop(process)
-                    self.running.pop(process, None)
+                    self.end(process)
         elif call is None:
             return
         elif kind == "custom_tool_call" and payload.get("name") == "exec" and isinstance(source := payload.get("input"), str):
@@ -295,6 +303,29 @@ class _Terminals:
                 if (match := _PROCESS_RUNNING.search(header)) is not None:
                     self.report(match.group(1), cell, at)
         self.trim()
+
+    def end(self, process: str) -> None:
+        self.completions += 1
+        self.ended[process] = self.completions
+        self.ended[process] = self.ended.pop(process)
+        self.running.pop(process, None)
+
+    def command_sessions(self, payload: dict[str, Any], at: float | None) -> None:
+        """Codex's own command sessions that changed (`world_state.state.command_sessions.sessions`, by id)."""
+        state = payload.get("state")
+        listed = state.get("command_sessions") if isinstance(state, dict) else None
+        sessions = listed.get("sessions") if isinstance(listed, dict) else None
+        for key, entry in sessions.items() if isinstance(sessions, dict) else ():
+            if (process := _process_id(key)) is None or not isinstance(entry, dict):
+                continue
+            status = entry.get("status")
+            if status == "Exited":
+                self.end(process)
+            elif status == "Running" and at is not None and process not in self.running:
+                label, opened = self.named.get(process, (None, None))
+                ended = self.ended.get(process)
+                if ended is None or (opened is not None and ended <= opened):
+                    self.running[process] = CodexTerminal(_job(label), at)
 
     def function_call(self, call: str, payload: dict[str, Any], at: float | None) -> None:
         name = payload.get("name")
@@ -319,10 +350,13 @@ class _Terminals:
             self.cells[call] = _Cell(None, self.completions, direct=True)
 
     def cell_output(self, call: str, cell: _Cell | None, texts: list[str], at: float | None) -> None:
-        """A cell's output, or a `wait`'s for it: every running result in it, then the cell closes unless it yielded."""
+        """A cell's output, or a `wait`'s for it: every running result in it, then the cell closes unless it yielded. An
+        id printed alone names the cell's command for Codex's command sessions (`named`)."""
         for text in texts:
             for match in _RUNNING_RESULT.finditer(text):
                 self.report(match.group(1), cell, at)
+            if cell is not None and (process := _process_id(text.strip())) is not None:
+                self.named[process] = (cell.label, cell.opened)
         if texts and (yielded := _CELL_RUNNING.match(texts[0])) is not None:
             self.cell_ids[yielded.group(1)] = call
             self.cell_ids[yielded.group(1)] = self.cell_ids.pop(yielded.group(1))
@@ -344,7 +378,7 @@ class _Terminals:
 
     def trim(self) -> None:
         for cache, bound in ((self.running, MAX_TERMINALS), (self.ended, MAX_ENDED), (self.cells, MAX_CELLS),
-                             (self.cell_ids, MAX_CELLS), (self.waits, MAX_CELLS)):
+                             (self.cell_ids, MAX_CELLS), (self.waits, MAX_CELLS), (self.named, MAX_CELLS)):
             while len(cache) > bound:
                 del cache[next(iter(cache))]
 
@@ -385,7 +419,7 @@ class _RolloutCursor(JsonlCursor):
 
     def consume(self, lines: list[bytes], thread_id: str) -> None:
         for line in lines:
-            terminal = any(marker in line for marker in _TERMINAL_MARKERS)
+            terminal = any(marker in line for marker in _TERMINAL_MARKERS) or _BARE_ID.search(line) is not None
             if not terminal and not any(marker in line for marker in (
                     _SESSION_META, b'"task_started"', b'"task_complete"', b'"turn_aborted"', b'"SubAgentActivity"',
                     _TOKEN_COUNT)):

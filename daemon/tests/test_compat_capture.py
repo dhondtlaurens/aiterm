@@ -279,6 +279,65 @@ def test_antigravitys_own_data_folders_are_named_apart_and_nothing_else_of_the_h
     assert f"{home}/.gemini/config/hooks.json" in named
 
 
+def test_a_process_is_kept_as_the_words_classify_agent_reads_and_no_path():
+    from tools.compat_capture import process_words
+    assert process_words("/Users/someone/.local/bin/claude --model haiku") == ["claude"]
+    assert process_words("Claude") == ["Claude"]
+    assert process_words("/opt/homebrew/bin/node /Users/someone/.pi/agent/bin/pi --model x") == ["node", "pi"]
+    # Another node script keeps its script's name, so a capture shows what it was; no argument beyond it.
+    assert process_words("node /Users/someone/tool.js --flag") == ["node", "tool.js"]
+    assert process_words("-zsh") == ["-zsh"]
+    assert process_words("'/Applications/My App/bin/codex' resume") == ["codex"]
+    assert process_words(None) == [] and process_words("") == []
+    # A process can name itself anything, a credential included: only a program's name is kept.
+    assert process_words(":_auth=c29tZW9uZTpzZWNyZXQ= --flag") == []
+    assert process_words("node :_auth=c29tZW9uZTpzZWNyZXQ=") == ["node"]
+    assert process_words("c29tZW9uZTpzZWNyZXQgdG9rZW4gdGhhdCBpcyBsb25n") == []
+
+
+def test_antigravitys_asking_session_keeps_its_status_line_and_trust_and_asks_before_commands():
+    from tools.compat_capture import agy_asking_launch
+    launch = ["agy", "--dangerously-skip-permissions", "--model", "m-low"]
+    asking = agy_asking_launch(launch, {"statusLine": {"command": "shim", "type": "command"}, "trustedWorkspaces": ["/w"]})
+    assert asking[:3] == ["agy", "--model", "m-low"] and asking[3] == "--settings"
+    assert json.loads(asking[4]) == {"permissions": {"ask": ["command(*)"]}, "statusLine": {"command": "shim", "type": "command"},
+                                     "trustedWorkspaces": ["/w"]}
+
+
+def test_a_rule_antigravity_allowed_for_good_during_the_capture_is_named():
+    from tools.compat_capture import rules_added
+    assert rules_added(["command(ls)"], ["command(ls)"]) == []
+    assert rules_added(["command(ls)"], ["command(ls)", "command(echo GOLF-7)"]) == ["command(echo GOLF-7)"]
+
+
+def test_antigravitys_worker_transcript_is_kept_where_the_app_reads_it():
+    from tools.compat_capture import agy_worker_transcript
+    full = Path("/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript_full.jsonl")
+    source, name = agy_worker_transcript(full, "c1")
+    assert source == full.with_name("transcript.jsonl")
+    assert name == "brain/c1/.system_generated/logs/transcript.jsonl"
+
+
+def test_pis_gate_asks_before_the_marked_command_only_with_a_screen():
+    from tools.compat_capture import GATE_WORD, PI_GATE
+    assert f'includes("{GATE_WORD}")' in PI_GATE and "ctx.ui.confirm(" in PI_GATE and "ctx.hasUI" in PI_GATE
+    assert 'event.toolName !== "bash"' in PI_GATE and "block: true" in PI_GATE
+
+
+def test_pis_gate_marks_a_load_without_a_screen():
+    from tools.compat_capture import HEADLESS_MARK, PI_GATE
+    assert f"process.env.{HEADLESS_MARK}" in PI_GATE and "writeFileSync(" in PI_GATE
+    assert 'pi.on("session_start"' in PI_GATE and "if (ctx.hasUI" in PI_GATE
+
+
+def test_pis_headless_capture_discovers_the_installed_extensions():
+    """The headless capture runs the challenge launch the way a headless child of an interactive PI runs: with the
+    extensions PI discovers, which the Oracle's own launch turns off."""
+    from tools.compat_capture import pi_headless_launch
+    launch = ["pi", "-p", "--no-session", "--no-extensions", "--no-mcp", "--", "Reply"]
+    assert pi_headless_launch(launch) == ["pi", "-p", "--no-session", "--no-mcp", "--", "Reply"]
+
+
 def test_focused_skill_capture_uses_the_synthetic_pack_only(tmp_path, monkeypatch):
     from tools import skill_capture
 
