@@ -15,7 +15,8 @@
   "turns": [
     "plain",
     "shellCommand",
-    "uiPrompt"
+    "uiPrompt",
+    "programStatus"
   ],
   "version": "1.8.0"
 }

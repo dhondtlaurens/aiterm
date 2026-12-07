@@ -187,7 +187,8 @@ async def make_service(tmp_path, sock_dir):
     stopped at 1000, unless overridden: any Service argument can be, and `supervisor` can also be a
     dict of ItermSupervisor arguments, built over that service's iTerm2 and RPC server. A supervisor
     the factory builds opens iTerm2 through a LaunchRecorder, unless told otherwise. Operator run tokens
-    are read from `tmp_path / "operator-runs"`, never the real Application Support folder."""
+    are read from `tmp_path / "operator-runs"`, and the program status shadow written to `tmp_path`, never the real
+    Application Support folder."""
     built: list[Service] = []
 
     def make(*, supervisor=None, **overrides) -> Service:
@@ -199,7 +200,8 @@ async def make_service(tmp_path, sock_dir):
         arguments = {"hooks": HookServer(on_post=None, socket_path=Path(sock_dir) / f"h{len(built)}/hooks.sock"),
                      "claude_files": ClaudeSessionFiles(tmp_path / "claude-sessions"),
                      "clock": lambda: 1000, "codex_files": CodexSessionFiles(tmp_path / "codex-sessions"),
-                     "operator_folder": tmp_path / "operator-runs", **overrides}
+                     "operator_folder": tmp_path / "operator-runs",
+                     "program_status_path": tmp_path / "program-status-shadow.jsonl", **overrides}
         arguments.setdefault("test_activity", TestActivityReader(tmp_path / "test-runs", clock=arguments["clock"]))
         built.append(Service(iterm=iterm, rpc=rpc, supervisor=supervisor, **arguments))
         return built[-1]

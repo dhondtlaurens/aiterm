@@ -197,6 +197,9 @@ class RawSession:
     # Pre-resolution foreground process from iTerm2 (preserved when `resolve_agents` maps a runner to its child).
     iterm_job_pid: int | None = None
     iterm_command_line: str | None = None
+    # iTerm2's `status` variable: what the CLI last reported over OSC 7501 ("working", "waiting", "done", "idle"), or
+    # OSC 21337's text. Read only by the program status shadow (program_status.py); never on SessionInfo or the wire.
+    program_status: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

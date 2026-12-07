@@ -57,6 +57,12 @@ Building without launching is fine: `scripts/make-app.sh` writes `build/AiTerm.a
 - Pixel diffs compare RGB, not RGBA: `getbbox()` on RGBA checks alpha only.
 - An `@Observable` write of an equal value does not notify. ⌘A cannot be a View-menu key, and an
   `NSAlert` modal inside a key handler is not allowed.
+- A CLI driven in a pty of your own (the capture's `programStatus` turn) needs `PWD` set to the
+  folder as it was opened (`/var`, not `/private/var`), and its pty read until it has exited: a
+  TUI's exit output, unread, holds its exit for good.
+- Antigravity keeps a trust prompt's answer in the person's own `settings.json`
+  (`trustedWorkspaces`). A capture trusts its folder through the run's `--settings` alone and never
+  answers one; check the real settings before and after a live run.
 - Probing Claude Code: launch flags (`--model`, `--effort`), or a scratch `CLAUDE_CONFIG_DIR` with
   an empty `CLAUDE_SECURESTORAGE_CONFIG_DIR=` to keep the login, as
   `daemon/tools/delivery_check.py` does. `codex exec` waits on stdin forever: add `< /dev/null`.

@@ -1,0 +1,36 @@
+[
+ {
+  "app": "codex",
+  "state": "idle",
+  "t": 1.6
+ },
+ {
+  "sent": "prompt",
+  "t": 5.5
+ },
+ {
+  "app": "codex",
+  "state": "working",
+  "t": 5.5
+ },
+ {
+  "app": "codex",
+  "kind": "permission",
+  "state": "blocked",
+  "t": 8.9
+ },
+ {
+  "sent": "approve",
+  "t": 10.9
+ },
+ {
+  "app": "codex",
+  "state": "working",
+  "t": 10.9
+ },
+ {
+  "app": "codex",
+  "state": "done",
+  "t": 12.2
+ }
+]

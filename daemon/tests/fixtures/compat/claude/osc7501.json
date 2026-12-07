@@ -1,0 +1,37 @@
+[
+ {
+  "app": "claude-code",
+  "state": "idle",
+  "t": 0.5
+ },
+ {
+  "sent": "prompt",
+  "t": 4.5
+ },
+ {
+  "app": "claude-code",
+  "state": "working",
+  "t": 4.6
+ },
+ {
+  "app": "claude-code",
+  "kind": "permission",
+  "msg": "approve Bash: touch HOTEL-7501.txt",
+  "state": "blocked",
+  "t": 5.8
+ },
+ {
+  "sent": "approve",
+  "t": 7.9
+ },
+ {
+  "app": "claude-code",
+  "state": "working",
+  "t": 8.0
+ },
+ {
+  "app": "claude-code",
+  "state": "done",
+  "t": 8.7
+ }
+]

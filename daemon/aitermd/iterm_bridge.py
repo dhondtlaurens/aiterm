@@ -28,8 +28,9 @@ log = logging.getLogger(__name__)
 # The modifiers a key's effect on a CLI's input depends on: a Return held with one types a newline.
 _MODIFIER_NAMES = {iterm2.api_pb2.Modifiers.CONTROL: "control", iterm2.api_pb2.Modifiers.OPTION: "option",
                    iterm2.api_pb2.Modifiers.COMMAND: "command", iterm2.api_pb2.Modifiers.SHIFT: "shift"}
+# `status` last, so the reads by position (`_owner_tags_and_process`) stay where they are.
 VARIABLES = ("commandLine", "jobPid", "autoName", "path", f"user.{TASK_TAG}", f"user.{PROJECT_TAG}", f"user.{TERMINAL_TAG}",
-             f"user.{TAB_TAG}", f"user.{CODEX_THREAD_TAG}")
+             f"user.{TAB_TAG}", f"user.{CODEX_THREAD_TAG}", "status")
 # How long one bridge call may wait on iTerm2. The library resolves a request only when its reply
 # arrives, and pings nothing, so an iTerm2 that hangs would hold the caller -- and a tick holds
 # the service's tick lock -- for good.
@@ -979,11 +980,11 @@ class ItermBridge:
     @staticmethod
     def _raw_session(placement: _Placement, values: list[Any]) -> RawSession:
         s, window_id, tab_index, active = placement
-        cmd, pid, title, path, task, project, terminal, tab, thread = values
+        cmd, pid, title, path, task, project, terminal, tab, thread, status = values
         user_vars = {k: v for k, v in ((TASK_TAG, task), (PROJECT_TAG, project), (TERMINAL_TAG, terminal), (TAB_TAG, tab),
                                      (CODEX_THREAD_TAG, thread)) if v}
         return RawSession(s.session_id, window_id, tab_index, cmd, int(pid) if pid else None, title or "", path or "", user_vars,
-                          active=active)
+                          active=active, program_status=status if isinstance(status, str) and status else None)
 
     @_bounded
     async def screen_text(self, session_id: str) -> str | None:

@@ -324,6 +324,10 @@ class FakeIterm:
         s = self._session(session_id)
         s.command_line, s.job_pid, s.title = command_line, job_pid, title or s.title
 
+    def user_sets_status(self, session_id: str, value: str | None) -> None:
+        """The CLI in the session reports its program status (OSC 7501), as iTerm2's `status` variable shows it."""
+        self._session(session_id).program_status = value
+
     async def user_closes_session(self, session_id: str):
         s = self.sessions.pop(session_id)
         window = self.windows[s.window_id]

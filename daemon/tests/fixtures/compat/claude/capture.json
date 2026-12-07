@@ -18,7 +18,8 @@
     "backgroundShell",
     "clear",
     "interrupt",
-    "approval"
+    "approval",
+    "programStatus"
   ],
   "version": "2.1.337"
 }

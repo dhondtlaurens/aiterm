@@ -80,8 +80,7 @@
       },
       "state.program-status": {
         "support": "native",
-        "via": "OSC 7501",
-        "untested": "slice 3 of the harness adapters plan adds its test"
+        "via": "OSC 7501"
       },
       "identity.placement": {
         "support": "derived",
@@ -256,8 +255,7 @@
       },
       "state.program-status": {
         "support": "native",
-        "via": "OSC 7501 (idle at turn end)",
-        "untested": "slice 3 of the harness adapters plan adds its test"
+        "via": "OSC 7501 (done, or idle, at turn end)"
       },
       "identity.placement": {
         "support": "native",
@@ -430,8 +428,7 @@
       },
       "state.program-status": {
         "support": "native",
-        "via": "OSC 7501",
-        "untested": "slice 3 of the harness adapters plan adds its test"
+        "via": "OSC 7501"
       },
       "identity.placement": {
         "support": "native",
@@ -600,8 +597,7 @@
       },
       "state.program-status": {
         "support": "native",
-        "via": "OSC 7501",
-        "untested": "slice 3 of the harness adapters plan adds its test"
+        "via": "OSC 7501"
       },
       "identity.placement": {
         "support": "native",

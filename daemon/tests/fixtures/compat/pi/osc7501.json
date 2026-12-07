@@ -1,0 +1,21 @@
+[
+ {
+  "app": "pi",
+  "state": "idle",
+  "t": 0.7
+ },
+ {
+  "sent": "prompt",
+  "t": 4.6
+ },
+ {
+  "app": "pi",
+  "state": "working",
+  "t": 4.6
+ },
+ {
+  "app": "pi",
+  "state": "done",
+  "t": 6.2
+ }
+]

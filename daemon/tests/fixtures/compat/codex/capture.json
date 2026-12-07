@@ -28,7 +28,8 @@
     "subagent",
     "backgroundTerminal",
     "interrupt",
-    "approval"
+    "approval",
+    "programStatus"
   ],
   "version": "0.174.0"
 }

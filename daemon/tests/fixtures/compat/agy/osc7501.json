@@ -1,0 +1,45 @@
+[
+ {
+  "app": "antigravity",
+  "kind": "auth",
+  "msg": "Sign in required",
+  "state": "blocked",
+  "t": 0.3
+ },
+ {
+  "app": "antigravity",
+  "state": "idle",
+  "t": 0.4
+ },
+ {
+  "sent": "prompt",
+  "t": 4.3
+ },
+ {
+  "app": "antigravity",
+  "state": "working",
+  "t": 4.3
+ },
+ {
+  "app": "antigravity",
+  "kind": "permission",
+  "msg": "Approve Bash: echo HOTEL-$((3+4))",
+  "state": "blocked",
+  "t": 6.4
+ },
+ {
+  "sent": "approve",
+  "t": 8.4
+ },
+ {
+  "app": "antigravity",
+  "state": "working",
+  "t": 8.4
+ },
+ {
+  "app": "antigravity",
+  "msg": "`HOTEL-7`",
+  "state": "done",
+  "t": 10.4
+ }
+]
