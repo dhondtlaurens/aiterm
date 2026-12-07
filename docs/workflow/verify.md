@@ -48,6 +48,8 @@ Building without launching is fine: `scripts/make-app.sh` writes `build/AiTerm.a
   Use a `Thread` and mark blocking suites `.blocking`. `DispatchQueue.main.async` never runs inside
   a main-actor test; use `RunLoop.main.perform`.
 - `#require` nested inside `#require` fails the whole test target's build.
+- Plain `scripts/snapshots.sh` captures draw every text field as a yellow stand-in: a field's value,
+  placeholder or disabled state is judged only in `AITERM_SNAPSHOT_HOSTED=1` captures.
 - Pixel diffs compare RGB, not RGBA: `getbbox()` on RGBA checks alpha only.
 - An `@Observable` write of an equal value does not notify. ⌘A cannot be a View-menu key, and an
   `NSAlert` modal inside a key handler is not allowed.
