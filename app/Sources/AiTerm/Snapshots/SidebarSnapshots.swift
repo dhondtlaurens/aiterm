@@ -35,8 +35,8 @@ enum SidebarSnapshots {
                 let fixture = Fixture(), controller = fixture.controller()
                 controller.focus.browse(.task(fixture.working.id))
                 // A Codex with no live reading: one still reporting keeps its row whatever the lookup says.
-                controller.live.usage.codex = nil
-                controller.live.usage.agy = nil
+                controller.live.usage[.codex] = nil
+                controller.live.usage[.agy] = nil
                 return footer(controller, installed: [.claude, .agy], agyFeed: false).frame(width: Size.sidebarWidth)
                     .background(Palette.sidebar).surface(.sidebar)
             },
@@ -422,7 +422,8 @@ enum SidebarSnapshots {
                                installed: Set<AgentKind> = Set(AgentKind.allCases), agyFeed: Bool = true) -> SidebarFooter {
         SidebarFooter(task: controller.rows.usageRow(for: controller.focus.selection),
                       rows: SidebarModel.usageVendorRows(controller.live.usage, now: Snapshots.clock.now,
-                                                         calendar: Snapshots.clock.calendar, agyStatusLineInstalled: agyFeed,
+                                                         calendar: Snapshots.clock.calendar,
+                                                         statusLineInstalled: [.agy: agyFeed],
                                                          installed: installed, resets: resets),
                       machine: machine(.desk))
     }

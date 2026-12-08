@@ -27,7 +27,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: home) }
         let support = AiTermPaths.supportDirectory(home: home)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        try Data("printf 'mine:'; cat".utf8).write(to: AiTermPaths.statusLineOriginalURL(home: home))
+        try Data("printf 'mine:'; cat".utf8).write(to: AiTermPaths.statusLineOriginalURL(home: home, agent: .claude))
         let result = try ProcessRunner.run(Self.hooks.appendingPathComponent("claude-statusline-shim.sh"), [],
                                           environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"],
                                           input: Data("synthetic prompt".utf8), timeout: 5)

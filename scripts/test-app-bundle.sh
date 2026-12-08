@@ -35,6 +35,9 @@ cmp -s "$ROOT/daemon/aitermd/hook_client.py" "$APP/Contents/Resources/daemon/ait
 # Each Settings › Agents card's verified line reads it (`CompatVerified.bundled`).
 cmp -s "$ROOT/compat/verified.json" "$APP/Contents/Resources/compat/verified.json" \
     || { echo "the bundled compat/verified.json is missing or differs from the repo's" >&2; exit 1; }
+# Runtime support tiers and capabilities read it (`CapabilitiesManifest.bundled`).
+cmp -s "$ROOT/compat/capabilities.json" "$APP/Contents/Resources/compat/capabilities.json" \
+    || { echo "the bundled compat/capabilities.json is missing or differs from the repo's" >&2; exit 1; }
 # Settings › Agents' Run check runs it from the bundle, beside the helper's package.
 cmp -s "$ROOT/daemon/tools/delivery_check.py" "$APP/Contents/Resources/daemon/tools/delivery_check.py" \
     || { echo "the bundled delivery check is missing or differs from the repo's" >&2; exit 1; }

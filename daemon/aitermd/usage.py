@@ -3,7 +3,8 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any
 
-from .models import USAGE_VENDORS, Usage, UsageWindow
+from .agents.harnesses import USAGE_VENDORS
+from .models import Usage, UsageWindow
 
 # How far `updatedAt` may advance before an otherwise unchanged `Usage` is news again. The
 # footer greys a number whose age passes a threshold, so its idea of the age has to keep up
@@ -59,11 +60,16 @@ class UsageStore:
         return True
 
     def snapshot(self) -> dict[str, Any]:
-        result: dict[str, Any] = {v: (u.to_json() if u else None) for v, u in self._usage.items()}
-        for vendor, failure in self._failures.items():
-            reading = result[vendor] or Usage(None, None, None, 0).to_json()
-            result[vendor] = reading | {"retrievalFailure": {"message": failure.message, "at": failure.at}}
-        return result
+        readings: list[dict[str, Any]] = []
+        for vendor, usage in self._usage.items():
+            failure = self._failures.get(vendor)
+            if usage is None and failure is None:
+                continue
+            body = usage.to_json() if usage else Usage(None, None, None, 0).to_json()
+            if failure is not None:
+                body = body | {"retrievalFailure": {"message": failure.message, "at": failure.at}}
+            readings.append({"vendor": vendor, "usage": body})
+        return {"readings": readings}
 
 
 def finite_number(value: Any) -> float | None:

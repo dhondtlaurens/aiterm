@@ -43,9 +43,9 @@ public actor HarnessService {
                 resolveClientRuntime: @escaping @Sendable () -> HookClientRuntime? = { nil }, runner: HarnessCommandRunner = .live,
                 catalogue: ModelCatalogue? = nil,
                 resources: HarnessResources = .bundled(),
-                testTransport: HarnessTestTransport = .live, claudeConfig: ClaudeConfig = ClaudeConfig()) {
+                testTransport: HarnessTestTransport = .live, config: HarnessConfig = HarnessConfig()) {
         self.runner = runner
-        self.catalogue = catalogue ?? ModelCatalogue(home: home, runner: runner, claudeConfig: claudeConfig)
+        self.catalogue = catalogue ?? ModelCatalogue(home: home, runner: runner, config: config)
         self.resources = resources
         let endpoint = endpoint ?? HookEndpoint(home: home)
         self.testClient = HarnessTestClient(runner: runner, transport: testTransport, endpoint: endpoint, runtime: clientRuntime)
@@ -55,7 +55,7 @@ public actor HarnessService {
             guard resources.installationAllowed else { return [:] }
             var result: [AgentKind: any HarnessDriver] = [:]
             for agent in AgentKind.allCases {
-                result[agent] = agent.harness(claudeConfig: claudeConfig).makeDriver(home, endpoint, runtime, resources[agent])
+                result[agent] = agent.harness(config: config).makeDriver(home, endpoint, runtime, resources[agent])
             }
             return result
         }

@@ -67,7 +67,7 @@ import AiTermCore
     private func makeOracle() -> OracleConsult {
         OracleConsult(workspace: workspace, folder: OperatorLaunch.folder(home: ports.home), activity: activity, now: ports.now, ports: .init(
             settings: { [weak self] in
-                self?.oracleSettings ?? .init(oracle: OracleSetting(isOn: false, agent: .codex, model: "", reasoning: nil), instructions: "", revision: 0)
+                self?.oracleSettings ?? .init(oracle: OracleSetting(isOn: false, agent: OracleSetting.standard.agent, model: "", reasoning: nil), instructions: "", revision: 0)
             }, ask: { [weak self] setting, prompt in
                 guard let self else { return .unanswered("The Operator stopped.") }
                 return await self.ports.oracle.ask(setting, prompt: prompt, folder: OperatorLaunch.folder(home: self.ports.home),

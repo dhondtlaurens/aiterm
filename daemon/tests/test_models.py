@@ -1,8 +1,11 @@
+import subprocess
+import sys
+
 import pytest
-from aitermd.models import (
-    AGENT_BINARIES, FULL_SUPPORT, HARNESS_BY_AGENT, MESSAGING_CHECKED, USAGE_VENDORS, Frame, SessionInfo, StoppedOn, Usage,
-    UsageWindow, classify_agent,
+from aitermd.agents.harnesses import (
+    AGENT_BINARIES, FULL_SUPPORT, HARNESS_BY_AGENT, MESSAGING_CHECKED, USAGE_VENDORS, classify_agent,
 )
+from aitermd.models import Frame, SessionInfo, StoppedOn, Usage, UsageWindow
 
 
 def test_the_harness_table_derives_what_each_agent_is():
@@ -111,3 +114,12 @@ def test_display_labels_do_not_replace_raw_work_or_its_readiness():
     session.stop_work = ()
     assert work_items(session)[0].text == "default"
     assert not work_items(session)[0].holds_turn
+
+
+@pytest.mark.parametrize("module", [
+    "aitermd.usage", "aitermd.screens", "aitermd.status", "aitermd.sessions", "aitermd.connection",
+])
+def test_leaf_daemon_modules_import_cleanly_as_first_import(module: str):
+    """Importing `agents.harnesses` must never eagerly import adapter modules and form a cycle."""
+    result = subprocess.run([sys.executable, "-c", f"import {module}"], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

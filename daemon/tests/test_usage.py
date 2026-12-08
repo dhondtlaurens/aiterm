@@ -4,12 +4,16 @@ from aitermd.agents.codex import parse_codex_rate_limits
 from aitermd.usage import UsageStore
 
 
+def _reading(snapshot: dict, vendor: str) -> dict | None:
+    return next((entry["usage"] for entry in snapshot["readings"] if entry["vendor"] == vendor), None)
+
+
 def test_store_reports_change_and_snapshot():
     store = UsageStore()
     u = Usage(UsageWindow(23, 1), None, None, 10)
     assert store.set("claude", u) is True
     assert store.set("claude", Usage(UsageWindow(23, 1), None, None, 11)) is False  # only updatedAt differs
-    assert store.snapshot() == {"claude": u.to_json() | {"updatedAt": 11}, "codex": None, "agy": None}
+    assert store.snapshot() == {"readings": [{"vendor": "claude", "usage": u.to_json() | {"updatedAt": 11}}]}
 
 
 def test_store_reports_an_unchanged_usage_once_its_age_moves_a_minute():
@@ -80,7 +84,7 @@ def test_an_empty_provider_update_preserves_last_known_usage_and_its_age():
     known = Usage(UsageWindow(31, 900), UsageWindow(58, 1200), None, 100)
     store.set("codex", known)
     assert store.set("codex", Usage(None, None, None, 200)) is False
-    assert store.snapshot()["codex"] == known.to_json()
+    assert _reading(store.snapshot(), "codex") == known.to_json()
 
 
 def test_an_older_rollout_cannot_replace_newer_account_usage():
@@ -88,7 +92,7 @@ def test_an_older_rollout_cannot_replace_newer_account_usage():
     known = Usage(UsageWindow(31, 900), None, None, 200)
     store.set("codex", known)
     assert store.set("codex", Usage(UsageWindow(12, 900), None, None, 100)) is False
-    assert store.snapshot()["codex"] == known.to_json()
+    assert _reading(store.snapshot(), "codex") == known.to_json()
 
 
 def test_failed_retrieval_keeps_last_known_measurement_and_clears_on_success():
@@ -96,12 +100,14 @@ def test_failed_retrieval_keeps_last_known_measurement_and_clears_on_success():
     usage = Usage(None, UsageWindow(92, 999), None, 10)
     store.set("codex", usage)
     assert store.failed("codex", "Cannot read rollout", 20)
-    reading = store.snapshot()["codex"]
+    reading = _reading(store.snapshot(), "codex")
+    assert reading is not None
     assert reading["sevenDay"]["usedPercent"] == 92
     assert reading["updatedAt"] == 10
     assert reading["retrievalFailure"] == {"message": "Cannot read rollout", "at": 20}
     assert store.set("codex", usage)
-    assert store.snapshot()["codex"]["retrievalFailure"] is None
+    cleared = _reading(store.snapshot(), "codex")
+    assert cleared is not None and cleared["retrievalFailure"] is None
 
 
 # -- a `rate_limit_event` of Claude Code's `--output-format stream-json`, which the psg review script reports ------

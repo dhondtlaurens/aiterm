@@ -3,7 +3,7 @@
 AiTerm events, which the status engine, the hook router and the service take without knowing which agent sent them.
 
 Every hook defaults to doing nothing, so an adapter implements only what its harness has. A new harness is one more
-module with its adapter, and its row in `models.HARNESSES`.
+module with its adapter, its registration in `agents/registry.py`, and its row in `agents/harnesses.py`.
 
 What an adapter knows of its CLI without any state -- its parsers, its tab variables, its MCP hooks, its rules -- lives
 on the class, so the hook server, the bridge and the engine read it without an instance. What it keeps (files it
@@ -35,7 +35,7 @@ class AdapterContext:
 
 
 T = TypeVar("T")
-# The tick's reads by phase, each phase's in `models.HARNESSES` order, in the order the service runs them: turn
+# The tick's reads by phase, each phase's in `agents.harnesses.HARNESSES` order, in the order the service runs them: turn
 # boundaries, children, shells and stops before the test-activity read, transcript work after it.
 TickPhase = Literal["turn boundaries", "children", "shells", "stops", "transcript work"]
 PHASES_BEFORE_TESTS: tuple[TickPhase, ...] = ("turn boundaries", "children", "shells", "stops")
@@ -134,7 +134,7 @@ class TurnState:
 
 
 class Adapter:
-    """One agent CLI, as AiTerm drives it. `harness` is its row in `models.HARNESSES`."""
+    """One agent CLI, as AiTerm drives it. `harness` is its row in `agents.harnesses.HARNESSES`."""
     harness: ClassVar[Harness]
     # Whether work the process started before AiTerm saw its conversation is the conversation's: the engine keeps the
     # time it first observed the process (`StatusEngine.observe_process`) until the CLI names its conversation, and
@@ -295,7 +295,7 @@ class Adapter:
 
 
 class Adapters:
-    """The service's adapters, one per harness, in `models.HARNESSES` order. A tab's agent without one (a shell) finds
+    """The service's adapters, one per harness, in `agents.harnesses.HARNESSES` order. A tab's agent without one (a shell) finds
     the base adapter, which does nothing."""
 
     def __init__(self, adapters: tuple[Adapter, ...], fallback: Adapter):

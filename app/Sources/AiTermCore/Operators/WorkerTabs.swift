@@ -39,7 +39,7 @@ public struct WorkerTab: Equatable, Sendable {
 
     /// At work, its ended turn left work running that wakes it again, or an Antigravity process that has not yet
     /// reported its own status line: not stopped. What a pause tells to stop, and what keeps its task `pausing`.
-    public var isStillAtWork: Bool { status == .working || !background.isEmpty || session?.isUncorroboratedAgy == true }
+    public var isStillAtWork: Bool { status == .working || !background.isEmpty || session?.isUncorroborated == true }
 
     /// An extra tab that opened and is listed no more: closed, and never opened again. A first worker is never closed
     /// here; its window comes back on your click.

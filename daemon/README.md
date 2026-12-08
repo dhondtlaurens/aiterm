@@ -11,7 +11,8 @@ per agent under `agents/` (`claude.py`, `codex.py`, `agy.py`, `pi.py`), built on
 `agents/adapter.py`: it parses the CLI's hooks, status line and files into AiTerm events and
 `Evidence` with its rules, places posts, plans its tick reads and keeps its own turn state. The
 engine, router, service, delivery and resolver never name an agent; `tests/test_agent_boundary.py`
-holds them to that. Adding a harness is one adapter module and its row in `models.HARNESSES`.
+holds them to that. Adding a harness is one adapter module, its registration in `agents/registry.py`,
+and its row in `agents/harnesses.py`.
 
 ## Develop and verify
 

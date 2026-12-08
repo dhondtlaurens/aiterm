@@ -97,7 +97,7 @@ struct SignalOperatorRowValue: Equatable, Identifiable {
         let tasks = workload.count
         // A closed generation's last snapshot must not resurrect its row or permission prompt.
         let own = session.flatMap { session in
-            session.window.flatMap { window in sessions.first { $0.taskUUID == session.id && $0.agent == .claude && $0.windowId == window } }
+            session.window.flatMap { window in sessions.first { $0.taskUUID == session.id && $0.agent == AgentKind.operatorAgent.session && $0.windowId == window } }
         }
         let line: OperatorLine
         if session?.paused == true && tasks > 0 { line = .paused }

@@ -73,10 +73,10 @@ else
         --state "$state" --redo "$redo") \
         || print -u2 "Not every capture passed: the matrix shows which, and their contract cells as stale."
 
-    # The CLIs the delivery check covers among those installed (aitermd.models.MESSAGING_CHECKED), less
+    # The CLIs the delivery check covers among those installed (aitermd.agents.harnesses.MESSAGING_CHECKED), less
     # those it passed for in an earlier run: it drives the installed CLI, whether or not its capture
     # passed. The matrix reads its verdict; `gate` records a pass.
-    full="$(cd "$ROOT/daemon" && env -u PYTHONPATH "$PY" -c 'from aitermd.models import MESSAGING_CHECKED; print(" ".join(MESSAGING_CHECKED))')"
+    full="$(cd "$ROOT/daemon" && env -u PYTHONPATH "$PY" -c 'from aitermd.agents.harnesses import MESSAGING_CHECKED; print(" ".join(MESSAGING_CHECKED))')"
     messaged=()
     for agent in ${=full}; do
         if [[ ",$AGENTS," == *",$agent,"* ]]; then messaged+=("$agent"); fi

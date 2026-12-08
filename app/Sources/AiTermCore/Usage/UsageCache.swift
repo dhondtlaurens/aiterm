@@ -31,9 +31,9 @@ public struct UsageCache: Sendable {
             },
             save: { snapshot in
                 var kept = snapshot
-                kept.claude?.retrievalFailure = nil
-                kept.codex?.retrievalFailure = nil
-                kept.agy?.retrievalFailure = nil
+                for index in kept.readings.indices {
+                    kept.readings[index].usage.retrievalFailure = nil
+                }
                 Log.workspace.attempt("saving the last usage readings at \(url.path)") {
                     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try JSONEncoder().encode(kept).write(to: url, options: .atomic)

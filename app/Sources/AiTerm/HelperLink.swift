@@ -54,11 +54,11 @@ final class HelperLink {
 
     init(socketPath: String = AiTermPaths.socketPath, bundledResourcesURL: URL?, preferences: InterfacePreferences,
          findPython: @escaping @Sendable () -> URL? = { PythonLocator.find() },
-         claudeConfig: ClaudeConfig = ClaudeConfig(), harnessHome: URL = FileManager.default.homeDirectoryForCurrentUser,
+         harnessConfig: HarnessConfig = HarnessConfig(), harnessHome: URL = FileManager.default.homeDirectoryForCurrentUser,
          notices: Notices, connectionGrace: Duration = .seconds(10)) {
         self.socketPath = socketPath
         self.findPython = findPython
-        self.claudeConfig = claudeConfig
+        self.claudeConfig = harnessConfig.claude
         self.harnessHome = harnessHome
         self.bundledResourcesURL = bundledResourcesURL
         self.preferences = preferences

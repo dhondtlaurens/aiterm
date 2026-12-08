@@ -5,7 +5,9 @@ import AiTermUI
 /// The roles and standing instructions, staged until Settings' Save.
 struct OperatorSettingsPane: View {
     let model: OperatorSettingsModel
-    static let operatorHelp = "One Claude Code chat while tasks remain. Click its sidebar row to open it. When work finishes the chat closes; signals keep watching and the next match starts a fresh chat."
+    static var operatorHelp: String {
+        "One \(AgentKind.operatorAgent.displayName) chat while tasks remain. Click its sidebar row to open it. When work finishes the chat closes; signals keep watching and the next match starts a fresh chat."
+    }
     static let operatorDoes = [
         "Starts a task for each ticket or merge request a signal picks up, in its own worktree and window.",
         "Reads every turn a worker ends and tells it what’s next: the next step, a check, done.",
@@ -28,7 +30,7 @@ struct OperatorSettingsPane: View {
                 SettingsGroup(title: "Operator", help: Self.operatorHelp) {
                     SettingsRoleLines(lines: Self.operatorDoes)
                     HelpText(Self.operatorNever)
-                    ModelFields(agent: .claude, models: model.models[.claude] ?? [], model: model.model, reasoning: model.reasoning,
+                    ModelFields(agent: .operatorAgent, models: model.models[.operatorAgent] ?? [], model: model.model, reasoning: model.reasoning,
                         selectModel: { model.select(model: $0) }, selectReasoning: { model.select(reasoning: $0) })
                 }
                 OracleGroup(model: model)
@@ -97,7 +99,7 @@ private struct OperatorInstructionsGroup: View {
     var body: some View {
         SettingsGroup(title: "Steer the Operator", help: OperatorSettingsPane.instructionsHelp) {
             FormField("Instructions") {
-                PromptEditor(text: Binding(get: { model.instructions }, set: { model.instructions = $0 }), agent: .claude,
+                PromptEditor(text: Binding(get: { model.instructions }, set: { model.instructions = $0 }), agent: .operatorAgent,
                     completions: model.completions, onFocusChange: { focused = $0 })
                     .frame(height: Self.editorHeight)
                     .overlay(alignment: .topLeading) {

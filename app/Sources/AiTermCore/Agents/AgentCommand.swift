@@ -29,42 +29,11 @@ public enum AgentCommand {
     /// The agents an operator may give a task: those with full support (`SupportTier`).
     public static var workerAgents: [AgentKind] { AgentKind.fullSupport }
 
-    /// What Claude workers may not do outside a publishing stage: ask through a menu, push or change a request.
-    /// A publishing stage uses `publishingClaudeDenials`; AiTerm alone merges when the signal permits it.
-    public static let workerClaudeDenials = ["AskUserQuestion", "Bash(git push:*)", "Bash(gh pr merge:*)", "Bash(glab mr merge:*)", "Bash(gh pr create:*)", "Bash(glab mr create:*)", "Bash(gh pr ready:*)", "Bash(glab mr update:*)", "Bash(git -C * push:*)", "Bash(git * push:*)"]
-
-    /// What a Claude review tab may never do on top of `workerClaudeDenials`, which deny its push already: write a
-    /// file, or write through git, so the commit it reviews is the one it reads. Each git command is denied in the
-    /// three forms the push is: plain, after `-C <dir>`, and after any other option.
-    public static let publishingClaudeDenials = ["AskUserQuestion", "Bash(gh pr merge:*)", "Bash(glab mr merge:*)", "Bash(glab mr accept:*)"]
-
-    public static let reviewClaudeDenials = ["Edit", "Write", "NotebookEdit"]
-        + ["commit", "checkout", "switch", "reset", "rebase", "merge", "stash", "add"].flatMap { command in
-            ["Bash(git \(command):*)", "Bash(git -C * \(command):*)", "Bash(git * \(command):*)"]
-        }
-
-    /// A worker's launch words, unquoted, when the Operator drives its task: one launch policy for every worker:
-    ///
-    /// - Claude: its usual words, then `--disallowedTools` with `workerClaudeDenials`, then
-    ///   `--permission-mode auto`. `--disallowedTools` takes any number of values, so it is never
-    ///   last: the prompt after `--permission-mode auto` would otherwise be read as one more tool. A review tab
-    ///   (`readOnly`) adds `reviewClaudeDenials`.
-    /// - Codex: the same `--dangerously-bypass-approvals-and-sandbox` as a task you make. A review tab launches
-    ///   read-only through its harness instead.
-    /// - An agent with basic support is not offered to the Operator (`workerAgents`) and launches as it always does.
-    /// Neither review launch removes subagents or read-only shell commands.
+    /// A worker's launch words, unquoted, when the Operator drives its task: delegated to each
+    /// harness adapter (`Harness.workerWords`). Neither review launch removes subagents or read-only
+    /// shell commands.
     public static func workerWords(agent: AgentKind, model: String, reasoning: String?, readOnly: Bool = false, publishing: Bool = false) -> [String] {
-        let harness = agent.harness
-        switch agent {
-        case .claude:
-            let denials = (publishing ? publishingClaudeDenials : workerClaudeDenials) + (readOnly ? reviewClaudeDenials : [])
-            return harness.launchWords(model: model, reasoning: reasoning) + ["--disallowedTools"] + denials + ["--permission-mode", "auto"]
-        default:
-            let ordinary = harness.launchWords(model: model, reasoning: reasoning)
-            let words = readOnly ? harness.readOnlyLaunchWords(model: model, reasoning: reasoning) ?? ordinary : ordinary
-            // Codex 0.171 gates registration of both request_user_input tools on this setting in every mode.
-            return agent == .codex ? words + ["-c", "tools.experimental_request_user_input.enabled=false"] : words
-        }
+        agent.harness.workerWords(model: model, reasoning: reasoning, readOnly: readOnly, publishing: publishing)
     }
 
     /// The Operator's worker reopened in its worktree: its conversation resumed with the same launch

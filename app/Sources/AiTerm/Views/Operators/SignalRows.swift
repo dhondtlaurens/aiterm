@@ -19,7 +19,7 @@ struct SignalOperatorRow: View {
         let line = value.line
         SelectableRow(id: row, selected: controller.focus.isSelected(row), washed: true, statusLine: controller.rows,
                       activate: { controller.choose(.operatorChat) }) {
-            SidebarRowContent(avatars: AvatarGroup(marks: [.claude], overflow: 0)) {
+            SidebarRowContent(avatars: AvatarGroup(marks: [AgentKind.operatorAgent.session], overflow: 0)) {
                 VStack(alignment: .leading, spacing: scale(Space.tight)) {
                     RowTitle(value.title, tabular: true)
                     OperatorActivityCaption(line: line, completed: value.completedActivity, event: value.event)

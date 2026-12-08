@@ -104,14 +104,14 @@ final class AppController {
     /// the snapshots with `live` too and a few of their own, and a test with the scratch ports in its target, which touch
     /// none of them.
     init(preferences: InterfacePreferences, ports: AppPorts, timings: AppTimings) {
-        let store = ports.store, harnessHome = ports.harnessHome, claudeConfig = ports.claudeConfig
+        let store = ports.store, harnessHome = ports.harnessHome, harnessConfig = ports.harnessConfig
         let bundledResourcesURL = ports.bundledResourcesURL, locateAgents = ports.locateAgents, findPython = ports.findPython
         let jiraSettings = ports.jiraSettings, gitLabSettings = ports.gitLabSettings, gitHubSettings = ports.gitHubSettings
         let prompter = ports.prompter, setBadge = ports.setBadge, activateIterm = ports.activateIterm
         let launchIterm = ports.launchIterm, itermRunning = ports.itermRunning
         let backpackPorts = ports.backpackPorts, backpackSecrets = ports.backpackSecrets
         let openLocationSettings = ports.openLocationSettings, machineSensor = ports.machineSensor, git = ports.git
-        let resetsReader = ports.resetsReader
+        let resetsReaders = ports.resetsReaders
         let scan = ports.scan
         let peekDelay = timings.peekDelay, checkoutPollInterval = timings.checkoutPollInterval
         let toastLifetime = timings.toastLifetime
@@ -119,7 +119,7 @@ final class AppController {
         let notices = Notices(toastLifetime: toastLifetime,
                               isStale: { [weak workspace] issue in workspace.map { issue.isStale(in: $0.state) } ?? false })
         let clientRuntime = HookClientRuntimeProvider(resources: bundledResourcesURL, findPython: findPython)
-        let helper = HelperLink(bundledResourcesURL: bundledResourcesURL, preferences: preferences, findPython: { clientRuntime.resolve()?.python ?? findPython() }, claudeConfig: claudeConfig, harnessHome: harnessHome,
+        let helper = HelperLink(bundledResourcesURL: bundledResourcesURL, preferences: preferences, findPython: { clientRuntime.resolve()?.python ?? findPython() }, harnessConfig: harnessConfig, harnessHome: harnessHome,
                                 notices: notices, connectionGrace: timings.connectionGrace)
         let daemon: @MainActor () -> (any DaemonCommands)? = { helper.daemon }
         let live = LiveSessions(workspace: workspace, usageCache: ports.usageCache)
@@ -133,7 +133,7 @@ final class AppController {
                              activateIterm: activateIterm, isRemoving: { teardown.isLeaving($0) }, notices: notices)
         let agents = AgentIntegrations(harnessHome: harnessHome, bundledResourcesURL: bundledResourcesURL, locateAgents: locateAgents,
                                        rememberedModels: { workspace.state.lastModelByAgent },
-                                       defaults: preferences.defaults, claudeConfig: claudeConfig, nativeSkills: ports.nativeSkills,
+                                       defaults: preferences.defaults, config: harnessConfig, nativeSkills: ports.nativeSkills,
                                        clientRuntime: clientRuntime, upgradeNotice: { [weak notices] agents, operatorNeedsReload in
                                            guard let notices else { return }
                                            if let issue = AgentIntegrations.upgradeIssue(agents, operatorNeedsReload: operatorNeedsReload) {
@@ -143,7 +143,7 @@ final class AppController {
                                            }
                                        })
         // The agents, model lists and Operator profile come from Settings › Agents unless the caller supplied ports.
-        let operatorPorts = ports.operatorPorts ?? .live(home: harnessHome, git: git, jiraSettings: jiraSettings, claudeConfig: claudeConfig,
+        let operatorPorts = ports.operatorPorts ?? .live(home: harnessHome, git: git, jiraSettings: jiraSettings, harnessConfig: harnessConfig,
                                                     agents: agents, preferences: preferences.defaults)
         let launcher = TaskLauncher(workspace: workspace, work: work, notices: notices, checkouts: checkouts, focus: focus,
                                     tiling: tiling, workflow: workflow, git: git, home: operatorPorts.home,
@@ -253,7 +253,7 @@ final class AppController {
                                       openLocationSettings: openLocationSettings,
                                       toast: { notices.showToast($0, symbol: BackpackController.symbol) })
         machine = MachineMonitor(sensor: machineSensor, power: backpackPorts.power)
-        resets = UsageResetsMonitor(reader: resetsReader)
+        resets = UsageResetsMonitor(readers: resetsReaders)
         // The rows are derived again whenever something they are made of may have changed, the
         // tasks on their way out among them, and the Dock badge recounted when they did.
         live.onRowSessionsChanged { [weak self] in self?.refreshRows() }
@@ -594,7 +594,7 @@ extension AppController {
                      preferences: InterfacePreferences = InterfacePreferences(defaults: .standard),
                      nativeSkills: NativeSkills = .live,
                      harnessHome: URL = FileManager.default.homeDirectoryForCurrentUser,
-                     claudeConfig: ClaudeConfig = .loginShell,
+                     harnessConfig: HarnessConfig = .loginShell,
                      bundledResourcesURL: URL? = Bundle.main.resourceURL,
                      locateAgents: @escaping @Sendable () -> Set<AgentKind>? = { AgentAvailability.installed() },
                      setBadge: @escaping @MainActor (String?) -> Void = { NSApplication.shared.dockTile.badgeLabel = $0 },
@@ -614,7 +614,7 @@ extension AppController {
                      },
                      backpackPorts: BackpackPorts = .live(),
                      machineSensor: any MachineSensor = LiveMachineSensor(),
-                     resetsReader: any UsageResetsReader = LiveCodexResetsReader(),
+                     resetsReaders: [AgentKind: any UsageResetsReader] = Harness.defaultUsageResetsReaders(),
                      usageCache: UsageCache = .file(AiTermPaths.usageCacheURL()),
                      ssh: SSHTunnelPorts? = nil,
                      scan: @escaping CheckoutMonitor.Scanner = {
@@ -622,7 +622,7 @@ extension AppController {
                      }) -> AppController {
         // git with the login shell's PATH, so the hooks it runs (a lefthook pre-push) find Homebrew's node.
         let git = GitRunner(searchPath: { LoginShellLocator.shared.knownPath })
-        let ports = AppPorts(store: store, nativeSkills: nativeSkills, harnessHome: harnessHome, claudeConfig: claudeConfig, bundledResourcesURL: bundledResourcesURL,
+        let ports = AppPorts(store: store, nativeSkills: nativeSkills, harnessHome: harnessHome, harnessConfig: harnessConfig, bundledResourcesURL: bundledResourcesURL,
                              locateAgents: locateAgents, findPython: { PythonLocator.find() },
                              jiraSettings: { JiraSettings.load() }, gitLabSettings: { GitLabSettings.load() },
                              gitHubSettings: { GitHubSettings.load() }, integrationSettings: { IntegrationSettingsState.load() },
@@ -632,7 +632,7 @@ extension AppController {
                              openLocationSettings: {
                                  NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!)
                              },
-                             machineSensor: machineSensor, resetsReader: resetsReader, usageCache: usageCache,
+                             machineSensor: machineSensor, resetsReaders: resetsReaders, usageCache: usageCache,
                              ssh: ssh ?? .live(bundledResourcesURL: bundledResourcesURL), git: git, scan: scan,
                              operatorPorts: nil)
         return AppController(preferences: preferences, ports: ports, timings: .live)

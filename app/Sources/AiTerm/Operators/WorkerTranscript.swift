@@ -14,29 +14,9 @@ enum WorkerTranscript {
     static let tailBytes = 512 * 1024
 
     /// The conversation's file under `home`, if there is one. An id that could name a path finds none.
-    static func file(agent: AgentKind, conversation: String, home: URL, claudeConfig: ClaudeConfig) -> URL? {
+    static func file(agent: AgentKind, conversation: String, home: URL, config: HarnessConfig) -> URL? {
         guard TaskConversation.isResumable(conversation), !conversation.contains("/"), !conversation.contains("..") else { return nil }
-        let fileManager = FileManager.default
-        switch agent {
-        case .claude:
-            let projects = claudeConfig.directory(home: home).appendingPathComponent("projects")
-            let folders = (try? fileManager.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
-            return folders.map { $0.appendingPathComponent(conversation + ".jsonl") }.first { fileManager.fileExists(atPath: $0.path) }
-        case .codex:
-            guard let walk = fileManager.enumerator(at: home.appendingPathComponent(".codex/sessions"), includingPropertiesForKeys: nil)
-            else { return nil }
-            for case let url as URL in walk
-            where url.lastPathComponent.hasPrefix("rollout-") && url.lastPathComponent.hasSuffix("-\(conversation).jsonl") {
-                return url
-            }
-            return nil
-        case .agy:
-            let file = home.appendingPathComponent(".gemini/antigravity-cli/brain")
-                .appendingPathComponent(conversation).appendingPathComponent(".system_generated/logs/transcript.jsonl")
-            return fileManager.fileExists(atPath: file.path) ? file : nil
-        case .pi:
-            return nil
-        }
+        return agent.harness(config: config).transcriptFile(conversation: conversation, home: home)
     }
 
     /// The newest reply in the file's last `tailBytes`, read from the end.
@@ -74,37 +54,7 @@ enum WorkerTranscript {
 
     /// The reply a record of `agent`'s carries, if it is one.
     static func reply(_ record: JSONValue, agent: AgentKind) -> String? {
-        switch agent {
-        case .claude: claudeReply(record)
-        case .codex: codexReply(record)
-        case .agy: agyReply(record)
-        case .pi: nil
-        }
-    }
-
-    /// Antigravity's model step: a `PLANNER_RESPONSE` with text. One that only calls tools says nothing.
-    static func agyReply(_ record: JSONValue) -> String? {
-        guard record["type"]?.stringValue == "PLANNER_RESPONSE", record["source"]?.stringValue == "MODEL" else { return nil }
-        return record["content"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// An assistant record's text blocks, joined; a record of tool calls alone says nothing.
-    static func claudeReply(_ record: JSONValue) -> String? {
-        guard record["type"]?.stringValue == "assistant", let content = record["message"]?["content"]?.arrayValue else { return nil }
-        let texts = content.compactMap { $0["type"]?.stringValue == "text" ? $0["text"]?.stringValue : nil }
-        return texts.isEmpty ? nil : texts.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// Codex's `agent_message` event, or an assistant message's output text.
-    static func codexReply(_ record: JSONValue) -> String? {
-        let payload = record["payload"]
-        if record["type"]?.stringValue == "event_msg", payload?["type"]?.stringValue == "agent_message" {
-            return payload?["message"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        guard record["type"]?.stringValue == "response_item", payload?["type"]?.stringValue == "message",
-              payload?["role"]?.stringValue == "assistant", let content = payload?["content"]?.arrayValue else { return nil }
-        let texts = content.compactMap { $0["type"]?.stringValue == "output_text" ? $0["text"]?.stringValue : nil }
-        return texts.isEmpty ? nil : texts.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        agent.harness.parseTranscriptReply(record)
     }
 }
 
@@ -114,7 +64,7 @@ enum WorkerTranscript {
 /// Blocking: read off the main actor.
 final class TranscriptLocator: Sendable {
     let home: URL
-    let claudeConfig: ClaudeConfig
+    let config: HarnessConfig
     private let found = Mutex<[String: URL]>([:])
     /// The file as last read, a link followed to the file it names: which file it is (its device and file number), when
     /// it was written and how long it was.
@@ -123,16 +73,16 @@ final class TranscriptLocator: Sendable {
     private struct Kept { let stamp: Stamp, reply: WorkerTranscript.Reply? }
     private let replies = Mutex<[String: Kept]>([:])
 
-    init(home: URL, claudeConfig: ClaudeConfig) {
+    init(home: URL, config: HarnessConfig = HarnessConfig()) {
         self.home = home
-        self.claudeConfig = claudeConfig
+        self.config = config
     }
 
     /// The conversation's file, as `WorkerTranscript.file` finds it.
     func file(agent: AgentKind, conversation: String) -> URL? {
         let key = agent.rawValue + "/" + conversation
         if let known = found.withLock({ $0[key] }), FileManager.default.fileExists(atPath: known.path) { return known }
-        let file = WorkerTranscript.file(agent: agent, conversation: conversation, home: home, claudeConfig: claudeConfig)
+        let file = WorkerTranscript.file(agent: agent, conversation: conversation, home: home, config: config)
         found.withLock { $0[key] = file }
         return file
     }

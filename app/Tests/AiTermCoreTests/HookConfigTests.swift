@@ -57,7 +57,7 @@ import Foundation
         try Data(#"{"statusLine":{"type":"command","command":"my-statusline"}}"#.utf8).write(to: settings)
         let shim = "/Applications/AiTerm.app/claude-statusline-shim.sh"
         try ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).install()
-        let command = AiTermPaths.statusLineOriginalURL(home: home)
+        let command = AiTermPaths.statusLineOriginalURL(home: home, agent: .claude)
         #expect(try String(contentsOf: command, encoding: .utf8) == "my-statusline", "the shim reads the command as plain text")
         try ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture).install()
         #expect(try String(contentsOf: command, encoding: .utf8) == "my-statusline")
@@ -387,7 +387,7 @@ import Foundation
             try ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/Applications/AiTerm.app/shim.sh", runtime: .fixture).install()
         }
 
-        let saved = try String(contentsOf: AiTermPaths.statusLineOriginalURL(home: home), encoding: .utf8)
+        let saved = try String(contentsOf: AiTermPaths.statusLineOriginalURL(home: home, agent: .claude), encoding: .utf8)
         #expect(saved == "/Users/me/.claude/statusline/statusline.py", "the original status line must have been saved before the (failing) settings.json write")
     }
 

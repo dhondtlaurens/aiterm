@@ -51,7 +51,7 @@ extension AppController {
     /// that expects one passes its own. The lookups come last, after `scan` and `operatorPorts`. Every port
     /// lands in one `AppPorts` and every wait in one `AppTimings`, the designated initializer's two groups.
     convenience init(store: StateStore? = nil, preferences: InterfacePreferences,
-                     harnessHome: URL = ScratchHome.bare, claudeConfig: ClaudeConfig = ClaudeConfig(),
+                     harnessHome: URL = ScratchHome.bare, harnessConfig: HarnessConfig = HarnessConfig(),
                      bundledResourcesURL: URL? = nil,
                      prompter: Prompter = ScriptedPrompter(),
                      setBadge: @escaping @MainActor (String?) -> Void = { _ in },
@@ -61,7 +61,7 @@ extension AppController {
                      backpackSecrets: any SecretStore = MemorySecretStore(),
                      openLocationSettings: @escaping @MainActor () -> Void = {},
                      machineSensor: any MachineSensor = InertMachineSensor(),
-                     resetsReader: any UsageResetsReader = InertUsageResetsReader(), ssh: SSHTunnelPorts = .inert,
+                     resetsReaders: [AgentKind: any UsageResetsReader] = [:], ssh: SSHTunnelPorts = .inert,
                      peekDelay: Duration = .zero,
                      checkoutPollInterval: Duration = .seconds(2), toastLifetime: Duration = .seconds(10),
                      connectionGrace: Duration = .seconds(10),
@@ -77,7 +77,7 @@ extension AppController {
                      gitHubSettings: @escaping @Sendable () -> GitHubConfig? = { nil },
                      integrationSettings: (@Sendable () -> IntegrationSettingsState)? = nil) {
         let scratch = ScratchFolder.path("aiterm-test-state-", suffix: ".json")
-        let ports = AppPorts(store: store ?? StateStore(url: scratch), harnessHome: harnessHome, claudeConfig: claudeConfig,
+        let ports = AppPorts(store: store ?? StateStore(url: scratch), harnessHome: harnessHome, harnessConfig: harnessConfig,
                              bundledResourcesURL: bundledResourcesURL, locateAgents: locateAgents, findPython: findPython,
                              jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
                              integrationSettings: integrationSettings ?? {
@@ -86,7 +86,7 @@ extension AppController {
                              prompter: prompter, setBadge: setBadge, activateIterm: activateIterm, launchIterm: launchIterm,
                              itermRunning: itermRunning, backpackPorts: backpackPorts,
                              backpackSecrets: backpackSecrets, openLocationSettings: openLocationSettings, machineSensor: machineSensor,
-                             resetsReader: resetsReader, usageCache: .none, ssh: ssh,
+                             resetsReaders: resetsReaders, usageCache: .none, ssh: ssh,
                              git: git, scan: scan, operatorPorts: operatorPorts ?? .scratch())
         self.init(preferences: preferences, ports: ports,
                   timings: AppTimings(peekDelay: peekDelay, checkoutPollInterval: checkoutPollInterval, toastLifetime: toastLifetime,

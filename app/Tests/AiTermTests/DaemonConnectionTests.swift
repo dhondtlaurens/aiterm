@@ -25,7 +25,7 @@ with c:
   with open(log,'a') as output: output.write(method+'\\n')
   if method=='workspace.snapshot':
    snapshots+=1
-   result={'protocolVersion':1,'connected':attached=='1' or snapshots>1,'sessions':[],'usage':{'claude':None,'codex':None}}
+   result={'protocolVersion':1,'connected':attached=='1' or snapshots>1,'sessions':[],'usage':{'readings':[]}}
    c.sendall((json.dumps({'id':message['id'],'result':result})+'\\n').encode())
    if snapshots==1 and attached!='1':
     c.sendall((json.dumps({'event':'iterm.connected','payload':{'version':'3.7.2'}})+'\\n').encode())
@@ -78,7 +78,7 @@ while True:
   f=c.makefile('rb')
   for line in f:
    m=json.loads(line)
-   result={'protocolVersion':1,'connected':True,'sessions':[],'usage':{'claude':None,'codex':None}}
+   result={'protocolVersion':1,'connected':True,'sessions':[],'usage':{'readings':[]}}
    c.sendall((json.dumps({'id':m['id'],'result':result})+'\\n').encode())
    if count==1: break
   f.close()
@@ -118,7 +118,7 @@ with c:
   if m['method']!='workspace.snapshot': continue
   snapshots+=1
   if snapshots==1:
-   result={'protocolVersion':1,'connected':False,'sessions':[],'usage':{'claude':None,'codex':None}}
+   result={'protocolVersion':1,'connected':False,'sessions':[],'usage':{'readings':[]}}
    c.sendall((json.dumps({'id':m['id'],'result':result})+'\\n').encode())
    c.sendall((json.dumps({'event':'iterm.connected','payload':{'version':'3.7.2'}})+'\\n').encode())
   else:
@@ -151,7 +151,7 @@ with c:
  for line in f:
   m=json.loads(line)
   # No protocolVersion: a shape this app's Decodable cannot parse at all.
-  result={'connected':True,'sessions':[],'usage':{'claude':None,'codex':None}}
+  result={'connected':True,'sessions':[],'usage':{'readings':[]}}
   c.sendall((json.dumps({'id':m['id'],'result':result})+'\\n').encode())
 """)
         defer { server.stop() }
@@ -195,7 +195,7 @@ while True:
   f=c.makefile('rb')
   for line in f:
    m=json.loads(line)
-   result={'protocolVersion':1,'connected':True,'sessions':[],'usage':{'claude':None,'codex':None}}
+   result={'protocolVersion':1,'connected':True,'sessions':[],'usage':{'readings':[]}}
    c.sendall((json.dumps({'id':m['id'],'result':result})+'\\n').encode())
    # session.changed without the session it is about: a shape this app cannot read.
    c.sendall((json.dumps({'event':'session.changed','payload':{'sessionId':'s1'}})+'\\n').encode())
@@ -223,7 +223,7 @@ with c:
  f=c.makefile('rb')
  for line in f:
   m=json.loads(line)
-  result={'protocolVersion':1,'connected':False,'itermAuthError':'first refusal','sessions':[],'usage':{'claude':None,'codex':None}}
+  result={'protocolVersion':1,'connected':False,'itermAuthError':'first refusal','sessions':[],'usage':{'readings':[]}}
   c.sendall((json.dumps({'id':m['id'],'result':result})+'\\n').encode())
   c.sendall((json.dumps({'event':'iterm.disconnected','payload':{}})+'\\n').encode())
   c.sendall((json.dumps({'event':'iterm.auth_failed','payload':{'reason':'second refusal'}})+'\\n').encode())
@@ -258,7 +258,7 @@ with c:
   m=json.loads(line)
   if m['method']=='workspace.snapshot':
    snapshots+=1
-   result={'protocolVersion':1,'connected':False,'itermCookieRequest':7,'sessions':[],'usage':{'claude':None,'codex':None}}
+   result={'protocolVersion':1,'connected':False,'itermCookieRequest':7,'sessions':[],'usage':{'readings':[]}}
    c.sendall((json.dumps({'id':m['id'],'result':result})+'\\n').encode())
   else:
    with open(log,'a') as out: out.write(json.dumps(m['params'],sort_keys=True)+'\\n')
@@ -314,7 +314,7 @@ for _ in range(2):
  with c:
   message=json.loads(c.makefile('rb').readline())
   with open(log,'a') as f: f.write(json.dumps(message)+'\\n')
-  result={'protocolVersion':1,'connected':False,'sessions':[],'usage':{'claude':None,'codex':None},'claudeConfigDirectory':message['params']['claudeConfigDirectory']}
+  result={'protocolVersion':1,'connected':False,'sessions':[],'usage':{'readings':[]},'claudeConfigDirectory':message['params']['claudeConfigDirectory']}
   c.sendall((json.dumps({'id':message['id'],'result':result})+'\\n').encode())
 """, arguments: [log.path])
         let directory = "/tmp/Claude Profile"
@@ -342,7 +342,7 @@ extension DaemonConnectionControllerTests {
             }
             let params = request["params"] as? [String: String]
             return ["id": request["id"]!, "result": ["protocolVersion": 1, "connected": true,
-                "sessions": [], "usage": ["claude": NSNull(), "codex": NSNull()],
+                "sessions": [], "usage": ["readings": []],
                 "claudeConfigDirectory": params?["claudeConfigDirectory"] ?? ""]]
         }
         server.start()
@@ -373,7 +373,7 @@ c,_=s.accept()
 with c:
  for line in c.makefile('rb'):
   message=json.loads(line)
-  result={'protocolVersion':1,'connected':False,'sessions':[],'usage':{'claude':None,'codex':None}}
+  result={'protocolVersion':1,'connected':False,'sessions':[],'usage':{'readings':[]}}
   c.sendall((json.dumps({'id':message['id'],'result':result})+'\\n').encode())
 """)
         var mismatch = false, attached = false

@@ -51,10 +51,9 @@ public struct SessionInfo: Codable, Equatable, Identifiable, Sendable {
     public var effectiveCwd: String { agentCwd ?? cwd }
     /// Whether this tab left background work or a test run that holds its turn open.
     public var holdsTurn: Bool { work.contains(where: \.holdsTurn) || testActivity?.isActive == true }
-    /// Whether this Antigravity tab has not yet reported its own status line (e.g. just after a daemon restart).
-    /// A quiet `agy` tab sitting at its initial blank prompt still reports `contextPercent` (`0`), whereas a freshly
-    /// discovered process before its first `/statusline/agy` post has neither `conversationId` nor `contextPercent`.
-    public var isUncorroboratedAgy: Bool { agent == .agy && conversationId == nil && contextPercent == nil }
+    /// Whether this tab has not yet been corroborated by its harness's own status line/hook feed
+    /// (e.g. just after a daemon restart).
+    public var isUncorroborated: Bool { agent.agentKind?.harness.isUncorroborated(self) ?? false }
 }
 
 /// A test run the project's runner reports through an inherited kernel lock and exit record, in the format
@@ -179,10 +178,51 @@ public struct Usage: Codable, Equatable, Sendable {
     public var updatedAt: Int
     public var retrievalFailure: UsageRetrievalFailure? = nil
 }
-public struct UsageSnapshot: Codable, Equatable, Sendable { public var claude, codex: Usage?
-    /// Antigravity's Gemini quota, from its status line on a subscription.
-    public var agy: Usage? = nil
-    public static let empty = UsageSnapshot(claude: nil, codex: nil) }
+public struct VendorUsage: Codable, Equatable, Sendable {
+    /// Raw vendor identifier on the wire; unknown vendors from a newer helper decode cleanly and are ignored.
+    public var vendor: String
+    public var usage: Usage
+
+    public init(vendor: String, usage: Usage) {
+        self.vendor = vendor
+        self.usage = usage
+    }
+
+    public init(_ agent: AgentKind, _ usage: Usage) {
+        self.vendor = agent.rawValue
+        self.usage = usage
+    }
+
+    public var agent: AgentKind? { AgentKind(rawValue: vendor) }
+}
+
+public struct UsageSnapshot: Codable, Equatable, Sendable {
+    public var readings: [VendorUsage]
+
+    public init(readings: [VendorUsage] = []) {
+        self.readings = readings
+    }
+
+    public init(_ byAgent: [AgentKind: Usage]) {
+        self.readings = AgentKind.allCases.compactMap { agent in
+            byAgent[agent].map { VendorUsage(agent, $0) }
+        }
+    }
+
+    public subscript(_ agent: AgentKind) -> Usage? {
+        get { readings.first { $0.vendor == agent.rawValue }?.usage }
+        set {
+            readings.removeAll { $0.vendor == agent.rawValue }
+            if let newValue {
+                readings.append(VendorUsage(agent, newValue))
+                let order = Dictionary(uniqueKeysWithValues: AgentKind.allCases.enumerated().map { ($1.rawValue, $0) })
+                readings.sort { (order[$0.vendor] ?? .max) < (order[$1.vendor] ?? .max) }
+            }
+        }
+    }
+
+    public static let empty = UsageSnapshot(readings: [])
+}
 
 /// A request's failure: the daemon's error reply, or this client's own (`Code`). `message` is
 /// written for the protocol, or by Python — "no such window or session: w3", an exception's text —

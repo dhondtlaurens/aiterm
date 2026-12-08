@@ -15,8 +15,10 @@
   `models.HARNESSES` rows and trust-prompt constants move out of `models.py` into `agents/`,
   shrinking the daemon boundary guard's allowlist.
 - A structural refactor beyond the deliberate usage wire shape: no visual change, no snapshot
-  change, no workspace-format change, no behaviour change, no copy change, and no capability gap
-  filled.
+  change, no workspace-format change, no copy change, and no capability gap filled. The one user-visible
+  exception is a one-time `usage.json` cache reset on the first launch after upgrading from `v3.11.0`
+  (old per-vendor cache fails to decode, logs once, starts empty, and rewrites in the new `readings`
+  format on the next usage update).
 
 ## Approach
 
@@ -190,7 +192,7 @@ allowlist strictly smaller. Line references are against `66a97a0d`.
   - Move `ClaudeConfig.swift`, `Hooks/CodexHookConfig.swift`, and `Usage/CodexAppServer.swift`
     (together with `UsageResets.codex(rateLimitsRead:readAt:)` from `Usage/UsageResets.swift`) into
     `AiTermCore/Harnesses/`; replace `"/hook/codex"` (`CodexHookConfig.swift:25`) and `"codex"`
-    (`CodexAppServer.swift:111`) with `Harness.codex.hookEndpoint` and `Harness.codex.executable`.
+    (`CodexAppServer.swift:111`) with `Harness.codex.hookEndpoint` and `AgentKind.codex.harness.executable`.
   - Add `HarnessConfig.swift` in `AiTermCore/Harnesses/` (plumbing lands in `5g`). Shrink the
     allowlist for the moved files and `UsageResets.swift`.
 - **5b. Runtime manifest & bundle.**
@@ -220,9 +222,9 @@ allowlist strictly smaller. Line references are against `66a97a0d`.
     models `Frame`, `RawSession`, `SessionInfo`, `Usage`, tag constants, and `support_dir`).
   - Add manifest parity assertions in `daemon/tests/test_compat_manifest.py` (daemon `HARNESSES`
     keys, `FULL_SUPPORT`, and `MESSAGING_CHECKED`—derived from `input_box`—match
-    `compat/capabilities.json`) and a subprocess import-order test proving `aitermd.usage`,
-    `aitermd.screens`, `aitermd.status`, `aitermd.sessions`, and `aitermd.connection` each import
-    cleanly as the first module.
+    `compat/capabilities.json`) and a subprocess import-order test in `daemon/tests/test_models.py`
+    proving `aitermd.usage`, `aitermd.screens`, `aitermd.status`, `aitermd.sessions`, and
+    `aitermd.connection` each import cleanly as the first module in a fresh process.
   - Shrink `daemon/tests/test_agent_boundary.py`'s `models.py` allowlist from 14 entries to the 4
     `AgentKind` literal strings.
 - **5d. Usage wire change & app usage.**
@@ -261,8 +263,8 @@ allowlist strictly smaller. Line references are against `66a97a0d`.
     `Harness.workerGuardShimArguments`; iterate `AgentKind.allCases.map(\.harness)`.
   - Shrink allowlist. Repeat judge-only check since `CompatContractTests` exercises `workerWords`.
 - **5f. Skills & transcripts.**
-  - Move `NativeSkills`'s switch and per-agent query/parse/merge (`NativeSkills.swift:22, 29, 49-60`)
-    into `Harness.nativeSkills` (Agy and Pi adapters).
+  - Move `NativeSkills`'s switch, stdin request, and per-agent query/parse/merge (`NativeSkills.swift:22, 29, 49-60`)
+    into `Harness.skillListInput` and `Harness.nativeSkills` (Agy and Pi adapters).
   - Move `WorkerTranscript`'s two switches and per-agent file/reply functions
     (`WorkerTranscript.swift:20-39, 76-108`) into `Harness.transcriptFile` and
     `Harness.parseTranscriptReply` (Claude, Codex, Agy; Pi nil).
@@ -349,7 +351,7 @@ allowlist strictly smaller. Line references are against `66a97a0d`.
 | `app/Sources/AiTermCore/Agents/AgentCommand.swift`, `Operators/WorkerGuard/WorkerGuardLaunch.swift` | modify: delegate `workerWords` (denial constants moved to `ClaudeHarness.swift`) and worker-guard setup/shims to `Harness` |
 | `app/Sources/AiTermCore/Prompt/NativeSkills.swift`, `Prompt/SkillCatalog.swift`, `AiTermPaths.swift`, `Hooks/StatusLineOriginal.swift` | modify: delegate native skills, config directory, and status-line original filename to `Harness` + `HarnessConfig` |
 | `app/Sources/AiTermCore/Operators/OperatorProfileStore.swift`, `Operators/Signals/OperatorLaunch.swift`, `Operators/Signals/Queries/QueryWriter.swift`, `Operators/WorkerTabs.swift` | modify: rename `claudeDefault` → `operatorDefault`, neutral `operatorAgent`, `OracleSetting.standard.agent`, `SessionInfo.isUncorroborated`; `OperatorLaunch.prepare` takes `HarnessConfig` |
-| `app/Sources/AiTerm/LiveSessions.swift`, `UsageResetsMonitor.swift`, `AgentIntegrations.swift`, `HelperLink.swift`, `Views/HarnessSettingsPane.swift`, `Views/SidebarView.swift` | modify: list-based usage, multi-vendor resets monitor, dictionary `statusLineInstalled` & `configPaths`, `HelperLink` accepts `HarnessConfig` |
+| `app/Sources/AiTerm/LiveSessions.swift`, `UsageResetsMonitor.swift`, `AgentIntegrations.swift`, `HelperLink.swift`, `Views/HarnessSettingsPane.swift`, `Views/SidebarView.swift`, `Views/UsageResetsCard.swift` | modify: list-based usage, multi-vendor resets monitor, dictionary `statusLineInstalled` & `configPaths`, optional `usagePage` handling, `HelperLink` accepts `HarnessConfig` |
 | `app/Sources/AiTerm/Operators/WorkerTranscript.swift` | modify: delegate file location & reply parsing to `Harness` |
 | `app/Sources/AiTerm/AppPorts.swift`, `AppController.swift`, `AppController+Signals.swift`, `CreationModel.swift`, `SheetCoordinator.swift`, `ProjectActions.swift`, `SidebarProjection.swift`, `SignalSidebar.swift`, `TaskTeardown.swift` | modify: `HarnessConfig`, `Harness.defaultUsageResetsReaders()`, `SessionInfo.isUncorroborated`, `operatorAgent`, `defaultAgent` |
 | `app/Sources/AiTerm/Operators/*` (incl. `OperatorChat.swift`, `OperatorPorts.swift`, `OperatorSettingsModel.swift`, `QueryWriterRunner.swift`, `SignalOperatorController.swift`, `SignalOperatorToolHandler.swift`, `SignalReadiness.swift`, `SignalWorkerIO.swift`, `ProjectSignals.swift`, `SignalPauseSignaller.swift`, `ItemRouter.swift`) | modify: `SessionInfo.isUncorroborated`, `operatorAgent`, `defaultAgent`, `operatorDefault`, `OracleSetting.standard.agent`, `HarnessConfig`, byte-identical interpolated copy |
@@ -420,9 +422,9 @@ allowlist strictly smaller. Line references are against `66a97a0d`.
     literal strings (`'str:agy': 1`, `'str:claude': 1`, `'str:codex': 1`, `'str:pi': 1`), alongside
     the unchanged `hook_client.py` and `operator_mcp.py` entries.
 - **Import-order & bundle & gate.**
-  - Fresh-process import tests prove `aitermd.usage`, `aitermd.screens`, `aitermd.status`,
-    `aitermd.sessions`, and `aitermd.connection` import cleanly in any order without circular
-    imports.
+  - Fresh-process import tests (`daemon/tests/test_models.py`) prove `aitermd.usage`,
+    `aitermd.screens`, `aitermd.status`, `aitermd.sessions`, and `aitermd.connection` each import
+    cleanly as the first module without circular imports.
   - `scripts/test.sh` green from the repository root after every slice.
   - `scripts/make-app.sh && scripts/test-app-bundle.sh build/AiTerm.app` green (verifies bundled
     `compat/capabilities.json` byte-equal).
@@ -441,31 +443,31 @@ allowlist strictly smaller. Line references are against `66a97a0d`.
 
 ## To-dos
 
-- [ ] 5a. Save judge-only "before"; add `AgentBoundaryTests.swift` with today's allowlist +
+- [x] 5a. Save judge-only "before"; add `AgentBoundaryTests.swift` with today's allowlist +
       `test-routes.tsv`; split `Harness+Agents.swift` into per-harness files; move `ClaudeConfig`,
       `CodexHookConfig`, `CodexAppServer`, and `UsageResets.codex` into `Harnesses/`; add
       `HarnessConfig`.
-- [ ] 5b. Add `CapabilitiesManifest`, bundle & verify `compat/capabilities.json`, wire `Harness`
+- [x] 5b. Add `CapabilitiesManifest`, bundle & verify `compat/capabilities.json`, wire `Harness`
       support facts, rewrite `SupportTierTests` + `test-routes.tsv` + `test-test-select.sh`.
-- [ ] 5c. Move daemon `HARNESSES` into `agents/harnesses.py` and eager registration into
+- [x] 5c. Move daemon `HARNESSES` into `agents/harnesses.py` and eager registration into
       `agents/registry.py` (`agents/__init__.py` docstring-only); add manifest parity & import-order
       tests; shrink daemon guard allowlist (`models.py`: 14 → 4).
-- [ ] 5d. Switch usage wire (`usage.changed`, `usage.get`, `workspace.snapshot`) to
+- [x] 5d. Switch usage wire (`usage.changed`, `usage.get`, `workspace.snapshot`) to
       `{"readings": [{"vendor", "usage"}]}`, re-record the 4 usage goldens + `PROVENANCE.md`, update
       `UsageSnapshot`, `UsageCache`, `LiveSessions`, `SidebarModel`, `AgentChoice`,
       `UsageResetsMonitor`, `AppController`, `AgentIntegrations`, `Fixture.swift`,
       `ReadmeDesktop.swift`, and `SidebarSnapshots.swift`.
-- [ ] 5e. Move `AgentCommand.workerWords` (and denial constants) and `WorkerGuardLaunch` per-agent
+- [x] 5e. Move `AgentCommand.workerWords` (and denial constants) and `WorkerGuardLaunch` per-agent
       setup/shims onto `Harness`; shrink allowlist; repeat judge-only check.
-- [ ] 5f. Move `NativeSkills` and `WorkerTranscript` switches/parsers onto `Harness`; shrink
+- [x] 5f. Move `NativeSkills` and `WorkerTranscript` switches/parsers onto `Harness`; shrink
       allowlist; repeat judge-only check.
-- [ ] 5g. Move `statusLineOriginalFilename` and config-dir checks onto `Harness`; plumb
+- [x] 5g. Move `statusLineOriginalFilename` and config-dir checks onto `Harness`; plumb
       `HarnessConfig` (including `HelperLink` and `OperatorLaunch.prepare` accepting it); shrink
       allowlist.
-- [ ] 5h. Replace `SessionInfo.isUncorroboratedAgy` with `SessionInfo.isUncorroborated`; update
+- [x] 5h. Replace `SessionInfo.isUncorroboratedAgy` with `SessionInfo.isUncorroborated`; update
       `StoppedOnWords`, rename `claudeDefault` → `operatorDefault`, route Operator/default/Oracle
       sites and byte-identical copy neutrally; fix stale comment; shrink allowlist to final 11 files.
-- [ ] 5i. Update docs; verify final allowlists, judge-only diff, non-usage golden & snapshot
+- [x] 5i. Update docs; verify final allowlists, judge-only diff, non-usage golden & snapshot
       byte-equality, and app bundle; merge `main`; pass `scripts/test.sh all` / `require-full`.
 
 Part of [the harness adapters plan](../2026-12-06-harness-adapters.md).

@@ -5,7 +5,8 @@ import json
 import shlex
 from aitermd.delivery import ESC, PASTE_START, PASTE_END
 from aitermd.iterm_bridge import ItermUnavailable
-from aitermd.models import Frame, HARNESS_BY_AGENT
+from aitermd.agents.harnesses import HARNESS_BY_AGENT
+from aitermd.models import Frame
 from aitermd.process_agents import Process
 from dataclasses import replace
 from tests.fake_iterm import FakeIterm

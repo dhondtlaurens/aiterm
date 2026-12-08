@@ -6,7 +6,8 @@ import shlex
 import subprocess
 from dataclasses import dataclass, replace
 
-from .models import AGENT_BINARIES, RawSession, classify_agent
+from .agents.harnesses import AGENT_BINARIES, classify_agent
+from .models import RawSession
 
 
 @dataclass(frozen=True, slots=True)

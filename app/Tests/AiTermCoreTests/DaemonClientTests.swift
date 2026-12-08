@@ -212,7 +212,7 @@ private func nextEvent(_ box: EventBox, timeoutSeconds: Double = 2) async -> Nex
         server.push(event: "iterm.connected", payload: ["version": "3.7.2"])
         server.push(event: "window.activated", payload: ["windowId": "w1"])
         server.push(event: "session.changed", payload: ["sessionId": "s1", "windowId": "w1", "active": false, "work": [], "tabIndex": 0, "taskId": "t1", "projectId": NSNull(), "agent": "claude", "state": "working", "cwd": "/wt"])
-        server.push(event: "usage.changed", payload: ["claude": ["fiveHour": ["usedPercent": 23, "resetsAt": 99], "sevenDay": NSNull(), "spend": NSNull(), "updatedAt": 1], "codex": NSNull()])
+        server.push(event: "usage.changed", payload: ["readings": [["vendor": "claude", "usage": ["fiveHour": ["usedPercent": 23, "resetsAt": 99], "sevenDay": NSNull(), "spend": NSNull(), "updatedAt": 1]]]])
 
         guard case .event(let e1) = await nextEvent(box) else { Issue.record("timed out waiting for iterm.connected event"); return }
         #expect(e1 == .itermConnected("3.7.2"))
@@ -226,14 +226,14 @@ private func nextEvent(_ box: EventBox, timeoutSeconds: Double = 2) async -> Nex
 
         guard case .event(let e6) = await nextEvent(box) else { Issue.record("timed out waiting for usage.changed event"); return }
         guard case .usageChanged(let u)? = e6 else { Issue.record("expected .usageChanged"); return }
-        #expect(u.claude?.fiveHour?.usedPercent == 23); #expect(u.codex == nil)
+        #expect(u[.claude]?.fiveHour?.usedPercent == 23); #expect(u[.codex] == nil)
 
         // A later snapshot replaces the first wholesale: the vendor that went quiet is nil again.
-        server.push(event: "usage.changed", payload: ["claude": NSNull(), "codex": ["fiveHour": NSNull(), "sevenDay": ["usedPercent": 12, "resetsAt": 88], "spend": NSNull(), "updatedAt": 2]])
+        server.push(event: "usage.changed", payload: ["readings": [["vendor": "codex", "usage": ["fiveHour": NSNull(), "sevenDay": ["usedPercent": 12, "resetsAt": 88], "spend": NSNull(), "updatedAt": 2]]]])
         guard case .event(let e7) = await nextEvent(box) else { Issue.record("timed out waiting for second usage.changed event"); return }
         guard case .usageChanged(let u2)? = e7 else { Issue.record("expected .usageChanged"); return }
-        #expect(u2.codex?.sevenDay?.usedPercent == 12)
-        #expect(u2.claude == nil)
+        #expect(u2[.codex]?.sevenDay?.usedPercent == 12)
+        #expect(u2[.claude] == nil)
     }
 
     /// A known event this app cannot read leaves what it was about stale until the next
@@ -455,7 +455,7 @@ time.sleep(5)
 
     @Test func snapshotAppearsInWireOrderAsAnEventBarrier() async throws {
         server.handler = { req in
-            ["id": req["id"]!, "result": ["protocolVersion": 1, "connected": true, "sessions": [], "usage": ["claude": NSNull(), "codex": NSNull()]]]
+            ["id": req["id"]!, "result": ["protocolVersion": 1, "connected": true, "sessions": [], "usage": ["readings": []]]]
         }
         try client.connect()
         #expect(server.waitForClient(timeout: 2))

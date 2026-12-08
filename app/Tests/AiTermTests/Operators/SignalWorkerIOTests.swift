@@ -144,7 +144,7 @@ import Synchronization
         defer { try? FileManager.default.removeItem(at: ports.home) }
         let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
-        let folder = ports.claudeConfig.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let text = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Question: Should retries be capped?"}]}}"# + "\n"
         try text.write(to: folder.appendingPathComponent("review-question.jsonl"), atomically: true, encoding: .utf8)
@@ -563,7 +563,7 @@ import Synchronization
         defer { try? FileManager.default.removeItem(at: ports.home) }
         let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
-        let folder = ports.claudeConfig.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let text = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Question: Should retries be capped?"}]}}"# + "\n"
         try text.write(to: folder.appendingPathComponent("question-test.jsonl"), atomically: true, encoding: .utf8)
@@ -613,7 +613,7 @@ import Synchronization
         h.workspace.mutate { $0.updateSignalItem(id) { $0.worktreePath = h.folder.path } }
         let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
         defer { try? FileManager.default.removeItem(at: ports.home) }
-        let folder = ports.claudeConfig.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let text = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Question: Should retries be capped?"}]}}"# + "\n"
         try text.write(to: folder.appendingPathComponent("holding-question.jsonl"), atomically: true, encoding: .utf8)

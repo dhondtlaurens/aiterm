@@ -94,7 +94,7 @@ struct AgentIntegrationsTests {
         try FileManager.default.createDirectory(at: manifest.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "Example".write(to: manifest, atomically: true, encoding: .utf8)
         let skills = controller.agents.nativeSkills
-        #expect(skills.antigravityPlugins(home: home).isEmpty)
+        #expect(skills.discover(agent: .agy, projectPath: nil, home: home).isEmpty)
         #expect(skills.discover(agent: .pi, projectPath: root.path, home: home).map(\.name) == ["skill:example"])
     }
 
@@ -154,7 +154,7 @@ struct AgentIntegrationsTests {
                                        harnessHome: home, bundledResourcesURL: resources)
         func claudeNote() -> String? {
             SidebarModel.usageVendorRows(UsageSnapshot.empty, now: Date(), calendar: .current,
-                                         claudeStatusLineInstalled: controller.agents.claudeStatusLineInstalled)
+                                         statusLineInstalled: controller.agents.statusLineInstalled)
                 .first { $0.vendor == .claude }?.note
         }
         await controller.agents.refreshStatusLineState()
@@ -187,7 +187,7 @@ struct AgentIntegrationsTests {
                                        harnessHome: home, bundledResourcesURL: resources)
         func agyNote() -> String? {
             SidebarModel.usageVendorRows(UsageSnapshot.empty, now: Date(), calendar: .current,
-                                         agyStatusLineInstalled: controller.agents.agyStatusLineInstalled)
+                                         statusLineInstalled: controller.agents.statusLineInstalled)
                 .first { $0.vendor == .agy }?.note
         }
         await controller.agents.refreshStatusLineState()
@@ -221,11 +221,11 @@ extension AgentIntegrationsTests {
         let late = Task { await agents.refreshStatusLineState() }
         await eventually(describing: "the first read to be held") { reads.firstIsHeld }
         await agents.refreshStatusLineState()
-        #expect(agents.claudeStatusLineInstalled == false)
+        #expect(agents.statusLineInstalled[.claude] == false)
         reads.release()
         await late.value
 
-        #expect(agents.claudeStatusLineInstalled == false, "the earlier read's answer landed last and was not applied")
+        #expect(agents.statusLineInstalled[.claude] == false, "the earlier read's answer landed last and was not applied")
     }
 }
 
@@ -293,10 +293,10 @@ extension AgentIntegrationsTests {
         try data.write(to: directory.appendingPathComponent("settings.json"))
         let agents = AgentIntegrations(harnessHome: home, bundledResourcesURL: resources,
                                        locateAgents: { nil }, rememberedModels: { [:] }, defaults: InterfacePreferences.scratch().defaults,
-                                       claudeConfig: ClaudeConfig(directory.path))
+                                       config: HarnessConfig(claude: ClaudeConfig(directory.path)))
         await agents.refreshStatusLineState()
-        #expect(agents.claudeStatusLineInstalled)
-        #expect(agents.claudeConfigPath == directory.path)
+        #expect(agents.statusLineInstalled[.claude] == true)
+        #expect(agents.configPaths[.claude] == directory.path)
     }
 }
 
@@ -311,7 +311,7 @@ extension AgentIntegrationsTests {
             try "---\nname: \(name)\ndescription: A skill\n---\nBody\n".write(to: skill, atomically: true, encoding: .utf8)
         }
         let agents = AgentIntegrations(harnessHome: home, bundledResourcesURL: nil, locateAgents: { nil }, rememberedModels: { [:] },
-                                       defaults: InterfacePreferences.scratch().defaults, claudeConfig: ClaudeConfig("~/profile"))
+                                       defaults: InterfacePreferences.scratch().defaults, config: HarnessConfig(claude: ClaudeConfig("~/profile")))
         let settings = agents.operatorSettings()
         await settings.load()
         let names = settings.completions.all.map(\.name)

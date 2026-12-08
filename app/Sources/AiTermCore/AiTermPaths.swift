@@ -20,9 +20,8 @@ public enum AiTermPaths {
     /// The command of the user's own status line for `agent`, which its shim runs: one file per agent,
     /// so installing one agent's shim never touches another's record. Claude's keeps the name it had.
     public static func statusLineOriginalURL(home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                                             agent: AgentKind = .claude) -> URL {
-        supportDirectory(home: home).appendingPathComponent(
-            agent == .claude ? "statusline-original.cmd" : "statusline-original-\(agent.rawValue).cmd")
+                                             agent: AgentKind) -> URL {
+        supportDirectory(home: home).appendingPathComponent(agent.harness.statusLineOriginalFilename)
     }
 
     /// The last usage readings, which the footer starts from after a restart (`UsageCache`).

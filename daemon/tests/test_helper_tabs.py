@@ -300,7 +300,7 @@ with s.makefile('rb') as replies:
     replies = [json.loads(line) for line in stdout.splitlines()]
     opened = replies[0]["result"]
     assert svc.iterm.sessions[opened["sessionId"]].window_id == window
-    assert replies[1]["result"] == {} and svc.usage.snapshot()["claude"]["fiveHour"]["usedPercent"] == 19
+    assert replies[1]["result"] == {} and _usage_of(svc.usage.snapshot(), "claude")["fiveHour"]["usedPercent"] == 19
     assert "tasks.setWorktrees" in management
     for method, reply in zip(management, replies[2:], strict=True):
         assert reply["error"]["code"] == "unauthorized", method
@@ -313,6 +313,10 @@ CLAUDE_EVENT = {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows"
 AGY_USAGE = {"command": {"data": {"groups": [{"buckets": [
     {"id": "gemini-5h", "remaining_fraction": 0.97, "reset_time": "2026-12-03T16:29:36Z"},
     {"id": "gemini-weekly", "remaining_fraction": 0.9, "reset_time": "2026-12-10T11:29:36Z"}]}]}}}
+
+
+def _usage_of(snapshot: dict, vendor: str) -> dict | None:
+    return next((entry["usage"] for entry in snapshot["readings"] if entry["vendor"] == vendor), None)
 
 
 def counted(svc) -> list[None]:
@@ -348,8 +352,8 @@ async def test_a_review_script_in_a_helper_tab_reports_its_reviewers_usage(make_
     assert await svc.helpers.report_usage({"vendor": "agy", "reading": AGY_USAGE}, Caller(runner, ME)) == {}
 
     usage = svc.usage.snapshot()
-    assert usage["claude"] == Usage(UsageWindow(19, 1796666400), UsageWindow(22, 1797177600), None, 1000).to_json()
-    assert usage["agy"]["fiveHour"]["usedPercent"] == 3 and usage["agy"]["sevenDay"]["usedPercent"] == 10
+    assert _usage_of(usage, "claude") == Usage(UsageWindow(19, 1796666400), UsageWindow(22, 1797177600), None, 1000).to_json()
+    assert _usage_of(usage, "agy")["fiveHour"]["usedPercent"] == 3 and _usage_of(usage, "agy")["sevenDay"]["usedPercent"] == 10
     assert len(published) == 2
 
 
@@ -358,7 +362,7 @@ async def test_a_task_tabs_own_process_may_report_too(make_service, worktree):
     svc = make_service()
     await ready(svc, worktree)
     await svc.helpers.report_usage({"vendor": "claude", "reading": CLAUDE_EVENT}, Caller(SCRIPT, ME))
-    assert svc.usage.snapshot()["claude"]["fiveHour"]["usedPercent"] == 19
+    assert _usage_of(svc.usage.snapshot(), "claude")["fiveHour"]["usedPercent"] == 19
 
 
 async def test_a_report_keeps_the_windows_it_does_not_name(make_service, worktree):
@@ -367,7 +371,7 @@ async def test_a_report_keeps_the_windows_it_does_not_name(make_service, worktre
     runner = await review_tab(svc, worktree)
     svc.usage.set("claude", Usage(UsageWindow(5, 1796666400), UsageWindow(9, 1797177600), UsageWindow(40, 1798000000), 1500))
     await svc.helpers.report_usage({"vendor": "claude", "reading": CLAUDE_EVENT}, Caller(runner, ME))
-    assert svc.usage.snapshot()["claude"] == Usage(
+    assert _usage_of(svc.usage.snapshot(), "claude") == Usage(
         UsageWindow(19, 1796666400), UsageWindow(22, 1797177600), UsageWindow(40, 1798000000), 2000).to_json()
 
 
@@ -389,7 +393,7 @@ async def test_a_malformed_report_is_bad_params(make_service, worktree, params):
     svc = make_service()
     runner = await review_tab(svc, worktree)
     assert await refused(svc.helpers.report_usage(params, Caller(runner, ME))) == "bad_params"
-    assert svc.usage.snapshot()["claude"] is None
+    assert _usage_of(svc.usage.snapshot(), "claude") is None
 
 
 @pytest.mark.parametrize("case", ["unrelated", "other user", "no map yet", "terminal"])
@@ -408,7 +412,7 @@ async def test_a_report_from_outside_a_task_is_unauthorized(make_service, worktr
         await svc.tick()
         caller, svc.helpers.processes = Caller(other, ME), chain((other, job(svc, terminal)))
     assert await refused(svc.helpers.report_usage({"vendor": "claude", "reading": CLAUDE_EVENT}, caller)) == "unauthorized"
-    assert svc.usage.snapshot()["claude"] is None
+    assert _usage_of(svc.usage.snapshot(), "claude") is None
 
 
 async def test_a_helper_tab_still_cannot_open_helper_tabs(make_service, worktree):

@@ -22,7 +22,7 @@ enum CodexHookConfig {
                 block += "input = { session_id = \"${session_id}\", cwd = \"${cwd}\", hook_event_name = \"${hook_event_name}\", model = \"${model}\", turn_id = \"${turn_id}\", stop_hook_active = \"${stop_hook_active}\", last_assistant_message = \"${last_assistant_message}\" }\n"
                 block += "timeout = 5\n\n"
             } else {
-                block += "type = \"command\"\ncommand = \(json(runtime.postCommand(endpoint: endpoint, route: "/hook/codex")))\ntimeout = 5\nasync = true\n\n"
+                block += "type = \"command\"\ncommand = \(json(runtime.postCommand(endpoint: endpoint, route: Harness.codex.hookEndpoint)))\ntimeout = 5\nasync = true\n\n"
             }
         }
         return block + end

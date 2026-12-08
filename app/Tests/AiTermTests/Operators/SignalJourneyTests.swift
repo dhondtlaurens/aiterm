@@ -103,7 +103,7 @@ import Synchronization
 
         // Act 3: the worker's turn ends with no question; the next watch reads the Done query matching where its
         // baseline did not, and archives the task.
-        let transcripts = ports.claudeConfig.directory(home: ports.home).appendingPathComponent("projects/journey")
+        let transcripts = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/journey")
         try FileManager.default.createDirectory(at: transcripts, withIntermediateDirectories: true)
         let reply = #"{"type":"assistant","message":{"content":[{"type":"text","text":"The plan is written."}]}}"# + "\n"
         try reply.write(to: transcripts.appendingPathComponent("journey-worker.jsonl"), atomically: true, encoding: .utf8)

@@ -24,7 +24,7 @@ from aitermd.agents.claude import (
 from aitermd.agents.codex import CodexSessionFiles, has_spinner, parse_codex_hook, parse_codex_rate_limits
 from aitermd.agents.agy import AgyTranscripts, is_subagent_post, parse_agy_hook, parse_agy_statusline
 from aitermd.agents.pi import parse_pi_hook, parse_pi_usage
-from aitermd.models import classify_agent
+from aitermd.agents.harnesses import classify_agent
 
 CAPTURES = Path(__file__).parent / "fixtures" / "compat"
 # Where each CLI's scratch config sat in the capture's own paths (tools/compat_capture.py), and so

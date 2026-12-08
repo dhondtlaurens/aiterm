@@ -141,7 +141,7 @@ final class UsageResetsCardPresenter {
         let row = window.convertToScreen(inWindow)
         let host = NSHostingController(rootView: AnyView(
             UsageResetsCardHost(controller: controller, vendor: vendor, width: row.width, openUsagePage: { [weak self] in
-                NSWorkspace.shared.open(UsageResetsSummary.usagePage(vendor))
+                if let page = UsageResetsSummary.usagePage(vendor) { NSWorkspace.shared.open(page) }
                 self?.close()
             }, resized: { [weak self] height in self?.fit(height: height) })
             .interfaceScale(scale).preferredColorScheme(.dark)))

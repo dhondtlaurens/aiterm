@@ -161,7 +161,7 @@ final class ProjectActions {
         if let issue = prepared.importIssue { notices.report(issue) }
         guard imports else { return }
         let git = git, catalogue = agents.catalogue, projectPath = project.path
-        let agent = state.lastAgentByProject[project.id] ?? .claude, remembered = state.lastModelByAgent[agent]
+        let agent = state.lastAgentByProject[project.id] ?? .defaultAgent, remembered = state.lastModelByAgent[agent]
         do {
             // Read again on Add: worktrees and the default branch can change while the sheet is up.
             let snapshot = try await BackgroundWork.run { () throws -> ([Worktree], String, ModelPreference) in

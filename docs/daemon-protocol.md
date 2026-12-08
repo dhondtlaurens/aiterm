@@ -89,7 +89,7 @@ lists them as `externalMethods`.
 | `window.closed` | the row whose window it was (a task, a terminal, or the Operator's chat outside a handover) has no window; nothing else follows |
 | `session.opened` / `.changed` | a new tab, a new agent, a new state, a new conversation (`conversationId`, which the task saves for its restore); a tab tagged with a row's id in a window the row lacks hands the row that window |
 | `session.closed` | drops one avatar from the group |
-| `usage.changed` | a status-line tick landed, Codex wrote a new rate-limit record, or a task's process reported a headless reviewer's reading (`helper.reportUsage`) |
+| `usage.changed` | a status-line tick landed, Codex wrote a new rate-limit record, or a task's process reported a headless reviewer's reading (`helper.reportUsage`). Carries `{"readings": [{"vendor": "<agent>", "usage": {...}}, ...]}` (ordered in `agents.harnesses.HARNESSES` order, omitting vendors with no reading yet); `usage.get` and `workspace.snapshot.usage` use the same shape |
 | `operator.request` | the Operator's tool call, for the app to answer with `operator.reply` within 30 s; past that the operator is told "AiTerm isn't answering", and with no app attached the daemon answers "AiTerm isn't open" without sending it |
 
 Session payloads carry `work`, one ordered list of what runs beside the agent's turn, each item with

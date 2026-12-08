@@ -69,12 +69,16 @@ async def test_a_hook_publishes_one_change_for_its_session(hooks):
         ("session.changed", sid, "working")]
 
 
+def _usage_of(snapshot: dict, vendor: str) -> dict | None:
+    return next((entry["usage"] for entry in snapshot["readings"] if entry["vendor"] == vendor), None)
+
+
 async def test_statusline_updates_usage_and_publishes_it(hooks):
     await hooks.post("/statusline", {"session_id": "abc", "model": {"id": "claude-opus-5"},
                                      "rate_limits": {"five_hour": {"used_percentage": 23, "resets_at": 99}}})
     [(name, payload)] = hooks.events
-    assert name == "usage.changed" and payload["claude"]["fiveHour"] == {"usedPercent": 23, "resetsAt": 99}
-    assert hooks.usage.snapshot()["claude"]["fiveHour"]["usedPercent"] == 23
+    assert name == "usage.changed" and _usage_of(payload, "claude")["fiveHour"] == {"usedPercent": 23, "resetsAt": 99}
+    assert _usage_of(hooks.usage.snapshot(), "claude")["fiveHour"]["usedPercent"] == 23
 
 
 async def test_a_pi_relay_of_codex_limits_fills_codexs_footer_and_touches_no_row(hooks):
@@ -82,7 +86,7 @@ async def test_a_pi_relay_of_codex_limits_fills_codexs_footer_and_touches_no_row
     limits = {"primary": {"used_percent": 12, "window_minutes": 10080, "reset_at": 99}, "secondary": None}
     await hooks.post("/hook/pi", {**pi_base(sid), "hook_event_name": "rate_limits", "vendor": "codex", "rate_limits": limits})
     [(name, payload)] = hooks.events
-    assert name == "usage.changed" and payload["codex"]["sevenDay"] == {"usedPercent": 12, "resetsAt": 99}
+    assert name == "usage.changed" and _usage_of(payload, "codex")["sevenDay"] == {"usedPercent": 12, "resetsAt": 99}
     assert hooks.state(sid) == "idle" and hooks.ticks == 0
 
 

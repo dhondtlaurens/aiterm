@@ -965,13 +965,17 @@ async def test_a_session_file_older_than_the_last_hook_does_not_override_it(stac
     assert svc.registry.get(sid).state == "working"
 
 
+def _usage_of(snapshot: dict, vendor: str) -> dict | None:
+    return next((entry["usage"] for entry in snapshot["readings"] if entry["vendor"] == vendor), None)
+
+
 async def test_statusline_updates_usage_and_broadcasts(stack):
     svc, it, files, r, w = stack
     await svc.hook_router.handle_hook("/statusline", {"session_id": "abc", "model": {"id": "claude-opus-5"},
                                                       "rate_limits": {"five_hour": {"used_percentage": 23, "resets_at": 99}}})
     payload = await next_event(r, "usage.changed")
-    assert payload["claude"]["fiveHour"] == {"usedPercent": 23, "resetsAt": 99}
-    assert (await call(r, w, "usage.get", id_=6))["result"]["claude"]["fiveHour"]["usedPercent"] == 23
+    assert _usage_of(payload, "claude")["fiveHour"] == {"usedPercent": 23, "resetsAt": 99}
+    assert _usage_of((await call(r, w, "usage.get", id_=6))["result"], "claude")["fiveHour"]["usedPercent"] == 23
 
 
 async def test_statusline_hangs_the_context_fill_on_the_session(stack):
@@ -1344,7 +1348,7 @@ async def test_codex_usage_is_read_from_the_rollout_file_on_tick(tmp_path, make_
     await svc.start()
     r, w = await app_connection(svc.rpc.path)
     await svc.tick()
-    assert (await call(r, w, "usage.get"))["result"]["codex"] == {
+    assert _usage_of((await call(r, w, "usage.get"))["result"], "codex") == {
         "fiveHour": None, "sevenDay": {"usedPercent": 52, "resetsAt": 1790582049},
         "spend": None, "updatedAt": 1790087469, "retrievalFailure": None}
     # Codex's next turn appends a record; the next tick announces it.
@@ -1353,8 +1357,8 @@ async def test_codex_usage_is_read_from_the_rollout_file_on_tick(tmp_path, make_
                                              timestamp="2026-09-22T14:31:59.215Z")) + "\n")
     await svc.tick()
     payload = await asyncio.wait_for(next_event(r, "usage.changed"), 3)
-    assert payload["codex"]["sevenDay"] == {"usedPercent": 53, "resetsAt": 1790582049}
-    assert payload["codex"]["updatedAt"] == 1790087519
+    assert _usage_of(payload, "codex")["sevenDay"] == {"usedPercent": 53, "resetsAt": 1790582049}
+    assert _usage_of(payload, "codex")["updatedAt"] == 1790087519
     w.close()
 
 
@@ -1521,7 +1525,7 @@ async def test_a_failing_codex_usage_read_does_not_stop_session_polling(stack):
     await it.close_window(wid)
     await svc.tick()
     assert svc.registry.all() == []
-    assert "infinity" in svc.usage.snapshot()["codex"]["retrievalFailure"]["message"]
+    assert "infinity" in _usage_of(svc.usage.snapshot(), "codex")["retrievalFailure"]["message"]
 
 
 @pytest.mark.parametrize("method", ["workspace.snapshot", "sessions.list"])

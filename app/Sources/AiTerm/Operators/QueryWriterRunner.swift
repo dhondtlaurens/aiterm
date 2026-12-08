@@ -46,28 +46,30 @@ struct QueryWriterRunner: Sendable {
         }
         let retry = QueryWriter.retryPrompt(source: source, trigger: trigger, description: description, context: context,
                                             rejected: rejected, error: error)
+        let writerShort = AgentKind.operatorAgent.harness.shortName
         switch await attempt(retry, source: source, start: start) {
         case .noAnswer(let why): return .failed(why, query: firstQuery)
-        case .noQuery: return .failed("Claude gave no query.", query: firstQuery)
+        case .noQuery: return .failed("\(writerShort) gave no query.", query: firstQuery)
         case .checked(let query, .passed): return .written(query)
         case .checked(let query, .unchecked(let why)): return .failed(why, query: query)
-        case .checked(let query, .refused(let why)): return .failed("Claude’s query still fails: " + why, query: query)
+        case .checked(let query, .refused(let why)): return .failed("\(writerShort)’s query still fails: " + why, query: query)
         }
     }
 
     private enum Attempt { case noAnswer(String), noQuery(String), checked(String, Check) }
 
     private func attempt(_ prompt: String, source: SignalTrigger.Source, start: Bool) async -> Attempt {
+        let writer = AgentKind.operatorAgent, short = writer.harness.shortName
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("aiterm-query-" + UUID().uuidString)
         do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-        catch { return .noAnswer("Claude couldn’t run: " + error.localizedDescription) }
+        catch { return .noAnswer("\(short) couldn’t run: " + error.localizedDescription) }
         defer { try? FileManager.default.removeItem(at: folder) }
         let invocation = QueryWriter.invocation(prompt: prompt, folder: folder.path, model: model, reasoning: reasoning)
         switch await headless.perform(invocation, in: folder.path, timeout: timeout) {
-        case .failure(.missing): return .noAnswer("Claude Code isn’t installed.")
-        case .failure(let why): return .noAnswer(why.text(of: "Claude"))
+        case .failure(.missing): return .noAnswer("\(writer.displayName) isn’t installed.")
+        case .failure(let why): return .noAnswer(why.text(of: short))
         case .success(let output):
-            guard let answer = QueryWriter.answer(output) else { return .noAnswer("Claude gave no answer (exit \(output.status)).") }
+            guard let answer = QueryWriter.answer(output) else { return .noAnswer("\(short) gave no answer (exit \(output.status)).") }
             guard let query = QueryWriter.query(from: answer) else { return .noQuery(answer) }
             return .checked(query, await check(source, start, query))
         }

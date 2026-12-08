@@ -16,7 +16,8 @@ from aitermd.delivery import PASTE_END, PASTE_START, Deliverer, DeliveryResult, 
 from aitermd.iterm_bridge import ItermUnavailable
 from aitermd.iterm_port import TerminalOwner
 from aitermd.keystrokes import TypingGuard
-from aitermd.models import HARNESS_BY_AGENT, Frame
+from aitermd.agents.harnesses import HARNESS_BY_AGENT
+from aitermd.models import Frame
 from aitermd.sessions import SessionRegistry
 from aitermd import iterm_bridge
 from tests import captured_screens

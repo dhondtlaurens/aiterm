@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 from . import protocol
-from .agents import adapter_type, build_adapters
+from .agents.harnesses import HARNESS_BY_AGENT
+from .agents.registry import adapter_type, build_adapters
 from .agents.adapter import PHASES_AFTER_TESTS, PHASES_BEFORE_TESTS, AdapterContext, TickPhase, UsageCheck
 from .connection import ItermSupervisor
 from .corroboration import CorroboratingReaders, ReadPlan, logged as _logged
@@ -27,7 +28,7 @@ from .publisher import Publisher
 from .resolver import SessionResolver
 from .rpc_params import frame_param, guard, optional_param, param, require_iterm, owner_param, window_ids_param
 from .rpc_server import RpcServer
-from .models import HARNESS_BY_AGENT, AgentKind, RawSession, SessionInfo, work_items
+from .models import AgentKind, RawSession, SessionInfo, work_items
 from .sessions import SessionRegistry, SnapshotDiff
 from .status import StatusEngine
 from .test_activity import TestActivityReader

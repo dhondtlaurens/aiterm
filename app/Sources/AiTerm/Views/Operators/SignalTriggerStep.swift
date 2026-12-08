@@ -69,7 +69,7 @@ struct SignalTriggerStep: View {
     @ViewBuilder private var operatorFields: some View {
         FormField("What done looks like (optional)") {
             ZStack(alignment: .topLeading) {
-                PromptEditor(text: $model.done.description, agent: .claude, completions: model.doneDescribeCompletions,
+                PromptEditor(text: $model.done.description, agent: .operatorAgent, completions: model.doneDescribeCompletions,
                              onFocusChange: { if describeFocused != $0 { describeFocused = $0 } }, focusOnAppear: true)
                     .frame(height: Sheet.queryEditorHeight)
                     .fieldBox(focused: describeFocused)
@@ -85,7 +85,7 @@ struct SignalTriggerStep: View {
             writeButton(source)
         } content: {
             ZStack(alignment: .topLeading) {
-                PromptEditor(text: trigger.description, agent: .claude,
+                PromptEditor(text: trigger.description, agent: .operatorAgent,
                              completions: start ? model.startDescribeCompletions : model.doneDescribeCompletions,
                              onFocusChange: { if describeFocused != $0 { describeFocused = $0 } }, focusOnAppear: true,
                              tabFill: placeholder)
@@ -97,7 +97,7 @@ struct SignalTriggerStep: View {
     }
     private func queryField(_ trigger: Binding<SignalTrigger>, source: SignalTrigger.Source, label: String) -> some View {
         let help = queryHelp(source)
-        return PromptStep(text: trigger.query, agent: .claude, completions: start ? model.startCompletions : model.doneCompletions,
+        return PromptStep(text: trigger.query, agent: .operatorAgent, completions: start ? model.startCompletions : model.doneCompletions,
                           label: label, placeholder: Self.queryPlaceholder(source, start: start),
                           help: help.text, helpTone: help.tone, editorHeight: Sheet.queryEditorHeight, focusOnAppear: false,
                           tabFillsPlaceholder: true)
@@ -118,7 +118,7 @@ struct SignalTriggerStep: View {
         if let error = writing.error { return (error, .warning) }
         if let refusal = start ? model.startRefusal : model.doneRefusal { return (refusal.message, .warning) }
         if writing.written, let checker = Self.checker(source) {
-            return ("Written by Claude from your description and checked by \(checker). Edit it as you like.", .secondary)
+            return ("Written by \(AgentKind.operatorAgent.harness.shortName) from your description and checked by \(checker). Edit it as you like.", .secondary)
         }
         if !start, model.isScheduled, source == .gitLab || source == .gitHub {
             return ("Checked against the merge request its run opens. A run without one isn’t done.", .secondary)
@@ -167,7 +167,7 @@ struct SignalTriggerStep: View {
         case (.gitHub, true): "GitHub’s search syntax, for pull requests. AiTerm checks every minute."
         case (.jira, false): "Checked against each task’s own ticket: for a merge request, the key in its branch or title."
         case (.gitLab, false), (.gitHub, false): "Checked against each task’s own merge request. A task without one isn’t done."
-        case (.schedule, _): "Minute, hour, day of month, month, weekday. Type your own, or describe it and let Claude write it."
+        case (.schedule, _): "Minute, hour, day of month, month, weekday. Type your own, or describe it and let \(AgentKind.operatorAgent.harness.shortName) write it."
         case (.operator, _): "Left empty: the prompt’s work is complete."
         case (.person, _): "No query: you decide when it’s done."
         }

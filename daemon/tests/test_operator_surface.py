@@ -5,7 +5,7 @@ import asyncio
 
 import pytest
 
-from aitermd.models import FULL_SUPPORT
+from aitermd.agents.harnesses import FULL_SUPPORT
 from tests.conftest import app_connection
 from tests.conftest import operator_post, read_until, send, wait_until
 

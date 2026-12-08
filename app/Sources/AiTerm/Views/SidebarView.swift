@@ -226,8 +226,7 @@ struct SidebarFooterHost: View {
             SelectedRowSidebarFooter(controller: controller,
                                      vendors: SidebarModel.usageVendorRows(controller.live.usage, now: footerClock?.now ?? context.date,
                                                                            calendar: footerClock?.calendar ?? .current,
-                                                                           claudeStatusLineInstalled: controller.agents.claudeStatusLineInstalled,
-                                                                           agyStatusLineInstalled: controller.agents.agyStatusLineInstalled,
+                                                                           statusLineInstalled: controller.agents.statusLineInstalled,
                                                                            installed: controller.agents.availableAgents,
                                                                            resets: controller.resets.byVendor),
                                      openResets: { [resetsCard] vendor, row in

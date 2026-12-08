@@ -11,7 +11,7 @@ cp "$ROOT/app/Sources/AiTerm/Resources/AiTerm.icns" "$app/Contents/Resources/"
 cp "$ROOT/hooks/"* "$app/Contents/Resources/hooks/"
 cp "$ROOT/daemon/aitermd/hook_client.py" "$app/Contents/Resources/daemon/aitermd/"
 cp "$ROOT/daemon/tools/"{__init__.py,delivery_check.py,compat_preflight.py} "$app/Contents/Resources/daemon/tools/"
-cp "$ROOT/compat/verified.json" "$app/Contents/Resources/compat/"
+cp "$ROOT/compat/verified.json" "$ROOT/compat/capabilities.json" "$app/Contents/Resources/compat/"
 touch "$app/Contents/MacOS/AiTerm"
 chmod +x "$app/Contents/MacOS/AiTerm"
 cat > "$fixture_dir/python" <<'PYTHON'
@@ -44,6 +44,16 @@ PYTHON="$fixture_dir/python" "$ROOT/scripts/test-app-bundle.sh" "$app" >"$fixtur
     exit 1
 }
 cp "$ROOT/daemon/tools/delivery_check.py" "$check"
+caps="$app/Contents/Resources/compat/capabilities.json"
+print 'stale' >> "$caps"
+rc=0
+PYTHON="$fixture_dir/python" "$ROOT/scripts/test-app-bundle.sh" "$app" >"$fixture_dir/output" 2>&1 || rc=$?
+[[ "$rc" == 1 ]] && grep -Fq "bundled compat/capabilities.json is missing or differs" "$fixture_dir/output" || {
+    print -u2 "bundle verifier missed a changed capabilities.json (status $rc)"
+    cat "$fixture_dir/output" >&2
+    exit 1
+}
+cp "$ROOT/compat/capabilities.json" "$caps"
 
 # Exercise the real Python metadata checks with isolated stub modules and distribution metadata.
 # The signer boundary returns 73; no signature is created or claimed by this fixture.

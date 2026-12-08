@@ -235,22 +235,31 @@ tagged visitor away also removes its inherited association from its former windo
 [Protocol reference](daemon-protocol.md) and
 [daemon development](../daemon/README.md).
 
-Each agent CLI is one adapter (`agents/adapter.py`): the class AiTerm drives that harness through, in its module
-under `agents/`, holding everything AiTerm knows of it -- its payloads, files, screens and rules -- and turning them
-into AiTerm events. Every hook of the protocol does nothing by default, so an adapter implements what its harness
-has, and a new harness is one module and its row in `models.HARNESSES`. This deliberately reverses 6f's "no registry,
-no protocol per agent" (`docs/plans/2026-11-16-greenfield-refactor/6f-telemetry-by-agent.md`). 6f grouped each
-agent's readings in its module but kept a dict of parsers and the service's calls by name, which left the status
-engine, the hook router, the service, delivery and the resolver branching on the agent
-(`docs/research/2026-12-05-harness-touchpoints/daemon-touchpoints.md`, §3). The harness-adapter steps that follow
-need one place per harness: the app's own adapter reads the same shape, launches inject per harness, and the MCP
-serves every harness. The engine takes only AiTerm events (`events.py`: session started with its reason, working,
-needs input with its kind, turn ended with its outcome, subagents, work, usage, context, identity) and `Evidence`
-whose source attaches its rules; a harness's own turn bookkeeping is its `TurnState`, which the engine consults at
-fixed points and stores on the neutral `Turn.adapter` slot. The service asks every adapter for its tick reads phase
-by phase, in a fixed order. A test (`daemon/tests/test_agent_boundary.py`) keeps agent names, event names and agent
-imports out of the modules outside `agents/`, beyond a stated allowlist: the `models.HARNESSES` rows (step 5 moves
-them), `hook_client.py`'s route copy, and the Operator gate's `PreToolUse` answer.
+Each agent CLI is one adapter on both sides of the wire:
+
+- **Daemon (`daemon/aitermd/agents/`):** `agents/adapter.py` is the protocol AiTerm drives that harness through, with
+  one module per agent holding its payloads, files, screens and rules and turning them into AiTerm events. Every hook
+  of the protocol does nothing by default, so an adapter implements what its harness has, and a new harness is one
+  adapter module, its registration in `agents/registry.py`, and its row in `agents/harnesses.py`. This deliberately
+  reverses 6f's "no registry, no protocol per agent" (`docs/plans/2026-11-16-greenfield-refactor/6f-telemetry-by-agent.md`).
+  6f grouped each agent's readings in its module but kept a dict of parsers and the service's calls by name, which left
+  the status engine, the hook router, the service, delivery and the resolver branching on the agent
+  (`docs/research/2026-12-05-harness-touchpoints/daemon-touchpoints.md`, §3). The engine takes only AiTerm events
+  (`events.py`: session started with its reason, working, needs input with its kind, turn ended with its outcome,
+  subagents, work, usage, context, identity) and `Evidence` whose source attaches its rules; a harness's own turn
+  bookkeeping is its `TurnState`, which the engine consults at fixed points and stores on the neutral `Turn.adapter`
+  slot. The service asks every adapter for its tick reads phase by phase, in a fixed order. A test
+  (`daemon/tests/test_agent_boundary.py`) keeps agent names, event names and agent imports out of the modules outside
+  `agents/`, beyond an exact allowlist: `models.py`'s `AgentKind` enum literals, `hook_client.py`'s route copy, and
+  the Operator gate's `PreToolUse` answer.
+- **App (`app/Sources/AiTermCore/Harnesses/`):** `Harness` is the Swift adapter struct, with one file per agent
+  (`ClaudeHarness.swift`, `CodexHarness.swift`, `AgyHarness.swift`, `PiHarness.swift`) holding launch/worker arguments,
+  worker-guard setup and shim arguments, native skill discovery, transcript location and reply parsing, usage/resets
+  hooks, status-line probes, config directories, and corroboration. Support tiers and capability flags (`support`,
+  `messagingChecked`, `supportsOperator`, `supportsUsageResets`, `supportsWorkerReply`, `supportsErrorState`) are
+  derived at runtime from the bundled `compat/capabilities.json` (`CapabilitiesManifest`), failing closed inside `.app`
+  bundles. A test (`app/Tests/AiTermTests/AgentBoundaryTests.swift`) keeps agent literals, names, and `switch`es out of
+  app and Core sources outside `Harnesses/` and `Snapshots/` beyond an explicit 11-file allowlist.
 
 Hook clients identify the receiver through the user's private filesystem namespace. The helper
 refuses unsafe directories, links, non-sockets and live incumbents; shutdown removes only the

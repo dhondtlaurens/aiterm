@@ -23,7 +23,7 @@ public enum HarnessCheckID: Hashable, Sendable {
     case cli, integration, models, daemon, delivery, operation
     case selectedModel
     /// Whether AiTerm may type into the CLI: the delivery check's verdict on the version installed
-    /// (`DeliveryCheck.messaging`), which the app adds to Claude Code's and Codex's cards.
+    /// (`DeliveryCheck.messaging`), which the app adds to every harness in `AgentKind.messagingChecked`.
     case messaging
 
     /// The name the card gives the check. The UI calls every harness's integration a driver:
@@ -158,10 +158,10 @@ public struct HarnessResources: Equatable, Sendable {
     public subscript(agent: AgentKind) -> String? { resources[agent] }
 
     /// Only previously owned integrations need upgrade guidance; missing/foreign drivers stay untouched.
-    public func requiringRepair(home: URL, runtime: HookClientRuntime, claudeConfig: ClaudeConfig) -> [AgentKind] {
+    public func requiringRepair(home: URL, runtime: HookClientRuntime, config: HarnessConfig = HarnessConfig()) -> [AgentKind] {
         guard installationAllowed else { return [] }
         return AgentKind.allCases.filter { agent in
-            guard let driver = agent.harness(claudeConfig: claudeConfig)
+            guard let driver = agent.harness(config: config)
                 .makeDriver(home, HookEndpoint(home: home), runtime, self[agent]) else { return false }
             return [.outdated, .invalidOwned].contains(driver.probe().state)
         }

@@ -21,8 +21,9 @@ from typing import TYPE_CHECKING, Any, Literal
 from .. import corroboration
 from ..events import HookEvent, StatusLine, TickState
 from .adapter import Adapter, AdapterContext, PostRole, StatuslinePrep, TickPhase, TickRead, TurnState
-from ..models import (HARNESS_BY_AGENT, ITERM_SESSION_FIELD, AgentKind, BackgroundJob, SessionInfo, State, Transition,
+from ..models import (ITERM_SESSION_FIELD, AgentKind, BackgroundJob, SessionInfo, State, Transition,
                       Usage, UsageWindow)
+from .harnesses import HARNESS_BY_AGENT
 from ..text import iso_seconds, nonempty_string
 from ..offload import run_detached
 from ..status import STATUSLINE_SETTLE_SECONDS, Evidence, EvidenceRules, EvidenceState

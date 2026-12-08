@@ -301,10 +301,10 @@ public struct UsageResetsSummary: Equatable, Sendable {
         return "\(count) \(SidebarModel.agentName(vendor)) usage \(count == 1 ? "reset" : "resets")" + (firstExpiry.map { ", the first expires \($0)" } ?? "")
     }
     /// Where the vendor lets the person use a reset.
-    public var usagePage: URL { Self.usagePage(vendor) }
+    public var usagePage: URL? { Self.usagePage(vendor) }
 
-    public static func usagePage(_ vendor: AgentKind) -> URL {
-        URL(string: vendor == .claude ? "https://claude.ai/settings/usage" : "https://chatgpt.com/settings/usage")!
+    public static func usagePage(_ vendor: AgentKind) -> URL? {
+        vendor.harness.usagePageURL
     }
 
     /// How long before its expiry a reset turns amber.
@@ -613,12 +613,12 @@ public enum SidebarModel {
 
     private static let statusLineMissingNote = "Usage disconnected"
 
-    /// `claudeStatusLineInstalled` is the difference between "the first status line tick has not
-    /// arrived yet" and "no tick will ever arrive". Claude Code hands `rate_limits` to the status
-    /// line command and to nothing else, so when AiTerm's shim is no longer that command the Claude
-    /// row is permanently empty, and saying "No usage data yet" would keep promising data that is not
-    /// coming. `agyStatusLineInstalled` says the same of Antigravity, whose `quota` reaches only its
-    /// status line too. Codex is unaffected: the daemon reads its rate limits from Codex's own rollout file.
+    /// `statusLineInstalled` is the difference between "the first status line tick has not
+    /// arrived yet" and "no tick will ever arrive" for harnesses whose usage arrives only via a
+    /// status-line shim (Claude Code's `rate_limits` and Antigravity's `quota`): when AiTerm's shim
+    /// is no longer installed, that row is permanently empty and says "Usage disconnected" instead
+    /// of promising data that is not coming. Codex is unaffected: the daemon reads its rate limits
+    /// from Codex's own rollout file.
     ///
     /// A vendor whose CLI is not `installed` has no row, unless the row still has something live to
     /// draw (a window not yet reset, or resets), so a CLI the login shell missed never hides real data
@@ -638,12 +638,12 @@ public enum SidebarModel {
     /// no account-quota source AiTerm can read, so it gets no vendor row; it shows `ctx` on the task
     /// row.
     public static func usageVendorRows(_ snap: UsageSnapshot, now: Date, calendar: Calendar,
-                                       claudeStatusLineInstalled: Bool = true, agyStatusLineInstalled: Bool = true,
+                                       statusLineInstalled: [AgentKind: Bool] = [:],
                                        installed: Set<AgentKind> = Set(AgentKind.allCases),
                                        resets: [AgentKind: UsageResets] = [:]) -> [UsageVendorRow] {
-        let feeds: [AgentKind: Bool] = [.claude: claudeStatusLineInstalled, .agy: agyStatusLineInstalled]
-        return [(AgentKind.claude, snap.claude), (.codex, snap.codex), (.agy, snap.agy)].compactMap { vendor, usage in
-            var row = usageVendorRow(vendor, usage, now: now, calendar: calendar, feedInstalled: feeds[vendor] ?? true)
+        return AgentKind.usageVendors.compactMap { vendor in
+            var row = usageVendorRow(vendor, snap[vendor], now: now, calendar: calendar,
+                                     feedInstalled: statusLineInstalled[vendor] ?? true)
             row.resets = resets[vendor].flatMap { resetsSummary($0, vendor: vendor, now: now, calendar: calendar) }
             return installed.contains(vendor) || !row.lines.isEmpty || row.resets != nil ? row : nil
         }
@@ -690,8 +690,8 @@ public enum SidebarModel {
     public static func weeklyUsage(_ snap: UsageSnapshot, now: Date) -> [AgentKind: Int] {
         let epoch = Int(now.timeIntervalSince1970)
         var usage: [AgentKind: Int] = [:]
-        for (vendor, window) in [(AgentKind.claude, snap.claude?.sevenDay), (.codex, snap.codex?.sevenDay)] {
-            if let window, (window.resetsAt ?? .max) > epoch { usage[vendor] = window.usedPercent }
+        for vendor in AgentKind.weeklySwitchAgents {
+            if let window = snap[vendor]?.sevenDay, (window.resetsAt ?? .max) > epoch { usage[vendor] = window.usedPercent }
         }
         return usage
     }
@@ -766,11 +766,6 @@ public enum SidebarModel {
 public extension SidebarModel {
     /// An agent as a caption names it: its vendor's short name, not its CLI's display name.
     static func agentName(_ agent: AgentKind) -> String {
-        switch agent {
-        case .claude: "Claude"
-        case .codex: "Codex"
-        case .pi: "PI"
-        case .agy: "Antigravity"
-        }
+        agent.harness.shortName
     }
 }

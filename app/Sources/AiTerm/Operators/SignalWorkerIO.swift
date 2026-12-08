@@ -33,7 +33,7 @@ import AiTermCore
          effects: OperatorInFlight = OperatorInFlight()) {
         self.workspace = workspace; self.live = live; self.work = work; self.ports = ports; self.daemon = daemon; self.frame = frame
         self.effects = effects
-        transcripts = TranscriptLocator(home: ports.home, claudeConfig: ports.claudeConfig)
+        transcripts = TranscriptLocator(home: ports.home, config: ports.harnessConfig)
     }
     /// Whether `id`'s workers are at work, asking, paused, stopped or owe a reply. It changes nothing.
     func busy(_ id: UUID) -> Bool {
@@ -64,7 +64,7 @@ import AiTermCore
         live.sessions.contains { session in
             session.sessionId != ignoredSessionId && session.taskUUID == task.id && !task.isHelper(session)
                 && (session.state == .working || session.state == .needsInput || session.holdsTurn
-                    || session.isUncorroboratedAgy)
+                    || session.isUncorroborated)
         }
     }
     /// Whether the task's main worker is listed: a live agent in its first tab, not only the placeholder
@@ -83,7 +83,7 @@ import AiTermCore
         if let task = workspace.state.task(id: id), task.signalTask?.pendingReplies?[tab] == nil,
            task.signalTask?.phase == .working,
            let worker = task.workerTab(tab, in: live.sessions),
-           worker.session?.isUncorroboratedAgy == true, worker.conversation != nil {
+           worker.session?.isUncorroborated == true, worker.conversation != nil {
             return true
         }
         guard let conversation = asking(id, tab: tab)?.worker.conversation else { return false }
@@ -142,7 +142,7 @@ import AiTermCore
         let ended = awaitingLiveWork.intersection(ids).subtracting(liveWork)
         awaitingLiveWork = liveWork
         for id in ended { onTurn(id) }
-        let uncorroboratedIds = Set(live.sessions.filter(\.isUncorroboratedAgy).map(\.sessionId))
+        let uncorroboratedIds = Set(live.sessions.filter(\.isUncorroborated).map(\.sessionId))
         uncorroboratedSince = uncorroboratedSince.filter { uncorroboratedIds.contains($0.key) }
         for sid in uncorroboratedIds where uncorroboratedSince[sid] == nil {
             uncorroboratedSince[sid] = ports.now()
@@ -158,7 +158,7 @@ import AiTermCore
                 // so a restart with an already-overdue pending launch is not falsely blocked, while a worker
                 // stuck at sign-in or without a status-line shim still blocks once that window passes.
                 let awaitingCorroboration = worker?.session.map { session in
-                    session.isUncorroboratedAgy
+                    session.isUncorroborated
                         && ports.now().timeIntervalSince(uncorroboratedSince[session.sessionId] ?? ports.now()) < OperatorTiming.openingGrace
                 } ?? false
                 return worker?.session?.agent.agentKind == nil || (worker?.conversation == nil && !awaitingCorroboration)
@@ -177,7 +177,7 @@ import AiTermCore
                 if let stopped = session.stoppedOn {
                     workspace.mutate { state in
                         state.updateSignalTask(task.id) { record in
-                            if let next = try? SignalTransitions.apply(.block("Its worker " + stopped.reason(now: ports.now()) + "."), to: record, at: ports.now()) {
+                            if let next = try? SignalTransitions.apply(.block("Its worker " + stopped.reason(now: ports.now(), agent: session.agent.agentKind ?? .errorReportingDefault) + "."), to: record, at: ports.now()) {
                                 record = next
                             }
                         }

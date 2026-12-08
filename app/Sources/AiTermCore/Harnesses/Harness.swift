@@ -2,20 +2,47 @@ import Foundation
 
 /// Everything AiTerm knows about one agent's harness that is not its driver's own business: the
 /// CLI and how it is installed, how tasks and headless requests launch it, its reasoning levels and where its model
-/// list comes from, where its skills live, and the driver that reports its state. One value per
-/// agent (`Harness+Agents.swift`), reached through `AgentKind.harness` — the one switch over the
-/// agents — so a vendor's change, or a fifth harness, is an edit in one place rather than a hunt
-/// through a switch in every file that needs a fact.
+/// list comes from, where its skills live, and the driver that reports its state. One adapter file per
+/// agent (`ClaudeHarness.swift`, `CodexHarness.swift`, `AgyHarness.swift`, `PiHarness.swift`), reached
+/// through `AgentKind.harness` — the one switch over the agents — so a vendor's change, or a fifth
+/// harness, is an edit in one place rather than a hunt through a switch in every file that needs a fact.
 public struct Harness: Sendable {
     public let agent: AgentKind
     /// The CLI's name on the login shell's `PATH`.
     public let executable: String
     public let displayName: String
-    /// How far AiTerm supports the agent (`SupportTier`); the daemon's harness row says the same.
-    public let support: SupportTier
-    /// Whether the delivery check drives the CLI: AiTerm reads its screen (the daemon's harness row has
-    /// an input-box marker). A pass for its version is what lets an agent have full support.
-    public let messagingChecked: Bool
+    /// Short vendor caption used in footer resets cards and copy (`"Claude"`, `"Codex"`, `"Antigravity"`, `"PI"`).
+    public let shortName: String
+    /// Whether this harness has its own vendor row in the usage footer (PI relays Codex's limits rather than having its own).
+    public let reportsOwnUsage: Bool
+    /// Whether this harness participates in Operator weekly-usage auto-switching.
+    public let participatesInWeeklySwitch: Bool
+    /// Where the vendor lets the person manage usage resets, if applicable.
+    public let usagePageURL: URL?
+    /// Whether this harness's driver installs a status-line usage feed whose health the footer probes.
+    public let hasStatusLineFeed: Bool
+    /// Filename under AiTerm's Application Support folder holding the person's original status-line command.
+    public let statusLineOriginalFilename: String
+    /// Checks whether the bundled status-line shim is currently installed in the agent's config.
+    let statusLineInstalled: (@Sendable (_ home: URL, _ shimPath: String) -> Bool)?
+    /// The harness's configuration directory when it is configurable and shown on Settings › Agents.
+    let configDirectory: (@Sendable (_ home: URL) -> URL?)?
+    /// Whether `session` has not yet been corroborated by its harness's own status line/hook feed.
+    let isUncorroborated: (@Sendable (_ session: SessionInfo) -> Bool)?
+    /// Builds the live usage-resets reader for this harness, if it reports resets.
+    let makeUsageResetsReader: (@Sendable () -> any UsageResetsReader)?
+    /// How far AiTerm supports the agent (`SupportTier`), derived at runtime from `compat/capabilities.json`.
+    public var support: SupportTier { CapabilitiesManifest.active.supportTier(for: agent) }
+    /// Whether the delivery check drives the CLI, derived at runtime from `compat/capabilities.json`.
+    public var messagingChecked: Bool { CapabilitiesManifest.active.messagingChecked(for: agent) }
+    /// Whether this harness can host the Operator chat (`launch.operator` in `compat/capabilities.json`).
+    public var supportsOperator: Bool { CapabilitiesManifest.active.supportsOperator(for: agent) }
+    /// Whether this harness reports usage-limit resets (`usage.resets` in `compat/capabilities.json`).
+    public var supportsUsageResets: Bool { CapabilitiesManifest.active.supportsUsageResets(for: agent) }
+    /// Whether AiTerm reads worker replies from this harness's transcript (`worker.reply` in `compat/capabilities.json`).
+    public var supportsWorkerReply: Bool { CapabilitiesManifest.active.supportsWorkerReply(for: agent) }
+    /// Whether this harness reports turn errors (`state.error` in `compat/capabilities.json`).
+    public var supportsErrorState: Bool { CapabilitiesManifest.active.supportsErrorState(for: agent) }
     /// The vendor's own installer, which Install runs through the login shell (`CLIInstaller`).
     public let installCommand: String
     /// The reasoning levels offered while no model is picked, and the one picked then.
@@ -28,6 +55,14 @@ public struct Harness: Sendable {
     let skillSigil: Character
     /// CLI arguments for listing installed skills when the harness supports discovery.
     var skillListArguments: [String]? = nil
+    /// Standard input sent to the skill-listing CLI when it reads a request on stdin.
+    var skillListInput: String? = nil
+    /// Per-harness native skill query/parse/merge over on-disk skills, when the CLI adds native skills.
+    let nativeSkills: (@Sendable (_ query: NativeSkills.Query, _ disk: [AgentCompletion], _ projectPath: String?, _ home: URL) -> [AgentCompletion])?
+    /// Locates the conversation transcript file for `conversation` under `home`, when this harness records one AiTerm reads.
+    let transcriptFile: (@Sendable (_ conversation: String, _ home: URL) -> URL?)?
+    /// Extracts the assistant reply text from one parsed transcript record, when this harness records transcripts AiTerm reads.
+    let parseTranscriptReply: (@Sendable (_ record: JSONValue) -> String?)?
     /// The daemon's path for this agent's events, which a driver's Test posts to.
     let hookEndpoint: String
     /// What the driver installs from the app bundle, when it installs anything from there.
@@ -41,6 +76,13 @@ public struct Harness: Sendable {
     let modelArguments: @Sendable (_ model: String, _ reasoning: String?) -> [String]
     /// A review tab's read-only arguments, when the CLI offers them.
     let readOnlyLaunchArguments: (@Sendable (_ model: String, _ reasoning: String?) -> [String])?
+    /// A worker's launch arguments after the CLI when they differ from ordinary/read-only launch arguments.
+    let workerArguments: (@Sendable (_ model: String, _ reasoning: String?, _ readOnly: Bool, _ publishing: Bool) -> [String])?
+    /// Per-harness files written inside a worker-guard environment (`folder`), returning the harness's hook settings
+    /// file when it creates one.
+    let workerGuardSetup: (@Sendable (_ folder: URL, _ scopeFile: URL, _ executable: URL) throws -> URL?)?
+    /// Arguments the worker-guard CLI shim prepends before `"$@"` when wrapping this harness's executable.
+    let workerGuardShimArguments: (@Sendable (_ folder: URL) -> [String])?
     /// A single read-only answer, with an empty model left to the CLI.
     let readOnlyHeadless: @Sendable (_ prompt: String, _ folder: String, _ readable: [String], _ answerFile: String,
                                    _ model: String, _ reasoning: String?) -> [String]
@@ -72,6 +114,13 @@ public struct Harness: Sendable {
         readOnlyLaunchArguments.map { [executable] + $0(model, reasoning) }
     }
 
+    /// A worker's launch words before its prompt, unquoted (`AgentCommand` quotes them).
+    func workerWords(model: String, reasoning: String?, readOnly: Bool = false, publishing: Bool = false) -> [String] {
+        if let workerArguments { return [executable] + workerArguments(model, reasoning, readOnly, publishing) }
+        let ordinary = launchWords(model: model, reasoning: reasoning)
+        return readOnly ? readOnlyLaunchWords(model: model, reasoning: reasoning) ?? ordinary : ordinary
+    }
+
     /// One read-only headless request, carrying an answer file only when the CLI writes its answer there.
     func readOnlyHeadless(prompt: String, folder: String, readable: [String], answerFile: String,
                           model: String, reasoning: String?) -> HeadlessInvocation {
@@ -97,6 +146,42 @@ public struct Harness: Sendable {
         guard let model else { return defaultEffort }
         return model.defaultEffort
     }
+
+    /// Whether the bundled status-line shim is installed in `home` for this harness (true when it has no status-line feed).
+    public func isStatusLineInstalled(home: URL, shimPath: String) -> Bool {
+        statusLineInstalled?(home, shimPath) ?? true
+    }
+
+    /// Whether `session` has not yet been corroborated by its harness's own status line/hook feed.
+    public func isUncorroborated(_ session: SessionInfo) -> Bool {
+        isUncorroborated?(session) ?? false
+    }
+
+    /// The harness's configuration directory under `home`, when it has a configurable directory to display or key on.
+    public func configDirectory(home: URL) -> URL? {
+        configDirectory?(home)
+    }
+
+    /// Locates `conversation`'s transcript file under `home`, when this harness records one AiTerm reads.
+    public func transcriptFile(conversation: String, home: URL) -> URL? {
+        transcriptFile?(conversation, home)
+    }
+
+    /// Extracts the assistant reply text from a parsed transcript record, when this harness records transcripts AiTerm reads.
+    public func parseTranscriptReply(_ record: JSONValue) -> String? {
+        parseTranscriptReply?(record)
+    }
+
+    /// The live usage-resets readers for every harness whose manifest reports `usage.resets`.
+    public static func defaultUsageResetsReaders() -> [AgentKind: any UsageResetsReader] {
+        var readers: [AgentKind: any UsageResetsReader] = [:]
+        for agent in AgentKind.allCases where agent.harness.supportsUsageResets {
+            if let reader = agent.harness.makeUsageResetsReader?() {
+                readers[agent] = reader
+            }
+        }
+        return readers
+    }
 }
 
 /// How far AiTerm supports an agent, as `docs/configuration.md` tells the person.
@@ -121,6 +206,24 @@ public extension AgentKind {
     /// The agents the delivery check covers, in `allCases` order: every full one, and any on its way.
     static var messagingChecked: [AgentKind] { allCases.filter { $0.harness.messagingChecked } }
 
+    /// The agents that have their own vendor row in the usage footer, in `allCases` order.
+    static var usageVendors: [AgentKind] { allCases.filter { $0.harness.reportsOwnUsage } }
+
+    /// The agents that participate in Operator weekly-usage switching, in `allCases` order.
+    static var weeklySwitchAgents: [AgentKind] { allCases.filter { $0.harness.participatesInWeeklySwitch } }
+
+    /// The agents whose driver installs a status-line usage feed, in `allCases` order.
+    static var statusLineFeedAgents: [AgentKind] { allCases.filter { $0.harness.hasStatusLineFeed } }
+
+    /// The harness that hosts the Operator chat (`launch.operator` in `compat/capabilities.json`).
+    static var operatorAgent: AgentKind { allCases.first { $0.harness.supportsOperator } ?? defaultAgent }
+
+    /// The default harness for turn-error wording when no session agent is known (`state.error` in `compat/capabilities.json`).
+    static var errorReportingDefault: AgentKind { allCases.first { $0.harness.supportsErrorState } ?? defaultAgent }
+
+    /// The first harness in canonical order, used as fallback when no agent preference is recorded yet.
+    static var defaultAgent: AgentKind { allCases.first! }
+
     var harness: Harness {
         switch self {
         case .claude: return .claude
@@ -130,7 +233,7 @@ public extension AgentKind {
         }
     }
 
-    func harness(claudeConfig: ClaudeConfig) -> Harness { self == .claude ? .claude(config: claudeConfig) : harness }
+    func harness(config: HarnessConfig) -> Harness { self == .claude ? .claude(config: config.claude) : harness }
 
     var displayName: String { harness.displayName }
 }

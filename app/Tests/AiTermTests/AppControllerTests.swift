@@ -1540,11 +1540,11 @@ extension ControllerLifecycleTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let scan = WorkspaceScan(branchByCwd: [:], projectBranch: [:], missingCheckouts: [], removedTasks: [], remotes: [:])
         let controller = AppController.live(store: StateStore(url: home.appendingPathComponent("state.json")), preferences: .scratch(),
-                                            harnessHome: home, claudeConfig: ClaudeConfig("~/profile"), bundledResourcesURL: nil,
+                                            harnessHome: home, harnessConfig: HarnessConfig(claude: ClaudeConfig("~/profile")), bundledResourcesURL: nil,
                                             locateAgents: { nil }, setBadge: { _ in }, activateIterm: {}, launchIterm: {},
                                             itermRunning: { true }, backpackPorts: .inert, machineSensor: InertMachineSensor(),
-                                            resetsReader: InertUsageResetsReader(), usageCache: .none,
+                                            resetsReaders: [:], usageCache: .none,
                                             scan: { _, _, _, _, _, _ in scan })
-        #expect(controller.signalController.ports.claudeConfig.directory(home: home) == home.appendingPathComponent("profile"))
+        #expect(controller.signalController.ports.harnessConfig.claude.directory(home: home) == home.appendingPathComponent("profile"))
     }
 }

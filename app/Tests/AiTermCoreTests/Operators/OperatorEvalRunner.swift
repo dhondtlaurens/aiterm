@@ -153,7 +153,7 @@ enum OperatorEvalRunner {
     static func model(_ environment: [String: String]) -> (model: String, effort: String?) {
         if let model = environment["AITERM_EVAL_MODEL"], !model.isEmpty { return (model, nil) }
         let defaults = UserDefaults(suiteName: appDefaults) ?? .standard
-        let profile = OperatorProfileStore.load(defaults, claudeDefault: OperatorProfileStore.claudeDefault(models: [], defaults: defaults))
+        let profile = OperatorProfileStore.load(defaults, operatorDefault: OperatorProfileStore.operatorDefault(models: [], defaults: defaults))
         return (profile.model, profile.reasoning)
     }
 

@@ -15,11 +15,11 @@ struct UsageResetsClickTests {
         let now = Int(Date().timeIntervalSince1970)
         // As on the owner's Mac: Codex reports its weekly window, so the row draws readings, not a note.
         if codexReports {
-            controller.live.usage.codex = Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 1, resetsAt: now + 6 * 86_400),
-                                                spend: nil, updatedAt: now)
+            controller.live.usage[.codex] = Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 1, resetsAt: now + 6 * 86_400),
+                                                  spend: nil, updatedAt: now)
         }
         controller.resets.seedSnapshot(UsageResets(available: 3, items: [
-            UsageReset(id: "a", title: "Full reset", expiresAt: now + 3600)], detailsKnown: true, readAt: now))
+            UsageReset(id: "a", title: "Full reset", expiresAt: now + 3600)], detailsKnown: true, readAt: now), for: .codex)
         // The app's own window: its style mask lays the sidebar out under a transparent titlebar (`AiTermApp`).
         let host = NSHostingView(rootView: SidebarView(controller: controller))
         let window = testWindow(contentRect: NSRect(x: 100, y: 100, width: 360, height: 500),

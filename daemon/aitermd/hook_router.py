@@ -5,7 +5,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from .agents import HOOK_PARSERS, REPORTED_USAGE_PARSERS, STATUSLINE_PARSERS, USAGE_PARSERS
+from .agents.registry import HOOK_PARSERS, REPORTED_USAGE_PARSERS, STATUSLINE_PARSERS, USAGE_PARSERS
 from .agents.adapter import Adapters, StatuslinePrep
 from .events import HookEvent, TickState
 from .publisher import Publisher

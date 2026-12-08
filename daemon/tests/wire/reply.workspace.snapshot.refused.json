@@ -9,9 +9,7 @@
     "protocolVersion": 1,
     "sessions": [],
     "usage": {
-      "agy": null,
-      "claude": null,
-      "codex": null
+      "readings": []
     }
   }
 }
