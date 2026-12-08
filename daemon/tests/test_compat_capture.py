@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from tools.compat_capture import (CaptureFailed, Leak, account_values, chosen_agents, claude_settings, codex_config, delivery_problems,
-                                  fill, leaks, merged_verified, osc_file, osc_records, pi_settings, private_terms, program_status_record,
-                                  pty_status_turn, scrub, secrets, version_line, without_account, write_capture)
+from tools.compat_capture import (CaptureFailed, Leak, account_values, agy_session_bundle, chosen_agents, claude_session_bundle,
+                                  claude_settings, codex_config, codex_launch_wrapper, codex_session_flags, delivery_problems,
+                                  fill, leaks, merged_verified, osc_file, osc_records, pi_session_bundle, pi_settings, private_terms,
+                                  program_status_record, pty_status_turn, scrub, secrets, version_line, without_account, write_capture)
 
 HOME = Path("/Users/someone")
 SCRATCH = HOME / "Library" / "Caches" / "aiterm-compat-claude-x1"
@@ -622,3 +623,80 @@ def test_a_cli_that_never_reports_fails_the_turn_and_is_stopped(tmp_path):
     assert time.monotonic() - started < 8
     with pytest.raises(ProcessLookupError):
         os.kill(int(marker.read_text()), 0)
+
+
+def test_session_bundle_helpers_materialize_per_session_configs_for_all_four_harnesses(tmp_path):
+    import stat
+    import tomllib
+
+    endpoint = "/tmp/a' b/private/hooks.sock"
+    bundle_dir = tmp_path / "bundle"
+    scratch_home = tmp_path / "home"
+    work = tmp_path / "work"
+    work.mkdir()
+
+    # Claude: --plugin-dir + --settings
+    claude_tpl = json.dumps({"hooks": {"Stop": [{"matcher": "", "hooks": [
+        {"type": "command", "command": "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2' 'session'"}
+    ]}]}})
+    c_args, c_env = claude_session_bundle(claude_tpl, endpoint, scratch_home, Path("/r/shim.sh"), bundle_dir)
+    assert c_env == {"AITERM_SESSION_BUNDLE": "1"}
+    assert c_args[0] == "--plugin-dir" and c_args[2] == "--settings"
+    assert json.loads((Path(c_args[1]) / ".claude-plugin/plugin.json").read_text()) == {"name": "aiterm-hooks"}
+    c_hooks = json.loads((Path(c_args[1]) / "hooks/hooks.json").read_text())
+    assert " 'session'" in c_hooks["hooks"]["Stop"][0]["hooks"][0]["command"]
+    assert json.loads(Path(c_args[3]).read_text())["statusLine"]["command"].endswith("/r/shim.sh")
+
+    # Codex: -c flags + 0700 wrapper
+    codex_tpl = json.dumps([
+        "-c",
+        (
+            'mcp_servers.aiterm_hooks={command="/__AITERM_PYTHON__",'
+            'args=["-I","/__AITERM_RESOURCE__/daemon/aitermd/hook_client.py",'
+            '"mcp","--socket","__AITERM_HOOK_SOCKET__","--route","/mcp","--timeout","2"],'
+            'env_vars=["ITERM_SESSION_ID","AITERM_SESSION_BUNDLE"],enabled=true}'
+        ),
+        "-c",
+        (
+            'hooks.SessionStart=[{matcher="",hooks=[{type="command",'
+            'command="\'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh\' '
+            '\'__AITERM_HOOK_SOCKET__\' \'/hook/codex\' \'2\' \'session\'",'
+            'timeout=5,async=true}]}]'
+        ),
+    ])
+    flags = codex_session_flags(codex_tpl, endpoint)
+    parsed_mcp = tomllib.loads(flags[1])["mcp_servers"]["aiterm_hooks"]
+    assert parsed_mcp["env_vars"] == ["ITERM_SESSION_ID", "AITERM_SESSION_BUNDLE"]
+    assert endpoint in parsed_mcp["args"]
+    parsed_hook = tomllib.loads(flags[3])["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    assert "a'\\'' b/private/hooks.sock" in parsed_hook
+    wrapper = codex_launch_wrapper(flags, bundle_dir / "codex-launch.sh", executable="/abs/checked/codex")
+    assert stat.S_IMODE(wrapper.stat().st_mode) == 0o700
+    wrapper_text = wrapper.read_text()
+    assert "export AITERM_SESSION_BUNDLE=1" in wrapper_text
+    assert "exec /abs/checked/codex " in wrapper_text
+
+    # Antigravity: --add-dir + single merged --settings
+    agy_tpl = json.dumps({"aiterm": {"Stop": [{
+        "type": "command",
+        "command": (
+            "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' "
+            "'__AITERM_HOOK_SOCKET__' '/hook/agy' '1' 'session' >/dev/null 2>&1; printf '{}'"
+        ),
+    }]}})
+    a_args, a_env = agy_session_bundle(agy_tpl, endpoint, scratch_home, Path("/r/agy.sh"), work, bundle_dir,
+                                       extra_settings={"permissions": {"ask": ["command(*)"]}})
+    assert a_env == {"AITERM_SESSION_BUNDLE": "1"}
+    assert a_args[0] == "--add-dir" and a_args[2] == "--settings"
+    assert (Path(a_args[1]) / ".agents/hooks.json").is_file()
+    a_settings = json.loads(Path(a_args[3]).read_text())
+    assert a_settings["trustedWorkspaces"] == [str(work)]
+    assert a_settings["permissions"] == {"ask": ["command(*)"]}
+    assert a_settings["statusLine"]["command"].endswith("/r/agy.sh")
+
+    # Pi: -e with isSessionBundle = true
+    pi_args, pi_env = pi_session_bundle("const s = __AITERM_HOOK_SOCKET__; const b = __AITERM_SESSION_BUNDLE__;", endpoint, bundle_dir)
+    assert pi_env == {"AITERM_SESSION_BUNDLE": "1"}
+    assert pi_args[0] == "-e"
+    pi_text = Path(pi_args[1]).read_text()
+    assert json.dumps(endpoint) in pi_text and "const b = true;" in pi_text

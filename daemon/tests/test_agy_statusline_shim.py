@@ -17,10 +17,12 @@ def home(private_daemon):
     return private_daemon.home
 
 
-def run_shim(home, iterm="w0t0p0:ABC"):
+def run_shim(home, iterm="w0t0p0:ABC", extra_env=None):
     env = {"HOME": str(home), "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"}
     if iterm:
         env["ITERM_SESSION_ID"] = iterm
+    if extra_env:
+        env.update(extra_env)
     return subprocess.run([str(SHIM)], input=json.dumps(PAYLOAD), capture_output=True, text=True, env=env, timeout=10)
 
 
@@ -53,3 +55,28 @@ def test_without_a_port_it_posts_nothing_and_still_runs_the_original(home, priva
     result = run_shim(home)
     assert (result.returncode, result.stdout, result.stderr) == (0, "mine", "")
     assert private_daemon.received == []
+
+
+def test_session_original_file_overrides_global_record_and_rejects_unsafe_paths(home, private_daemon):
+    support = support_of(home)
+    (support / "statusline-original-agy.cmd").write_text("cat >/dev/null; printf 'global-agy'")
+    sessions = support / "sessions"
+    sessions.mkdir(mode=0o700)
+    sessions.chmod(0o700)
+    session_file = sessions / "agy-statusline-original.cmd"
+    session_file.write_text("cat >/dev/null; printf 'session-agy'")
+    session_file.chmod(0o600)
+
+    assert run_shim(home, extra_env={"AITERM_STATUSLINE_ORIGINAL_FILE": str(session_file)}).stdout == "session-agy"
+
+    session_file.write_text("")
+    assert run_shim(home, extra_env={"AITERM_STATUSLINE_ORIGINAL_FILE": str(session_file)}).stdout == ""
+
+    outside = home / "outside.cmd"
+    outside.write_text("cat >/dev/null; printf 'pwned'")
+    outside.chmod(0o600)
+    assert run_shim(home, extra_env={"AITERM_STATUSLINE_ORIGINAL_FILE": str(outside)}).stdout == ""
+
+    session_file.unlink()
+    session_file.symlink_to(outside)
+    assert run_shim(home, extra_env={"AITERM_STATUSLINE_ORIGINAL_FILE": str(session_file)}).stdout == ""

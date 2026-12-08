@@ -6,7 +6,10 @@ private let codexQuiet = ["--ignore-user-config", "--disable", "hooks"]
 private let answerLimit = 1_000_000
 
 extension Harness {
-    static let codex: Harness = Harness(
+    static let codex: Harness = codex()
+
+    static func codex(config: CodexConfig = CodexConfig()) -> Harness {
+        Harness(
         agent: .codex, executable: "codex", displayName: "Codex",
         shortName: "Codex", reportsOwnUsage: true, participatesInWeeklySwitch: true,
         usagePageURL: URL(string: "https://chatgpt.com/settings/usage"),
@@ -93,6 +96,66 @@ extension Harness {
             }
             return roots
         },
-        makeDriver: { home, endpoint, runtime, _ in CodexDriver(home: home, endpoint: endpoint, runtime: runtime) }
-    )
+        makeDriver: { home, endpoint, runtime, _ in CodexDriver(home: home, endpoint: endpoint, runtime: runtime, codexConfig: config) },
+        prepareSessionBundle: { context in
+            // When the global Codex driver is already current, skip injecting redundant `-c` hooks:
+            // zero surprise trust prompt, zero first-session double-firing, and no app-server spawn.
+            if CodexDriver(home: context.home, endpoint: context.endpoint, runtime: context.runtime, codexConfig: config).probe().state == .current {
+                return nil
+            }
+            let sessions = try SessionBundle.ensureSessionsDirectory(home: context.home)
+            let flags = CodexHookConfig.sessionFlags(endpoint: context.endpoint, runtime: context.runtime)
+            let wrapper = sessions.appendingPathComponent("codex-launch.sh")
+            try SessionBundle.writeIfChanged(
+                Data(CodexHookConfig.launchWrapperScript(flags: flags).utf8),
+                to: wrapper,
+                permissions: 0o700
+            )
+            return SessionBundle(
+                arguments: flags,
+                environment: ["AITERM_SESSION_BUNDLE": "1"],
+                wrapperScript: wrapper.path
+            )
+        },
+        sessionBundleUnreadyReason: { home, endpoint, runtime, locate in
+            let resolvedOverride: String?
+            switch config.resolve() {
+            case .resolved(let override):
+                resolvedOverride = override
+            case .unavailable:
+                return "Could not check session hook trust. Launch a Codex task once and choose “Trust all and continue”."
+            }
+            let resolvedConfig = CodexConfig(resolvedOverride)
+            if CodexDriver(home: home, endpoint: endpoint, runtime: runtime, codexConfig: resolvedConfig).probe().state == .current {
+                return nil
+            }
+            guard let executablePath = locate(Harness.codex.executable),
+                  LoginShell.isExecutableFile(executablePath) else { return nil }
+            let flags = CodexHookConfig.sessionFlags(endpoint: endpoint, runtime: runtime)
+            var environment = ProcessRunner.inheritedEnvironment.merging(
+                ProcessRunner.environment(runningCLI: executablePath),
+                uniquingKeysWith: { _, override in override }
+            )
+            environment["HOME"] = home.path
+            if let override = resolvedOverride {
+                environment["CODEX_HOME"] = CodexConfig.directory(home: home, override: override).path
+            } else {
+                environment.removeValue(forKey: "CODEX_HOME")
+            }
+            switch CodexAppServer.sessionHooksTrusted(
+                executable: URL(fileURLWithPath: executablePath),
+                extraArguments: flags,
+                home: home,
+                environment: environment
+            ) {
+            case .trusted:
+                return nil
+            case .untrusted:
+                return "Session hooks need review. Launch a Codex task once and choose “Trust all and continue”."
+            case .checkFailed:
+                return "Could not check session hook trust. Launch a Codex task once and choose “Trust all and continue”."
+            }
+        }
+        )
+    }
 }

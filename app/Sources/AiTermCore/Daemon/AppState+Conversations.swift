@@ -46,4 +46,24 @@ public extension TaskItem {
                                        model: launched ? model : nil, reasoning: launched ? reasoning : nil)
         }
     }
+
+    /// Each remembered conversation's resume command with its harness's per-session bundle prepared
+    /// through `sessionBundles`. Prepares at most one bundle per agent; call off `@MainActor`.
+    func resumeCommands(using sessionBundles: SessionBundleProvider) -> [String] {
+        var prepared: [AgentKind: SessionBundle?] = [:]
+        return conversations.filter { TaskConversation.isResumable($0.id) }.map { conversation in
+            let bundle: SessionBundle?
+            if let cached = prepared[conversation.agent] {
+                bundle = cached
+            } else {
+                let built = sessionBundles.prepare(for: conversation.agent)
+                prepared[conversation.agent] = built
+                bundle = built
+            }
+            let launched = conversation.agent == agent
+            return AgentCommand.resume(agent: conversation.agent, conversation: conversation.id,
+                                       model: launched ? model : nil, reasoning: launched ? reasoning : nil,
+                                       sessionBundle: bundle)
+        }
+    }
 }

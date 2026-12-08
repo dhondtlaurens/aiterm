@@ -34,6 +34,42 @@ enum CodexHookConfig {
         return String(decoding: try! encoder.encode(value), as: UTF8.self)
     }
 
+    /// Per-session `-c` override arguments for Codex: one `-c mcp_servers.aiterm_hooks={...}`
+    /// (with `env_vars = ["ITERM_SESSION_ID", "AITERM_SESSION_BUNDLE"]`) plus six `-c hooks.<Event>=[...]`
+    /// overrides whose command hooks carry arg 4 `session` and whose `Stop` MCP tool carries
+    /// `_aiterm_session_bundle = "1"`.
+    static func sessionFlags(endpoint: HookEndpoint, runtime: HookClientRuntime) -> [String] {
+        var flags: [String] = []
+        let mcpArgs = runtime.arguments(mode: "mcp", endpoint: endpoint, route: "/mcp")
+        let mcpValue = "{command=\(json(runtime.python.path)),args=\(json(mcpArgs)),env_vars=[\"ITERM_SESSION_ID\",\"AITERM_SESSION_BUNDLE\"],enabled=true,required=false,enabled_tools=[\"post_codex_hook\"]}"
+        flags += ["-c", "mcp_servers.aiterm_hooks=\(mcpValue)"]
+        for event in events {
+            if event == "Stop" {
+                let input = #"{session_id="${session_id}",cwd="${cwd}",hook_event_name="${hook_event_name}",model="${model}",turn_id="${turn_id}",stop_hook_active="${stop_hook_active}",last_assistant_message="${last_assistant_message}",_aiterm_session_bundle="1"}"#
+                let value = #"[{matcher="",hooks=[{type="mcp_tool",server="aiterm_hooks",tool="post_codex_hook",input="# + input + ",timeout=5}]}]"
+                flags += ["-c", "hooks.\(event)=\(value)"]
+            } else {
+                let cmd = runtime.postCommand(endpoint: endpoint, route: Harness.codex.hookEndpoint, session: true)
+                let value = #"[{matcher="",hooks=[{type="command",command="# + json(cmd) + ",timeout=5,async=true}]}]"
+                flags += ["-c", "hooks.\(event)=\(value)"]
+            }
+        }
+        return flags
+    }
+
+    /// Stable `0700` launch helper (`sessions/codex-launch.sh`), sourced via `. '<wrapper>'` so
+    /// Codex's `-c` flags stay well under macOS `MAX_CANON` (1,024 bytes), shell up-arrow history
+    /// keeps working, `codex` remains the foreground process, and interactive shell aliases and
+    /// functions for `codex` are preserved without leaking `AITERM_SESSION_BUNDLE`.
+    static func launchWrapperScript(flags: [String]) -> String {
+        let quotedFlags = flags.map(AgentCommand.shellWord).joined(separator: " ")
+        return """
+        #!/bin/sh
+        AITERM_SESSION_BUNDLE=1 codex \(quotedFlags) "$@"
+
+        """
+    }
+
     static func installedRuntime(in text: String) -> HookClientRuntime? {
         guard let table = TOMLStatements.tables(text).first(where: { $0.path == ["mcp_servers", "aiterm_hooks"] }) else { return nil }
         func value<T: Decodable>(_ key: String, as type: T.Type) -> T? {

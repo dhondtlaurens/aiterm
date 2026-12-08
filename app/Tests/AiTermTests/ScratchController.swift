@@ -70,6 +70,7 @@ extension AppController {
                          WorkspaceScan.run(cwds: $0, projects: $1, tasks: $2, branches: $3, remotes: $4, diffs: $5)
                      },
                      operatorPorts: OperatorPorts? = nil,
+                     sessionBundles: SessionBundleProvider? = nil,
                      locateAgents: @escaping @Sendable () -> Set<AgentKind>? = { nil },
                      findPython: @escaping @Sendable () -> URL? = { nil },
                      jiraSettings: @escaping @Sendable () -> JiraConfig? = { nil },
@@ -87,7 +88,8 @@ extension AppController {
                              itermRunning: itermRunning, backpackPorts: backpackPorts,
                              backpackSecrets: backpackSecrets, openLocationSettings: openLocationSettings, machineSensor: machineSensor,
                              resetsReaders: resetsReaders, usageCache: .none, ssh: ssh,
-                             git: git, scan: scan, operatorPorts: operatorPorts ?? .scratch())
+                             git: git, scan: scan, operatorPorts: operatorPorts ?? .scratch(),
+                             sessionBundles: sessionBundles)
         self.init(preferences: preferences, ports: ports,
                   timings: AppTimings(peekDelay: peekDelay, checkoutPollInterval: checkoutPollInterval, toastLifetime: toastLifetime,
                                       connectionGrace: connectionGrace))

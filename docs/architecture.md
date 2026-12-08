@@ -176,8 +176,15 @@ the rows' Jira tickets sit in a Done lane is one `statusCategory = Done` search 
 (`DoneTicketsReading`, `TicketDoneWatcher`); a GitLab issue is not asked. A token's user is kept per host and token until Settings saves
 (`HostUserMemo`). Commands use typed arguments and hermetic Git configuration in tests.
 
-`Harness` is the one agent table: each agent's launch, model, resume and read-only headless
-arguments and its skill roots, with the `HarnessDriver` that installs and checks its hooks.
+`Harness` is the one agent table: each agent's launch, model, resume, per-session adapter bundle and
+read-only headless arguments and its skill roots, with the `HarnessDriver` that installs and checks
+its optional global hooks. `SessionBundleProvider` prepares private per-session bundles under
+`sessions/` off the main actor (Claude `--plugin-dir`/`--settings`, Antigravity `--add-dir` + one
+merged `--settings`, Codex `-c` overrides via `sessions/codex-launch.sh` skipped when a current
+global Codex driver is installed, and Pi `-e`), reading any existing user `statusLine` read-only and
+setting `AITERM_SESSION_BUNDLE=1` so global drivers do not double-fire. Unattended launches check
+`Harness.sessionBundleUnreadyReason` off the main actor (for Codex, verifying `hooks/list` trust
+through `CodexAppServer`, fail-closed).
 `UserConfigFile` protects symlinks and foreign configuration, writes backups and limits repairs to
 owned integration entries. Installation and credential changes are explicit user actions. Operator
 startup also records trust for its own private Operator folder in the resolved Claude profile's
@@ -301,7 +308,8 @@ an old launch file cannot give that client a newer generation's authority.
 | Workspace, recovery and logs | `~/Library/Application Support/AiTerm/`; `StateStore`, `WorkspaceStore`, logging and daemon supervisor. |
 | Credentials | Keychain service `com.laurensdhondt.aiterm`, account `secrets`: service credentials, hotspot password, and each password SSH connection's password under `ssh.password.<connection id>`, written on Edit Project's Save and deleted when the connection, its project or its password auth goes. JiraSettings and GitLabSettings store each token with its approved scheme, normalized host and effective port in one protected record; preferences cannot rebind it. Token-only, invalid and mismatched records yield no configured client. A token-only key becomes usable only through Settings: Use Saved Key… asks natively for the displayed origin, binds the approval to that origin and the stored bytes' fingerprint, rechecks both after the Keychain read, before each test and before Save, and Save writes the protected record. Settings prepares editing metadata off the main actor, clears tokens on origin changes, validates before sending or saving, and restores complete records/preferences after failed changes. Unavailable snapshot reads stop Save before writing. |
 | Task worktrees | `<repo>/.worktrees/<slug>`; task operations reserve archived paths and check branch/worktree ownership before deletion. A folder git still lists counts as taken, and cleanup prunes git's record of a worktree deleted outside AiTerm. `.worktreeinclude` copies selected ignored files. |
-| Agent drivers | Claude's resolved config directory, `~/.codex/`, `~/.pi/agent/extensions/`, and Antigravity's `~/.gemini/config/hooks.json` (the `aiterm` named hook) and `~/.gemini/antigravity-cli/settings.json` (its status line); explicit Install/Repair keeps backups and foreign entries. Hook resources ship in the app bundle. |
+| Agent drivers | Optional global installs in Claude's resolved config directory, `~/.codex/`, `~/.pi/agent/extensions/`, and Antigravity's `~/.gemini/config/hooks.json` (the `aiterm` named hook) and `~/.gemini/antigravity-cli/settings.json` (its status line); explicit Install/Repair keeps backups and foreign entries. Hook resources ship in the app bundle. |
+| Per-session bundles | `~/Library/Application Support/AiTerm/sessions/` (0700): private per-session hook plugins, merged `statusLine` settings and original-command snapshots, Pi session extension copy, and Codex's stable `0700` `codex-launch.sh` wrapper prepared off `@MainActor` by `SessionBundleProvider`. |
 | Codex tab identity | iTerm user variable `aiterm_codex_thread`, containing the proven thread and foreground process ID, owned by the daemon's `CodexThreads`. Written after corroboration and reused only for that process; subagent hooks and inferred directory matches cannot supply it. |
 | Operator artifacts | One private `operators/operator` folder under application support: `session.json` binds the current token to the session's id and generation; `credentials/<id>/<generation>/` holds that generation's token, MCP/gate settings and deferred launch script. The shared folder holds `brief.md`, `activity.jsonl` and `journals/`. Large worker messages go under the task's `.aiterm/messages/`. |
 | Preferences | Interface and integration choices, hotspot name and engagement marker. Tests use scratch defaults. |

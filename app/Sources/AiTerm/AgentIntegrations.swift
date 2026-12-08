@@ -22,6 +22,11 @@ final class AgentIntegrations {
     /// data that is not coming.
     private(set) var statusLineInstalled: [AgentKind: Bool] = Dictionary(
         uniqueKeysWithValues: AgentKind.statusLineFeedAgents.map { ($0, true) })
+    /// Per-session bundle readiness issues for installed worker agents, refreshed off `@MainActor`
+    /// by `AppController.checkSignalReadiness()`.
+    private(set) var sessionBundleIssues: [AgentKind: String] = [:]
+    /// Worker agents whose session-bundle readiness has been checked at least once.
+    private(set) var sessionBundleChecked: Set<AgentKind> = []
     /// Status-line settings reads start in order but finish on a pool, so a slow earlier read can
     /// land after a later one: only a read newer than the last one applied may assign.
     @ObservationIgnored private var statusLineReadsStarted = 0
@@ -147,17 +152,23 @@ final class AgentIntegrations {
     func refreshStatusLineState() async { await readStatusLine() }
 
     /// Off the main actor, both: `settings.json` is the user's file, of any size, and parsing it
-    /// must not hold up the app.
+    /// must not hold up the app. A status-line feed counts as connected when either the global shim
+    /// is installed OR this bundle's own session shim and client runtime are runnable (so AiTerm
+    /// launches carry the status-line feed without a global config edit).
     private func readStatusLine() async {
-        let shims = statusLineShims, home = harnessHome, isInstalled = statusLineIsInstalled, config = self.config
+        let shims = statusLineShims, home = harnessHome, isInstalled = statusLineIsInstalled, config = self.config, runtime = clientRuntime
         statusLineReadsStarted += 1
         let read = statusLineReadsStarted
         let (installed, paths) = await BackgroundWork.run {
             // The harness home this was given, never the default: in a test that is a temporary
             // directory, and the developer's own config directory says nothing about it.
+            let bundleReady = shims.installationAllowed && runtime.resolve() != nil
             var results: [AgentKind: Bool] = [:]
             for agent in AgentKind.statusLineFeedAgents {
-                results[agent] = shims[agent].map { isInstalled(agent, home, $0, config) } ?? false
+                results[agent] = shims[agent].map { shim in
+                    isInstalled(agent, home, shim, config)
+                        || (bundleReady && HookClientRuntime.currentStatusLine(shim))
+                } ?? false
             }
             var directories: [AgentKind: String] = [:]
             for agent in AgentKind.allCases {
@@ -171,6 +182,19 @@ final class AgentIntegrations {
         statusLineReadsApplied = read
         statusLineInstalled = installed
         configPaths = paths
+    }
+
+    /// Checks each worker agent's per-session bundle readiness off `@MainActor` (for example
+    /// Codex's live `hooks/list` trust) and publishes the results for `SignalReadiness`.
+    func refreshSessionBundleIssues(for agents: [AgentKind], using provider: SessionBundleProvider) async {
+        let results = await BackgroundWork.run { () -> [(AgentKind, String?)] in
+            agents.map { ($0, provider.unreadyReason(for: $0)) }
+        }
+        guard !Task.isCancelled else { return }
+        for (agent, reason) in results {
+            sessionBundleChecked.insert(agent)
+            sessionBundleIssues[agent] = reason
+        }
     }
 
     static let upgradeIssueTitle = "Agent integrations need an update."

@@ -75,10 +75,31 @@ async function phase(name, steps) {
 }
 
 const { default: factory } = await import(process.argv[2]);
+const { default: sessionFactory } = await import(process.argv[4]);
 const root = activate(factory);
 const child = activate(factory);
 const rootCtx = context("root", true);
 const childCtx = context("child", false);
+
+// Under AITERM_SESSION_BUNDLE=1, a global copy yields on activation while a session-bundle copy
+// registers normally and still registers again if PI re-activates it on /reload.
+process.env.AITERM_SESSION_BUNDLE = "1";
+const suppressedGlobal = activate(factory);
+const sessionFirst = activate(sessionFactory);
+const sessionReloaded = activate(sessionFactory);
+delete process.env.AITERM_SESSION_BUNDLE;
+
+await phase("global_suppressed", async () => {
+	await suppressedGlobal("session_start", rootCtx, { reason: "startup" });
+	await suppressedGlobal("agent_start", rootCtx);
+});
+await phase("session_bundle", async () => {
+	await suppressedGlobal("agent_start", rootCtx);
+	await sessionFirst("agent_start", rootCtx);
+});
+await phase("session_reload", async () => {
+	await sessionReloaded("agent_start", rootCtx);
+});
 
 await phase("startup", async () => {
 	await root("session_start", rootCtx, { reason: "startup" });

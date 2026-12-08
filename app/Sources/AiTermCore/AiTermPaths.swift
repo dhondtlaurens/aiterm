@@ -11,6 +11,12 @@ public enum AiTermPaths {
         home.appendingPathComponent("Library/Application Support/AiTerm")
     }
 
+    /// Private per-session adapter bundles prepared before launching a harness (`SessionBundle`).
+    /// Both status-line shims validate `AITERM_STATUSLINE_ORIGINAL_FILE` against this directory.
+    public static func sessionsDirectory(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        supportDirectory(home: home).appendingPathComponent("sessions")
+    }
+
     /// The delivery check's verdicts (`daemon/tools/delivery_check.py`), which the helper reads on
     /// every delivery (`delivery.POLICY_PATH`) and Settings › Agents on every card.
     public static func deliveryPolicyURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {

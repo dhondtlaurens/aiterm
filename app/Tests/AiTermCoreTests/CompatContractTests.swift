@@ -50,6 +50,12 @@ import Testing
                 uses["operator"] = OperatorLaunch.launchWords(model: model, effort: reasoning, folder: folder)
                 uses["operatorResume"] = OperatorLaunch.launchWords(model: model, effort: reasoning, folder: folder, resuming: "{conversation}")
             }
+            uses["sessionBundle"] = switch agent {
+            case .claude: ["claude", "--plugin-dir", "{plugin}", "--settings", "{settings}"]
+            case .codex: ["codex", "-c", "mcp_servers.aiterm_hooks={mcp}"]
+            case .agy: ["agy", "--add-dir", "{bundle}", "--settings", "{settings}"]
+            case .pi: ["pi", "-e", "{extension}"]
+            }
             result[agent.rawValue] = uses
         }
         return result
@@ -94,9 +100,23 @@ import Testing
         try Self.check("drivers/claude-settings.json", Self.claudeSettings() + Data("\n".utf8))
     }
 
+    @Test(.enabled(if: CompatAgent.runs(.claude)))
+    func theClaudeSessionPluginTemplateIsWhatTheAppWrites() throws {
+        let hooks = try ClaudeSettings.sessionPluginHooks(
+            hookCommand: Self.runtime.postCommand(endpoint: Self.endpoint, route: Harness.claude.hookEndpoint, session: true)
+        )
+        try Self.check("drivers/claude-session-plugin.json", hooks + Data("\n".utf8))
+    }
+
     @Test(.enabled(if: CompatAgent.runs(.codex)))
     func theCodexDriverTemplateIsWhatTheAppMerges() throws {
         try Self.check("drivers/codex-hooks.toml", Data(Self.codexBlock().utf8))
+    }
+
+    @Test(.enabled(if: CompatAgent.runs(.codex)))
+    func theCodexSessionFlagsTemplateIsWhatTheAppWrites() throws {
+        let flags = CodexHookConfig.sessionFlags(endpoint: Self.endpoint, runtime: Self.runtime)
+        try Self.check("drivers/codex-session-flags.json", Self.json(flags))
     }
 
     /// The `aiterm` named hook as the app merges it, which the capture installs in its scratch workspace.
@@ -105,6 +125,14 @@ import Testing
         let hooks = try JSONSerialization.data(withJSONObject: [AgyHooks.name: AgyHooks.entry(hookCommand: Self.runtime.postCommand(endpoint: Self.endpoint, route: Harness.agy.hookEndpoint, timeout: "1"))],
                                                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try Self.check("drivers/agy-hooks.json", hooks + Data("\n".utf8))
+    }
+
+    @Test(.enabled(if: CompatAgent.runs(.agy)))
+    func theAntigravitySessionHooksTemplateIsWhatTheAppWrites() throws {
+        let hooks = try AgyHooks.sessionHooks(
+            hookCommand: Self.runtime.postCommand(endpoint: Self.endpoint, route: Harness.agy.hookEndpoint, timeout: "1", session: true)
+        )
+        try Self.check("drivers/agy-session-hooks.json", hooks + Data("\n".utf8))
     }
 
     /// PI loads AiTerm's extension from `~/.pi/agent/extensions/`, where the app installs the bundled
@@ -122,8 +150,17 @@ import Testing
         let captured = try String(contentsOf: hooks.appendingPathComponent("pi-aiterm-status.ts"), encoding: .utf8)
         #expect(captured.components(separatedBy: "__AITERM_HOOK_SOCKET__").count == 2,
                 "the capture fills one socket placeholder, __AITERM_HOOK_SOCKET__ (compat_capture.SOCKET_WORD)")
-        #expect(installed == captured.replacingOccurrences(of: "__AITERM_HOOK_SOCKET__", with: "\"hooks.sock\""),
+        #expect(captured.components(separatedBy: "__AITERM_SESSION_BUNDLE__").count == 2,
+                "the capture fills one session-bundle placeholder, __AITERM_SESSION_BUNDLE__ (compat_capture.SESSION_BUNDLE_WORD)")
+        #expect(installed == captured
+            .replacingOccurrences(of: "__AITERM_HOOK_SOCKET__", with: "\"hooks.sock\"")
+            .replacingOccurrences(of: "__AITERM_SESSION_BUNDLE__", with: "false"),
                 "the extension the app installs is not the one the capture loads")
+        let sessionRendered = PiDriver.render(source: source, endpoint: HookEndpoint(socketPath: "hooks.sock"), sessionBundle: true)
+        #expect(sessionRendered == captured
+            .replacingOccurrences(of: "__AITERM_HOOK_SOCKET__", with: "\"hooks.sock\"")
+            .replacingOccurrences(of: "__AITERM_SESSION_BUNDLE__", with: "true"),
+                "the per-session extension the app renders is not the one the capture loads")
     }
 
     @Test(.enabled(if: CompatAgent.runs(.agy)))

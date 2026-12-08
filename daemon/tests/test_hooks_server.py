@@ -2,6 +2,7 @@ from pathlib import Path
 import asyncio
 import contextlib
 import json
+import re
 import pytest
 import pytest_asyncio
 from aitermd import hook_client, hooks_server
@@ -58,6 +59,14 @@ def test_the_hook_clients_copy_of_the_agent_routes_matches_the_servers():
     agents' routes: the copy may not drift from the routes the agents' adapters declare."""
     client = {route for route in hook_client.ROUTES if route.startswith(("/hook/", "/statusline"))}
     assert client == hooks_server.ROUTES - {"/mcp"}
+
+
+def test_the_shell_transports_copy_of_the_agent_routes_matches_the_servers():
+    """hooks/hook-transport.sh validates routes without Python, so its case list must match the server's routes."""
+    transport = (Path(__file__).parents[2] / "hooks" / "hook-transport.sh").read_text()
+    match = re.search(r'case "\$route" in\s*\n\s*([^\n)]+)\)', transport)
+    assert match is not None
+    assert set(match.group(1).split("|")) == hooks_server.ROUTES - {"/mcp"}
 
 
 async def test_post_routes_deliver_body(server):

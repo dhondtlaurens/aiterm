@@ -534,3 +534,56 @@ async def test_an_oversized_stdio_line_is_refused_and_the_bridge_keeps_reading(e
         bridge.stdin.close()
         await asyncio.wait_for(bridge.wait(), 5)
         await server.stop()
+
+
+async def test_mcp_bridge_suppresses_unmarked_tool_calls_under_session_bundle_and_strips_marker(endpoint):
+    from tools.compat_capture import codex_session_flags
+    flags = codex_session_flags(
+        (Path(__file__).parents[2] / "compat/drivers/codex-session-flags.json").read_text(),
+        str(endpoint),
+    )
+    config = tomllib.loads(flags[1])["mcp_servers"]["aiterm_hooks"]
+    assert "AITERM_SESSION_BUNDLE" in config["env_vars"]
+    received = []
+    server = HookServer(socket_path=endpoint, on_post=lambda path, body: collect(received, path, body))
+    await server.start()
+    # Model Codex's env_vars allowlist strictly from compat/drivers/codex-session-flags.json.
+    available_env = {"ITERM_SESSION_ID": "w0t0p0:synthetic", "AITERM_SESSION_BUNDLE": "1"}
+    env = {key: available_env[key] for key in config["env_vars"]}
+    bridge = await asyncio.create_subprocess_exec(
+        config["command"], *config["args"],
+        env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    assert bridge.stdin and bridge.stdout
+    try:
+        async def call(i, method, params=None):
+            bridge.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params or {}}).encode() + b"\n")
+            await bridge.stdin.drain()
+            return json.loads(await asyncio.wait_for(bridge.stdout.readline(), 2))
+
+        # Non-tools/call MCP requests still go through to the server.
+        assert (await call(1, "initialize"))["id"] == 1
+        assert (await call(2, "tools/list"))["result"]["tools"][0]["name"] == "post_codex_hook"
+
+        # Unmarked tools/call under AITERM_SESSION_BUNDLE=1 gets an immediate local empty MCP reply and never posts.
+        suppressed = await call(3, "tools/call", {"name": "post_codex_hook", "arguments": {
+            "hook_event_name": "Stop", "session_id": "global-dup"}})
+        assert suppressed == {
+            "jsonrpc": "2.0", "id": 3,
+            "result": {"content": [{"type": "text", "text": "{}"}], "isError": False, "structuredContent": {}},
+        }
+        assert received == []
+
+        # Marked tools/call forwards with _aiterm_session_bundle stripped before hitting the daemon.
+        forwarded = await call(4, "tools/call", {"name": "post_codex_hook", "arguments": {
+            "hook_event_name": "Stop", "session_id": "session-real", "_aiterm_session_bundle": "1"}})
+        assert forwarded["id"] == 4 and "result" in forwarded
+        for _ in range(100):
+            if received:
+                break
+            await asyncio.sleep(0.005)
+        assert received == [("/hook/codex", {
+            "hook_event_name": "Stop", "session_id": "session-real", "_aiterm_iterm_session_id": "w0t0p0:synthetic"})]
+    finally:
+        bridge.stdin.close()
+        await asyncio.wait_for(bridge.wait(), 5)
+        await server.stop()

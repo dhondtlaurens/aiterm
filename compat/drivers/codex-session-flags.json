@@ -1,0 +1,16 @@
+[
+  "-c",
+  "mcp_servers.aiterm_hooks={command=\"/__AITERM_PYTHON__\",args=[\"-I\",\"/__AITERM_RESOURCE__/daemon/aitermd/hook_client.py\",\"mcp\",\"--socket\",\"__AITERM_HOOK_SOCKET__\",\"--route\",\"/mcp\",\"--timeout\",\"2\"],env_vars=[\"ITERM_SESSION_ID\",\"AITERM_SESSION_BUNDLE\"],enabled=true,required=false,enabled_tools=[\"post_codex_hook\"]}",
+  "-c",
+  "hooks.SessionStart=[{matcher=\"\",hooks=[{type=\"command\",command=\"'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/codex' '2' 'session'\",timeout=5,async=true}]}]",
+  "-c",
+  "hooks.UserPromptSubmit=[{matcher=\"\",hooks=[{type=\"command\",command=\"'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/codex' '2' 'session'\",timeout=5,async=true}]}]",
+  "-c",
+  "hooks.SubagentStart=[{matcher=\"\",hooks=[{type=\"command\",command=\"'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/codex' '2' 'session'\",timeout=5,async=true}]}]",
+  "-c",
+  "hooks.SubagentStop=[{matcher=\"\",hooks=[{type=\"command\",command=\"'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/codex' '2' 'session'\",timeout=5,async=true}]}]",
+  "-c",
+  "hooks.Stop=[{matcher=\"\",hooks=[{type=\"mcp_tool\",server=\"aiterm_hooks\",tool=\"post_codex_hook\",input={session_id=\"${session_id}\",cwd=\"${cwd}\",hook_event_name=\"${hook_event_name}\",model=\"${model}\",turn_id=\"${turn_id}\",stop_hook_active=\"${stop_hook_active}\",last_assistant_message=\"${last_assistant_message}\",_aiterm_session_bundle=\"1\"},timeout=5}]}]",
+  "-c",
+  "hooks.PermissionRequest=[{matcher=\"\",hooks=[{type=\"command\",command=\"'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/codex' '2' 'session'\",timeout=5,async=true}]}]"
+]

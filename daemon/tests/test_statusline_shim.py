@@ -27,12 +27,16 @@ def home(private_daemon):
     return private_daemon.home
 
 
-def environment(home):
-    return {"HOME": str(home), "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"}
+def environment(home, extra=None):
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"}
+    if extra:
+        env.update(extra)
+    return env
 
 
-def run_shim(home, payload=PAYLOAD):
-    return subprocess.run([str(SHIM)], input=json.dumps(payload), capture_output=True, text=True, env=environment(home))
+def run_shim(home, payload=PAYLOAD, extra_env=None):
+    return subprocess.run([str(SHIM)], input=json.dumps(payload), capture_output=True, text=True,
+                          env=environment(home, extra_env))
 
 
 def run_shim_to_the_end(home):
@@ -157,3 +161,53 @@ def test_unsafe_runtime_posts_nothing_and_still_runs_the_original(home, private_
     result = run_shim_to_the_end(home)
     assert (result.returncode, result.stdout.strip(), result.stderr) == (0, "mine", "")
     assert posted_before_a_last_post(private_daemon) == []
+
+
+def test_session_original_file_overrides_global_record_and_empty_file_does_not_fall_back(home, private_daemon):
+    support = support_of(home)
+    (support / "statusline-original.cmd").write_text("cat >/dev/null; printf 'global-original'")
+    sessions = support / "sessions"
+    sessions.mkdir(mode=0o700)
+    sessions.chmod(0o700)
+    session_file = sessions / "claude-statusline-original.cmd"
+    session_file.write_text("cat >/dev/null; printf 'session-original'")
+    session_file.chmod(0o600)
+
+    result = run_shim(home, extra_env={"AITERM_STATUSLINE_ORIGINAL_FILE": str(session_file)})
+    assert (result.returncode, result.stdout, result.stderr) == (0, "session-original", "")
+    assert forwarded(private_daemon)
+
+    session_file.write_text("")
+    empty_result = run_shim(home, extra_env={"AITERM_STATUSLINE_ORIGINAL_FILE": str(session_file)})
+    assert (empty_result.returncode, empty_result.stdout, empty_result.stderr) == (0, "", "")
+
+
+@pytest.mark.parametrize("case", ["outside", "symlink", "dir_mode", "file_mode"])
+def test_unsafe_session_original_file_is_ignored_without_falling_back_to_global(home, private_daemon, case):
+    support = support_of(home)
+    (support / "statusline-original.cmd").write_text("cat >/dev/null; printf 'global-original'")
+    sessions = support / "sessions"
+    sessions.mkdir(mode=0o700)
+    sessions.chmod(0o700)
+    outside = home / "outside.cmd"
+    outside.write_text("cat >/dev/null; printf 'pwned'")
+    outside.chmod(0o600)
+    target = sessions / "claude-statusline-original.cmd"
+    if case == "outside":
+        candidate = outside
+    elif case == "symlink":
+        target.symlink_to(outside)
+        candidate = target
+    elif case == "dir_mode":
+        sessions.chmod(0o755)
+        target.write_text("cat >/dev/null; printf 'pwned'")
+        target.chmod(0o600)
+        candidate = target
+    else:
+        target.write_text("cat >/dev/null; printf 'pwned'")
+        target.chmod(0o644)
+        candidate = target
+
+    result = run_shim(home, extra_env={"AITERM_STATUSLINE_ORIGINAL_FILE": str(candidate)})
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+    assert forwarded(private_daemon)

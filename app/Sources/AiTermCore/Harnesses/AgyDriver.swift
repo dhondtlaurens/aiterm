@@ -26,6 +26,21 @@ enum AgyHooks {
         return Dictionary(uniqueKeysWithValues: events.map { ($0, [handler]) })
     }
 
+    /// The `.agents/hooks.json` document for Antigravity's per-session `--add-dir` bundle.
+    static func sessionHooks(hookCommand: String) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [name: entry(hookCommand: hookCommand)], options: ClaudeSettings.jsonOptions)
+    }
+
+    /// Extracts the underlying `aiterm-hook.sh ...` command (without the trailing `; printf '{}'`)
+    /// from an installed global `~/.gemini/config/hooks.json`, if present.
+    static func installedHookCommand(in hooks: [String: Any]) -> String? {
+        let entries = hooks[name] as? [String: [[String: Any]]]
+        guard let installed = entries?[events[0]]?.first?["command"] as? String else { return nil }
+        let suffix = " >/dev/null 2>&1; printf '{}'"
+        guard installed.hasSuffix(suffix) else { return nil }
+        return String(installed.dropLast(suffix.count))
+    }
+
     struct Unmergeable: Error, Equatable { let reason: String }
 
     /// The file as an object: no bytes, or none at all, is "no hooks yet"; anything else that is
@@ -136,13 +151,8 @@ struct AgyDriver: HarnessDriver {
         let hooksProbe = hooksFile.read().probe(hooksFile) { data in
             do throws(AgyHooks.Unmergeable) {
                 let hooks = try AgyHooks.mergeable(data)
-                let entries = hooks[AgyHooks.name] as? [String: [[String: Any]]]
-                let installed = entries?[AgyHooks.events[0]]?.first?["command"] as? String
-                let suffix = " >/dev/null 2>&1; printf '{}'"
-                let command = installed.flatMap { value -> String? in
-                    guard value.hasSuffix(suffix) else { return nil }
-                    return runtime.installedCommand(String(value.dropLast(suffix.count)), endpoint: endpoint,
-                                                    route: Harness.agy.hookEndpoint, timeout: "1")
+                let command = AgyHooks.installedHookCommand(in: hooks).flatMap {
+                    runtime.installedCommand($0, endpoint: endpoint, route: Harness.agy.hookEndpoint, timeout: "1")
                 } ?? hookCommand
                 hooksState = AgyHooks.state(hooks, hookCommand: command)
                 return DriverProbe(hooksState)

@@ -1,4 +1,4 @@
-// AiTerm PI extension schema: 8
+// AiTerm PI extension schema: 9
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { request } from "node:http";
@@ -7,6 +7,8 @@ import { dirname } from "node:path";
 
 // PiDriver supplies the per-user endpoint as a JSON string, never a network address.
 const socketPath: string = __AITERM_HOOK_SOCKET__;
+// true in a per-session -e bundle, false in the global ~/.pi/agent/extensions/ install.
+const isSessionBundle: boolean = __AITERM_SESSION_BUNDLE__;
 
 function checkEndpoint() {
     const uid = process.getuid?.();
@@ -99,6 +101,8 @@ async function post(body: Record<string, unknown>) {
 }
 
 export default function (pi: ExtensionAPI) {
+	// A global install yields to AiTerm's per-session -e copy in AiTerm-launched tabs (including across /reload).
+	if (!isSessionBundle && process.env.AITERM_SESSION_BUNDLE === "1") return;
 	// The reason tells the daemon whether a new conversation began or the extensions merely reloaded.
 	pi.on("session_start", (event, ctx) => settle(report("session_start", ctx, { reason: event.reason })));
 	pi.on("agent_start", (_event, ctx) => settle(report("agent_start", ctx)));

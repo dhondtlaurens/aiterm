@@ -15,6 +15,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 EXTENSION = HERE.parents[1] / "hooks" / "pi-aiterm-status.ts"
 PLACEHOLDER = "__AITERM_HOOK_SOCKET__"
+SESSION_BUNDLE_PLACEHOLDER = "__AITERM_SESSION_BUNDLE__"
 NODE = shutil.which("node")
 
 
@@ -31,11 +32,19 @@ pytestmark = pytest.mark.skipif(not NODE or not _strips_types(NODE), reason="nee
 @pytest.fixture(scope="module")
 def phases(tmp_path_factory):
     # What PiDriver installs: the bundled file with its private socket in place of the placeholder.
-    installed = tmp_path_factory.mktemp("pi") / "aiterm-status.ts"
+    folder = tmp_path_factory.mktemp("pi")
+    installed = folder / "aiterm-status.ts"
+    session_installed = folder / "aiterm-status-session.ts"
+    source = EXTENSION.read_text()
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="pi") as root:
         endpoint = str(Path(root) / "private/hooks.sock")
-        installed.write_text(EXTENSION.read_text().replace(PLACEHOLDER, json.dumps(endpoint)))
-        out = subprocess.run([NODE, str(HERE / "pi_extension_driver.mjs"), str(installed), endpoint],
+        installed.write_text(
+            source.replace(PLACEHOLDER, json.dumps(endpoint)).replace(SESSION_BUNDLE_PLACEHOLDER, "false")
+        )
+        session_installed.write_text(
+            source.replace(PLACEHOLDER, json.dumps(endpoint)).replace(SESSION_BUNDLE_PLACEHOLDER, "true")
+        )
+        out = subprocess.run([NODE, str(HERE / "pi_extension_driver.mjs"), str(installed), endpoint, str(session_installed)],
                              capture_output=True, text=True, timeout=25, check=True)
     return json.loads(out.stdout)
 
@@ -96,7 +105,14 @@ def test_a_loaded_extension_reconnects_and_refuses_unsafe_receivers(phases):
 
 def test_the_bundled_extension_names_the_socket_only_as_the_placeholder():
     assert EXTENSION.read_text().count(PLACEHOLDER) == 1
+    assert EXTENSION.read_text().count(SESSION_BUNDLE_PLACEHOLDER) == 1
     assert "47821" not in EXTENSION.read_text()
+
+
+def test_global_extension_yields_under_session_bundle_while_session_extension_survives_reload(phases):
+    assert phases["global_suppressed"] == []
+    assert _events(phases["session_bundle"]) == [("agent_start", "root", None)]
+    assert _events(phases["session_reload"]) == [("agent_start", "root", None)]
 
 
 def test_handlers_do_not_hand_pi_the_network_promise(phases):

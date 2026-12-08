@@ -52,6 +52,20 @@ public enum ClaudeSettings {
         ["matcher": "", "hooks": [hook(event, hookCommand: hookCommand)]]
     }
 
+    /// The `hooks/hooks.json` document for Claude's per-session plugin (`--plugin-dir`), using the
+    /// same event set and handler shape as the global settings merge.
+    static func sessionPluginHooks(hookCommand: String) throws -> Data {
+        let hooks = Dictionary(uniqueKeysWithValues: events.map { ($0, [entry($0, hookCommand: hookCommand)]) })
+        return try JSONSerialization.data(withJSONObject: ["hooks": hooks], options: jsonOptions)
+    }
+
+    /// Extracts AiTerm's installed `"Stop"` hook command from parsed `settings.json`, if present.
+    static func installedStopCommand(in settings: [String: Any]) -> String? {
+        let hooks = settings["hooks"] as? [String: [[String: Any]]]
+        return (hooks?["Stop"]?.first(where: holdsOurHook)?["hooks"] as? [[String: Any]])?
+            .first(where: isOurHook)?["command"] as? String
+    }
+
     /// Our shim, recognised by filename as well as by exact path: a moved app bundle
     /// leaves the old path in `settings.json`, and that command is still ours, not a foreign tool's.
     static func isOurShim(_ command: String, shimPath: String) -> Bool {
@@ -194,12 +208,11 @@ public enum ClaudeSettings {
     /// and a card that called that same line outdated would contradict it — and, with another
     /// AiTerm build such as a worktree's running beside this one, offer a Repair each would undo
     /// for the other.
-    static func isInstalled(_ settings: [String: Any], hookCommand: String, shimPath: String,
-                            isRunnable: (String) -> Bool = HookClientRuntime.currentStatusLine) -> Bool {
-        guard let hooks = settings["hooks"] as? [String: Any],
-              let command = statusLineCommand(settings),
-              command == shimPath || (isOurShim(command, shimPath: shimPath) && isRunnable(command)) else { return false }
-                return events.allSatisfy { event in
+    /// Whether every AiTerm-managed hook event in `settings` is present and matches `hookCommand`,
+    /// independent of `statusLine`.
+    static func hooksAreInstalled(_ settings: [String: Any], hookCommand: String) -> Bool {
+        guard let hooks = settings["hooks"] as? [String: Any] else { return false }
+        return events.allSatisfy { event in
             let ownedEntries = (hooks[event] as? [[String: Any]] ?? []).filter(holdsOurHook)
             guard ownedEntries.count == 1, let entry = ownedEntries.first,
                   entry["matcher"] as? String == "" else { return false }
@@ -207,6 +220,13 @@ public enum ClaudeSettings {
             guard owned.count == 1, let hook = owned.first else { return false }
             return (hook as NSDictionary) == (Self.hook(event, hookCommand: hookCommand) as NSDictionary)
         }
+    }
+
+    static func isInstalled(_ settings: [String: Any], hookCommand: String, shimPath: String,
+                            isRunnable: (String) -> Bool = HookClientRuntime.currentStatusLine) -> Bool {
+        guard let command = statusLineCommand(settings),
+              command == shimPath || (isOurShim(command, shimPath: shimPath) && isRunnable(command)) else { return false }
+        return hooksAreInstalled(settings, hookCommand: hookCommand)
     }
 
     /// Whether a settings object contains any AiTerm-owned hook or status-line entry. This is

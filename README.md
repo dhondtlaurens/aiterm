@@ -62,9 +62,12 @@ Requires **macOS 26+**, **iTerm2** and **Python 3.11+**. Enable
    Security › Open Anyway** when macOS asks. If necessary, clear the download flag with
    `xattr -dr com.apple.quarantine /Applications/AiTerm.app`.
 3. Allow AiTerm's API connection when iTerm2 asks. Until then the sidebar says AiTerm isn’t connected to iTerm2, and Settings › Integrations › iTerm2 shows what is missing.
-4. Open **Settings › Agents** and press **Install** for each agent you use. This installs a missing
-   CLI and AiTerm's driver. Sign in through the chosen agent's CLI as needed; you use your own agent
-   account or API access.
+4. Tasks and tabs launched from AiTerm carry each agent's hooks and status line per session
+   automatically, without changing your global CLI config. Open **Settings › Agents** to install a
+   missing CLI, or press **Install** to add an optional global driver so tabs you start by hand in
+   iTerm2 report status too. Sign in through the chosen agent's CLI as needed; you use your own
+   agent account or API access. (On Codex without a global driver, accept Codex's one-time
+   *"Trust all and continue"* hook prompt on your first AiTerm-launched Codex task.)
 
 **Codex manual tasks and reviews run with `--dangerously-bypass-approvals-and-sandbox`;
 Antigravity manual tasks and reviews use `--dangerously-skip-permissions`.** Both creation sheets

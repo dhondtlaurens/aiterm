@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Synchronization
 #if canImport(Darwin)
 import Darwin
@@ -14,19 +15,125 @@ import Darwin
 /// and ends the server itself — at the reply, or at the deadline, with SIGTERM and then SIGKILL. Blocking: call it off
 /// the main actor.
 public enum CodexAppServer {
-    /// The three lines the conversation sends, in order.
+    /// The three lines the rate-limits conversation sends, in order.
     static let requests = [
         #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"aiterm","version":"1"}}}"#,
         #"{"jsonrpc":"2.0","method":"initialized"}"#,
         #"{"jsonrpc":"2.0","id":2,"method":"account/rateLimits/read","params":null}"#,
     ]
+    /// The three lines the `hooks/list` conversation sends, in order.
+    static let hooksListRequests = [
+        #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"aiterm","version":"1"}}}"#,
+        #"{"jsonrpc":"2.0","method":"initialized"}"#,
+        #"{"jsonrpc":"2.0","id":2,"method":"hooks/list","params":{}}"#,
+    ]
+    /// The six `sessionFlags` hook events AiTerm injects for Codex (`HooksListResponse.HookEventName`).
+    static let expectedSessionHookEvents: Set<String> = [
+        "sessionStart", "userPromptSubmit", "subagentStart", "subagentStop", "stop", "permissionRequest",
+    ]
     /// The most standard output a conversation keeps before it gives up on a reply.
     static let limit = 1 << 20
+
+    /// Outcome of checking live trust of Codex's `-c` session hooks via `hooks/list`.
+    public enum SessionHooksTrust: Equatable, Sendable {
+        /// All six `sessionFlags` hooks are present, enabled, and `trustStatus == "trusted"`.
+        case trusted
+        /// At least one `sessionFlags` hook is untrusted, modified (stale hash), or disabled.
+        case untrusted
+        /// `hooks/list` failed, timed out, or returned an unexpected shape (fail closed).
+        case checkFailed
+    }
+
+    private struct TrustCacheKey: Hashable, Sendable {
+        let executableStamp: String
+        let flagsDigest: String
+        let configStamp: String
+    }
+
+    private static let trustCache = Mutex<[TrustCacheKey: SessionHooksTrust]>([:])
+
+    static func clearSessionHooksTrustCache() {
+        trustCache.withLock { $0.removeAll() }
+    }
 
     /// The `result` object of `account/rateLimits/read`, as JSON; nil when the server could not start, answered with
     /// an error, ended first, or said nothing by `timeout`.
     public static func readRateLimits(executable: URL, arguments: [String] = ["app-server"], environment: [String: String],
                                       timeout: TimeInterval = 10) -> Data? {
+        converse(requests: requests, executable: executable, arguments: arguments, environment: environment, timeout: timeout)
+    }
+
+    /// The `result` object of `hooks/list`, as JSON, with `extraArguments` (the `-c` session overrides)
+    /// passed before `app-server`; nil when the server could not start, answered with an error, ended
+    /// first, or said nothing by `timeout`.
+    public static func readHooksList(executable: URL, extraArguments: [String], environment: [String: String],
+                                     timeout: TimeInterval = 5) -> Data? {
+        converse(requests: hooksListRequests, executable: executable, arguments: extraArguments + ["app-server"],
+                 environment: environment, timeout: timeout)
+    }
+
+    /// Parses a `hooks/list` `result` object (`HooksListResponse`) to decide whether all six
+    /// `sessionFlags` hooks are present, enabled, and `trusted`. Fails closed on unexpected shapes.
+    public static func parseSessionHooksTrust(_ result: Data) -> SessionHooksTrust {
+        struct Response: Decodable {
+            struct Entry: Decodable {
+                struct Hook: Decodable {
+                    let eventName: String
+                    let source: String
+                    let trustStatus: String
+                    let enabled: Bool
+                }
+                let hooks: [Hook]
+            }
+            let data: [Entry]
+        }
+        guard let decoded = try? JSONDecoder().decode(Response.self, from: result),
+              !decoded.data.isEmpty else { return .checkFailed }
+        let sessionHooks = decoded.data.flatMap(\.hooks).filter { $0.source == "sessionFlags" }
+        guard !sessionHooks.isEmpty else { return .checkFailed }
+        let seen = Set(sessionHooks.map(\.eventName))
+        guard expectedSessionHookEvents.isSubset(of: seen) else { return .checkFailed }
+        return sessionHooks.allSatisfy { $0.trustStatus == "trusted" && $0.enabled } ? .trusted : .untrusted
+    }
+
+    /// Cached live trust check for Codex's `-c` session hooks, keyed on `(codexBinaryStamp,
+    /// flagsDigest, config.toml Stamp)`. Only deterministic `.trusted`/`.untrusted` outcomes are
+    /// cached so a transient `.checkFailed` timeout retries on the next check.
+    public static func sessionHooksTrusted(
+        executable: URL,
+        extraArguments: [String],
+        home: URL,
+        environment: [String: String],
+        timeout: TimeInterval = 5,
+        read: ((_ executable: URL, _ extraArguments: [String], _ environment: [String: String], _ timeout: TimeInterval) -> Data?)? = nil
+    ) -> SessionHooksTrust {
+        let configURL = environment["CODEX_HOME"].map { URL(fileURLWithPath: $0).appendingPathComponent("config.toml") }
+            ?? home.appendingPathComponent(CodexDriver.configPath)
+        let digest = SHA256.hash(data: Data(extraArguments.joined(separator: "\0").utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        let key = TrustCacheKey(
+            executableStamp: fileStamp(executable.path) + "|" + fileStamp(executable.resolvingSymlinksInPath().path),
+            flagsDigest: digest,
+            configStamp: fileStamp(configURL.path)
+        )
+        if let cached = trustCache.withLock({ $0[key] }) { return cached }
+        let reader = read ?? { Self.readHooksList(executable: $0, extraArguments: $1, environment: $2, timeout: $3) }
+        guard let data = reader(executable, extraArguments, environment, timeout) else { return .checkFailed }
+        let trust = parseSessionHooksTrust(data)
+        if trust != .checkFailed {
+            trustCache.withLock { $0[key] = trust }
+        }
+        return trust
+    }
+
+    private static func fileStamp(_ path: String) -> String {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return "missing" }
+        return "\(info.st_dev):\(info.st_ino):\(info.st_size):\(info.st_mtimespec.tv_sec):\(info.st_mtimespec.tv_nsec)"
+    }
+
+    private static func converse(requests: [String], executable: URL, arguments: [String], environment: [String: String],
+                                 timeout: TimeInterval) -> Data? {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments

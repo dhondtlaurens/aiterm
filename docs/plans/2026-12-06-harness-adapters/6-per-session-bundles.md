@@ -176,20 +176,21 @@ with this plan, force-added past the `docs/research/` ignore rule).
   - `sessions/agy/.agents/hooks.json`, `sessions/agy-settings.json`,
     `sessions/agy-review-settings.json`, `sessions/agy-statusline-original.cmd`;
   - `sessions/pi/aiterm-status.ts`;
-  - `sessions/codex-launch.sh`: one stable `0700` wrapper script (`exec codex -c ... "$@"`) rather
-    than per-launch `<uuid>.sh` files, so shell up-arrow history keeps working and no cleanup sweep
-    is needed.
-- **Inline launch for Claude, Antigravity, and Pi; stable wrapper script for Codex only.**
+  - `sessions/codex-launch.sh`: one stable `0700` helper script
+    (`AITERM_SESSION_BUNDLE=1 codex -c ... "$@"`) rather than per-launch `<uuid>.sh` files, so shell
+    up-arrow history keeps working and no cleanup sweep is needed.
+- **Inline launch for Claude, Antigravity, and Pi; stable sourced wrapper for Codex only.**
   - Claude, Antigravity, and Pi commands stay well under `AgentCommand.inlineLimit` (1,000 bytes;
     macOS `MAX_CANON` is 1,024 bytes), so they run inline as
-    `env AITERM_SESSION_BUNDLE=1 [AITERM_STATUSLINE_ORIGINAL_FILE=...] <cli> <session-flags> ...`,
-    preserving the direct CLI invocation in shell history (and relying on `AgentCommand.build`'s
-    existing `.aiterm/<promptFile>` mechanism whenever a long prompt pushes past `inlineLimit`).
+    `AITERM_SESSION_BUNDLE=1 [AITERM_STATUSLINE_ORIGINAL_FILE=...] <cli> <session-flags> ...`,
+    preserving shell aliases, functions, and direct CLI invocation in shell history (and relying on
+    `AgentCommand.build`'s existing `.aiterm/<promptFile>` mechanism whenever a long prompt pushes
+    past `inlineLimit`).
   - Codex's six `-c hooks.*` flags plus `-c mcp_servers.aiterm_hooks` exceed 1,000 bytes, so Codex
-    runs via `/bin/sh '<sessions/codex-launch.sh>' <args...>` (verified: `codex -c ... resume <id>`
-    works for resumes as well as tasks and reviews). Because the wrapper uses `exec codex -c ... "$@"`,
-    the foreground process in iTerm2 remains `codex` directly and `WorkerGuardLaunch`'s `PATH` shim
-    (`bin/codex`) still intercepts `codex` cleanly.
+    runs via `. '<sessions/codex-launch.sh>' <args...>` (verified: `codex -c ... resume <id>`
+    works for resumes as well as tasks and reviews). Sourcing the helper preserves interactive shell
+    aliases and functions for `codex`, scopes `AITERM_SESSION_BUNDLE=1` strictly to that command,
+    and keeps `codex` as the direct foreground child of the tab's shell.
   - Guarded worker launches (`WorkerGuardLaunch`) compose the session bundle's env and flags inside
     their existing `launch-<agent>.sh` without double-wrapping.
 - **Shared read-only user `statusLine` helper for Claude and Antigravity.**
@@ -210,9 +211,11 @@ with this plan, force-added past the `docs/research/` ignore rule).
     owner-matched regular file under `$SUPPORT/sessions/` with no symlinks and private directory
     permissions) before reading it.
 - **Single merged `--settings` for Antigravity.** Because the probe confirmed Antigravity's
-  `--settings` is last-wins (two flags do not merge), `AgyHarness` merges `statusLine` and review
-  `permissions.deny` into a single `--settings` JSON file (`agy-settings.json` or
-  `agy-review-settings.json`).
+  `--settings` is last-wins (two flags do not merge), `AgyHarness` merges `statusLine` and
+  (when `readOnly: true`, builder support matching `AgentCommand.workerWords(..., readOnly: true)`)
+  review `permissions.deny` into a single `--settings` JSON file (`agy-settings.json` or
+  `agy-review-settings.json`; ordinary **New Review…** launches use the same interactive launch
+  permissions as **New Task…**).
 - **Graceful fallback when bundled resources are unavailable.** `SessionBundleProvider` defaults to
   `.none` in pure Core unit tests (preserving existing bare-command assertions) and `.live(...)` in
   `AppController`. When resources or Python runtime are unavailable (e.g. a translocated bundle),
@@ -294,9 +297,9 @@ green without growing their allowlists.
       materializes `sessions/pi/aiterm-status.ts` (`__AITERM_SESSION_BUNDLE__` → `true`) and returns
       inline `-e <path>` + env (`AITERM_SESSION_BUNDLE=1`).
   - Extend `AgentCommand.build` and `AgentCommand.resume` to accept an optional prepared
-    `SessionBundle` (prepending `env ...` and session flags inline for Claude/Agy/Pi, merging Agy's
-    single `--settings` for review launches, and invoking `/bin/sh '<wrapper>'` for Codex's stable
-    wrapper script).
+    `SessionBundle` (prepending inline `KEY=VALUE` shell assignments — preserving shell aliases and
+    functions — and session flags inline for Claude/Agy/Pi, merging Agy's single `--settings` when
+    `readOnly: true`, and sourcing `. '<wrapper>'` for Codex's stable wrapper script).
   - Add unit tests in `app/Tests/AiTermCoreTests/SessionBundleTests.swift` and extend
     `app/Tests/AiTermCoreTests/AgentCommandTests.swift` covering all four harnesses, permissions,
     user `statusLine` preservation (foreign, ours, missing, unreadable), Agy review+statusLine
@@ -406,24 +409,25 @@ green without growing their allowlists.
 | `hooks/pi-aiterm-status.ts` | modify: schema `8` → `9`, `__AITERM_SESSION_BUNDLE__` placeholder so global installs yield when `AITERM_SESSION_BUNDLE=1` and session copies always register (including across `/reload`) |
 | `daemon/aitermd/hook_client.py` | modify: on `/mcp` `tools/call` with `AITERM_SESSION_BUNDLE=1`, reply locally with an empty MCP success result when `_aiterm_session_bundle` is absent, and strip `_aiterm_session_bundle` (re-encoding only marked lines) when present; zero new agent/event literals |
 | `app/Sources/AiTermCore/AiTermPaths.swift` | modify: add `sessionsDirectory(home:)` |
-| `app/Sources/AiTermCore/Harnesses/SessionBundle.swift` | create: `SessionBundle`, `SessionBundleContext`, `SessionBundleProvider`, and shared read-only `statusLine` original-command helper |
-| `app/Sources/AiTermCore/Harnesses/Harness.swift` | modify: add `prepareSessionBundle` and `sessionBundleUnreadyReason` hooks |
-| `app/Sources/AiTermCore/Harnesses/ClaudeHarness.swift`, `ClaudeSettings.swift` | modify: per-session `--plugin-dir` + `--settings` builder using shared read-only `statusLine` helper |
+| `app/Sources/AiTermCore/Harnesses/SessionBundle.swift`, `PrivateFile.swift` | create `SessionBundle.swift` (`SessionBundle`, `SessionBundleContext`, `SessionBundleProvider`, shared read-only `statusLine` original-command helper); add optional `permissions` mode on `PrivateFile.writeAtomic` |
+| `app/Sources/AiTermCore/Harnesses/Harness.swift`, `HarnessConfig.swift`, `LoginShellLocator.swift` | modify: add `prepareSessionBundle` and `sessionBundleUnreadyReason` hooks, carry `CodexConfig` alongside `ClaudeConfig`, and capture configured harness environment variables (`CODEX_HOME`) from the login shell |
+| `app/Sources/AiTermCore/Harnesses/ClaudeHarness.swift`, `ClaudeDriver.swift`, `ClaudeSettings.swift` | modify: per-session `--plugin-dir` + `--settings` builder using shared read-only `statusLine` helper |
 | `app/Sources/AiTermCore/Harnesses/AgyHarness.swift`, `AgyDriver.swift` | modify: per-session `--add-dir` + single merged `--settings` builder (review denials + `statusLine`) using shared read-only `statusLine` helper |
-| `app/Sources/AiTermCore/Harnesses/CodexHarness.swift`, `CodexHookConfig.swift`, `CodexAppServer.swift` | modify: skip `-c` injection when global Codex driver is `.current`; otherwise write stable `sessions/codex-launch.sh` (`AITERM_SESSION_BUNDLE=1`, `-c mcp_servers.aiterm_hooks` with `env_vars = ["ITERM_SESSION_ID", "AITERM_SESSION_BUNDLE"]`, six `-c hooks.*` overrides, no trust bypass); `CodexAppServer.readHooksList` + stamp-cached live `trustStatus == "trusted"` check (fail-closed) for `sessionBundleUnreadyReason` |
+| `app/Sources/AiTermCore/Harnesses/CodexConfig.swift`, `CodexDriver.swift`, `CodexHarness.swift`, `CodexHookConfig.swift`, `CodexAppServer.swift` | create `CodexConfig.swift` (`CODEX_HOME` profile resolution); skip `-c` injection when global Codex driver is `.current`; otherwise write stable `sessions/codex-launch.sh` (`AITERM_SESSION_BUNDLE=1`, `-c mcp_servers.aiterm_hooks` with `env_vars = ["ITERM_SESSION_ID", "AITERM_SESSION_BUNDLE"]`, six `-c hooks.*` overrides, no trust bypass); `CodexAppServer.readHooksList` + stamp-cached live `trustStatus == "trusted"` check (fail-closed) for `sessionBundleUnreadyReason` |
 | `app/Sources/AiTermCore/Harnesses/PiHarness.swift`, `PiDriver.swift` | modify: bump `schemaVersion` `8` → `9` and substitute `__AITERM_SESSION_BUNDLE__` → `false` in `6a`; per-session `-e` bundle materializer (`true`) with legacy schema-8 coexistence in `6b` |
-| `app/Sources/AiTermCore/Agents/AgentCommand.swift` | modify: accept optional `SessionBundle` (inline env + flags for Claude/Agy/Pi, stable `/bin/sh '<wrapper>'` for Codex, single `--settings` merge for Agy review) |
+| `app/Sources/AiTermCore/Agents/AgentCommand.swift` | modify: accept optional `SessionBundle` (inline env + flags for Claude/Agy/Pi, sourced `. '<wrapper>'` for Codex, single `--settings` merge for Agy `readOnly` review) |
 | `app/Sources/AiTermCore/Tasks/TaskWorkflow.swift` | modify: plumb optional `SessionBundleProvider` for task, review, tab, and prompt commands (off `@MainActor`) |
 | `app/Sources/AiTermCore/Operators/WorkerGuard/WorkerGuardLaunch.swift` | modify: compose optional `SessionBundle` env and flags inside `launch-<agent>.sh` without double-wrapping |
-| `app/Sources/AiTerm/AppController.swift`, `AppController+Operators.swift`, `TaskLauncher.swift`, `Operators/SignalWorkerIO.swift` | modify: wire live `SessionBundleProvider` off `@MainActor` (including `TaskLauncher` resumes via `BackgroundWork.run`); refresh session-bundle readiness off `@MainActor` in `checkSignalReadiness()`; enforce `sessionBundleUnreadyReason` in `SignalWorkerIO` before unattended launches |
+| `app/Sources/AiTermCore/Daemon/AppState+Conversations.swift` | modify: keep `TaskItem.resumeCommands` pure; add `resumeCommands(using:)` for off-main-actor callers |
+| `app/Sources/AiTerm/AppController.swift`, `AppController+Operators.swift`, `AppPorts.swift`, `Operators/OperatorPorts.swift`, `TaskLauncher.swift`, `Operators/SignalWorkerIO.swift` | modify: wire live `SessionBundleProvider` off `@MainActor` (including `TaskLauncher` resumes via `BackgroundWork.run`); refresh session-bundle readiness off `@MainActor` in `checkSignalReadiness()`; enforce `sessionBundleUnreadyReason` in `SignalWorkerIO` and `TaskLauncher.openUnattended` before unattended launches |
 | `app/Sources/AiTerm/AgentIntegrations.swift`, `Operators/SignalReadiness.swift` | modify: treat runnable bundled status-line shims as connected in `statusLineInstalled`; publish observable `sessionBundleIssues`; check session-bundle readiness for every worker agent and stop blocking on `integrationState == .missing` when ready |
 | `compat/drivers/claude-session-plugin.json`, `codex-session-flags.json`, `agy-session-hooks.json` | create: per-session bundle templates pinned by `CompatContractTests` and consumed by `compat_capture.py` |
 | `compat/launch.json`, `compat/capabilities.json` | modify: pin session-bundle launch flags; update `via` descriptions and `swiftTests` mapping |
 | `daemon/tools/compat_capture.py` | modify: substitute `__AITERM_SESSION_BUNDLE__` → `false` in `6a`, then switch all four captures to launch-injected per-session bundles in `6e` |
 | `app/Tests/AiTermCoreTests/SessionBundleTests.swift` | create: per-harness bundle, permissions, shared `statusLine` composition, Agy single-`--settings` merge, Codex `.current`-global skip + `env_vars` + live/stubbed `hooks/list` trust + stale-hash & fail-closed timeout, and Pi legacy schema-8 coexistence tests |
-| `app/Tests/AiTermCoreTests/AgentCommandTests.swift`, `CompatContractTests.swift`, `StatusLineShimTests.swift`, `TaskWorkflowTests.swift`, `Operators/WorkerGuardLaunchTests.swift` | modify: pin inline/wrapper session-bundle commands, per-session templates/flags, Pi schema 9 (`6a`), and worker/task launch composition |
-| `app/Tests/AiTermTests/SignalReadinessTests.swift`, `AgentIntegrationsTests.swift`, `ResumingConversationsTests.swift`, `ReviewInTaskTests.swift`, `Operators/SignalWorkerIOTests.swift`, `Operators/ProjectSignalsTests.swift` | modify: verify readiness across `.current` and `.missing` global drivers (including Codex stale-hash rejection and async refresh), unattended launch enforcement in both `SignalWorkerIO` and `TaskLauncher.openUnattended`, status-line availability, and off-main-actor resume/review/worker bundle injection (1-to-1 rewrites logged in `build/step-6/rewrites.md`) |
-| `daemon/tests/test_hooks_server.py`, `test_hook_client.py`, `test_helper_receiver_trust.py`, `test_statusline_shim.py`, `test_agy_statusline_shim.py`, `test_pi_extension.py`, `test_compat_capture.py` | modify: T1 `hook-transport.sh` route parity, `AITERM_SESSION_BUNDLE=1` duplicate suppression (building MCP child env strictly from `codex-session-flags.json` `env_vars` and proving immediate local MCP reply without 5 s stall), `AITERM_STATUSLINE_ORIGINAL_FILE` validation, Pi schema-9 global/session suppression + reload, and launch-injected capture helpers |
+| `app/Tests/AiTermCoreTests/AgentCommandTests.swift`, `CompatContractTests.swift`, `HookEndpointTests.swift`, `StatusLineShimTests.swift`, `TaskWorkflowTests.swift`, `Operators/WorkerGuardLaunchTests.swift` | modify: pin inline/wrapper session-bundle commands, per-session templates/flags, schema 1/2 hook support, Pi schema 9 (`6a`), and worker/task launch composition |
+| `app/Tests/AiTermTests/SignalReadinessTests.swift`, `AgentIntegrationsTests.swift`, `ResumingConversationsTests.swift`, `ReviewInTaskTests.swift`, `ScratchController.swift`, `Operators/SignalWorkerIOTests.swift`, `Operators/ProjectSignalsTests.swift` | modify: verify readiness across `.current` and `.missing` global drivers (including Codex stale-hash rejection and async refresh), unattended launch enforcement in both `SignalWorkerIO` and `TaskLauncher.openUnattended`, status-line availability, and off-main-actor resume/review/worker bundle injection (1-to-1 rewrites logged in `build/step-6/rewrites.md`) |
+| `daemon/tests/test_hooks_server.py`, `test_hook_client.py`, `test_helper_receiver_trust.py`, `test_statusline_shim.py`, `test_agy_statusline_shim.py`, `test_pi_extension.py`, `pi_extension_driver.mjs`, `test_compat_capture.py`, `scripts/test-routes.tsv` | modify: T1 `hook-transport.sh` route parity, `AITERM_SESSION_BUNDLE=1` duplicate suppression (building MCP child env strictly from `codex-session-flags.json` `env_vars` and proving immediate local MCP reply without 5 s stall), `AITERM_STATUSLINE_ORIGINAL_FILE` validation, Pi schema-9 global/session suppression + reload, launch-injected capture helpers, and test-route registration |
 | `docs/research/2026-12-08-per-session-bundles.md` | adopt (force-add with plan commit): empirical probe results for all four harnesses |
 | `README.md`, `docs/ai-install.md`, `docs/configuration.md`, `docs/architecture.md`, `docs/testing.md`, `daemon/README.md`, `docs/plans/2026-12-06-harness-adapters.md` | modify: update user setup docs (no global install needed for AiTerm launches, optional for hand-started tabs, `sessions/` local data, Codex one-time hook trust), document per-session bundles and T1 parity guard, and link this slice |
 
@@ -489,33 +493,34 @@ green without growing their allowlists.
 
 ## To-dos
 
-- [ ] 6a. Save judge-only baseline; add `AITERM_SESSION_BUNDLE=1` duplicate suppression
+- [x] 6a. Save judge-only baseline; add `AITERM_SESSION_BUNDLE=1` duplicate suppression
       (`aiterm-hook.sh`, `hook_client.py` with immediate local MCP success reply),
       `AITERM_STATUSLINE_ORIGINAL_FILE` in both status-line shims, atomic Pi schema 9
       `__AITERM_SESSION_BUNDLE__` migration (`pi-aiterm-status.ts`, `PiDriver`, `CompatContractTests`,
       `StatusLineShimTests`, `test_pi_extension.py`, `compat_capture.py`), and `hook-transport.sh`
       route parity test (T1).
-- [ ] 6b. Add `SessionBundle` (with shared read-only `statusLine` helper), `AiTermPaths.sessionsDirectory`,
+- [x] 6b. Add `SessionBundle` (with shared read-only `statusLine` helper), `AiTermPaths.sessionsDirectory`,
       `CodexAppServer.readHooksList` (stamp-cached live trust check, fail-closed), per-harness
       bundle builders in `ClaudeHarness`, `AgyHarness`, `CodexHarness` (skip over `.current` global
       driver; otherwise stable `codex-launch.sh` with `env_vars` including `AITERM_SESSION_BUNDLE`),
       `PiHarness` (legacy schema-8 coexistence), `AgentCommand` integration, and
       `SessionBundleTests` + `AgentCommandTests`.
-- [ ] 6c. Wire `SessionBundleProvider` off `@MainActor` into `TaskWorkflow`, `TaskLauncher`
+- [x] 6c. Wire `SessionBundleProvider` off `@MainActor` into `TaskWorkflow`, `TaskLauncher`
       (resumes via `BackgroundWork.run`), `WorkerGuardLaunch`, and `SignalWorkerIO` with graceful
       fallback when resources are absent, AND enforce `sessionBundleUnreadyReason` before every
       unattended launch in both `SignalWorkerIO` and `TaskLauncher.openUnattended` (with regression
       tests).
-- [ ] 6d. Update `AgentIntegrations.readStatusLine()` and `SignalReadiness` (async
+- [x] 6d. Update `AgentIntegrations.readStatusLine()` and `SignalReadiness` (async
       `sessionBundleIssues` refresh in `checkSignalReadiness()`, checked for every worker agent,
       non-blocking `integrationState == .missing` when ready), keeping Settings › Agents UI/copy and
       snapshots unchanged; log any 1-to-1 test rewrites in `build/step-6/rewrites.md`.
-- [ ] 6e. Add per-session templates in `compat/drivers/` (with `codex-session-flags.json` `env_vars`
+- [x] 6e. Add per-session templates in `compat/drivers/` (with `codex-session-flags.json` `env_vars`
       tested by `test_hook_client.py`), update `compat/launch.json`, `CompatContractTests`,
       `compat/capabilities.json` (`via` + `swiftTests`), and switch `daemon/tools/compat_capture.py`
       to launch-injected bundles (+ unit tests); verify `--judge-only`.
-- [ ] 6f. Update user and architecture docs and parent plan; verify boundary guards, snapshots,
-      wire/Operator goldens, `--judge-only` diff, and `make-app.sh && test-app-bundle.sh`; merge
-      `main`; pass clean-tree `scripts/test.sh all` / `require-full`.
+- [x] 6f. Update user and architecture docs; verify boundary guards, snapshots,
+      wire/Operator goldens, `--judge-only` diff, `make-app.sh && test-app-bundle.sh`, and full
+      `scripts/test.sh` (parent plan step 6 tick, `main` merge, and clean-tree `scripts/test.sh all`
+      / `require-full` follow at review/ship time).
 
 Part of [the harness adapters plan](../2026-12-06-harness-adapters.md).

@@ -28,12 +28,15 @@ final class TaskLauncher {
     /// Where a driven task's branch guard keeps its files, and the executable its hooks run.
     private let home: URL
     private let workerGuardExecutable: URL
+    /// Prepares per-session adapter bundles and checks unattended readiness off `@MainActor`.
+    private let sessionBundles: SessionBundleProvider
     /// The code hosts' connections, which find a request task's request: the Operator's, once it exists.
     var connections: @MainActor () async -> SignalConnections = { SignalConnections() }
 
     init(workspace: WorkspaceStore, work: WorkInFlight, notices: Notices, checkouts: CheckoutMonitor, focus: RowFocus,
          tiling: SidebarTiling, workflow: TaskWorkflow, git: any GitRunning, home: URL, workerGuardExecutable: URL,
-         live: LiveSessions, daemon: @escaping @MainActor () -> (any DaemonCommands)?) {
+         live: LiveSessions, sessionBundles: SessionBundleProvider = .none,
+         daemon: @escaping @MainActor () -> (any DaemonCommands)?) {
         self.workspace = workspace
         self.work = work
         self.notices = notices
@@ -45,6 +48,7 @@ final class TaskLauncher {
         self.home = home
         self.workerGuardExecutable = workerGuardExecutable
         self.live = live
+        self.sessionBundles = sessionBundles
         self.daemon = daemon
     }
 
@@ -345,8 +349,13 @@ final class TaskLauncher {
             throw ActionUnavailable("“\(task.title)” has no worktree at \(task.worktreePath).")
         }
         guard let current = state.task(id: id) else { throw removed }
-        let resumed = current.conversations.first { $0.agent == current.agent && TaskConversation.isResumable($0.id) }
-        let command = try await workflow.command(for: current, prompt: prompt, resuming: resumed?.id)
+        let bundles = sessionBundles, primaryAgent = current.agent
+        if let reason = await BackgroundWork.run({ bundles.unreadyReason(for: primaryAgent) }) {
+            throw ActionUnavailable("\(primaryAgent.displayName): \(reason)")
+        }
+        guard let checked = state.task(id: id) else { throw removed }
+        let resumed = checked.conversations.first { $0.agent == checked.agent && TaskConversation.isResumable($0.id) }
+        let command = try await workflow.command(for: checked, prompt: prompt, resuming: resumed?.id)
         guard let ready = state.task(id: id) else { throw removed }
         guard mayOpen() else { return false }
         if let windowId = ready.windowId {
@@ -361,16 +370,26 @@ final class TaskLauncher {
             catch let error as DaemonError where error.isNotFound {}
             guard mayOpen() else { return false }
         }
-        guard let opened = try await openWindow(for: ready, command: command, with: daemon, background: true,
+        guard let beforeOpen = state.task(id: id) else { throw removed }
+        var others = beforeOpen
+        if let resumed { others.conversations.removeAll { $0 == resumed } }
+        let secondaryAgents = Self.secondaryResumeAgents(in: others, excluding: primaryAgent)
+        if !secondaryAgents.isEmpty,
+           let blocked = await BackgroundWork.run({ Self.firstUnreadyAgent(in: secondaryAgents, using: bundles) }) {
+            throw ActionUnavailable("\(blocked.agent.displayName): \(blocked.reason)")
+        }
+        guard let readyToOpen = state.task(id: id) else { throw removed }
+        guard mayOpen() else { return false }
+        guard let opened = try await openWindow(for: readyToOpen, command: command, with: daemon, background: true,
                                                 saving: { state, opened in if opened.commandError == nil { saving(&state) } }) else {
             throw removed
         }
         if let failure = opened.commandError { throw ActionUnavailable("Opened the window, but its agent didn’t start: \(failure)") }
-        var others = ready
-        if let resumed { others.conversations.removeAll { $0 == resumed } }
-        for resume in others.resumeCommands {
+        let remaining = others
+        let otherResumes = await BackgroundWork.run { remaining.resumeCommands(using: bundles) }
+        for resume in otherResumes {
             do {
-                let tab = try await daemon.createTab(windowId: opened.id, cwd: ready.worktreePath, agentCommand: resume, tabKey: nil, background: true)
+                let tab = try await daemon.createTab(windowId: opened.id, cwd: readyToOpen.worktreePath, agentCommand: resume, tabKey: nil, background: true)
                 if let failure = tab.commandError {
                     notices.report(OperationIssue(title: "Opened the window, but not every conversation.", reason: failure, subject: id))
                     break
@@ -581,17 +600,21 @@ final class TaskLauncher {
     }
 
     /// What an opened task's window runs, by who owns the task: a task of the person's resumes each
-    /// remembered conversation plainly (`TaskItem.resumeCommands`); a driven task resumes its first
-    /// worker's conversation under its branch guard, with no prompt, on the guard's main slot.
+    /// remembered conversation with its per-session bundle (`TaskItem.resumeCommands(using:)`); a
+    /// driven task resumes its first worker's conversation under its branch guard, with no prompt,
+    /// on the guard's main slot.
     private func openCommands(for task: TaskItem) async throws -> [String] {
-        guard task.isUnderOperator else { return task.resumeCommands }
+        let bundles = sessionBundles
+        guard task.isUnderOperator else {
+            return await BackgroundWork.run { task.resumeCommands(using: bundles) }
+        }
         guard let conversation = task.firstWorkerConversation?.id else {
             throw ActionUnavailable("Its worker has no saved conversation to reopen.")
         }
         let remote = state.project(id: task.projectId)?.remoteUrl, home = home, executable = workerGuardExecutable, git = git
         let command = try await BackgroundWork.run {
             try WorkerGuardLaunch.workerCommand(task: task, prompt: "", resuming: conversation, slot: "main", remote: remote,
-                                                home: home, executable: executable, git: git)
+                                                home: home, executable: executable, git: git, sessionBundles: bundles)
         }
         return [command]
     }
@@ -619,5 +642,27 @@ final class TaskLauncher {
             saving(&state, opened)
         }
         return opened
+    }
+
+    /// Distinct agents among `task`'s remaining resumable conversations that have not already been
+    /// checked as `primary`.
+    nonisolated static func secondaryResumeAgents(in task: TaskItem, excluding primary: AgentKind) -> [AgentKind] {
+        var seen: Set<AgentKind> = [primary]
+        var agents: [AgentKind] = []
+        for conversation in task.conversations where TaskConversation.isResumable(conversation.id) {
+            if seen.insert(conversation.agent).inserted {
+                agents.append(conversation.agent)
+            }
+        }
+        return agents
+    }
+
+    nonisolated static func firstUnreadyAgent(in agents: [AgentKind], using bundles: SessionBundleProvider) -> (agent: AgentKind, reason: String)? {
+        for agent in agents {
+            if let reason = bundles.unreadyReason(for: agent) {
+                return (agent, reason)
+            }
+        }
+        return nil
     }
 }

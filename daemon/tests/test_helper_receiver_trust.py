@@ -89,3 +89,20 @@ def test_antigravity_always_answers_empty_json_even_if_its_adapter_cannot_start(
                             capture_output=True, text=True, timeout=5)
     assert (result.returncode, result.stdout, result.stderr) == (0, "{}", "")
     assert private_daemon.received == []
+
+
+def test_global_hook_script_yields_under_session_bundle_while_session_hook_still_posts(private_daemon):
+    endpoint = private_daemon.socket_path
+    script = Path(__file__).parents[2] / "hooks/aiterm-hook.sh"
+    payload = {"hook_event_name": "Stop", "prompt": "synthetic private"}
+    env = {"HOME": str(private_daemon.home), "PATH": "/usr/bin:/bin", "AITERM_SESSION_BUNDLE": "1"}
+
+    suppressed = subprocess.run([str(script), str(endpoint), "/hook/claude", "2"], input=json.dumps(payload),
+                                capture_output=True, text=True, timeout=5, env=env)
+    assert (suppressed.returncode, suppressed.stderr) == (0, "")
+    assert private_daemon.received == []
+
+    session = subprocess.run([str(script), str(endpoint), "/hook/claude", "2", "session"], input=json.dumps(payload),
+                             capture_output=True, text=True, timeout=5, env=env)
+    assert (session.returncode, session.stderr) == (0, "")
+    assert [body for _, _, body in private_daemon.received] == [payload]

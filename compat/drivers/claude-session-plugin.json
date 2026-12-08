@@ -1,0 +1,115 @@
+{
+  "hooks" : {
+    "Notification" : [
+      {
+        "hooks" : [
+          {
+            "_aiterm" : true,
+            "async" : true,
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2' 'session'",
+            "timeout" : 3,
+            "type" : "command"
+          }
+        ],
+        "matcher" : ""
+      }
+    ],
+    "PermissionRequest" : [
+      {
+        "hooks" : [
+          {
+            "_aiterm" : true,
+            "async" : true,
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2' 'session'",
+            "timeout" : 3,
+            "type" : "command"
+          }
+        ],
+        "matcher" : ""
+      }
+    ],
+    "SessionStart" : [
+      {
+        "hooks" : [
+          {
+            "_aiterm" : true,
+            "async" : true,
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2' 'session'",
+            "timeout" : 3,
+            "type" : "command"
+          }
+        ],
+        "matcher" : ""
+      }
+    ],
+    "Stop" : [
+      {
+        "hooks" : [
+          {
+            "_aiterm" : true,
+            "async" : true,
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2' 'session'",
+            "timeout" : 3,
+            "type" : "command"
+          }
+        ],
+        "matcher" : ""
+      }
+    ],
+    "StopFailure" : [
+      {
+        "hooks" : [
+          {
+            "_aiterm" : true,
+            "async" : true,
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2' 'session'",
+            "timeout" : 3,
+            "type" : "command"
+          }
+        ],
+        "matcher" : ""
+      }
+    ],
+    "SubagentStart" : [
+      {
+        "hooks" : [
+          {
+            "_aiterm" : true,
+            "async" : true,
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2' 'session'",
+            "timeout" : 3,
+            "type" : "command"
+          }
+        ],
+        "matcher" : ""
+      }
+    ],
+    "SubagentStop" : [
+      {
+        "hooks" : [
+          {
+            "_aiterm" : true,
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2' 'session' >/dev/null 2>&1; printf '{}'",
+            "timeout" : 3,
+            "type" : "command"
+          }
+        ],
+        "matcher" : ""
+      }
+    ],
+    "UserPromptSubmit" : [
+      {
+        "hooks" : [
+          {
+            "_aiterm" : true,
+            "async" : true,
+            "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/claude' '2' 'session'",
+            "timeout" : 3,
+            "type" : "command"
+          }
+        ],
+        "matcher" : ""
+      }
+    ]
+  }
+}

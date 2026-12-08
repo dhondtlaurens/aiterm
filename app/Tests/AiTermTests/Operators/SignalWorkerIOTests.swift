@@ -863,6 +863,58 @@ import Synchronization
         try await stages.finish(id, action: .finish)
         #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .done)
     }
+
+    /// Regression: an existing enabled signal with untrusted/stale Codex session hooks must be
+    /// blocked before launching (without opening the Signal sheet), and must proceed once trusted.
+    @Test func untrustedSessionBundleBlocksUnattendedWorkerLaunchAndExtraTabUntilReady() async throws {
+        var world = SignalWorld()
+        let codexChoice = AgentChoice(agent: .codex, model: "gpt-5.6", reasoning: "medium")
+        let signal = world.signal()
+        let id = world.workingTask(signal: signal)
+        world.state.updateSignalTask(id) {
+            $0.phase = .launching
+            $0.current.configuration.agents = [codexChoice]
+        }
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate {
+            $0.updateSignalItem(id) {
+                $0.agent = .codex; $0.model = "gpt-5.6"; $0.reasoning = "medium"
+                $0.worktreePath = h.folder.path; $0.windowId = nil
+            }
+        }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let unready = Mutex<String?>("Session hooks need review. Launch a Codex task once and choose “Trust all and continue”.")
+        ports.sessionBundles = SessionBundleProvider(
+            prepare: { _, _ in SessionBundle(arguments: ["-c", "hooks.SessionStart=[]"], environment: ["AITERM_SESSION_BUNDLE": "1"]) },
+            unreadyReason: { agent in agent == .codex ? unready.withLock { $0 } : nil }
+        )
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+
+        let task = try #require(h.workspace.state.task(id: id))
+        let failure = await #expect(throws: ActionUnavailable.self) {
+            _ = try await io.launch(task, prompt: "Implement")
+        }
+        #expect(failure?.message == "Codex: Session hooks need review. Launch a Codex task once and choose “Trust all and continue”.")
+        #expect(daemon.requests("window.createTask").isEmpty && daemon.requests("tab.create").isEmpty)
+
+        // Once trusted (or with a current global driver), launch proceeds cleanly with session bundle injected.
+        unready.withLock { $0 = nil }
+        _ = try await io.launch(task, prompt: "Implement")
+        #expect(daemon.requests("window.createTask").count == 1)
+
+        // Extra work tabs also enforce session-bundle readiness before opening.
+        h.workspace.mutate { $0.updateSignalItem(id) { $0.windowId = "w-1" } }
+        unready.withLock { $0 = "Could not check session hook trust. Launch a Codex task once and choose “Trust all and continue”." }
+        let openTabTask = try #require(h.workspace.state.task(id: id))
+        let tabFailure = await #expect(throws: ActionUnavailable.self) {
+            _ = try await io.openTab(openTabTask, key: "review", choice: codexChoice, prompt: "Check", why: "Review", allowed: { true })
+        }
+        #expect(tabFailure?.message == "Codex: Could not check session hook trust. Launch a Codex task once and choose “Trust all and continue”.")
+        #expect(daemon.requests("tab.create").isEmpty)
+    }
 }
 
 /// A host read held until released, so a Take Over can land while the stage waits for it.

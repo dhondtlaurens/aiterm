@@ -70,6 +70,8 @@ final class AppController {
     let ticketsDone: TicketDoneWatcher
     /// The agent CLIs on this machine and AiTerm's hooks into them; probed at `start()`.
     let agents: AgentIntegrations
+    /// Prepares per-session adapter bundles and checks unattended readiness off `@MainActor`.
+    let sessionBundles: SessionBundleProvider
     /// Whether AiTerm may type into Claude Code and Codex, as the delivery check last wrote it: their
     /// cards' Messaging in Settings › Agents, and part of what New Signal waits for.
     let messaging: MessagingChecks
@@ -115,10 +117,17 @@ final class AppController {
         let scan = ports.scan
         let peekDelay = timings.peekDelay, checkoutPollInterval = timings.checkoutPollInterval
         let toastLifetime = timings.toastLifetime
-        let workspace = WorkspaceStore(file: store), work = WorkInFlight(), workflow = TaskWorkflow(git: git)
+        let workspace = WorkspaceStore(file: store), work = WorkInFlight()
         let notices = Notices(toastLifetime: toastLifetime,
                               isStale: { [weak workspace] issue in workspace.map { issue.isStale(in: $0.state) } ?? false })
         let clientRuntime = HookClientRuntimeProvider(resources: bundledResourcesURL, findPython: findPython)
+        let sessionBundles = ports.sessionBundles ?? SessionBundleProvider.live(
+            home: harnessHome,
+            runtime: { [clientRuntime] in clientRuntime.resolve() },
+            resourceURL: bundledResourcesURL,
+            config: harnessConfig
+        )
+        let workflow = TaskWorkflow(git: git, sessionBundles: sessionBundles)
         let helper = HelperLink(bundledResourcesURL: bundledResourcesURL, preferences: preferences, findPython: { clientRuntime.resolve()?.python ?? findPython() }, harnessConfig: harnessConfig, harnessHome: harnessHome,
                                 notices: notices, connectionGrace: timings.connectionGrace)
         let daemon: @MainActor () -> (any DaemonCommands)? = { helper.daemon }
@@ -144,10 +153,11 @@ final class AppController {
                                        })
         // The agents, model lists and Operator profile come from Settings › Agents unless the caller supplied ports.
         let operatorPorts = ports.operatorPorts ?? .live(home: harnessHome, git: git, jiraSettings: jiraSettings, harnessConfig: harnessConfig,
-                                                    agents: agents, preferences: preferences.defaults)
+                                                    agents: agents, preferences: preferences.defaults, sessionBundles: sessionBundles)
         let launcher = TaskLauncher(workspace: workspace, work: work, notices: notices, checkouts: checkouts, focus: focus,
                                     tiling: tiling, workflow: workflow, git: git, home: operatorPorts.home,
-                                    workerGuardExecutable: operatorPorts.workerGuardExecutable, live: live, daemon: daemon)
+                                    workerGuardExecutable: operatorPorts.workerGuardExecutable, live: live,
+                                    sessionBundles: sessionBundles, daemon: daemon)
         self.workspace = workspace
         self.work = work
         self.notices = notices
@@ -158,6 +168,7 @@ final class AppController {
         self.teardown = teardown
         self.focus = focus
         self.agents = agents
+        self.sessionBundles = sessionBundles
         self.launcher = launcher
         self.preferences = preferences
         self.prompter = prompter

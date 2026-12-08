@@ -85,6 +85,34 @@ import Testing
         #expect(!command.contains("--disallowedTools") && !command.contains("--permission-mode"))
     }
 
+    @Test func workflowInjectsPerSessionBundlesIntoTaskReviewTabAndPromptCommands() async throws {
+        let (project, initialDraft) = try fixture()
+        var draft = initialDraft
+        defer { try? FileManager.default.removeItem(atPath: project.path) }
+        draft.agent = .claude
+        draft.model = "sonnet"
+        let provider = SessionBundleProvider(prepare: { agent, _ in
+            SessionBundle(arguments: ["--plugin-dir", "/sessions/\(agent.rawValue)-plugin"],
+                          environment: ["AITERM_SESSION_BUNDLE": "1"])
+        })
+        let workflow = TaskWorkflow(git: .hermetic(), sessionBundles: provider)
+
+        let created = try await workflow.create(draft: draft, project: project)
+        let createCmd = try #require(created.command)
+        #expect(createCmd.hasPrefix("AITERM_SESSION_BUNDLE=1 claude --plugin-dir /sessions/claude-plugin "))
+
+        let tabCmd = try await workflow.tabCommand(draft: draft, in: created.task)
+        #expect(tabCmd.hasPrefix("AITERM_SESSION_BUNDLE=1 claude --plugin-dir /sessions/claude-plugin "))
+
+        var reviewDraft = ReviewDraft(mr: nil, agent: .agy, model: "gemini-4-neon-high", reasoning: nil)
+        reviewDraft.promptText = "Review this"
+        let reviewCmd = try await workflow.reviewCommand(draft: reviewDraft, in: created.task)
+        #expect(reviewCmd.hasPrefix("AITERM_SESSION_BUNDLE=1 agy --plugin-dir /sessions/agy-plugin "))
+
+        let promptCmd = try await workflow.command(for: created.task, prompt: "Continue", resuming: "c-1")
+        #expect(promptCmd.hasPrefix("AITERM_SESSION_BUNDLE=1 claude --plugin-dir /sessions/claude-plugin --resume c-1 "))
+    }
+
     /// Not agreed to lose its commits, an unmerged branch is kept and the removal says why, in
     /// AiTerm's words for git's "not fully merged"; agreed, it is deleted with them.
     @Test func anUnmergedBranchIsKeptAndSaidSoAgreedItIsDeleted() async throws {

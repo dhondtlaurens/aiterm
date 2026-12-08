@@ -8,6 +8,8 @@ struct OperatorClock: Sendable {
 struct OperatorPorts {
     var home: URL
     var clientRuntime: @Sendable () -> HookClientRuntime? = { nil }
+    /// Per-session adapter bundles prepared off `@MainActor` before launching workers.
+    var sessionBundles: SessionBundleProvider = .none
     /// Refreshes the integration notice after an Operator open activated its current client files.
     var clientConfigurationChanged: @MainActor () async -> Void = {}
     /// Per-harness runtime configuration, from the login shell.
@@ -60,11 +62,12 @@ struct OperatorPorts {
     /// The app's ports: its home, git and Jira, and what Settings › Agents (`agents`) and the app's `preferences` keep.
     @MainActor static func live(home: URL, git: any GitRunning, jiraSettings: @escaping @Sendable () -> JiraConfig?,
                                 harnessConfig: HarnessConfig = HarnessConfig(), agents: AgentIntegrations,
-                                preferences: UserDefaults) -> OperatorPorts {
+                                preferences: UserDefaults, sessionBundles: SessionBundleProvider = .none) -> OperatorPorts {
         var ports = OperatorPorts(home: home, harnessConfig: harnessConfig, git: git, notifications: LiveOperatorNotifications(),
                                   oracle: .live)
         let runtime = agents.clientRuntime
         ports.clientRuntime = { runtime.resolve() }
+        ports.sessionBundles = sessionBundles
         ports.clientConfigurationChanged = { [weak agents] in await agents?.refreshUpgradeNotice() }
         ports.queryWriter = .live
         ports.network = .live

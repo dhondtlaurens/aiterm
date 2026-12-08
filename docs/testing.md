@@ -55,7 +55,7 @@ apply. An explicit `scripts/test.sh all` always executes the suite.
 | `AiTermTests` | Main-actor owner lifetimes, store/daemon wiring, launch/adoption, user controls, focused observation, keyboard and AppKit behavior. `AgentBoundaryTests.swift` scans every Swift source under `app/Sources/AiTermCore/` and `app/Sources/AiTerm/` outside `AiTermCore/Harnesses/` and `AiTerm/Snapshots/` for agent enum literals, `switch`es, string literals, and identifiers against an exact 11-file allowlist; a new agent literal or an entry no longer needed fails the test. |
 | `AiTermUITests` | Primitive layout, appearance, token use, palette distinction and module boundaries. |
 | `AiTermTestSupport` | Isolated repositories, scripted hosts/daemon, scratch defaults and current structured model fixtures. |
-| `daemon/tests` | Registry/status/delivery decisions, telemetry placement, RPC/HTTP framing, iTerm adapter behavior, wire/schema contracts and bounded polling work. `test_agent_boundary.py` scans every daemon module outside `agents/` for agent names, agent event names and agent imports in strings, names and imports, against an exact allowlist: `models.py`'s `AgentKind` enum literals, `hook_client.py`'s route copy (it imports nothing from the package; `test_hooks_server.py` checks it against the adapters' routes) and the Operator gate's `PreToolUse` answer. A new agent literal fails the test, and so does one the allowlist no longer needs. |
+| `daemon/tests` | Registry/status/delivery decisions, telemetry placement, RPC/HTTP framing, iTerm adapter behavior, wire/schema contracts and bounded polling work. `test_agent_boundary.py` scans every daemon module outside `agents/` for agent names, agent event names and agent imports in strings, names and imports, against an exact allowlist: `models.py`'s `AgentKind` enum literals, `hook_client.py`'s route copy (it imports nothing from the package; `test_hooks_server.py` checks both it and `hooks/hook-transport.sh`'s route allowlist against the adapters' routes) and the Operator gate's `PreToolUse` answer. A new agent literal fails the test, and so does one the allowlist no longer needs. |
 | Script guards/fixtures | Queue ownership/FIFO/crash recovery, route readers, compiler pin, result validation, gate history and the release precondition, and bundle resources/signing. |
 
 Keep one rule test for each meaningful alternative, plus enough owner/real-adapter integration to
@@ -142,7 +142,9 @@ Each new capture, headless and delivery session uses an absolute launcher for th
 which verifies its version again before starting. Existing sessions keep running.
 
 `daemon/tools/compat_capture.py` drives each CLI live on its cheapest model, in a scratch config with
-AiTerm's driver installed from `compat/drivers/` and pointed at a private Unix listener of its own: nothing reaches
+AiTerm's per-session adapter bundle injected on the launch command from `compat/drivers/` (Claude
+`--plugin-dir`/`--settings`, Codex `-c` flags via a wrapper, Antigravity `--add-dir`/`--settings`,
+Pi `-e`) and pointed at a private Unix listener of its own: nothing reaches
 the running app, and nothing lands in the person's own CLI config or AiTerm's support folder. It
 saves what the CLI sent and wrote into `daemon/tests/fixtures/compat/<agent>/` in place of the last
 capture, once scrubbed of the home folder, user name, scratch folder and every account detail; a
@@ -160,7 +162,7 @@ changed, and commit both.
 
 | Fixture | Always-on reader |
 | --- | --- |
-| `compat/launch.json`, `compat/drivers/` | `CompatContractTests`: every command line the app builds, and the Claude settings and Codex hook block it merges, as the capture runs and installs them. A deliberate change records them again (`AITERM_RECORD_COMPAT=1`), then a capture follows. |
+| `compat/launch.json`, `compat/drivers/` | `CompatContractTests`: every command line the app builds (including per-session flags), the global driver templates (`claude-settings.json`, `codex-config.toml`, `agy-hooks.json`), and the per-session templates (`claude-session-plugin.json`, `codex-session-flags.json`, `agy-session-hooks.json`) that `compat_capture.py` materializes. A deliberate change records them again (`AITERM_RECORD_COMPAT=1`), then a capture follows. |
 | `daemon/tests/fixtures/compat/<agent>/` | `test_compat_captures.py`: the daemon's hook, status-line, session, transcript, rollout and title readers. `CompatContractTests`: model lists against the raw files (never the fallback), headless answers, every flag the app passes in the CLI's `--help` or a probe. `CompatTranscriptTests`: the Operator's transcript reader. |
 | `compat/verified.json` | `CompatVerifiedTests` for its reading; the bundle check for its copy in the app. |
 | `compat/capabilities.json` | `test_compat_manifest.py`: the schema against the contract tests, the Swift suites' sources and the touchpoint catalog. `test_compat_matrix.py`: the verdicts, and the turns each capture names. |
