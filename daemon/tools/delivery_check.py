@@ -51,7 +51,8 @@ from aitermd.delivery import ESC, PASTE_END, PASTE_START, POLICY_PATH, Deliverer
 from aitermd.iterm_bridge import ItermBridge, ItermPort, ItermUnavailable
 from aitermd.iterm_port import TerminalOwner
 from aitermd.keystrokes import TypingGuard
-from aitermd.models import HARNESS_BY_AGENT, MESSAGING_CHECKED, AgentKind, Frame, classify_agent
+from aitermd.agents.harnesses import HARNESS_BY_AGENT, MESSAGING_CHECKED, classify_agent
+from aitermd.models import AgentKind, Frame
 from aitermd.process_agents import read_processes
 from aitermd.sessions import SessionRegistry
 from tools.compat_preflight import command as checked_command

@@ -9,7 +9,7 @@ extension AppController {
         guard canPresentNewSignal else { return }
         let controller = signalController, ports = controller.ports
         let context = SignalContext(installed: ports.installedAgents, harness: agents.harnessSettingsModel())
-        let home = ports.home, config = ports.claudeConfig, skills = agents.nativeSkills, paths = state.projects.map(\.path)
+        let home = ports.home, config = ports.harnessConfig, skills = agents.nativeSkills, paths = state.projects.map(\.path)
         let model = SignalModel(signal: signal, kind: kind, projects: self.state.projects, context: context, seen: self.state.signalSeen,
             at: ports.now(), preview: { trigger in
                 let links = await controller.connections()
@@ -38,7 +38,7 @@ extension AppController {
         model.loadCompletions = { [weak model] in
             let found = await BackgroundWork.run {
                 OperatorSkills.listed(at: paths.isEmpty ? [nil] : paths.map(Optional.some)) {
-                    skills.discover(agent: $0, projectPath: $1, home: home, claudeConfig: config)
+                    skills.discover(agent: $0, projectPath: $1, home: home, config: config)
                 }
             }
             guard !Task.isCancelled else { return }; model?.completions.all = found

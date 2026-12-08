@@ -67,3 +67,12 @@ The app now tells a helper tab apart by its tab key, and Take Over revokes deliv
 `session.setOwnership`. Re-recorded with `AITERM_UPDATE_WIRE_FIXTURES=1 .venv/bin/pytest tests/test_wire_contract.py`
 through the synthetic Service and FakeIterm; no live account or iTerm2 used. Every frame is again
 byte-for-byte what it was before 27 Nov, including the extra tab's null `conversationId`.
+
+On 8 Dec 2026, step 5 of the harness adapters plan (`docs/plans/2026-12-06-harness-adapters/5-app-adapter.md`)
+deliberately changed the usage snapshot wire shape from per-vendor struct fields (`{"claude": …, "codex": …, "agy": …}`)
+to one list of vendor readings (`{"readings": [{"vendor": "<agent>", "usage": …}, …]}`), omitting absent vendors and
+ordered in `HARNESSES` order (`claude`, `codex`, `agy`). Re-recorded with
+`AITERM_UPDATE_WIRE_FIXTURES=1 .venv/bin/pytest tests/test_wire_contract.py` through the synthetic Service and FakeIterm;
+no live account or iTerm2 used. Only the four usage-bearing frames changed (`event.usage.changed.json`,
+`reply.usage.get.json`, `reply.workspace.snapshot.json`, `reply.workspace.snapshot.refused.json`); `manifest.json` and
+every other wire, compat, and Operator contract golden stayed byte-for-byte unchanged.

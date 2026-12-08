@@ -41,7 +41,7 @@ struct ClaudeDriver: HarnessDriver {
         }
         let (merged, original) = result
         // Save the person's original status line before settings point Claude at our shim.
-        try StatusLineOriginal.record(before(original: original, data: data), home: home)
+        try StatusLineOriginal.record(before(original: original, data: data), home: home, agent: .claude)
         guard !ClaudeSettings.same(data, merged) else { return }
         try file.backUp()
         try file.write(merged)

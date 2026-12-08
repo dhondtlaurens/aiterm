@@ -239,7 +239,7 @@ struct ProjectPickup: Equatable {
     /// A run's task: titled with its scheduled time, on a branch of its own, with the prompt alone (a run has no ticket
     /// or merge request) and its origin kept for good.
     nonisolated static func makeRunTask(_ run: SignalRunRef, signal: Signal, project: UUID, at: Date, calendar: Calendar) -> TaskItem {
-        let agent = signal.agents.first ?? AgentChoice(agent: .claude, model: "", reasoning: nil)
+        let agent = signal.agents.first ?? AgentChoice(agent: .defaultAgent, model: "", reasoning: nil)
         let title = ScheduleDecision.runTitle(signalName: signal.name, at: run.at, calendar: calendar)
         var task = TaskItem(id: UUID(), projectId: project, title: title,
                             branch: BranchNaming.runBranch(signalName: signal.name, signal: signal.id, at: run.at),
@@ -257,7 +257,7 @@ struct ProjectPickup: Equatable {
                                  request: item.mergeRequest?.description ?? (item.ticket == nil ? item.description : nil))
     }
     nonisolated private static func makeTask(item: SignalItem, signal: Signal, project: UUID, accountUser: String?, at: Date) -> TaskItem {
-        let agent = signal.agents.first ?? AgentChoice(agent: .claude, model: "", reasoning: nil)
+        let agent = signal.agents.first ?? AgentChoice(agent: .defaultAgent, model: "", reasoning: nil)
         var draft = TaskDraft(ticket: nil, baseBranch: "", agent: agent.agent, model: agent.model, reasoning: agent.reasoning)
         draft.apply(ticket: item.ticket); draft.setTitle(item.title)
         let branch = item.mergeRequest?.sourceBranch ?? draft.branch
@@ -278,7 +278,7 @@ struct ProjectPickup: Equatable {
     /// its bare prompt and its two description switches: the create composes the prompt once
     /// (`TaskLauncher.UnattendedCreate.prompt`). Nil for a merge request item without its request.
     nonisolated static func pickupKind(_ pickup: ProjectPickup, signal: Signal, baseBranch: String) -> TaskLauncher.UnattendedCreate.Kind? {
-        let agent = signal.agents.first ?? AgentChoice(agent: .claude, model: "", reasoning: nil)
+        let agent = signal.agents.first ?? AgentChoice(agent: .defaultAgent, model: "", reasoning: nil)
         let item = pickup.item
         switch item.item {
         case .mergeRequest:

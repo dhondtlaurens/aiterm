@@ -68,13 +68,13 @@ import Testing
                                        harnessHome: home, bundledResourcesURL: resources)
 
         await controller.agents.refreshStatusLineState()
-        #expect(!controller.agents.claudeStatusLineInstalled, "this home has no Claude settings at all")
+        #expect(controller.agents.statusLineInstalled[.claude] == false, "this home has no Claude settings at all")
 
         let settings = home.appendingPathComponent(".claude/settings.json")
         try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(#"{"statusLine":{"type":"command","command":"\#(shim.path)"}}"#.utf8).write(to: settings)
         await controller.agents.refreshStatusLineState()
-        #expect(controller.agents.claudeStatusLineInstalled)
+        #expect(controller.agents.statusLineInstalled[.claude] == true)
     }
 
     /// A sheet's models and prompt completions come from the harness home the controller was

@@ -238,7 +238,7 @@ final class SheetCoordinator {
         guard canChangeWorkspace else { return }
         preparingSheet?.cancel()
         let state = self.state, available = agents.availableAgents, catalogue = agents.catalogue
-        let agent = AgentAvailability.agent(preferring: state.lastAgentByProject[project.id] ?? .claude, available: available)
+        let agent = AgentAvailability.agent(preferring: state.lastAgentByProject[project.id] ?? .defaultAgent, available: available)
         preparingSheet = Task {
             let prepared = await BackgroundWork.run {
                 // A catalogue that cannot be read opens the sheet with no models, saying why.
@@ -254,7 +254,7 @@ final class SheetCoordinator {
 
     private func creationContext(project: Project, catalogue: [AgentModel]?, failure: String?) -> CreationContext {
         let models = agents.catalogue
-        return CreationContext(home: harnessHome, claudeConfig: agents.claudeConfig, nativeSkills: agents.nativeSkills,
+        return CreationContext(home: harnessHome, harnessConfig: agents.config, nativeSkills: agents.nativeSkills,
             availableAgents: { [agents] in agents.availableAgents }, rememberedModels: state.lastModelByAgent,
             catalogue: { try models.models(for: $0) }, initialCatalogue: catalogue, initialCatalogueFailure: failure,
             defaults: defaults, git: git, reservedSlugs: state.reservedWorktreeSlugs(projectId: project.id),

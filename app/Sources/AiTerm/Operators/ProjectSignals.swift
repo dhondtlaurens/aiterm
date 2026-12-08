@@ -583,7 +583,7 @@ extension ProjectSignals {
         guard let task = workspace.state.task(id: id) else { return .wait }
         let agents = live.sessions.filter { $0.taskUUID == id && $0.agent.agentKind != nil }
         if agents.contains(where: { $0.state == .working || $0.state == .needsInput || $0.holdsTurn
-            || $0.isUncorroboratedAgy || $0.yourPrompt != nil }) { return .wait }
+            || $0.isUncorroborated || $0.yourPrompt != nil }) { return .wait }
         if let worker = task.firstWorker(in: live.sessions) { return worker.state.turnEnded ? .type(worker) : .wait }
         return .open
     }
@@ -711,7 +711,7 @@ extension ProjectSignals {
     private static func turnEnd(_ agents: [SessionInfo]) -> SignalTurnNotification.Reason? {
         if agents.contains(where: { $0.state == .needsInput }) { return .asks }
         guard !agents.isEmpty, agents.allSatisfy({
-            $0.state.turnEnded && !$0.holdsTurn && !$0.isUncorroboratedAgy
+            $0.state.turnEnded && !$0.holdsTurn && !$0.isUncorroborated
         }) else { return nil }
         return .ready
     }

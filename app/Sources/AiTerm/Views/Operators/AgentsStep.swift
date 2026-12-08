@@ -25,7 +25,8 @@ struct AgentsStep: View {
         catalogueHelp = AgentCommand.workerAgents.filter { agent in model.agentRows.contains { $0.choice.agent == agent } }
             .compactMap { model.context.worker($0)?.help }
         unverified = { model.context.worker($0)?.unverified == true }
-        help = "The Operator picks a row for each task. On fallback, AiTerm can switch between Claude and Codex at 80% weekly usage."
+        let switchNames = AgentKind.weeklySwitchAgents.map(\.harness.shortName).joined(separator: " and ")
+        help = "The Operator picks a row for each task. On fallback, AiTerm can switch between \(switchNames) at 80% weekly usage."
     }
 
     /// The Agent column, fitted to “Claude Code” beside its popup's arrows.

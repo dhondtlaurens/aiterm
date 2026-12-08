@@ -22,7 +22,8 @@ from .hook_payloads import SIMPLE_EVENTS, session_start, simple_event, subagent_
 from ..iterm_port import ItermPort
 from ..jsonl import JsonlCursor, records_newest_first
 from .adapter import Adapter, AdapterContext, McpHook, TickPhase, TickRead, UsageCheck
-from ..models import HARNESS_BY_AGENT, ITERM_SESSION_FIELD, BackgroundJob, RawSession, SessionInfo, Usage
+from ..models import ITERM_SESSION_FIELD, BackgroundJob, RawSession, SessionInfo, Usage
+from .harnesses import HARNESS_BY_AGENT
 from ..sessions import SessionRegistry
 from ..status import Evidence, EvidenceRules, StatusEngine
 from ..text import iso_seconds, nonempty_string

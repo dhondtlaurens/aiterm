@@ -11,7 +11,7 @@ cp "$ROOT/app/Sources/AiTerm/Resources/Info.plist" "$repo/app/Sources/AiTerm/Res
 touch "$repo/app/Sources/AiTerm/Resources/AiTerm.icns" "$repo/LICENSE"
 for file in __init__.py delivery_check.py compat_preflight.py wire_frames.py; do touch "$repo/daemon/tools/$file"; done
 for file in claude-statusline-shim.sh agy-statusline-shim.sh aiterm-hook.sh hook-transport.sh pi-aiterm-status.ts ssh-askpass.sh; do touch "$repo/hooks/$file"; done
-touch "$repo/compat/verified.json"
+touch "$repo/compat/verified.json" "$repo/compat/capabilities.json"
 cat >"$repo/scripts/swift.sh" <<'SWIFT'
 #!/bin/zsh
 print -r -- "$*" >>"$AITERM_FIXTURE_BUILD_CALLS"

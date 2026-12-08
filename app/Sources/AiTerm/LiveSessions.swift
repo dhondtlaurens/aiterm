@@ -92,9 +92,9 @@ final class LiveSessions {
             return next
         }
         var merged = usage
-        merged.claude = keep(.claude, reported.claude, usage.claude)
-        merged.codex = keep(.codex, reported.codex, usage.codex)
-        merged.agy = keep(.agy, reported.agy, usage.agy)
+        for vendor in AgentKind.usageVendors {
+            merged[vendor] = keep(vendor, reported[vendor], usage[vendor])
+        }
         guard merged != usage else { return }
         usage = merged
         usageCache.save(merged)

@@ -21,7 +21,7 @@ public enum StatusLineOriginal {
     /// own status line. A foreign command is saved; with none, the record is forgotten, or a repair
     /// would bring back a status line the user removed; behind our own shim it stays as it is, which
     /// is how a moved bundle is repaired.
-    static func record(_ before: Before, home: URL, agent: AgentKind = .claude) throws {
+    static func record(_ before: Before, home: URL, agent: AgentKind) throws {
         let command = AiTermPaths.statusLineOriginalURL(home: home, agent: agent)
         switch before {
         case .foreign(let original):

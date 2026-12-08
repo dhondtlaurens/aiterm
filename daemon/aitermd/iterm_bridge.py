@@ -20,7 +20,7 @@ from .iterm_port import (ItermApiIncompatible as ItermApiIncompatible, ItermAuth
                          ItermUnavailable as ItermUnavailable, KeystrokeCallback, TypedScreen as TypedScreen)
 from .screens import screen_string as screen_string, typed_line as typed_line
 from .iterm_port import SessionNotFound, TargetNotOwned, TerminalOwner
-from .agents import TAB_VARIABLES
+from .agents.registry import TAB_VARIABLES
 from .models import PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG, TITLE_TAG, Frame, RawSession
 from .offload import run_detached
 from .process_agents import resolve_agents

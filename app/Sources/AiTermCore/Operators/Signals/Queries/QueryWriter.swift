@@ -115,14 +115,14 @@ public enum QueryWriter {
         return text
     }
 
-    /// The read-only headless Claude run for `prompt`, in `folder`, with the Operator's model and reasoning.
+    /// The read-only headless Operator-agent run for `prompt`, in `folder`, with the Operator's model and reasoning.
     public static func invocation(prompt: String, folder: String, model: String, reasoning: String?) -> HeadlessInvocation {
-        AgentKind.claude.harness.readOnlyHeadless(prompt: prompt, folder: folder, readable: [],
-                                                  answerFile: folder + "/answer.txt", model: model, reasoning: reasoning.nonEmpty)
+        AgentKind.operatorAgent.harness.readOnlyHeadless(prompt: prompt, folder: folder, readable: [],
+                                                         answerFile: folder + "/answer.txt", model: model, reasoning: reasoning.nonEmpty)
     }
 
     /// What the run answered; nil when it failed, ran out of time, or said nothing.
-    public static func answer(_ output: ProcessOutput) -> String? { OracleLaunch.critique(.claude, output: output, answerFile: nil) }
+    public static func answer(_ output: ProcessOutput) -> String? { OracleLaunch.critique(.operatorAgent, output: output, answerFile: nil) }
 
     /// The query's kind as the prompt names it.
     static func name(of source: SignalTrigger.Source) -> String {

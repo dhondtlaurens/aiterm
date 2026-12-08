@@ -16,14 +16,13 @@ final class AgentIntegrations {
         didSet { profileAvailability.set(availableAgents) }
     }
     private let profileAvailability = ProfileAgentAvailability()
-    /// Whether AiTerm's shim is still Claude Code's `statusLine` command. Re-read at every launch
-    /// and after every hook repair, never cached in UserDefaults: the shim is the whole Claude
-    /// usage feed and anything that edits `~/.claude/settings.json` can take it back out, so the
-    /// footer has to be able to say "not installed" instead of promising data that is not coming.
-    private(set) var claudeStatusLineInstalled = true
-    /// The same of Antigravity's: whether AiTerm's shim is still its `statusLine` command, the whole of its usage feed.
-    private(set) var agyStatusLineInstalled = true
-    /// Reads of Claude's settings start in order but finish on a pool, so a slow earlier read can
+    /// Whether AiTerm's shim is still each status-line agent's `statusLine` command. Re-read at every launch
+    /// and after every hook repair, never cached in UserDefaults: anything that edits an agent's settings can
+    /// take the shim back out, so the footer has to be able to say "Usage disconnected" instead of promising
+    /// data that is not coming.
+    private(set) var statusLineInstalled: [AgentKind: Bool] = Dictionary(
+        uniqueKeysWithValues: AgentKind.statusLineFeedAgents.map { ($0, true) })
+    /// Status-line settings reads start in order but finish on a pool, so a slow earlier read can
     /// land after a later one: only a read newer than the last one applied may assign.
     @ObservationIgnored private var statusLineReadsStarted = 0
     @ObservationIgnored private var statusLineReadsApplied = 0
@@ -32,10 +31,10 @@ final class AgentIntegrations {
     /// what Settings' cards show, read through one catalogue so the two agree, and so a sheet opened
     /// again does not read `~/.claude.json` or launch PI again.
     let catalogue: ModelCatalogue
-    let claudeConfig: ClaudeConfig
+    let config: HarnessConfig
     let clientRuntime: HookClientRuntimeProvider
     private let upgradeNotice: @MainActor ([AgentKind], Bool) -> Void
-    private(set) var claudeConfigPath: String?
+    private(set) var configPaths: [AgentKind: String] = [:]
 
     /// Settings › Operator's profile as these defaults keep it, read by the Operator for its next
     /// session, off the main actor.
@@ -44,17 +43,17 @@ final class AgentIntegrations {
         nonisolated(unsafe) let defaults = defaults
         let catalogue = catalogue, availability = profileAvailability
         return {
-            OperatorProfileStore.load(defaults, claudeDefault: OperatorProfileStore.claudeDefault(
-                models: (try? catalogue.models(for: .claude)) ?? [], defaults: defaults), installed: availability.get())
+            OperatorProfileStore.load(defaults, operatorDefault: OperatorProfileStore.operatorDefault(
+                models: (try? catalogue.models(for: .operatorAgent)) ?? [], defaults: defaults), installed: availability.get())
         }
     }
 
     /// Settings › Operator's staged edits, over these defaults and this catalogue: a new one for each
     /// opening of Settings, so Cancel drops it.
     func operatorSettings() -> OperatorSettingsModel {
-        let home = harnessHome, claudeConfig = self.claudeConfig, skills = nativeSkills
+        let home = harnessHome, config = self.config, skills = nativeSkills
         return .live(defaults: defaults, catalogue: catalogue, installed: { [weak self] in self?.availableAgents ?? [] },
-                     skills: { skills.discover(agent: $0, projectPath: nil, home: home, claudeConfig: claudeConfig) })
+                     skills: { skills.discover(agent: $0, projectPath: nil, home: home, config: config) })
     }
 
     /// The model and reasoning an agent's card gives it: its default in Settings › Agents, else the
@@ -72,61 +71,59 @@ final class AgentIntegrations {
     private let rememberedModels: @MainActor () -> [AgentKind: String]
     private let harnessHome: URL
     private let bundledResourcesURL: URL?
-    /// Claude Code's status-line shim in the bundle, looked up once: the footer's probe asks whether
-    /// Claude Code still runs it.
-    private let claudeShim: String?
-    /// Antigravity's status-line shim in the bundle, looked up once for the same probe.
-    private let agyShim: String?
+    /// Each status-line agent's shim in the bundle, looked up once: the footer's probe asks whether
+    /// each agent still runs it.
+    private let statusLineShims: HarnessResources
     /// What the drivers install from the bundle, for the Settings service: looked up when Settings
     /// first asks, not at launch, which need not wait on reading the PI extension.
     @ObservationIgnored private lazy var resources = HarnessResources.bundled(resourceURL: bundledResourcesURL)
     /// Which agent CLIs the login shell finds, nil when it could not tell.
     private let locateAgents: @Sendable () -> Set<AgentKind>?
-    /// Whether Claude Code's settings in a home run a shim at a path: `ClaudeSettings`' answer, which
+    /// Whether an agent's settings in a home run a shim at a path: the adapter's answer, which
     /// a test that orders two reads replaces.
-    private let statusLineIsInstalled: @Sendable (_ home: URL, _ shimPath: String, _ config: ClaudeConfig) -> Bool
+    private let statusLineIsInstalled: @Sendable (_ agent: AgentKind, _ home: URL, _ shimPath: String, _ config: HarnessConfig) -> Bool
     @ObservationIgnored private var retainedHarnessSettings: HarnessSettingsModel?
 
     init(harnessHome: URL, bundledResourcesURL: URL?, locateAgents: @escaping @Sendable () -> Set<AgentKind>?,
          rememberedModels: @escaping @MainActor () -> [AgentKind: String],
          statusLineIsInstalled: (@Sendable (_ home: URL, _ shimPath: String) -> Bool)? = nil,
-         defaults: UserDefaults = .standard, claudeConfig: ClaudeConfig = ClaudeConfig(), nativeSkills: NativeSkills = .filesystem,
+         defaults: UserDefaults = .standard, config: HarnessConfig = HarnessConfig(), nativeSkills: NativeSkills = .filesystem,
          clientRuntime: HookClientRuntimeProvider? = nil, upgradeNotice: @escaping @MainActor ([AgentKind], Bool) -> Void = { _, _ in }) {
         self.clientRuntime = clientRuntime ?? HookClientRuntimeProvider(resources: bundledResourcesURL)
         self.upgradeNotice = upgradeNotice
         self.nativeSkills = nativeSkills
         self.defaults = defaults
-        self.claudeConfig = claudeConfig
+        self.config = config
         self.harnessHome = harnessHome
         self.bundledResourcesURL = bundledResourcesURL
-        let shims = HarnessResources.bundled(resourceURL: bundledResourcesURL, for: [.claude, .agy])
-        claudeShim = shims[.claude]
-        agyShim = shims[.agy]
-        catalogue = ModelCatalogue(home: harnessHome, runner: .live, claudeConfig: claudeConfig)
+        statusLineShims = HarnessResources.bundled(resourceURL: bundledResourcesURL, for: AgentKind.statusLineFeedAgents)
+        catalogue = ModelCatalogue(home: harnessHome, runner: .live, config: config)
         self.locateAgents = locateAgents
         self.rememberedModels = rememberedModels
-        self.statusLineIsInstalled = { home, shim, config in
-            statusLineIsInstalled?(home, shim) ?? ClaudeSettings.statusLineIsInstalled(home: home, shimPath: shim, claudeConfig: config)
+        self.statusLineIsInstalled = { agent, home, shim, config in
+            statusLineIsInstalled?(home, shim) ?? agent.harness(config: config).isStatusLineInstalled(home: home, shimPath: shim)
         }
     }
 
     /// Over a scratch store (``ScratchDefaults``) and no login shell, every agent assumed present: for
     /// a Settings sheet or a test that never probes.
-    static func inert(claudeConfigPath: String? = nil) -> AgentIntegrations {
+    static func inert(configPaths: [AgentKind: String] = [:]) -> AgentIntegrations {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("AiTerm.inert-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         let agents = AgentIntegrations(harnessHome: scratch.appendingPathComponent("home"),
                                  bundledResourcesURL: nil, locateAgents: { nil }, rememberedModels: { [:] },
                                  defaults: ScratchDefaults.make())
-        agents.claudeConfigPath = claudeConfigPath
+        agents.configPaths = configPaths
         return agents
     }
 
-    /// Claude Code's status-line shim in the bundle, if it is there and can be run. Bundle lookups
+    /// A bundled status-line shim in the app bundle, if it is there and can be run. Bundle lookups
     /// are optional because `swift run`, damaged copies and translocated apps do not necessarily
     /// contain installable resources. Settings reports that state instead of persisting a path
     /// that cannot work after launch.
-    var shimURL: URL? { claudeShim.map(URL.init(fileURLWithPath:)) }
+    var shimURL: URL? {
+        AgentKind.statusLineFeedAgents.compactMap { statusLineShims[$0] }.first.map(URL.init(fileURLWithPath:))
+    }
 
     /// The launch probes, together: the CLI lookup is a login shell costing the better part of a
     /// second, and the status line is a read of Claude's settings that need not wait for it.
@@ -152,21 +149,28 @@ final class AgentIntegrations {
     /// Off the main actor, both: `settings.json` is the user's file, of any size, and parsing it
     /// must not hold up the app.
     private func readStatusLine() async {
-        let shim = claudeShim, agyShim = agyShim, home = harnessHome, isInstalled = statusLineIsInstalled, config = claudeConfig
+        let shims = statusLineShims, home = harnessHome, isInstalled = statusLineIsInstalled, config = self.config
         statusLineReadsStarted += 1
         let read = statusLineReadsStarted
-        let (installed, agyInstalled, directory) = await BackgroundWork.run {
-            let directory = config.directory(home: home)
+        let (installed, paths) = await BackgroundWork.run {
             // The harness home this was given, never the default: in a test that is a temporary
-            // directory, and the developer's own `~/.claude` says nothing about it.
-            return (shim.map { isInstalled(home, $0, config) } ?? false,
-                    agyShim.map { AgyStatusLine.isInstalled(home: home, shimPath: $0) } ?? false, directory.path)
+            // directory, and the developer's own config directory says nothing about it.
+            var results: [AgentKind: Bool] = [:]
+            for agent in AgentKind.statusLineFeedAgents {
+                results[agent] = shims[agent].map { isInstalled(agent, home, $0, config) } ?? false
+            }
+            var directories: [AgentKind: String] = [:]
+            for agent in AgentKind.allCases {
+                if let directory = agent.harness(config: config).configDirectory(home: home) {
+                    directories[agent] = directory.path
+                }
+            }
+            return (results, directories)
         }
         guard !Task.isCancelled, read > statusLineReadsApplied else { return }
         statusLineReadsApplied = read
-        claudeStatusLineInstalled = installed
-        agyStatusLineInstalled = agyInstalled
-        claudeConfigPath = directory
+        statusLineInstalled = installed
+        configPaths = paths
     }
 
     static let upgradeIssueTitle = "Agent integrations need an update."
@@ -182,11 +186,11 @@ final class AgentIntegrations {
     }
 
     func refreshUpgradeNotice() async {
-        let runtime = clientRuntime, home = harnessHome, resources = self.resources, config = claudeConfig, installed = availableAgents
+        let runtime = clientRuntime, home = harnessHome, resources = self.resources, config = self.config, installed = availableAgents
         let (outdated, operatorNeedsReload) = await BackgroundWork.run { () -> ([AgentKind], Bool) in
             let operatorNeedsReload = OperatorLaunch.needsClientReload(home: home)
             guard resources.installationAllowed, let client = runtime.resolve() else { return ([], operatorNeedsReload) }
-            let outdated = resources.requiringRepair(home: home, runtime: client, claudeConfig: config).filter(installed.contains)
+            let outdated = resources.requiringRepair(home: home, runtime: client, config: config).filter(installed.contains)
             return (outdated, operatorNeedsReload)
         }
         guard !Task.isCancelled else { return }
@@ -207,14 +211,14 @@ final class AgentIntegrations {
         }
         let service = service ?? HarnessService(
             home: harnessHome, resolveClientRuntime: { [clientRuntime] in clientRuntime.resolve() },
-            catalogue: catalogue, resources: resources, claudeConfig: claudeConfig)
+            catalogue: catalogue, resources: resources, config: config)
         let settings = HarnessSettingsModel(
             service: service, rememberedModels: { [weak self] in self?.rememberedModels() ?? [:] },
             // The defaults the rest of the agents' settings are kept in: a test's scratch ones, never this Mac's.
             defaults: defaults,
             integrationChanged: { [weak self] agent in
                 Task {
-                    if agent == .claude || agent == .agy { await self?.refreshStatusLineState() }
+                    if agent.harness.hasStatusLineFeed { await self?.refreshStatusLineState() }
                     await self?.refreshUpgradeNotice()
                 }
             },

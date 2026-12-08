@@ -592,9 +592,10 @@ import Synchronization
         let today1640 = Int(cal.date(from: DateComponents(year: 2026, month: 9, day: 17, hour: 16, minute: 40))!.timeIntervalSince1970)
         let monday2100 = Int(cal.date(from: DateComponents(year: 2026, month: 9, day: 21, hour: 21, minute: 0))!.timeIntervalSince1970)
         let wednesday1628 = Int(cal.date(from: DateComponents(year: 2026, month: 9, day: 23, hour: 16, minute: 28))!.timeIntervalSince1970)
-        let snap = UsageSnapshot(
-            claude: Usage(fiveHour: UsageWindow(usedPercent: 23, resetsAt: today1640), sevenDay: UsageWindow(usedPercent: 84, resetsAt: monday2100), spend: nil, updatedAt: Int(now.timeIntervalSince1970)),
-            codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 23, resetsAt: wednesday1628), spend: nil, updatedAt: Int(now.timeIntervalSince1970)))
+        let snap = UsageSnapshot([
+            .claude: Usage(fiveHour: UsageWindow(usedPercent: 23, resetsAt: today1640), sevenDay: UsageWindow(usedPercent: 84, resetsAt: monday2100), spend: nil, updatedAt: Int(now.timeIntervalSince1970)),
+            .codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 23, resetsAt: wednesday1628), spend: nil, updatedAt: Int(now.timeIntervalSince1970)),
+        ])
         let rows = SidebarModel.usageVendorRows(snap, now: now, calendar: cal, installed: [.claude, .codex])
         #expect(rows == [
             UsageVendorRow(vendor: .claude, lines: [UsageLine(window: .weekly, percent: 84, reset: "Mon 21:00", warning: true, resetInFull: "Monday 21:00"),
@@ -603,10 +604,10 @@ import Synchronization
         ])
         // Each segment's tooltip and VoiceOver label say it in words.
         #expect(rows[0].lines.map(\.help) == ["Weekly limit, 84 % used, resets Monday 21:00", "5-hour limit, 23 % used, resets 16:40"])
-        let none = SidebarModel.usageVendorRows(UsageSnapshot(claude: nil, codex: Usage(fiveHour: nil, sevenDay: nil, spend: nil, updatedAt: Int(now.timeIntervalSince1970))), now: now, calendar: cal)
+        let none = SidebarModel.usageVendorRows(UsageSnapshot([.codex: Usage(fiveHour: nil, sevenDay: nil, spend: nil, updatedAt: Int(now.timeIntervalSince1970))]), now: now, calendar: cal)
         #expect(none[0] == UsageVendorRow(vendor: .claude, lines: [], note: "No usage data yet"))
         #expect(none[1] == UsageVendorRow(vendor: .codex, lines: [], note: "No usage data reported"))
-        let noReset = SidebarModel.usageVendorRows(UsageSnapshot(claude: Usage(fiveHour: UsageWindow(usedPercent: 5, resetsAt: nil), sevenDay: nil, spend: nil, updatedAt: Int(now.timeIntervalSince1970)), codex: nil), now: now, calendar: cal)
+        let noReset = SidebarModel.usageVendorRows(UsageSnapshot([.claude: Usage(fiveHour: UsageWindow(usedPercent: 5, resetsAt: nil), sevenDay: nil, spend: nil, updatedAt: Int(now.timeIntervalSince1970))]), now: now, calendar: cal)
         #expect(noReset[0].lines == [UsageLine(window: .fiveHour, percent: 5, reset: nil, warning: false)])
         #expect(noReset[0].lines[0].help == "5-hour limit, 5 % used")
     }
@@ -614,12 +615,13 @@ import Synchronization
     /// What the Operator reads of your usage: each agent's weekly percent, a window past its reset left out.
     @Test func weeklyUsageKeepsOnlyWindowsStillOpen() {
         let now = Date(timeIntervalSince1970: 1_800_000_000), epoch = Int(now.timeIntervalSince1970)
-        let snap = UsageSnapshot(
-            claude: Usage(fiveHour: UsageWindow(usedPercent: 99, resetsAt: epoch + 60), sevenDay: UsageWindow(usedPercent: 84, resetsAt: epoch + 3600),
-                          spend: nil, updatedAt: epoch),
-            codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 23, resetsAt: epoch - 1), spend: nil, updatedAt: epoch))
+        let snap = UsageSnapshot([
+            .claude: Usage(fiveHour: UsageWindow(usedPercent: 99, resetsAt: epoch + 60), sevenDay: UsageWindow(usedPercent: 84, resetsAt: epoch + 3600),
+                           spend: nil, updatedAt: epoch),
+            .codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 23, resetsAt: epoch - 1), spend: nil, updatedAt: epoch),
+        ])
         #expect(SidebarModel.weeklyUsage(snap, now: now) == [.claude: 84], "codex's week ended; the 5-hour window is not the week")
-        let noReset = UsageSnapshot(claude: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 5, resetsAt: nil), spend: nil, updatedAt: epoch), codex: nil)
+        let noReset = UsageSnapshot([.claude: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 5, resetsAt: nil), spend: nil, updatedAt: epoch)])
         #expect(SidebarModel.weeklyUsage(noReset, now: now) == [.claude: 5])
         #expect(SidebarModel.weeklyUsage(.empty, now: now).isEmpty)
     }
@@ -630,14 +632,14 @@ import Synchronization
     @Test func testTheClaudeRowSaysWhenTheStatusLineIsNotInstalled() {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let cal = Calendar(identifier: .gregorian)
-        let empty = UsageSnapshot(claude: nil, codex: nil)
+        let empty = UsageSnapshot.empty
         let claude = { (rows: [UsageVendorRow]) in rows.first { $0.vendor == .claude }! }
         #expect(claude(SidebarModel.usageVendorRows(empty, now: now, calendar: cal)).note == "No usage data yet")
-        #expect(claude(SidebarModel.usageVendorRows(empty, now: now, calendar: cal, claudeStatusLineInstalled: false)).note == "Usage disconnected")
-        let codex = SidebarModel.usageVendorRows(empty, now: now, calendar: cal, claudeStatusLineInstalled: false).first { $0.vendor == .codex }!
+        #expect(claude(SidebarModel.usageVendorRows(empty, now: now, calendar: cal, statusLineInstalled: [.claude: false])).note == "Usage disconnected")
+        let codex = SidebarModel.usageVendorRows(empty, now: now, calendar: cal, statusLineInstalled: [.claude: false]).first { $0.vendor == .codex }!
         #expect(codex.note == "No usage data yet", "Codex's rate limits come from its own rollout file; the status line is not its feed")
         // Only the broken feed is a warning; the footer reads the flag, not the wording.
-        #expect(claude(SidebarModel.usageVendorRows(empty, now: now, calendar: cal, claudeStatusLineInstalled: false)).warning)
+        #expect(claude(SidebarModel.usageVendorRows(empty, now: now, calendar: cal, statusLineInstalled: [.claude: false])).warning)
         #expect(!claude(SidebarModel.usageVendorRows(empty, now: now, calendar: cal)).warning)
         #expect(!codex.warning)
     }
@@ -647,20 +649,20 @@ import Synchronization
     @Test func antigravityHasARowOfItsOwn() {
         let now = Date(timeIntervalSince1970: 1_700_000_000), cal = Calendar(identifier: .gregorian)
         let epoch = Int(now.timeIntervalSince1970)
-        var snap = UsageSnapshot(claude: nil, codex: nil)
-        snap.agy = Usage(fiveHour: UsageWindow(usedPercent: 0, resetsAt: nil), sevenDay: UsageWindow(usedPercent: 12, resetsAt: epoch + 3600),
-                         spend: nil, updatedAt: epoch)
+        var snap = UsageSnapshot.empty
+        snap[.agy] = Usage(fiveHour: UsageWindow(usedPercent: 0, resetsAt: nil), sevenDay: UsageWindow(usedPercent: 12, resetsAt: epoch + 3600),
+                           spend: nil, updatedAt: epoch)
         let rows = SidebarModel.usageVendorRows(snap, now: now, calendar: cal)
         #expect(rows.map(\.vendor) == [.claude, .codex, .agy])
         #expect(rows[2].lines.map(\.window) == [.weekly, .fiveHour])
         #expect(rows[2].lines.map(\.percent) == [12, 0])
-        let empty = UsageSnapshot(claude: nil, codex: nil)
+        let empty = UsageSnapshot.empty
         let agy = { (installed: Bool) in
-            SidebarModel.usageVendorRows(empty, now: now, calendar: cal, agyStatusLineInstalled: installed).first { $0.vendor == .agy }!
+            SidebarModel.usageVendorRows(empty, now: now, calendar: cal, statusLineInstalled: [.agy: installed]).first { $0.vendor == .agy }!
         }
         #expect(agy(true).note == "No usage data yet" && !agy(true).warning)
         #expect(agy(false).note == "Usage disconnected" && agy(false).warning)
-        #expect(SidebarModel.usageVendorRows(empty, now: now, calendar: cal, agyStatusLineInstalled: false)
+        #expect(SidebarModel.usageVendorRows(empty, now: now, calendar: cal, statusLineInstalled: [.agy: false])
             .first { $0.vendor == .claude }?.note == "No usage data yet", "Claude's feed is its own")
     }
 
@@ -669,7 +671,7 @@ import Synchronization
     @Test func onlyInstalledVendorsHaveARow() {
         let now = Date(timeIntervalSince1970: 1_700_000_000), cal = Calendar(identifier: .gregorian)
         let epoch = Int(now.timeIntervalSince1970)
-        let empty = UsageSnapshot(claude: nil, codex: nil)
+        let empty = UsageSnapshot.empty
         let vendors = { (snap: UsageSnapshot, installed: Set<AgentKind>) in
             SidebarModel.usageVendorRows(snap, now: now, calendar: cal, installed: installed).map(\.vendor)
         }
@@ -677,11 +679,11 @@ import Synchronization
         #expect(vendors(empty, [.pi]).isEmpty)
         #expect(vendors(empty, []).isEmpty)
         // A live window outlives a lookup that missed the CLI; an expired one does not.
-        let live = UsageSnapshot(claude: nil, codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 28, resetsAt: epoch + 60),
-                                                           spend: nil, updatedAt: epoch))
+        let live = UsageSnapshot([.codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 28, resetsAt: epoch + 60),
+                                                spend: nil, updatedAt: epoch)])
         #expect(vendors(live, [.claude]) == [.claude, .codex])
-        let expired = UsageSnapshot(claude: nil, codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 28, resetsAt: epoch - 60),
-                                                              spend: nil, updatedAt: epoch))
+        let expired = UsageSnapshot([.codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 28, resetsAt: epoch - 60),
+                                                   spend: nil, updatedAt: epoch)])
         #expect(vendors(expired, [.claude]) == [.claude])
         // So does a vendor's word on its resets.
         let none = UsageResets(available: 0, items: [], detailsKnown: true, readAt: epoch)
@@ -694,15 +696,16 @@ import Synchronization
     @Test func testAWindowPastItsResetIsDroppedNotRedrawn() {
         let now = Date(timeIntervalSince1970: 1_700_000_000), cal = Calendar(identifier: .gregorian)
         let epoch = Int(now.timeIntervalSince1970)
-        let snap = UsageSnapshot(
-            claude: Usage(fiveHour: UsageWindow(usedPercent: 91, resetsAt: epoch - 1),
-                          sevenDay: UsageWindow(usedPercent: 40, resetsAt: epoch + 3600), spend: nil, updatedAt: epoch),
-            codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 28, resetsAt: epoch - 86_400), spend: nil, updatedAt: epoch))
+        let snap = UsageSnapshot([
+            .claude: Usage(fiveHour: UsageWindow(usedPercent: 91, resetsAt: epoch - 1),
+                           sevenDay: UsageWindow(usedPercent: 40, resetsAt: epoch + 3600), spend: nil, updatedAt: epoch),
+            .codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 28, resetsAt: epoch - 86_400), spend: nil, updatedAt: epoch),
+        ])
         let rows = SidebarModel.usageVendorRows(snap, now: now, calendar: cal)
         #expect(rows[0].lines.map(\.window) == [.weekly])
         #expect(rows[1] == UsageVendorRow(vendor: .codex, lines: [], note: "No usage data reported"))
         // A window with no reset time at all never expires.
-        let open = UsageSnapshot(claude: Usage(fiveHour: UsageWindow(usedPercent: 5, resetsAt: nil), sevenDay: nil, spend: nil, updatedAt: epoch), codex: nil)
+        let open = UsageSnapshot([.claude: Usage(fiveHour: UsageWindow(usedPercent: 5, resetsAt: nil), sevenDay: nil, spend: nil, updatedAt: epoch)])
         #expect(SidebarModel.usageVendorRows(open, now: now, calendar: cal)[0].lines.map(\.window) == [.fiveHour])
     }
 
@@ -713,8 +716,8 @@ import Synchronization
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let epoch = Int(now.timeIntervalSince1970)
         let usage = { (age: Int) in
-            UsageSnapshot(claude: nil, codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 28, resetsAt: epoch + 86_400),
-                                                     spend: nil, updatedAt: epoch - age))
+            UsageSnapshot([.codex: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 28, resetsAt: epoch + 86_400),
+                                         spend: nil, updatedAt: epoch - age)])
         }
         let rows = { (age: Int) in SidebarModel.usageVendorRows(usage(age), now: now, calendar: cal)[1].lines }
         #expect(rows(86_400) == rows(0))

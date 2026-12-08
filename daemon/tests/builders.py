@@ -228,7 +228,7 @@ def teammate_task(task="tq1abcdef", description="Build skin A", status="running"
 
 def adapters_for(registry, *, status=None, iterm=None, clock=lambda: 1000.0, claude_files=None, codex_threads=None):
     """The service's adapters over `registry`, with the Claude files and Codex threads a test reads, if it gives them."""
-    from aitermd.agents import build_adapters
+    from aitermd.agents.registry import build_adapters
     from aitermd.agents.adapter import AdapterContext
     from aitermd.status import StatusEngine
     options = {"claude": {"files": claude_files} if claude_files is not None else {},

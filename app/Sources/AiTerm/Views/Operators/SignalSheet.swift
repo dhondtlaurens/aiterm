@@ -66,7 +66,7 @@ struct SignalSheet: View {
             if model.isProject { agentStep } else { AgentsStep(model: model) }
         case SignalModel.promptStep:
             // A run has no ticket or merge request to describe.
-            PromptStep(text: $model.prompt, agent: .claude, completions: model.completions, label: "Prompt",
+            PromptStep(text: $model.prompt, agent: .operatorAgent, completions: model.completions, label: "Prompt",
                        placeholder: model.isScheduled ? "Describe what \(worker) does on each run."
                            : "Describe what \(worker) does with each \(model.start.source == .jira ? "ticket" : "merge request").",
                        help: "Start to end, including how the work is checked. Type / for skills, @ for files.") {
@@ -90,7 +90,7 @@ struct SignalSheet: View {
     /// A project signal's one agent, as New Task chooses it: its first row, the agents installed and their models.
     @ViewBuilder private var agentStep: some View {
         let row = model.agentRows.first
-        let agent = row?.choice.agent ?? model.offeredAgents.first ?? .claude
+        let agent = row?.choice.agent ?? model.offeredAgents.first ?? .defaultAgent
         let models = model.models(for: agent)
         let worker = model.context.worker(agent)
         AgentStep(availableAgents: Set(model.offeredAgents), models: models, catalogueLoaded: worker?.reading != nil,

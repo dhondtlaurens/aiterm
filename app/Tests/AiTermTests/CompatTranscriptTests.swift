@@ -40,9 +40,9 @@ import AiTermTestSupport
 
     @Test(.enabled(if: CompatAgent.runs(.claude)))
     func claudesConversationFileGivesItsLastReply() throws {
-        let config = ClaudeConfig(Self.captures.appendingPathComponent("claude").path)
+        let config = HarnessConfig(claude: ClaudeConfig(Self.captures.appendingPathComponent("claude").path))
         let file = try #require(WorkerTranscript.file(agent: .claude, conversation: try Self.conversation(.claude),
-                                                      home: FileManager.default.temporaryDirectory, claudeConfig: config),
+                                                      home: FileManager.default.temporaryDirectory, config: config),
                                 "the conversation is not at projects/<folder>/<id>.jsonl")
         let reply = WorkerTranscript.lastMessage(in: file, agent: .claude)
         #expect(reply?.isEmpty == false, "no assistant reply reads from Claude's conversation file")
@@ -54,7 +54,7 @@ import AiTermTestSupport
         let home = try Self.home(linking: ".codex", to: .codex)
         defer { try? FileManager.default.removeItem(at: home) }
         let file = try #require(WorkerTranscript.file(agent: .codex, conversation: try Self.conversation(.codex), home: home,
-                                                      claudeConfig: ClaudeConfig()),
+                                                      config: HarnessConfig()),
                                 "the rollout is not at sessions/<yyyy>/<mm>/<dd>/rollout-…-<id>.jsonl")
         let reply = WorkerTranscript.lastMessage(in: file, agent: .codex)
         #expect(reply?.isEmpty == false, "no assistant reply reads from Codex's rollout")
@@ -66,7 +66,7 @@ import AiTermTestSupport
         let home = try Self.home(linking: ".gemini/antigravity-cli", to: .agy)
         defer { try? FileManager.default.removeItem(at: home) }
         let file = try #require(WorkerTranscript.file(agent: .agy, conversation: try Self.conversation(.agy), home: home,
-                                                      claudeConfig: ClaudeConfig()),
+                                                      config: HarnessConfig()),
                                 "the transcript is not at brain/<id>/.system_generated/logs/transcript.jsonl")
         let reply = WorkerTranscript.lastMessage(in: file, agent: .agy)
         #expect(reply?.isEmpty == false, "no model reply reads from Antigravity's transcript")

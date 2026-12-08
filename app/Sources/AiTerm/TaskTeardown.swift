@@ -688,7 +688,7 @@ final class TaskTeardown: CheckoutRemovals {
     private static func turnInFlight(_ taskId: UUID, in live: LiveSessions) -> Bool {
         live.sessions.contains {
             $0.taskUUID == taskId && ($0.state == .working || $0.state == .needsInput || $0.holdsTurn
-                || $0.isUncorroboratedAgy)
+                || $0.isUncorroborated)
         }
     }
 

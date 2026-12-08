@@ -1,9 +1,9 @@
 import Foundation
 import AiTermCore
 
-/// The usage-limit resets Codex holds for the account, read for the footer (proposal 1A, 1 Dec 2026): at launch,
-/// every 15 minutes, and when its card opens. An owner of the composition root, started at launch and stopped at
-/// quit with the rest.
+/// The usage-limit resets each reporting harness holds for the account, read for the footer (proposal 1A, 1 Dec 2026):
+/// at launch, every 15 minutes, and when its card opens. An owner of the composition root, started at launch and stopped
+/// at quit with the rest.
 ///
 /// A read that fails keeps the last good one: an hour offline must not hide resets that are still there. It goes
 /// only once its own expiries pass — the footer's projection drops each listed reset at its expiry — or once no read
@@ -11,13 +11,10 @@ import AiTermCore
 @MainActor
 @Observable
 final class UsageResetsMonitor {
-    /// Codex's resets as last read; nil before the first good read and once the last is too old.
-    private(set) var codex: UsageResets?
+    /// What the footer's vendor rows take: each reporting vendor's resets, while there are any to say.
+    private(set) var byVendor: [AgentKind: UsageResets] = [:]
 
-    /// What the footer's vendor rows take: Codex's resets by vendor, while there are any to say.
-    var byVendor: [AgentKind: UsageResets] { codex.map { [.codex: $0] } ?? [:] }
-
-    @ObservationIgnored private let reader: any UsageResetsReader
+    @ObservationIgnored private let readers: [AgentKind: any UsageResetsReader]
     @ObservationIgnored private let interval: Duration
     @ObservationIgnored private let keep: TimeInterval
     @ObservationIgnored private let coalesce: TimeInterval
@@ -26,9 +23,9 @@ final class UsageResetsMonitor {
     @ObservationIgnored private var reading = false
     @ObservationIgnored private var lastAttempt: Date?
 
-    init(reader: any UsageResetsReader, interval: Duration = .seconds(15 * 60), keep: TimeInterval = 2 * 60 * 60,
+    init(readers: [AgentKind: any UsageResetsReader], interval: Duration = .seconds(15 * 60), keep: TimeInterval = 2 * 60 * 60,
          coalesce: TimeInterval = 30, clock: @escaping @MainActor () -> Date = { Date() }) {
-        self.reader = reader
+        self.readers = readers
         self.interval = interval
         self.keep = keep
         self.coalesce = coalesce
@@ -77,17 +74,27 @@ final class UsageResetsMonitor {
 
     private func perform() async {
         defer { reading = false }
-        let reader = self.reader, now = Int(clock().timeIntervalSince1970)
-        let found = await ThreadWork.run { reader.read(now: now) }
-        if let found {
-            if found != codex { codex = found }
-        } else if let codex, clock().timeIntervalSince1970 - TimeInterval(codex.readAt) >= keep {
-            self.codex = nil
+        let readers = self.readers
+        guard !readers.isEmpty else { return }
+        let now = Int(clock().timeIntervalSince1970)
+        let ordered = AgentKind.allCases.compactMap { vendor in readers[vendor].map { (vendor, $0) } }
+        let results = await ThreadWork.run {
+            ordered.map { vendor, reader in (vendor, reader.read(now: now)) }
         }
+        var next = byVendor
+        let nowInterval = clock().timeIntervalSince1970
+        for (vendor, found) in results {
+            if let found {
+                next[vendor] = found
+            } else if let existing = next[vendor], nowInterval - TimeInterval(existing.readAt) >= keep {
+                next.removeValue(forKey: vendor)
+            }
+        }
+        if next != byVendor { byVendor = next }
     }
 
     #if DEBUG
     /// The snapshot renderer's resets, which no read replaces: it never starts the monitor.
-    func seedSnapshot(_ resets: UsageResets?) { codex = resets }
+    func seedSnapshot(_ resets: UsageResets?, for vendor: AgentKind) { byVendor[vendor] = resets }
     #endif
 }

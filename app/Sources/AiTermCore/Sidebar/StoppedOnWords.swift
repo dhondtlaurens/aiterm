@@ -16,12 +16,13 @@ public extension StoppedOn {
         }
     }
 
-    /// What stopped it, as a sentence `run_status` and a card's tooltip say: whether Claude Code may carry on by itself.
+    /// What stopped it, as a sentence `run_status` and a card's tooltip say: whether the agent may carry on by itself.
     /// "stopped on its usage limit, resets 13:20; Claude Code may carry on by itself then".
-    func reason(now: Date, calendar: Calendar = .current) -> String {
+    func reason(now: Date, calendar: Calendar = .current, agent: AgentKind = .errorReportingDefault) -> String {
+        let name = agent.displayName
         if isLimit {
-            guard let resetsAt else { return "stopped on its usage limit; Claude Code may carry on by itself once it resets" }
-            return "stopped on its usage limit, resets \(SidebarModel.fmtReset(resetsAt, now: now, calendar: calendar)); Claude Code may carry on by itself then"
+            guard let resetsAt else { return "stopped on its usage limit; \(name) may carry on by itself once it resets" }
+            return "stopped on its usage limit, resets \(SidebarModel.fmtReset(resetsAt, now: now, calendar: calendar)); \(name) may carry on by itself then"
         }
         let what = switch detail(now: now, calendar: calendar) {
         case "billing error": "on a billing error"

@@ -68,25 +68,35 @@ import Testing
     }
 
     @Test func aSnapshotCarryingAnUnknownAgentOrStateStillDecodesAsAWhole() throws {
-        let json = #"{"protocolVersion":1,"connected":true,"sessions":[{"sessionId":"s1","windowId":"w1","active":false,"work":[],"tabIndex":0,"taskId":null,"projectId":null,"agent":"gremlin","model":null,"state":"pondering","title":"","cwd":"/repo"}],"usage":{"claude":null,"codex":null}}"#
+        let json = #"{"protocolVersion":1,"connected":true,"sessions":[{"sessionId":"s1","windowId":"w1","active":false,"work":[],"tabIndex":0,"taskId":null,"projectId":null,"agent":"gremlin","model":null,"state":"pondering","title":"","cwd":"/repo"}],"usage":{"readings":[]}}"#
         let snapshot = try JSONDecoder().decode(DaemonSnapshot.self, from: Data(json.utf8))
         #expect(snapshot.sessions.first?.agent == .shell)
         #expect(snapshot.sessions.first?.state == .idle)
     }
 
+    @Test func unknownUsageVendorDecodesCleanlyAndIsIgnored() throws {
+        let json = #"{"readings":[{"vendor":"claude","usage":{"fiveHour":{"usedPercent":15,"resetsAt":100},"sevenDay":null,"spend":null,"updatedAt":50}},{"vendor":"gremlin","usage":{"fiveHour":null,"sevenDay":null,"spend":null,"updatedAt":60}}]}"#
+        let snapshot = try JSONDecoder().decode(UsageSnapshot.self, from: Data(json.utf8))
+        #expect(snapshot.readings.count == 2)
+        #expect(snapshot[.claude]?.fiveHour?.usedPercent == 15)
+        #expect(snapshot[.codex] == nil)
+        #expect(snapshot.readings.last?.vendor == "gremlin")
+        #expect(snapshot.readings.last?.agent == nil)
+    }
+
     static let refused = "execution error: Not authorized to send Apple events to iTerm2. (-1743)"
 
     @Test func snapshotCarriesTheAuthErrorAndOlderDaemonsDecodeWithout() throws {
-        let refused = #"{"protocolVersion":1,"connected":false,"itermAuthError":"execution error: Not authorized to send Apple events to iTerm2. (-1743)","sessions":[],"usage":{"claude":null,"codex":null}}"#
+        let refused = #"{"protocolVersion":1,"connected":false,"itermAuthError":"execution error: Not authorized to send Apple events to iTerm2. (-1743)","sessions":[],"usage":{"readings":[]}}"#
         #expect(try JSONDecoder().decode(DaemonSnapshot.self, from: Data(refused.utf8)).itermAuthError == Self.refused)
-        let older = #"{"protocolVersion":1,"connected":false,"sessions":[],"usage":{"claude":null,"codex":null}}"#
+        let older = #"{"protocolVersion":1,"connected":false,"sessions":[],"usage":{"readings":[]}}"#
         #expect(try JSONDecoder().decode(DaemonSnapshot.self, from: Data(older.utf8)).itermAuthError == nil)
     }
 
     @Test func cookieRequestsDecodeFromTheSnapshotAndTheEvent() throws {
-        let asking = #"{"protocolVersion":1,"connected":false,"itermCookieRequest":3,"sessions":[],"usage":{"claude":null,"codex":null}}"#
+        let asking = #"{"protocolVersion":1,"connected":false,"itermCookieRequest":3,"sessions":[],"usage":{"readings":[]}}"#
         #expect(try JSONDecoder().decode(DaemonSnapshot.self, from: Data(asking.utf8)).itermCookieRequest == 3)
-        let older = #"{"protocolVersion":1,"connected":false,"sessions":[],"usage":{"claude":null,"codex":null}}"#
+        let older = #"{"protocolVersion":1,"connected":false,"sessions":[],"usage":{"readings":[]}}"#
         #expect(try JSONDecoder().decode(DaemonSnapshot.self, from: Data(older.utf8)).itermCookieRequest == nil)
         let line = Data(#"{"event":"iterm.cookieRequested","payload":{"requestId":4}}"#.utf8)
         #expect(try DaemonClient.decodeEvent("iterm.cookieRequested", from: line) == .itermCookieRequested(4))
@@ -120,10 +130,10 @@ import Testing
     }
 
     @Test func connectedSnapshotCarriesTheITerm2VersionAndOlderDaemonsDecodeWithout() throws {
-        let current = #"{"protocolVersion":1,"connected":true,"itermVersion":"3.7.2","itermAuthError":null,"sessions":[],"usage":{"claude":null,"codex":null}}"#
+        let current = #"{"protocolVersion":1,"connected":true,"itermVersion":"3.7.2","itermAuthError":null,"sessions":[],"usage":{"readings":[]}}"#
         let snapshot = try JSONDecoder().decode(DaemonSnapshot.self, from: Data(current.utf8))
         #expect(ItermConnection.forSnapshot(snapshot) == .connected(version: "3.7.2"))
-        let older = #"{"protocolVersion":1,"connected":true,"sessions":[],"usage":{"claude":null,"codex":null}}"#
+        let older = #"{"protocolVersion":1,"connected":true,"sessions":[],"usage":{"readings":[]}}"#
         #expect(ItermConnection.forSnapshot(try JSONDecoder().decode(DaemonSnapshot.self, from: Data(older.utf8)))
                 == .connected(version: nil))
     }

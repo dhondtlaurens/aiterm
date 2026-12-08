@@ -5,7 +5,8 @@ import re
 from collections.abc import Iterable
 from typing import Literal, Protocol
 
-from .models import HARNESS_BY_AGENT, AgentKind, Harness, SessionInfo
+from .agents.harnesses import HARNESS_BY_AGENT
+from .models import AgentKind, Harness, SessionInfo
 from .text import shows
 
 

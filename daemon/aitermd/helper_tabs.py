@@ -22,7 +22,7 @@ from . import protocol
 from .iterm_port import ItermPort, TerminalOwner
 from .models import SessionInfo
 from .offload import run_detached
-from .agents import REPORTED_USAGE_PARSERS
+from .agents.registry import REPORTED_USAGE_PARSERS
 from .process_agents import Process, read_processes
 from .rpc_auth import Caller
 from .rpc_params import guard, param, require_iterm

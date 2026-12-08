@@ -14,10 +14,10 @@ public enum OperatorProfileStore {
     public static func oracleRevision(_ defaults: UserDefaults) -> Int { defaults.integer(forKey: oracleRevisionKey) }
 
     /// The default Operator profile uses the standard Oracle and no standing instructions.
-    public static func load(_ defaults: UserDefaults = .standard, claudeDefault: (model: String, reasoning: String?), installed: Set<AgentKind> = Set(AgentKind.allCases)) -> OperatorProfile {
+    public static func load(_ defaults: UserDefaults = .standard, operatorDefault: (model: String, reasoning: String?), installed: Set<AgentKind> = Set(AgentKind.allCases)) -> OperatorProfile {
         if let data = defaults.data(forKey: key), let saved = try? JSONDecoder().decode(OperatorProfile.self, from: data) { return saved }
-        var profile = OperatorProfile(model: claudeDefault.model, reasoning: claudeDefault.reasoning)
-        profile.oracle.isOn = installed.contains(.codex)
+        var profile = OperatorProfile(model: operatorDefault.model, reasoning: operatorDefault.reasoning)
+        profile.oracle.isOn = installed.contains(OracleSetting.standard.agent)
         return profile
     }
 
@@ -32,11 +32,11 @@ public enum OperatorProfileStore {
         NotificationCenter.default.post(name: didSave, object: defaults)
     }
 
-    /// Claude's default as `load` takes it: the model Settings › Agents makes Claude's default, or
+    /// The Operator agent's default as `load` takes it: the model Settings › Agents makes its default, or
     /// without one the first the catalogue lists, at that model's default reasoning; with no catalogue
-    /// at all, Claude's own `opus` alias, which every install answers to.
-    public static func claudeDefault(models: [AgentModel], defaults: UserDefaults = .standard) -> (model: String, reasoning: String?) {
-        let preference = ModelSettings.resolve(for: .claude, catalog: models, defaults: defaults)
+    /// at all, the fallback alias.
+    public static func operatorDefault(models: [AgentModel], defaults: UserDefaults = .standard) -> (model: String, reasoning: String?) {
+        let preference = ModelSettings.resolve(for: .operatorAgent, catalog: models, defaults: defaults)
         return preference.model.isEmpty ? (fallbackModel, fallbackReasoning) : (preference.model, preference.reasoning)
     }
 

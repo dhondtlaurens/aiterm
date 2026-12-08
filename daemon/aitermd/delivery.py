@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from .iterm_port import ItermPort, ItermUnavailable, TargetNotOwned, TerminalOwner
 from .iterm_port import SessionNotFound
-from .models import HARNESS_BY_AGENT, AgentKind, SessionInfo, support_dir, work_items
+from .agents.harnesses import HARNESS_BY_AGENT
+from .models import AgentKind, SessionInfo, support_dir, work_items
 from .offload import run_detached
 from .screens import (PromptKind as PromptKind, _session_prompt,
                       input_text as input_text, open_prompt as open_prompt,

@@ -22,9 +22,9 @@ import Foundation
         // UserDefaults is thread-safe, though not marked Sendable.
         nonisolated(unsafe) let defaults = defaults
         return OperatorSettingsModel(installed: { installed }, load: {
-            let claude = OperatorProfileStore.claudeDefault(models: [Self.opus, Self.sonnet], defaults: defaults)
+            let claude = OperatorProfileStore.operatorDefault(models: [Self.opus, Self.sonnet], defaults: defaults)
             return OperatorSettingsModel.Loaded(
-                profile: OperatorProfileStore.load(defaults, claudeDefault: claude, installed: installed),
+                profile: OperatorProfileStore.load(defaults, operatorDefault: claude, installed: installed),
                 models: [.claude: [Self.opus, Self.sonnet], .codex: [Self.mini, Self.astra], .pi: [Self.sol]],
                 agentDefaults: [.claude: ModelPreference(model: claude.model, reasoning: claude.reasoning),
                                 .codex: ModelPreference(model: "gpt-6-mini", reasoning: "low"),
@@ -32,8 +32,8 @@ import Foundation
                 skills: [])
         }, save: { OperatorProfileStore.save($0, defaults) },
            isSaved: { OperatorProfileStore.saved(defaults) != nil },
-           claudeDefault: { models in
-               let claude = OperatorProfileStore.claudeDefault(models: models, defaults: defaults)
+           operatorDefault: { models in
+               let claude = OperatorProfileStore.operatorDefault(models: models, defaults: defaults)
                return ModelPreference(model: claude.model, reasoning: claude.reasoning)
            })
     }
@@ -66,7 +66,7 @@ import Foundation
     }
 
     private func saved(_ defaults: UserDefaults) -> OperatorProfile {
-        OperatorProfileStore.load(defaults, claudeDefault: (model: "unsaved", reasoning: nil))
+        OperatorProfileStore.load(defaults, operatorDefault: (model: "unsaved", reasoning: nil))
     }
 
     @Test(arguments: [false, true])

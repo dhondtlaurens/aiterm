@@ -145,9 +145,8 @@ public enum ModelChoice {
     static let switchAt = 80
     public static var switchAtPercent: Int { switchAt }
 
-    /// The two agents that report weekly usage and can switch between each other at `switchAt`.
-    /// An agent outside this pair (such as Antigravity) reports no weekly usage and never switches.
-    public static let weeklySwitchPair: [AgentKind] = [.claude, .codex]
+    /// The agents that report weekly usage and can switch between each other at `switchAt`.
+    public static var weeklySwitchPair: [AgentKind] { AgentKind.weeklySwitchAgents }
 
     /// The weekly-use switch takes the first row on the other agent, or stays put.
     public static func launchChoice(planned: AgentChoice, pinned: Bool, weekly: [AgentKind: Int],

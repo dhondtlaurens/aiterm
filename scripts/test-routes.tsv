@@ -29,7 +29,6 @@
 daemon/*	daemon
 daemon/tests/wire/*	daemon suite:AiTermCoreTests.WireContractTests
 daemon/aitermd/delivery.py	daemon suite:AiTermCoreTests.OperatorTimingTests
-daemon/aitermd/models.py	daemon suite:AiTermCoreTests.SupportTierTests
 daemon/aitermd/signal_tools.json	daemon suite:AiTermCoreTests.SignalOperatorContractTests
 daemon/aitermd/operator_mcp.py	daemon suite:AiTermCoreTests.SignalOperatorContractTests suite:AiTermTests.SignalControllerTests
 # HookClientRuntime.fixture reads these resources from both Core and app adapter tests.
@@ -44,7 +43,7 @@ compat/*	suite:AiTermCoreTests.CompatContractTests toolchain
 compat/drivers/*	daemon
 # The capability schema, and what its guard (test_compat_manifest.py) reads beside it: the Swift contract
 # suites' tests, mapped in the schema, and the touchpoint catalog the schema covers.
-compat/capabilities.json	daemon
+compat/capabilities.json	daemon suite:AiTermCoreTests.SupportTierTests
 app/Tests/AiTermCoreTests/CompatContractTests.swift	daemon
 app/Tests/AiTermTests/CompatTranscriptTests.swift	daemon
 docs/research/2026-12-05-harness-touchpoints.md	daemon
@@ -56,7 +55,7 @@ app/Tests/AiTermTestSupport/*	target:AiTermCoreTests target:AiTermUITests target
 app/Tests/AiTermTestWindowHook/*	target:AiTermCoreTests target:AiTermUITests target:AiTermTests
 app/Package.swift	toolchain target:AiTermCoreTests target:AiTermUITests target:AiTermTests
 app/Sources/AiTermUI/*	target:AiTermUITests target:AiTermTests
-app/Sources/AiTerm/*	target:AiTermTests suite:AiTermUITests.DesignRulesTests
+app/Sources/AiTerm/*	target:AiTermTests suite:AiTermTests.AgentBoundaryTests suite:AiTermUITests.DesignRulesTests
 
 # The guard probe is a test-only executable invoked by this process proof.
 app/Tests/AiTermWorkerGuardProbe/*	target:AiTermCoreTests suite:AiTermCoreTests.WorkerGuardLaunchTests

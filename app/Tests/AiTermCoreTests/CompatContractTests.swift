@@ -170,10 +170,10 @@ import Testing
         let reader = NativeSkills { _, _, _ in output }
         let home = try ScratchFolder.make()
         if agent == .agy {
-            #expect(reader.antigravityPlugins(home: home).map(\.name) == ["fixture-pack:fixture-check"])
+            #expect(reader.discover(agent: .agy, projectPath: nil, home: home).map(\.name) == ["fixture-pack:fixture-check"])
             return
         }
-        #expect(probe.request == NativeSkills.request)
+        #expect(probe.request == agent.harness.skillListInput)
         let project = try ScratchFolder.make()
         #expect(reader.discover(agent: .pi, projectPath: project.path, home: home).map(\.name) == ["skill:fixture-check"])
     }

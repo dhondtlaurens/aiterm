@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
 from . import mcp
-from .agents import HOOK_PARSERS, MCP_HOOKS, STATUSLINE_PARSERS
+from .agents.registry import HOOK_PARSERS, MCP_HOOKS, STATUSLINE_PARSERS
 from .models import ITERM_SESSION_FIELD
 from .hook_client import prepare_endpoint
 

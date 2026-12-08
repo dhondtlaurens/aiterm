@@ -115,7 +115,7 @@ check "a suite inside a selected target is dropped" target:AiTermTests target:Ai
 check "the plist selects app and design tests" suite:AiTermUITests.DesignRulesTests target:AiTermTests -- app/Sources/AiTerm/Resources/Info.plist
 check "hooks run the daemon and their shared Swift readers" daemon target:AiTermCoreTests target:AiTermTests -- hooks/claude-statusline-shim.sh
 check "the shared private client runs both Swift reader targets" daemon target:AiTermCoreTests target:AiTermTests -- daemon/aitermd/hook_client.py
-check "the capability manifest runs its guard and the Swift contract" daemon suite:AiTermCoreTests.CompatContractTests toolchain -- compat/capabilities.json
+check "the capability manifest runs its guard and the Swift contract" daemon suite:AiTermCoreTests.CompatContractTests suite:AiTermCoreTests.SupportTierTests toolchain -- compat/capabilities.json
 check "the Swift contract suites run the capability guard" daemon target:AiTermCoreTests -- app/Tests/AiTermCoreTests/CompatContractTests.swift
 check "the touchpoint research runs the capability guard" daemon -- docs/research/2026-12-05-harness-touchpoints.md
 check "generated driver templates also run the real-client daemon proof" daemon suite:AiTermCoreTests.CompatContractTests toolchain -- compat/drivers/codex-hooks.toml

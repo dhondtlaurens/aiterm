@@ -115,9 +115,11 @@ struct Fixture {
         controller.checkouts.seedSnapshotFixture(onDisk)
         controller.checkouts.refreshTask?.cancel()
         controller.live.usage = Self.usage("""
-            {"claude":{"fiveHour":{"usedPercent":42,"resetsAt":\(Self.soon)},"sevenDay":{"usedPercent":61,"resetsAt":\(Self.later)},"spend":null,"updatedAt":\(Self.fresh)},
-             "codex":{"fiveHour":null,"sevenDay":{"usedPercent":88,"resetsAt":\(Self.later)},"spend":null,"updatedAt":\(Self.fresh)},
-             "agy":{"fiveHour":{"usedPercent":3,"resetsAt":\(Self.soon)},"sevenDay":{"usedPercent":12,"resetsAt":\(Self.later)},"spend":null,"updatedAt":\(Self.fresh)}}
+            {"readings":[
+              {"vendor":"claude","usage":{"fiveHour":{"usedPercent":42,"resetsAt":\(Self.soon)},"sevenDay":{"usedPercent":61,"resetsAt":\(Self.later)},"spend":null,"updatedAt":\(Self.fresh)}},
+              {"vendor":"codex","usage":{"fiveHour":null,"sevenDay":{"usedPercent":88,"resetsAt":\(Self.later)},"spend":null,"updatedAt":\(Self.fresh)}},
+              {"vendor":"agy","usage":{"fiveHour":{"usedPercent":3,"resetsAt":\(Self.soon)},"sevenDay":{"usedPercent":12,"resetsAt":\(Self.later)},"spend":null,"updatedAt":\(Self.fresh)}}
+            ]}
             """)
         controller.focus.browse(.task(piTask.id))
         controller.helper.itermConnection = .connected(version: "3.7.2")
@@ -132,9 +134,9 @@ struct Fixture {
                                                                     removedTasks: [], remotes: [:]),
                                 preferences: InterfacePreferences = Fixture.preferences) -> AppController {
         let store = StateStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("aiterm-snapshots-\(UUID().uuidString).json"))
-        return AppController.live(store: store, preferences: preferences, nativeSkills: .filesystem, harnessHome: home, claudeConfig: ClaudeConfig(), locateAgents: { nil },
+        return AppController.live(store: store, preferences: preferences, nativeSkills: .filesystem, harnessHome: home, harnessConfig: HarnessConfig(), locateAgents: { nil },
                                   setBadge: { _ in }, activateIterm: {}, backpackPorts: .inert,
-                                  machineSensor: InertMachineSensor(), resetsReader: InertUsageResetsReader(), usageCache: .none, ssh: .inert,
+                                  machineSensor: InertMachineSensor(), resetsReaders: [:], usageCache: .none, ssh: .inert,
                                   scan: { _, _, _, _, _, _ in scan })
     }
 
@@ -154,9 +156,10 @@ struct Fixture {
         return try? JSONDecoder().decode(SessionInfo.self, from: Data(json.utf8))
     }
 
-    /// A usage report, as the daemon sends it.
+    /// A usage report, as the daemon sends it. Fails loudly on malformed fixture JSON so a snapshot cannot
+    /// silently lose its usage footer.
     static func usage(_ json: String) -> UsageSnapshot {
-        (try? JSONDecoder().decode(UsageSnapshot.self, from: Data(json.utf8))) ?? .empty
+        try! JSONDecoder().decode(UsageSnapshot.self, from: Data(json.utf8))
     }
 }
 #endif

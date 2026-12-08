@@ -50,10 +50,8 @@ public enum WorkerGuardLaunch {
                                slot: String = "main", executable: URL) throws -> Prepared {
         let folder = folder(task: scope.task, home: home, slot: slot)
         let manager = FileManager.default
-        let plugin = folder.appendingPathComponent("claude-guard")
-        let agyPolicy = folder.appendingPathComponent("agy-policy/.agents")
-        for path in [folder, folder.appendingPathComponent("bin"), folder.appendingPathComponent("hooks"),
-                     plugin.appendingPathComponent(".claude-plugin"), plugin.appendingPathComponent("hooks"), agyPolicy] {
+        let harnesses = AgentKind.allCases.map(\.harness)
+        for path in [folder, folder.appendingPathComponent("bin"), folder.appendingPathComponent("hooks")] {
             try manager.createDirectory(at: path, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path.path)
         }
@@ -65,22 +63,23 @@ public enum WorkerGuardLaunch {
            old.ownership > scope.ownership || (old.ownership == scope.ownership && (old.stage ?? 0) > (scope.stage ?? 0)) {
             throw CocoaError(.fileWriteNoPermission)
         }
-        let config = folder.appendingPathComponent("scope.json"), settings = plugin.appendingPathComponent("hooks/hooks.json")
+        let config = folder.appendingPathComponent("scope.json")
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         try PrivateFile.write(encoder.encode(scope), to: config)
-        let check = AgentCommand.shellQuote(executable.path) + " --worker-guard hook " + AgentCommand.shellQuote(config.path)
-        let hooks: JSONValue = ["hooks": ["PreToolUse": [["matcher": "Bash", "hooks": [["type": "command", "command": .string(check), "timeout": 30]]]]]]
-        try PrivateFile.write(encoder.encode(hooks), to: settings)
-        // Explicit plugins compose with Claude's caller-supplied settings and permission mode.
-        try PrivateFile.write(Data(#"{"name":"aiterm-worker-guard"}"#.utf8), to: plugin.appendingPathComponent(".claude-plugin/plugin.json"))
-        // Antigravity 1.5 loads workspace hooks from --add-dir, including in an interactive resumed worker.
-        let deny = #"printf '%s' '{"decision":"deny","reason":"End your turn with a Question: paragraph."}'"#
-        let question: JSONValue = ["aiterm-worker": ["PreToolUse": [["matcher": "^ask_question$",
-            "hooks": [["type": "command", "command": .string(deny), "timeout": 5]]]]]]
-        try PrivateFile.write(encoder.encode(question), to: agyPolicy.appendingPathComponent("hooks.json"))
-        for tool in ["git", "gh", "glab", "claude", "codex", "agy", "pi"] {
+        var settings = folder.appendingPathComponent("hooks/hooks.json")
+        for harness in harnesses {
+            if let written = try harness.workerGuardSetup?(folder, config, executable) {
+                settings = written
+            }
+        }
+        for tool in ["git", "gh", "glab"] {
             let path = folder.appendingPathComponent("bin/" + tool)
-            try PrivateFile.write(Data(shim(tool, folder: folder, executable: executable).utf8), to: path)
+            try PrivateFile.write(Data(toolShim(tool, folder: folder, executable: executable).utf8), to: path)
+            try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path.path)
+        }
+        for harness in harnesses {
+            let path = folder.appendingPathComponent("bin/" + harness.executable)
+            try PrivateFile.write(Data(agentShim(harness, folder: folder).utf8), to: path)
             try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path.path)
         }
         let hook = folder.appendingPathComponent("hooks/pre-push")
@@ -88,20 +87,14 @@ public enum WorkerGuardLaunch {
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: hook.path)
         return Prepared(folder: folder, settings: settings, scopeFile: config, executable: executable)
     }
-    private static func shim(_ tool: String, folder: URL, executable: URL) -> String {
+    private static func agentShim(_ harness: Harness, folder: URL) -> String {
+        let variable = "AITERM_REAL_" + harness.executable.uppercased()
+        let arguments = harness.workerGuardShimArguments?(folder) ?? []
+        let options = arguments.isEmpty ? "" : arguments.map(AgentCommand.shellWord).joined(separator: " ") + " "
+        return "#!/bin/sh\nset -eu\nexec \"$\(variable)\" " + options + "\"$@\"\n"
+    }
+    private static func toolShim(_ tool: String, folder: URL, executable: URL) -> String {
         let variable = "AITERM_REAL_" + tool.uppercased()
-        if ["codex", "claude", "agy", "pi"].contains(tool) {
-            // Codex exec_command defaults to a login shell, which resets PATH and loses the guard.
-            // A per-launch setting preserves the shims without changing personal CLI settings.
-            // Antigravity's commands inherit its PATH, so its own shim adds only the question policy.
-            let options = switch tool {
-            case "codex": "-c allow_login_shell=false "
-            case "claude": "--plugin-dir " + AgentCommand.shellQuote(folder.appendingPathComponent("claude-guard").path) + " "
-            case "agy": "--add-dir " + AgentCommand.shellQuote(folder.appendingPathComponent("agy-policy").path) + " "
-            default: ""
-            }
-            return "#!/bin/sh\nset -eu\nexec \"$\(variable)\" " + options + "\"$@\"\n"
-        }
         let exec = tool == "git"
             ? "exec \"$\(variable)\" -c " + AgentCommand.shellQuote("core.hooksPath=" + folder.appendingPathComponent("hooks").path) + " \"$@\""
             : "exec \"$\(variable)\" \"$@\""
@@ -133,18 +126,22 @@ public enum WorkerGuardLaunch {
         """
     }
     private static func launchScript(command: String, folder: URL) -> String {
-        """
+        let agentVars = AgentKind.allCases.map { agent -> (env: String, executable: String) in
+            let executable = agent.harness.executable
+            return ("AITERM_REAL_" + executable.uppercased(), executable)
+        }
+        let resolveAgents = agentVars.map { "\($0.env)=${\($0.env):-$(/usr/bin/which \($0.executable) 2>/dev/null || true)}" }
+            .joined(separator: "\n")
+        let exportAgents = agentVars.map(\.env).joined(separator: " ")
+        return """
         #!/bin/sh
         set -eu
         umask 077
         AITERM_REAL_GIT=${AITERM_REAL_GIT:-$(/usr/bin/which git)}
         AITERM_REAL_GH=${AITERM_REAL_GH:-$(/usr/bin/which gh 2>/dev/null || true)}
         AITERM_REAL_GLAB=${AITERM_REAL_GLAB:-$(/usr/bin/which glab 2>/dev/null || true)}
-        AITERM_REAL_CLAUDE=${AITERM_REAL_CLAUDE:-$(/usr/bin/which claude 2>/dev/null || true)}
-        AITERM_REAL_CODEX=${AITERM_REAL_CODEX:-$(/usr/bin/which codex 2>/dev/null || true)}
-        AITERM_REAL_AGY=${AITERM_REAL_AGY:-$(/usr/bin/which agy 2>/dev/null || true)}
-        AITERM_REAL_PI=${AITERM_REAL_PI:-$(/usr/bin/which pi 2>/dev/null || true)}
-        export AITERM_REAL_GIT AITERM_REAL_GH AITERM_REAL_GLAB AITERM_REAL_CLAUDE AITERM_REAL_CODEX AITERM_REAL_AGY AITERM_REAL_PI
+        \(resolveAgents)
+        export AITERM_REAL_GIT AITERM_REAL_GH AITERM_REAL_GLAB \(exportAgents)
         aiterm_guard_previous=$("$AITERM_REAL_GIT" rev-parse --git-path hooks/pre-push)
         if [ "$aiterm_guard_previous" != \(AgentCommand.shellQuote(folder.appendingPathComponent("hooks/pre-push").path)) ]; then
             AITERM_PREVIOUS_PRE_PUSH=$aiterm_guard_previous

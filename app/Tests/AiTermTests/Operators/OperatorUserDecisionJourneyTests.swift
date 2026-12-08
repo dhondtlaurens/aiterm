@@ -102,7 +102,7 @@ import Testing
         OperatorProfileStore.save(OperatorServiceFixtures.profile(), ports.preferences)
         live.sessions = [OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .done, conversation: "operator-conversation"),
                          OperatorServiceFixtures.session("worker", window: "worker-window", tag: task, state: .done, conversation: "worker-conversation")]
-        let folder = ports.claudeConfig.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         func say(_ text: String) throws {
             let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(text)]]]]
@@ -190,7 +190,7 @@ import Testing
         live.sessions = [OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .working, conversation: "operator-conversation")]
         if let task {
             live.sessions.append(OperatorServiceFixtures.session("worker", window: "worker-window", tag: task, state: .done, conversation: "worker-conversation"))
-            let folder = ports.claudeConfig.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+            let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let message = kind == .worker ? "Question: Which retry cap?" : "The retry check passes."
             let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(message)]]]]

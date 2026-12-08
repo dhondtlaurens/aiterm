@@ -1,35 +1,42 @@
 {
   "id": 26,
   "result": {
-    "agy": {
-      "fiveHour": {
-        "resetsAt": null,
-        "usedPercent": 0
+    "readings": [
+      {
+        "usage": {
+          "fiveHour": {
+            "resetsAt": 1790000000,
+            "usedPercent": 23
+          },
+          "retrievalFailure": null,
+          "sevenDay": {
+            "resetsAt": 1790400000,
+            "usedPercent": 61
+          },
+          "spend": {
+            "resetsAt": null,
+            "usedPercent": 5
+          },
+          "updatedAt": 1000
+        },
+        "vendor": "claude"
       },
-      "retrievalFailure": null,
-      "sevenDay": {
-        "resetsAt": 1789984800,
-        "usedPercent": 12
-      },
-      "spend": null,
-      "updatedAt": 1000
-    },
-    "claude": {
-      "fiveHour": {
-        "resetsAt": 1790000000,
-        "usedPercent": 23
-      },
-      "retrievalFailure": null,
-      "sevenDay": {
-        "resetsAt": 1790400000,
-        "usedPercent": 61
-      },
-      "spend": {
-        "resetsAt": null,
-        "usedPercent": 5
-      },
-      "updatedAt": 1000
-    },
-    "codex": null
+      {
+        "usage": {
+          "fiveHour": {
+            "resetsAt": null,
+            "usedPercent": 0
+          },
+          "retrievalFailure": null,
+          "sevenDay": {
+            "resetsAt": 1789984800,
+            "usedPercent": 12
+          },
+          "spend": null,
+          "updatedAt": 1000
+        },
+        "vendor": "agy"
+      }
+    ]
   }
 }

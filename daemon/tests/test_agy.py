@@ -4,7 +4,8 @@ from types import SimpleNamespace
 import pytest
 
 from aitermd.agents.agy import AgyPost, parse_agy_hook, trust_screens, agy_turn, turns
-from aitermd.models import ITERM_SESSION_FIELD, classify_agent
+from aitermd.agents.harnesses import classify_agent
+from aitermd.models import ITERM_SESSION_FIELD
 from aitermd.screens import shows_trust_prompt
 
 # Captured from agy 1.5.18 (docs/research/2026-11-26-antigravity-cli.md), paths shortened.

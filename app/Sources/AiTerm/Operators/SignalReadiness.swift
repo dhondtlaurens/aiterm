@@ -20,7 +20,8 @@ enum SignalReadiness: Equatable {
     /// agent's Messaging and `iterm` iTerm2's own checks; nil where not read yet.
     static func of(agents: [AgentKind], installed: Set<AgentKind>, snapshots: [AgentKind: HarnessSnapshot],
                    messaging: (AgentKind) -> DeliveryReadiness?, iterm: DeliveryReadiness?, showingModels: Bool = false) -> SignalReadiness {
-        guard installed.contains(.claude) else { return .notReady(["The Operator needs Claude Code. Install it in Settings › Agents."]) }
+        let operatorAgent = AgentKind.operatorAgent
+        guard installed.contains(operatorAgent) else { return .notReady(["The Operator needs \(operatorAgent.displayName). Install it in Settings › Agents."]) }
         let agents = AgentCommand.workerAgents.filter { agents.contains($0) && installed.contains($0) }
         var lines: [String] = [], reading = false
         for agent in agents {

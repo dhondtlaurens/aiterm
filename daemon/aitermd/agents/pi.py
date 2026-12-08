@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 from ..events import HookEvent, SessionReason
 from .adapter import Adapter
-from ..models import HARNESS_BY_AGENT, ITERM_SESSION_FIELD, SessionInfo, Transition, Usage
+from ..models import ITERM_SESSION_FIELD, SessionInfo, Transition, Usage
+from .harnesses import HARNESS_BY_AGENT
 from ..text import nonempty_string
 from ..usage import clamped_percent
 from .codex import parse_codex_rate_limits

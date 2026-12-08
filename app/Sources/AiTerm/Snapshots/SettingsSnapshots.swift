@@ -111,7 +111,7 @@ enum SettingsSnapshots {
     private static func settings(jira: JiraConfig?, iterm: ItermConnection, environment: ItermEnvironment,
                                  tab: SettingsTab, prepared: IntegrationSettingsState = .empty) -> SettingsView {
         SettingsView(jiraConfig: jira, gitLabConfig: nil, preparedIntegrations: prepared, harnessModel: .preview(),
-                     agents: .inert(claudeConfigPath: "/Users/you/.config/claude"),
+                     agents: .inert(configPaths: [.claude: "/Users/you/.config/claude"]),
                      messaging: .preview(file: messaging, versions: [.claude: "2.1.305", .codex: "0.161.0", .pi: "1.4.0"]),
                      verified: verified,
                      itermConnection: { iterm }, checkIterm: { environment },

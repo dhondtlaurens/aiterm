@@ -109,7 +109,7 @@ struct HarnessSettingsPane: View {
                 HelpText(line)
                     .accessibilityIdentifier("verified-\(snapshot.agent.rawValue)")
             }
-            if snapshot.agent == .claude, let path = agents.claudeConfigPath {
+            if let path = agents.configPaths[snapshot.agent] {
                 HelpText("Configuration: \(path)")
             }
             if !messaging.isRunning(snapshot.agent), let failure = messaging.failure(of: snapshot.agent) {

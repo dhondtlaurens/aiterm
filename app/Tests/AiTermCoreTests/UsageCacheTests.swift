@@ -16,7 +16,7 @@ struct UsageCacheTests {
     @Test func aSnapshotSurvivesASaveAndALoad() throws {
         let url = scratchURL()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let snapshot = UsageSnapshot(claude: reading(40, at: 100), codex: nil, agy: reading(12, at: 200))
+        let snapshot = UsageSnapshot([.claude: reading(40, at: 100), .agy: reading(12, at: 200)])
         UsageCache.file(url).save(snapshot)
         #expect(UsageCache.file(url).load() == snapshot)
     }
@@ -27,8 +27,8 @@ struct UsageCacheTests {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         var failing = reading(30, at: 100)
         failing.retrievalFailure = UsageRetrievalFailure(message: "rollout unreadable", at: 120)
-        UsageCache.file(url).save(UsageSnapshot(claude: nil, codex: failing, agy: nil))
-        #expect(UsageCache.file(url).load().codex == reading(30, at: 100))
+        UsageCache.file(url).save(UsageSnapshot([.codex: failing]))
+        #expect(UsageCache.file(url).load()[.codex] == reading(30, at: 100))
     }
 
     @Test func aMissingFileLoadsAsEmpty() {
@@ -42,25 +42,25 @@ struct UsageCacheTests {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("{ not json".utf8).write(to: url)
         #expect(UsageCache.file(url).load() == .empty)
-        let snapshot = UsageSnapshot(claude: reading(40, at: 100), codex: nil)
+        let snapshot = UsageSnapshot([.claude: reading(40, at: 100)])
         UsageCache.file(url).save(snapshot)
         #expect(UsageCache.file(url).load() == snapshot)
     }
 
-    /// A key another build added is not a reason to lose the readings this build knows.
-    @Test func anUnknownKeyIsIgnored() throws {
+    /// A vendor or key another build added is not a reason to lose the readings this build knows.
+    @Test func anUnknownVendorAndKeyAreIgnored() throws {
         let url = scratchURL()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(#"{"claude":{"sevenDay":{"usedPercent":40,"resetsAt":2000000},"updatedAt":100},"pi":{"updatedAt":5}}"#.utf8)
+        try Data(#"{"readings":[{"vendor":"claude","usage":{"sevenDay":{"usedPercent":40,"resetsAt":2000000},"updatedAt":100}},{"vendor":"future-agent","usage":{"updatedAt":5}}],"extra":1}"#.utf8)
             .write(to: url)
-        #expect(UsageCache.file(url).load() == UsageSnapshot(
-            claude: Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 40, resetsAt: 2_000_000), spend: nil, updatedAt: 100),
-            codex: nil))
+        let loaded = UsageCache.file(url).load()
+        #expect(loaded[.claude] == Usage(fiveHour: nil, sevenDay: UsageWindow(usedPercent: 40, resetsAt: 2_000_000), spend: nil, updatedAt: 100))
+        #expect(loaded[.codex] == nil)
     }
 
     @Test func noneKeepsNothing() {
-        UsageCache.none.save(UsageSnapshot(claude: reading(40, at: 100), codex: nil))
+        UsageCache.none.save(UsageSnapshot([.claude: reading(40, at: 100)]))
         #expect(UsageCache.none.load() == .empty)
     }
 

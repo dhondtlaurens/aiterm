@@ -3,8 +3,9 @@ from __future__ import annotations
 from bisect import insort
 from dataclasses import dataclass, field, fields
 
+from .agents.harnesses import classify_agent
 from .models import (PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG, AgentKind, BackgroundJob, RawSession,
-                     SessionInfo, State, StoppedOn, TranscriptWork, classify_agent)
+                     SessionInfo, State, StoppedOn, TranscriptWork)
 
 
 @dataclass(slots=True)

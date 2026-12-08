@@ -61,7 +61,8 @@ from aitermd.hooks_server import HookServer
 from aitermd.iterm_bridge import ItermBridge
 from aitermd.iterm_port import TerminalOwner
 from aitermd.agents.claude import INTERRUPTED
-from aitermd.models import ITERM_SESSION_FIELD, MESSAGING_CHECKED, AgentKind, Frame, classify_agent
+from aitermd.agents.harnesses import MESSAGING_CHECKED, classify_agent
+from aitermd.models import ITERM_SESSION_FIELD, AgentKind, Frame
 
 from tools.delivery_check import (Live, agy_allowed, agy_settings, answer_trust, idle, identity, parse_version, read_json,
                                   scratch_claude_config, scratch_codex_home, screen_settings)

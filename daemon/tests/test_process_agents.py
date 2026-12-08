@@ -3,7 +3,8 @@ import subprocess
 import pytest
 
 from aitermd import process_agents
-from aitermd.models import RawSession, classify_agent
+from aitermd.agents.harnesses import classify_agent
+from aitermd.models import RawSession
 from aitermd.process_agents import Process, resolve_agents
 
 

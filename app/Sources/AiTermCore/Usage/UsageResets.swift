@@ -45,39 +45,8 @@ public struct UsageResets: Equatable, Sendable {
         return left
     }
 
-    /// The `rateLimitResetCredits` summary of a `codex app-server` `account/rateLimits/read` result, the JSON
-    /// object it answered with; nil when it holds none or not in the shape Codex 0.172 documents
-    /// (`codex app-server generate-json-schema`, `GetAccountRateLimitsResponse`). Only `available` credits
-    /// count; a credit listed twice counts once.
-    public static func codex(rateLimitsRead result: Data, readAt: Int) -> UsageResets? {
-        guard let object = try? JSONSerialization.jsonObject(with: result) as? [String: Any],
-              let summary = object["rateLimitResetCredits"] as? [String: Any],
-              let count = integer(summary["availableCount"]), count >= 0 else { return nil }
-        guard let credits = summary["credits"] as? [Any] else {
-            return UsageResets(available: count, items: [], detailsKnown: false, readAt: readAt)
-        }
-        var seen = Set<String>()
-        let items = credits.compactMap { entry -> UsageReset? in
-            guard let credit = entry as? [String: Any], let id = credit["id"] as? String, !id.isEmpty,
-                  credit["status"] as? String == "available", seen.insert(id).inserted else { return nil }
-            let title = (credit["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return UsageReset(id: id, title: title.flatMap { $0.isEmpty ? nil : $0 } ?? Self.untitled,
-                              expiresAt: integer(credit["expiresAt"]))
-        }
-        .sorted { ($0.expiresAt ?? .max) < ($1.expiresAt ?? .max) }
-        return UsageResets(available: max(count, items.count), items: items, detailsKnown: true, readAt: readAt)
-    }
-
     /// A reset the vendor sent without a title.
     public static let untitled = "Usage reset"
-
-    /// A whole number from JSON: `NSNumber` holds both ints and booleans, so a boolean is refused by name.
-    private static func integer(_ value: Any?) -> Int? {
-        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
-        let double = number.doubleValue
-        guard double.isFinite, double == double.rounded(), abs(double) < 1e15 else { return nil }
-        return number.intValue
-    }
 }
 
 /// Where a reset reading comes from. The app reads Codex's through `codex app-server`; a test, a snapshot and a

@@ -80,7 +80,7 @@ struct BackgroundCard: Equatable {
     /// vendor of the tab it runs in, Claude unless the tab names another; everything else (a shell, a monitor, an MCP
     /// task, a test run) the terminal's.
     static func mark(_ job: BackgroundJob) -> SessionAgent {
-        job.kind.isAgent ? job.agent ?? .claude : .shell
+        job.kind.isAgent ? job.agent ?? AgentKind.defaultAgent.session : .shell
     }
 }
 

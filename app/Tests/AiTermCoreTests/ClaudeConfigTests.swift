@@ -41,7 +41,7 @@ import Testing
         try write("profile/settings.json", #"{"availableModels":["moved"]}"#)
         try write("profile/.claude.json", #"{"additionalModelOptionsCache":[{"value":"extra"}]}"#)
         try write("profile/cache/model-catalog/org-cc.json", #"{"catalog":{"config":{"models":[{"id":"cached"}]}}}"#)
-        let catalogue = ModelCatalogue(home: home, runner: .nothingInstalled, claudeConfig: config)
+        let catalogue = ModelCatalogue(home: home, runner: .nothingInstalled, config: HarnessConfig(claude: config))
         #expect(catalogue.read(.claude).models.map(\.id) == ["cached", "moved", "extra"])
         try write("profile/settings.json", #"{"availableModels":["updated-longer"]}"#)
         #expect(catalogue.read(.claude).models.map(\.id) == ["cached", "updated-longer", "extra"])
@@ -51,7 +51,7 @@ import Testing
         try write(".claude/commands/wrong.md", "Wrong")
         try write("profile/plugins/cache/official/plugin/1.0/skills/plugin-skill/SKILL.md", "---\ndescription: Plugin skill\n---\nBody")
         let skills = SkillCatalog.discover(agent: .claude, projectPath: home.appendingPathComponent("project").path,
-                                           home: home, claudeConfig: config)
+                                           home: home, config: HarnessConfig(claude: config))
         #expect(Set(skills.map(\.name)) == ["user", "command", "local", "plugin:plugin-skill"])
         let shim = HookClientRuntime.fixture.hookCommand.deletingLastPathComponent().appendingPathComponent("claude-statusline-shim.sh").path
         let driver = ClaudeDriver(home: home, endpoint: .fixture, shimPath: shim, runtime: .fixture, claudeConfig: config)

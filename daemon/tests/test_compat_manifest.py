@@ -97,6 +97,20 @@ def test_every_harness_has_a_cell_for_every_capability():
             assert "untested" not in cell or cell["support"] != "unsupported", f"{agent} {cap}: unsupported needs no reason"
 
 
+def test_daemon_harnesses_agree_with_the_capability_manifest():
+    from aitermd.agents.harnesses import FULL_SUPPORT, HARNESSES, MESSAGING_CHECKED
+
+    def supported(agent: str, cap: str) -> bool:
+        return MANIFEST["capabilities"][agent][cap]["support"] != "unsupported"
+
+    assert tuple(h.agent for h in HARNESSES) == AGENTS
+    manifest_full = tuple(a for a in AGENTS if all(
+        supported(a, cap) for cap in ("launch.worker", "worker.reply", "delivery.paste", "delivery.submit")))
+    manifest_messaging = tuple(a for a in AGENTS if supported(a, "delivery.paste") and supported(a, "delivery.submit"))
+    assert FULL_SUPPORT == manifest_full
+    assert MESSAGING_CHECKED == manifest_messaging
+
+
 def test_every_row_of_the_touchpoint_catalog_is_a_capability():
     rows = re.findall(r"^\| (\d+\.\d+) \|", RESEARCH.read_text(encoding="utf-8"), re.MULTILINE)
     assert rows, "the research's catalog rows no longer read"

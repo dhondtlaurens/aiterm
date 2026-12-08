@@ -108,9 +108,11 @@ struct ReadmeDesktop: View {
         ].compactMap { $0 }
         controller.checkouts.seedSnapshotFixture(onDisk)
         controller.live.usage = Fixture.usage("""
-            {"claude":{"fiveHour":{"usedPercent":42,"resetsAt":\(Fixture.soon)},"sevenDay":{"usedPercent":61,"resetsAt":\(Fixture.later)},"spend":null,"updatedAt":\(Fixture.fresh)},
-             "codex":{"fiveHour":null,"sevenDay":{"usedPercent":17,"resetsAt":\(Fixture.later)},"spend":null,"updatedAt":\(Fixture.fresh)},
-             "agy":{"fiveHour":{"usedPercent":8,"resetsAt":\(Fixture.soon)},"sevenDay":{"usedPercent":24,"resetsAt":\(Fixture.later)},"spend":null,"updatedAt":\(Fixture.fresh)}}
+            {"readings":[
+              {"vendor":"claude","usage":{"fiveHour":{"usedPercent":42,"resetsAt":\(Fixture.soon)},"sevenDay":{"usedPercent":61,"resetsAt":\(Fixture.later)},"spend":null,"updatedAt":\(Fixture.fresh)}},
+              {"vendor":"codex","usage":{"fiveHour":null,"sevenDay":{"usedPercent":17,"resetsAt":\(Fixture.later)},"spend":null,"updatedAt":\(Fixture.fresh)}},
+              {"vendor":"agy","usage":{"fiveHour":{"usedPercent":8,"resetsAt":\(Fixture.soon)},"sevenDay":{"usedPercent":24,"resetsAt":\(Fixture.later)},"spend":null,"updatedAt":\(Fixture.fresh)}}
+            ]}
             """)
         // The Mac in the bag: Backpack Mode on over the hotspot, on battery, its readings fixed.
         controller.backpack.preview(state: .on(BackpackStatus(network: "iPhone", joined: true,

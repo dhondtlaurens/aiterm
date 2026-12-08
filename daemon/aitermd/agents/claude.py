@@ -18,8 +18,9 @@ from ..events import HookEvent, NeedsInputKind, ShellReading, ShellTask, StatusL
 from .hook_payloads import SIMPLE_EVENTS, session_start, simple_event, subagent_event
 from ..jsonl import JsonlCursor, records_newest_first
 from .adapter import Adapter, AdapterContext, TickPhase, TickRead
-from ..models import (HARNESS_BY_AGENT, ITERM_SESSION_FIELD, BackgroundJob, SessionInfo, Teammate, TranscriptWork, Usage,
+from ..models import (ITERM_SESSION_FIELD, BackgroundJob, SessionInfo, Teammate, TranscriptWork, Usage,
                       UsageWindow)
+from .harnesses import HARNESS_BY_AGENT
 from ..rpc_params import param
 from ..rpc_server import RpcError
 from ..sessions import SessionRegistry

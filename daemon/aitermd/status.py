@@ -660,12 +660,12 @@ class StatusEngine:
 
 def _adapter(agent: AgentKind) -> type[Adapter]:
     """The agent's adapter class, for what it knows without state. Imported here: the adapters import the engine."""
-    from .agents import adapter_type
+    from .agents.registry import adapter_type
     return adapter_type(agent)
 
 
 def _turn_states(engine: StatusEngine) -> tuple[dict[AgentKind, TurnState], TurnState]:
     """Each harness's turn state for `engine`, and the one a tab that runs no agent has, which says nothing."""
-    from .agents import ADAPTER_TYPES
+    from .agents.registry import ADAPTER_TYPES
     from .agents.adapter import TurnState
     return {t.harness.agent: t.turn_state(engine) for t in ADAPTER_TYPES}, TurnState(engine)

@@ -103,7 +103,7 @@ extension CreationKind {
 @MainActor
 struct CreationContext {
     var home: URL
-    var claudeConfig = ClaudeConfig()
+    var harnessConfig = HarnessConfig()
     var nativeSkills: NativeSkills = .filesystem
     var availableAgents: @MainActor () -> Set<AgentKind> = { Set(AgentKind.allCases) }
     var rememberedModels: [AgentKind: String] = [:]
@@ -301,10 +301,10 @@ final class CreationModel<Kind: CreationKind> {
     func loadSkills(existingWorktree: String? = nil) async {
         skillGeneration += 1
         let generation = skillGeneration
-        let agent = draft.agent, skills = context.nativeSkills, home = context.home, config = context.claudeConfig
+        let agent = draft.agent, skills = context.nativeSkills, home = context.home, config = context.harnessConfig
         let projectPath = existingWorktree ?? project.path
         let found = await BackgroundWork.run {
-            skills.discover(agent: agent, projectPath: projectPath, home: home, claudeConfig: config)
+            skills.discover(agent: agent, projectPath: projectPath, home: home, config: config)
         }
         guard !Task.isCancelled, generation == skillGeneration, agent == draft.agent else { return }
         completions.all = found

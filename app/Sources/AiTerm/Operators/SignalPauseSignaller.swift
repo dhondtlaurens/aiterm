@@ -22,7 +22,7 @@ import AiTermCore
         let targets = workspace.state.tasks.flatMap { task -> [PausedWorker] in
             guard task.signalTask?.phase == .working, paused(task) else { return [] }
             return task.workerTabs(in: live.sessions, now: now()).filter {
-                $0.isStillAtWork && $0.session?.isUncorroboratedAgy != true && $0.session?.agent.agentKind != nil
+                $0.isStillAtWork && $0.session?.isUncorroborated != true && $0.session?.agent.agentKind != nil
             }
                 .map { PausedWorker(task: task.id, tab: $0.reference.name, ownership: task.signalTask!.ownership) }
         }
@@ -43,7 +43,7 @@ import AiTermCore
             guard let task = workspace.state.task(id: target.task),
                   task.signalTask?.ownership == target.ownership, task.signalTask?.phase == .working else { forget(target); continue }
             guard !paused(task) else { continue }
-            guard task.workerTab(target.tab, in: live.sessions)?.session?.isUncorroboratedAgy != true else { continue }
+            guard task.workerTab(target.tab, in: live.sessions)?.session?.isUncorroborated != true else { continue }
             do {
                 try await native.control(task, tab: target.tab ?? "main", text: Self.carryOnNote, resuming: true)
                 forget(target)

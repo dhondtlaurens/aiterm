@@ -7,7 +7,8 @@ from functools import partial
 
 from .agents.adapter import Adapters
 from .offload import run_detached
-from .models import HARNESS_BY_AGENT, AgentKind, SessionInfo
+from .agents.harnesses import HARNESS_BY_AGENT
+from .models import AgentKind, SessionInfo
 from .sessions import SessionRegistry
 
 

@@ -41,19 +41,19 @@ final class OperatorSettingsModel {
     /// Whether a profile is saved already (`OperatorProfileStore.saved`). Until one is, the profile
     /// follows Claude's default and the Oracle-off choice shown is only the preloaded one.
     @ObservationIgnored private let isSaved: @MainActor () -> Bool
-    /// Claude's default as it stands now, from the catalogue loaded with Settings: Settings saves
+    /// The Operator agent's default as it stands now, from the catalogue loaded with Settings: Settings saves
     /// the agents' defaults before this profile, so this reads the one the same Save just picked.
-    @ObservationIgnored private let claudeDefault: @MainActor ([AgentModel]) -> ModelPreference?
+    @ObservationIgnored private let operatorDefault: @MainActor ([AgentModel]) -> ModelPreference?
     /// This model wrote a profile, which then holds the Oracle-off choice whatever `isSaved` says.
     @ObservationIgnored private var wrote = false
 
     init(installed: @escaping @MainActor () -> Set<AgentKind> = { Set(AgentKind.allCases) },
          load: @escaping @Sendable () -> Loaded, save: @escaping @MainActor (OperatorProfile) -> Void,
          isSaved: @escaping @MainActor () -> Bool = { false },
-         claudeDefault: @escaping @MainActor ([AgentModel]) -> ModelPreference? = { _ in nil }) {
+         operatorDefault: @escaping @MainActor ([AgentModel]) -> ModelPreference? = { _ in nil }) {
         self.installed = installed
         self.isSaved = isSaved
-        self.claudeDefault = claudeDefault
+        self.operatorDefault = operatorDefault
         read = load
         write = save
     }
@@ -116,7 +116,7 @@ final class OperatorSettingsModel {
         let unsaved = !wrote && !isSaved()
         guard saving != original || (confirmOracleOff && !saving.oracle.isOn && unsaved) else { return }
         if unsaved, saving.model == original.model, saving.reasoning == original.reasoning,
-           let current = claudeDefault(models[.claude] ?? []), !current.model.isEmpty {
+           let current = operatorDefault(models[.operatorAgent] ?? []), !current.model.isEmpty {
             saving.model = current.model
             saving.reasoning = current.reasoning
         }
@@ -194,15 +194,16 @@ extension OperatorSettingsModel {
                 models[agent] = listed
                 agentDefaults[agent] = ModelSettings.resolve(for: agent, catalog: listed, defaults: store)
             }
-            let claude = OperatorProfileStore.claudeDefault(models: models[.claude] ?? [], defaults: store)
-            agentDefaults[.claude] = ModelPreference(model: claude.model, reasoning: claude.reasoning)
-            return Loaded(profile: OperatorProfileStore.load(store, claudeDefault: claude, installed: installedNow), models: models,
+            let operatorAgent = AgentKind.operatorAgent
+            let defaultChoice = OperatorProfileStore.operatorDefault(models: models[operatorAgent] ?? [], defaults: store)
+            agentDefaults[operatorAgent] = ModelPreference(model: defaultChoice.model, reasoning: defaultChoice.reasoning)
+            return Loaded(profile: OperatorProfileStore.load(store, operatorDefault: defaultChoice, installed: installedNow), models: models,
                           agentDefaults: agentDefaults, skills: OperatorSkills.listed(at: [nil]) { agent, _ in skills(agent) })
         }, save: { OperatorProfileStore.save($0, store) },
            isSaved: { OperatorProfileStore.saved(store) != nil },
-           claudeDefault: { models in
-               let claude = OperatorProfileStore.claudeDefault(models: models, defaults: store)
-               return ModelPreference(model: claude.model, reasoning: claude.reasoning)
+           operatorDefault: { models in
+               let defaultChoice = OperatorProfileStore.operatorDefault(models: models, defaults: store)
+               return ModelPreference(model: defaultChoice.model, reasoning: defaultChoice.reasoning)
            })
     }
 }

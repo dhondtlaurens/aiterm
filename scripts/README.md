@@ -14,7 +14,7 @@ scripts/test-app-bundle.sh build/AiTerm.app
 
 `make-app.sh` produces `build/AiTerm.app` without launching it: release executable, Info.plist,
 icon, license, daemon package and delivery-check tool, pinned Python dependencies, the verified CLI
-versions, Claude status shim and PI extension. Integration code comes from this checkout. Bundled `PYTHONPATH` keeps
+versions, `compat/capabilities.json`, status-line shims and PI extension. Integration code comes from this checkout. Bundled `PYTHONPATH` keeps
 runtime packages out of the user's Python installation.
 
 `build-app.sh [debug|release]` shares Swift build/log handling; it builds only product AiTerm.

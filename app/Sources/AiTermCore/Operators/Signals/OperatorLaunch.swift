@@ -343,14 +343,14 @@ public enum OperatorLaunch {
     public static func prepare(session: OperatorSession, profile: OperatorProfile,
                                runtime: HookClientRuntime, endpoint: HookEndpoint? = nil,
                                home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                               claudeConfig: ClaudeConfig = ClaudeConfig(), resuming conversation: String? = nil) throws -> OperatorLaunch.Prepared {
+                               config: HarnessConfig = HarnessConfig(), resuming conversation: String? = nil) throws -> OperatorLaunch.Prepared {
         guard runtime.isUsable else { throw HarnessServiceError.resourceUnavailable("AiTerm’s Python client is unavailable.") }
         let endpoint = endpoint ?? HookEndpoint(home: home)
         let folder = folder(home: home), manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         guard try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { throw CocoaError(.fileWriteNoPermission) }
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-        try OperatorLaunch.trustRunFolder(folder, home: home, claudeConfig: claudeConfig)
+        try OperatorLaunch.trustRunFolder(folder, home: home, claudeConfig: config.claude)
         // The helper shares this lock when retiring credentials or sweeping old snapshots.
         // A successor's files cannot be removed between prepare and its register RPC.
         let lock = Darwin.open(folder.appendingPathComponent("authority.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
