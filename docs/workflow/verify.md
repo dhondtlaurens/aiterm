@@ -66,3 +66,6 @@ Building without launching is fine: `scripts/make-app.sh` writes `build/AiTerm.a
 - Probing Claude Code: launch flags (`--model`, `--effort`), or a scratch `CLAUDE_CONFIG_DIR` with
   an empty `CLAUDE_SECURESTORAGE_CONFIG_DIR=` to keep the login, as
   `daemon/tools/delivery_check.py` does. `codex exec` waits on stdin forever: add `< /dev/null`.
+- An agent shell in a non-foreground tty process group can stop `StatusLineShimTests`'s `zsh -f`
+  background subshell with `SIGTTOU` until its 5 s timeout kills it; start `scripts/test.sh` with
+  `start_new_session=True` when running from such a shell.

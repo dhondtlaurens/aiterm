@@ -277,3 +277,11 @@ On 4 Dec 2026 workspace format 3.7.0 (`docs/plans/2026-12-03-ssh-connections.md`
 project a list of SSH connections. `state.json` was re-recorded with
 `AITERM_RECORD_SIGNAL_STATE=1 scripts/test.sh swift -- --filter SignalSavedFormatTests`; the only
 changes are the project's empty `sshConnections` and the version stamp, 3.0.0 to 3.7.0.
+
+## Review Decisions… discoverability
+
+On 8 Dec 2026 (`docs/plans/2026-12-08-review-decisions-discoverability.md`), `brief.md` was edited
+by hand alongside `OperatorLaunch.brief` so the Operator directs the person to the visible
+decisions button on the OPERATOR heading, its `+` menu, its context menu, or View › Review
+Decisions… (`⇧⌘D`) instead of the old heading-menu-only copy. No tool definitions or saved-state
+fixtures changed.

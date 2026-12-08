@@ -10,7 +10,8 @@ import AiTermUI
          "by-project", "by-project-divider", "by-project-folded", "removed-signal"].map { state in
             Snapshot("signals-" + state + ".png", hostedOnly: true) { make(state) }
         } + [Snapshot("signals-waiting-marks.png", hostedOnly: true) { waitingMarks() },
-             Snapshot("signals-heading-icon.png") { headingIcon() }]
+             Snapshot("signals-heading-icon.png") { headingIcon() },
+             Snapshot("signals-heading-decisions.png") { headingDecisions() }]
     }
     /// A failing source and a skipped item, step 9's: both headings' icons amber, the signals sheet saying each reason with
     /// its retry time, and the banner a source raises at its third failure in a row. Drawn after the rest.
@@ -111,6 +112,61 @@ import AiTermUI
                     SectionHeading(controller: open, kind: .operator)
                     SectionHeading(controller: folded, kind: .operator)
                     SectionHeading(controller: folded, kind: .projects)
+                }
+                .padding(.horizontal, scale(Space.inset))
+                .frame(width: scale(Size.sidebarWidth) + 2 * scale(Space.inset), alignment: .leading)
+                .interfaceScale(scale)
+            }
+        }
+        .padding(.vertical, Space.base)
+        .background(Palette.sidebar)
+        .surface(.sidebar)
+    }
+    /// The OPERATOR heading's decisions button, left of its signals icon: open and folded with two waiting decisions
+    /// (amber), open with one declined decision (quiet), and open with none (omitted); plus standalone enabled buttons
+    /// in the inks the app draws, at the standard and extra-large sizes.
+    private static func headingDecisions() -> some View {
+        func makeDecision(_ id: String, state: OperatorUserDecision.State) -> OperatorUserDecision {
+            var decision = OperatorUserDecision(id: id, scope: "shell:" + id, kind: .shell, action: id, authority: "auth",
+                                                title: "Run command", text: "Run this command once?", details: [], reason: "Check.",
+                                                at: Snapshots.clock.now)
+            decision.state = state
+            return decision
+        }
+        func controller(open: Bool, decisions: [OperatorUserDecision]) -> AppController {
+            let fixture = Fixture(), controller = fixture.controller()
+            controller.workspace.mutate { state in
+                state.signals = ["Plan labelled tickets", "Review requests", "Weekly dependency bumps"].map { name in
+                    Signal(name: name, createdAt: Snapshots.clock.now, start: SignalTrigger(source: .jira, query: "labels = operator"),
+                           done: SignalTrigger(source: .gitLab, query: "reviewer:any"), work: SignalWork(prompt: "/psg:plan"),
+                           agents: [AgentChoice(agent: .claude, model: "claude-opus-5-5", reasoning: "high")], finish: SignalFinish(then: .keep))
+                }
+                state.operatorSession = OperatorSession(createdAt: Snapshots.clock.now)
+                state.operatorSession?.userDecisions = decisions
+                state.operatorOpen = open
+                hold(fixture.working.id, by: state.signals[0], in: &state)
+            }
+            return controller
+        }
+        let waiting = [makeDecision("d1", state: .pending), makeDecision("d2", state: .dismissed)]
+        let openWaiting = controller(open: true, decisions: waiting)
+        let foldedWaiting = controller(open: false, decisions: waiting)
+        let declined = controller(open: true, decisions: [makeDecision("d3", state: .declined)])
+        let none = controller(open: true, decisions: [])
+        return VStack(alignment: .leading, spacing: Space.base) {
+            ForEach([InterfaceScale.standard, .extraLarge], id: \.factor) { scale in
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionHeading(controller: openWaiting, kind: .operator)
+                    SectionHeading(controller: foldedWaiting, kind: .operator)
+                    SectionHeading(controller: declined, kind: .operator)
+                    SectionHeading(controller: none, kind: .operator)
+                    HStack(spacing: scale(Space.gap)) {
+                        SectionDecisionsButton(waiting: 2, declined: 0, enabled: true) {}
+                        SectionDecisionsButton(waiting: 0, declined: 1, enabled: true) {}
+                        SectionSignalsButton(section: .operator, count: 3, enabled: true) {}
+                    }
+                    .frame(maxWidth: .infinity, minHeight: scale(Size.menuRow), alignment: .leading)
+                    .modifier(SidebarHeadingInset())
                 }
                 .padding(.horizontal, scale(Space.inset))
                 .frame(width: scale(Size.sidebarWidth) + 2 * scale(Space.inset), alignment: .leading)
