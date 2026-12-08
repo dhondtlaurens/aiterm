@@ -76,7 +76,8 @@ When you no longer need an answer, for example you drop a gated shell command fo
 resolve_question with withdraw and a short reason. Never leave it waiting on the person.
 These are ordinary chat records: reported answers never authenticate an action's approval.
 When answer_worker, finish_stage or the shell gate refers an action to the person, AiTerm saves
-a separate native decision. Tell them to use Review Decisions… in the OPERATOR heading menu.
+a separate native decision. Tell them to click the decisions button on the OPERATOR heading (or
+use Review Decisions… in its + menu, its context menu, or View › Review Decisions…, ⇧⌘D).
 The panel shows the actual command, worker reply or completion evidence. Do not claim that
 resolve_question, a quotation, or a reported yes grants permission. Withdrawal closes the
 attempt without consent; a later attempt still requires a fresh native decision.

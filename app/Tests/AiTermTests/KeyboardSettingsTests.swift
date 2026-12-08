@@ -102,7 +102,7 @@ import Testing
         app.buildMenu()
         let view = try #require(NSApplication.shared.mainMenu?.items.compactMap(\.submenu).first { $0.title == "View" })
         let titles = view.items.filter { !$0.isHidden }.map { $0.isSeparatorItem ? "—" : $0.title }
-        #expect(titles == ["Zoom In", "Zoom Out", "Actual Size", "—", "Focus View", "List View", "—", "Show Archive", "Show Settings", "—", "Backpack Mode", "—"])
+        #expect(titles == ["Zoom In", "Zoom Out", "Actual Size", "—", "Focus View", "List View", "—", "Show Archive", "Review Decisions…", "Show Settings", "—", "Backpack Mode", "—"])
         let item = try #require(view.items.first { $0.title == "Backpack Mode" })
         #expect(Self.keys(of: item) == ["⌘", "B"])
         #expect(app.validateMenuItem(item), "never disabled: a press that cannot turn it on answers with a toast")
@@ -130,6 +130,54 @@ import Testing
         #expect(!app.validateMenuItem(viewItem), "off while a sheet is up, as Settings… is")
         let first = try #require(menus.flatMap(\.items).first { $0.keyEquivalent == "," })
         #expect(first.title == "Settings…", "the app menu comes first, so it owns ⌘,")
+    }
+
+    /// View › Review Decisions…, ⇧⌘D, in the View menu's Show group: disabled with no reviewable decisions,
+    /// enabled while any decision is waiting or declined (even while paused), and opens the native decision panel.
+    @Test func theViewMenuCarriesReviewDecisions() throws {
+        let saved = NSApplication.shared.mainMenu
+        let savedHelp = NSApplication.shared.helpMenu
+        defer {
+            NSApplication.shared.mainMenu = saved
+            NSApplication.shared.helpMenu = savedHelp
+        }
+        let controller = AppController(preferences: .scratch())
+        defer { controller.shutdown() }
+        let app = AiTermApp(controller: controller)
+        app.buildMenu()
+        let menus = try #require(NSApplication.shared.mainMenu).items.compactMap(\.submenu)
+        let help = try #require(menus.first { $0.title == "Help" })
+        #expect(NSApplication.shared.helpMenu === help, "Help menu enables macOS Help › Search for Review Decisions…")
+        let view = try #require(menus.first { $0.title == "View" })
+        let item = try #require(view.items.first { $0.title == "Review Decisions…" })
+        #expect(Self.keys(of: item) == ["⇧", "⌘", "D"])
+        #expect(!app.validateMenuItem(item), "off before the workspace loads")
+
+        try controller.workspace.load()
+        #expect(!app.validateMenuItem(item), "off with no reviewable decisions")
+
+        controller.workspace.mutate { $0.operatorSession = OperatorSession(createdAt: Date()) }
+        let decisions = controller.signalController.userDecisions
+        controller.signalController.decisionPanel = OperatorDecisionPanelPresenter(decisions: decisions, present: { panel in
+            panel.alphaValue = 0; panel.ignoresMouseEvents = true
+        })
+        defer { controller.signalController.decisionPanel.close() }
+        let candidate = OperatorUserDecisions.Candidate.shell(command: "./inspect", directory: "/synthetic", reason: "Check.")
+        let pending = try decisions.check(candidate)
+        #expect(app.validateMenuItem(item), "on while a decision waits")
+
+        controller.workspace.mutate { $0.operatorSession?.paused = true }
+        #expect(app.validateMenuItem(item), "still reachable while the Operator is paused")
+        app.reviewOperatorDecisions()
+        #expect(decisions.showing && decisions.selected == pending.decision.id)
+        decisions.dismiss()
+
+        controller.workspace.mutate { $0.operatorSession?.paused = false }
+        try #require(decisions.presentation(for: pending.decision.id)).respond(.decline)
+        #expect(app.validateMenuItem(item), "still enabled while declined so the person can reconsider")
+
+        controller.workspace.mutate { $0.operatorSession?.userDecisions.removeAll() }
+        #expect(!app.validateMenuItem(item), "off again once no reviewable decisions remain")
     }
 
     /// View › Show Archive, ⌘A, after the views; off while a sheet is up. (The Archive is the archive in code.)

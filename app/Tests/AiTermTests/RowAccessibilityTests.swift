@@ -21,11 +21,65 @@ import Testing
         let commands = SectionHeading.commands(kind: .operator, paused: true, controller: controller).flatMap { $0 }
         let review = try #require(commands.first { $0.title == "Review Decisions…" })
         #expect(review.enabled)
+        let addGroups = SectionHeading(controller: controller, kind: .operator).addCommands()
+        expectCommands(addGroups, titles: [["New Signal…"], ["Review Decisions…"]])
+        #expect(controller.rows.operatorHeading.waitingDecisions == 1)
+        #expect(controller.rows.operatorHeading.declinedDecisions == 0)
+        #expect(controller.rows.operatorHeading.reviewableDecisions == 1)
         review.action()
         #expect(decisions.showing && decisions.selected == pending.decision.id)
         #expect(decisions.presentation(for: pending.decision.id)?.canApprove == false)
         decisions.dismiss(); controller.signalController.decisionPanel.close()
         #expect(decisions.available.isEmpty && controller.state.operatorHasWork)
+    }
+
+    /// Operator + menu, context menu and heading projection track pending, approved-once, declined and consumed decisions.
+    @Test func operatorHeadingMenusAndProjectionTrackDecisionLifecycle() throws {
+        let controller = AppController(preferences: .scratch())
+        defer { controller.shutdown() }
+        try controller.workspace.load()
+        controller.workspace.mutate { $0.operatorSession = OperatorSession(createdAt: Date()) }
+        let decisions = controller.signalController.userDecisions
+        let candidate = OperatorUserDecisions.Candidate.shell(command: "./inspect", directory: "/synthetic", reason: "Review.")
+
+        #expect(controller.rows.operatorHeading.waitingDecisions == 0)
+        #expect(controller.rows.operatorHeading.declinedDecisions == 0)
+        #expect(controller.rows.operatorHeading.reviewableDecisions == 0)
+        expectCommands(SectionHeading(controller: controller, kind: .operator).addCommands(), titles: [["New Signal…"]])
+
+        let pending = try decisions.check(candidate)
+        #expect(controller.rows.operatorHeading.waitingDecisions == 1)
+        #expect(controller.rows.operatorHeading.declinedDecisions == 0)
+        #expect(controller.rows.operatorHeading.reviewableDecisions == 1)
+        expectCommands(SectionHeading(controller: controller, kind: .operator).addCommands(),
+                       titles: [["New Signal…"], ["Review Decisions…"]])
+        expectCommands(SectionHeading.commands(kind: .operator, paused: false, controller: controller),
+                       titles: [["Pause Operator", "Review Decisions…"]])
+
+        // Approve Once clears waitingDecisions right away, while reviewableDecisions keeps menus enabled until consumed.
+        try #require(decisions.presentation(for: pending.decision.id)).respond(.approve)
+        #expect(controller.rows.operatorHeading.waitingDecisions == 0)
+        #expect(controller.rows.operatorHeading.declinedDecisions == 0)
+        #expect(controller.rows.operatorHeading.reviewableDecisions == 1)
+        expectCommands(SectionHeading(controller: controller, kind: .operator).addCommands(),
+                       titles: [["New Signal…"], ["Review Decisions…"]])
+
+        // Consuming the approved receipt clears menus and counts.
+        #expect(try decisions.check(candidate).allowed)
+        #expect(controller.rows.operatorHeading.waitingDecisions == 0)
+        #expect(controller.rows.operatorHeading.reviewableDecisions == 0)
+        expectCommands(SectionHeading(controller: controller, kind: .operator).addCommands(), titles: [["New Signal…"]])
+        expectCommands(SectionHeading.commands(kind: .operator, paused: false, controller: controller),
+                       titles: [["Pause Operator"]])
+
+        // Declining keeps declinedDecisions and menus active for reconsideration.
+        let second = try decisions.check(.shell(command: "./check-again", directory: "/synthetic", reason: "Review."))
+        try #require(decisions.presentation(for: second.decision.id)).respond(.decline)
+        #expect(controller.rows.operatorHeading.waitingDecisions == 0)
+        #expect(controller.rows.operatorHeading.declinedDecisions == 1)
+        #expect(controller.rows.operatorHeading.reviewableDecisions == 1)
+        expectCommands(SectionHeading(controller: controller, kind: .operator).addCommands(),
+                       titles: [["New Signal…"], ["Review Decisions…"]])
     }
     /// The row a task with or without a window draws: its title, saved branch and kind.
     private func row(windowId: String?, branch: String = "feat/work", kindName: String = "Task") -> TaskRow {

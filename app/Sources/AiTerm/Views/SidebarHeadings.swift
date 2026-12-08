@@ -300,14 +300,22 @@ struct SectionHeading: View {
         #if DEBUG
         let _ = bodyCounter?.countHeading(kind == .operator ? "operator" : "projects")
         #endif
-        let commands = Self.commands(kind: kind, paused: kind == .operator && controller.rows.operatorPaused, controller: controller)
-        let addCommands = addCommands()
         let fold = kind == .operator ? controller.rows.operatorHeading : controller.rows.projectsHeading
+        let hasDecisions = kind == .operator && fold.reviewableDecisions > 0
+        let commands = Self.commands(kind: kind, paused: kind == .operator && controller.rows.operatorPaused,
+                                     hasDecisions: hasDecisions, controller: controller)
+        let addCommands = Self.addCommands(kind: kind, hasDecisions: hasDecisions, controller: controller)
         let title = kind == .operator ? (controller.rows.operatorPaused ? "Operator · paused" : "Operator") : "Projects"
         HStack(spacing: scale(Space.base)) {
             SectionFoldLabel(title: title, fold: fold, hovering: hovering, commands: commands,
                              enabled: controller.canChangeWorkspace, toggle: { controller.toggleOperatorOpen() },
                              open: { controller.openSection(kind, at: $0) })
+            if kind == .operator, fold.waitingDecisions > 0 || fold.declinedDecisions > 0 {
+                SectionDecisionsButton(waiting: fold.waitingDecisions, declined: fold.declinedDecisions,
+                                       enabled: controller.canChangeWorkspace) {
+                    controller.reviewOperatorDecisions()
+                }
+            }
             if fold.signals > 0 {
                 SectionSignalsButton(section: kind, count: fold.signals, issue: fold.signalIssue, enabled: controller.canChangeWorkspace) {
                     controller.presentSignals(kind)
@@ -315,7 +323,7 @@ struct SectionHeading: View {
             }
             switch kind {
             case .operator:
-                AddMenu(help: "Operator actions", enabled: controller.canPresentNewSignal) {
+                AddMenu(help: "Operator actions", enabled: controller.canPresentNewSignal || (hasDecisions && controller.canChangeWorkspace)) {
                     RowCommandMenu(groups: addCommands)
                 }
             case .projects:
@@ -331,24 +339,36 @@ struct SectionHeading: View {
     }
 
     static func commands(kind: Kind, paused: Bool, controller: AppController) -> [[RowCommand]] {
+        commands(kind: kind, paused: paused, hasDecisions: !controller.signalController.userDecisions.reviewable.isEmpty, controller: controller)
+    }
+
+    static func commands(kind: Kind, paused: Bool, hasDecisions: Bool, controller: AppController) -> [[RowCommand]] {
         guard kind == .operator else { return [] }
         var commands = [RowCommand(title: paused ? "Resume Operator" : "Pause Operator", enabled: controller.canChangeWorkspace) {
             Task { await controller.signalController.setPaused(!controller.rows.operatorPaused) }
         }]
-        if !controller.signalController.userDecisions.reviewable.isEmpty {
+        if hasDecisions {
             commands.append(RowCommand(title: "Review Decisions…", enabled: controller.canChangeWorkspace) { controller.reviewOperatorDecisions() })
         }
         return [commands]
     }
 
     func addCommands() -> [[RowCommand]] {
+        Self.addCommands(kind: kind, hasDecisions: !controller.signalController.userDecisions.reviewable.isEmpty, controller: controller)
+    }
+
+    static func addCommands(kind: Kind, hasDecisions: Bool, controller: AppController) -> [[RowCommand]] {
         switch kind {
         case .operator:
-            [[RowCommand(title: "New Signal…", enabled: controller.canPresentNewSignal) { controller.presentNewSignal(kind: .operator) }]]
+            var groups = [[RowCommand(title: "New Signal…", enabled: controller.canPresentNewSignal) { controller.presentNewSignal(kind: .operator) }]]
+            if hasDecisions {
+                groups.append([RowCommand(title: "Review Decisions…", enabled: controller.canChangeWorkspace) { controller.reviewOperatorDecisions() }])
+            }
+            return groups
         case .projects:
-            [[RowCommand(title: "Add Project…", enabled: controller.canChangeWorkspace) { Task { await controller.projects.addProject() } },
-              RowCommand(title: "Add Divider…", enabled: controller.canChangeWorkspace) { controller.sheets.presentNewDivider() }],
-             [RowCommand(title: "New Signal…", enabled: controller.canPresentNewSignal) { controller.presentNewSignal(kind: .project) }]]
+            return [[RowCommand(title: "Add Project…", enabled: controller.canChangeWorkspace) { Task { await controller.projects.addProject() } },
+                     RowCommand(title: "Add Divider…", enabled: controller.canChangeWorkspace) { controller.sheets.presentNewDivider() }],
+                    [RowCommand(title: "New Signal…", enabled: controller.canPresentNewSignal) { controller.presentNewSignal(kind: .project) }]]
         }
     }
 }
@@ -388,6 +408,55 @@ struct SectionFoldLabel: View {
                     .onTapGesture { if folds { toggle() } }
             }
         }
+    }
+}
+
+/// The OPERATOR heading's decisions button, left of its signals icon while any native decision waits
+/// or is open for reconsideration: `checkmark.shield` and the count in `Typography.chip.tabular`, in
+/// `Palette.amber` while decisions wait and the surface's secondary ink when only declined decisions
+/// remain. One click opens `OperatorDecisionPanel`.
+struct SectionDecisionsButton: View {
+    static let symbol = "checkmark.shield"
+    let waiting: Int
+    let declined: Int
+    let enabled: Bool
+    let open: () -> Void
+    @Environment(\.interfaceScale) private var scale
+    @Environment(\.surface) private var surface
+
+    private var count: Int { waiting > 0 ? waiting : declined }
+
+    /// "1 decision waiting", "2 decisions waiting", or "1 declined decision" when only declined remain.
+    static func label(waiting: Int, declined: Int) -> String {
+        if waiting > 0 { return "\(waiting) \(waiting == 1 ? "decision" : "decisions") waiting" }
+        return "\(declined) declined \(declined == 1 ? "decision" : "decisions")"
+    }
+
+    /// Hover tooltip naming both counts when declined decisions also wait behind pending ones.
+    static func help(waiting: Int, declined: Int) -> String {
+        if waiting > 0 && declined > 0 {
+            return "\(label(waiting: waiting, declined: 0)), \(declined) declined. Review Decisions…"
+        }
+        return "\(label(waiting: waiting, declined: declined)). Review Decisions…"
+    }
+
+    var body: some View {
+        let label = Self.label(waiting: waiting, declined: declined)
+        Button(action: open) {
+            HStack(spacing: scale(Space.tight)) {
+                Image(systemName: Self.symbol).font(Typography.chip)
+                Text("\(count)").font(Typography.chip.tabular)
+            }
+            .foregroundStyle(waiting > 0 && !surface.isOnAccent ? Palette.amber : surface.secondaryInk)
+            .frame(height: SidebarRowLayout.trailingSlot(scale))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .fixedSize()
+        .help(Self.help(waiting: waiting, declined: declined))
+        .accessibilityLabel(label)
+        .accessibilityValue(waiting > 0 && declined > 0 ? "\(declined) declined" : "")
     }
 }
 
