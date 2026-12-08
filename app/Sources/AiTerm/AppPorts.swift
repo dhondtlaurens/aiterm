@@ -46,6 +46,8 @@ struct AppPorts {
     var git: any GitRunning
     var scan: CheckoutMonitor.Scanner
     var operatorPorts: OperatorPorts?
+    /// Per-session bundle provider override for tests; nil uses `SessionBundleProvider.live(...)`.
+    var sessionBundles: SessionBundleProvider? = nil
 }
 
 /// How long the controller's owners wait: `peekDelay` is `RowFocus`'s (a test passes none, and

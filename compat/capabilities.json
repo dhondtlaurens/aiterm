@@ -149,7 +149,7 @@
       },
       "launch.task": {
         "support": "native",
-        "via": "--model --effort"
+        "via": "--model --effort, --plugin-dir --settings"
       },
       "launch.resume": {
         "support": "native",
@@ -194,7 +194,7 @@
       },
       "driver.install": {
         "support": "native",
-        "via": "settings.json hooks and status line"
+        "via": "per-session --plugin-dir/--settings; optional global settings.json"
       },
       "driver.transport": {
         "support": "native",
@@ -325,7 +325,7 @@
       },
       "launch.task": {
         "support": "native",
-        "via": "-m -c model_reasoning_effort"
+        "via": "-m -c model_reasoning_effort, -c hooks.*"
       },
       "launch.resume": {
         "support": "native",
@@ -369,7 +369,7 @@
       },
       "driver.install": {
         "support": "native",
-        "via": "config.toml hooks"
+        "via": "per-session -c hooks.*/mcp_servers; optional global config.toml"
       },
       "driver.transport": {
         "support": "native",
@@ -496,7 +496,7 @@
       },
       "launch.task": {
         "support": "native",
-        "via": "--model M-E"
+        "via": "--model M-E, --add-dir --settings"
       },
       "launch.resume": {
         "support": "native",
@@ -538,7 +538,7 @@
       },
       "driver.install": {
         "support": "native",
-        "via": "hooks.json, settings.json status line"
+        "via": "per-session --add-dir/--settings; optional global hooks.json/settings.json"
       },
       "driver.transport": {
         "support": "native",
@@ -665,7 +665,7 @@
       },
       "launch.task": {
         "support": "native",
-        "via": "--model --thinking"
+        "via": "--model --thinking, -e"
       },
       "launch.resume": {
         "support": "native",
@@ -706,7 +706,7 @@
       },
       "driver.install": {
         "support": "native",
-        "via": "extensions/aiterm-status.ts"
+        "via": "per-session -e extension; optional global extensions/aiterm-status.ts"
       },
       "driver.transport": {
         "support": "native",
@@ -892,13 +892,31 @@
         "driver.install"
       ]
     },
+    "CompatContractTests.theClaudeSessionPluginTemplateIsWhatTheAppWrites": {
+      "agent": "claude",
+      "caps": [
+        "driver.install"
+      ]
+    },
     "CompatContractTests.theCodexDriverTemplateIsWhatTheAppMerges": {
       "agent": "codex",
       "caps": [
         "driver.install"
       ]
     },
+    "CompatContractTests.theCodexSessionFlagsTemplateIsWhatTheAppWrites": {
+      "agent": "codex",
+      "caps": [
+        "driver.install"
+      ]
+    },
     "CompatContractTests.theAntigravityDriverTemplateIsWhatTheAppMerges": {
+      "agent": "agy",
+      "caps": [
+        "driver.install"
+      ]
+    },
+    "CompatContractTests.theAntigravitySessionHooksTemplateIsWhatTheAppWrites": {
       "agent": "agy",
       "caps": [
         "driver.install"

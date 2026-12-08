@@ -112,9 +112,11 @@ The routes are:
 | --- | --- |
 | `/hook/claude` | Session/turn/subagent/permission/notification/StopFailure events. |
 | `/hook/codex` | Session/turn/subagent/permission events. |
+| `/hook/agy` | Session/turn/subagent/permission events. |
 | `/hook/pi` | Session, activity and UI prompt events. |
 | `/mcp` | Stateless Codex Stop bridge, still reachable after checkout removal. |
 | `/statusline` | Claude's context and usage telemetry. |
+| `/statusline/agy` | Antigravity's context and quota telemetry. |
 
 Requests require `X-AiTerm-Hook: 1`; missing headers and unknown routes receive a plain 404. Codex/PI
 tab placement uses `X-AiTerm-iTerm-Session`, never a same-named body field. Telemetry is acknowledged
@@ -125,8 +127,13 @@ state. Strict decimal Content-Length, a 1 MiB body cap, 100-header/32 KiB head l
 `aitermd/hook_client.py` is a standalone stdlib-only stdio/gate adapter, launched by an absolute
 Python 3.11+ interpreter with `-I` and an absolute script path. It reconnects for each request and
 keeps running through helper outages; it never replays an uncertain tool call. Codex's generated
-stdio configuration explicitly forwards `ITERM_SESSION_ID`. Status-line scripts retain their
-shell/curl path and use `zsh/stat` rather than a Python or external-stat process on every tick.
+stdio configuration explicitly forwards `ITERM_SESSION_ID` (and `AITERM_SESSION_BUNDLE` for
+per-session bundles). When `AITERM_SESSION_BUNDLE=1` is set in `mcp` mode on `/mcp`, unmarked
+`tools/call` invocations from a global hook receive an immediate local empty MCP success result so
+they do not double-fire or time out, while session-marked calls strip `_aiterm_session_bundle`
+before forwarding. Status-line scripts retain their shell/curl path, accept an optional
+`AITERM_STATUSLINE_ORIGINAL_FILE` inside `$SUPPORT/sessions/` (validated with `zstat -L`), and use
+`zsh/stat` rather than a Python or external-stat process on every tick.
 
 Operator MCP has a separate token/ownership-controlled surface. Its thirteen tools are described by
 `aitermd/signal_tools.json`, which `SignalOperatorContractTests` holds byte for byte against

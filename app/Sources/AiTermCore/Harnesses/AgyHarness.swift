@@ -122,6 +122,77 @@ extension Harness {
         },
         makeDriver: { home, endpoint, runtime, shim in
             shim.map { AgyDriver(home: home, endpoint: endpoint, shimPath: $0, runtime: runtime) }
+        },
+        prepareSessionBundle: { context in
+            let sessions = try SessionBundle.ensureSessionsDirectory(home: context.home)
+            let userSettingsData: Data? = switch UserConfigFile(home: context.home, AgyStatusLine.path).read() {
+            case .present(let data): data
+            case .missing, .refused: nil
+            }
+            let userHooksData: Data? = switch UserConfigFile(home: context.home, AgyHooks.path).read() {
+            case .present(let data): data
+            case .missing, .refused: nil
+            }
+            let userHooksObject = userHooksData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let shimPath = context.resources[.agy]
+            let installedHook = userHooksObject.flatMap(AgyHooks.installedHookCommand(in:))
+            let hooksAreComplete: Bool = {
+                guard let userHooksObject, let installedHook,
+                      let command = context.runtime.installedCommand(installedHook, endpoint: context.endpoint, route: Harness.agy.hookEndpoint, timeout: "1") else {
+                    return false
+                }
+                return AgyHooks.state(userHooksObject, hookCommand: command) == .current
+            }()
+            let skipHooks = SessionBundle.globalHookLacksSessionSuppression(
+                installedCommand: installedHook,
+                hooksAreComplete: hooksAreComplete,
+                endpoint: context.endpoint,
+                route: Harness.agy.hookEndpoint,
+                timeout: "1",
+                runtime: context.runtime
+            )
+
+            var arguments: [String] = []
+            var environment: [String: String] = [:]
+            var replacesSettingsFlag = false
+
+            if !skipHooks {
+                let agyDir = sessions.appendingPathComponent("agy")
+                try SessionBundle.ensurePrivateDirectory(agyDir)
+                try SessionBundle.ensurePrivateDirectory(agyDir.appendingPathComponent(".agents"))
+                let hookCommand = context.runtime.postCommand(endpoint: context.endpoint, route: Harness.agy.hookEndpoint, timeout: "1", session: true)
+                let hooksData = try AgyHooks.sessionHooks(hookCommand: hookCommand)
+                try SessionBundle.writeIfChanged(hooksData, to: agyDir.appendingPathComponent(".agents/hooks.json"))
+                arguments += ["--add-dir", agyDir.path]
+                environment["AITERM_SESSION_BUNDLE"] = "1"
+            }
+
+            if let shimPath, HookClientRuntime.currentStatusLine(shimPath) {
+                let prepared = try SessionBundle.prepareStatusLine(
+                    userSettingsData: userSettingsData,
+                    shimPath: shimPath,
+                    filename: "agy-statusline-original.cmd",
+                    home: context.home,
+                    defaultPadding: nil,
+                    stackWithDefaultWhenMissing: true
+                )
+                var settings: [String: Any] = ["statusLine": prepared.statusLine]
+                if context.readOnly {
+                    settings["permissions"] = ["deny": agyReviewDenials]
+                    replacesSettingsFlag = true
+                }
+                let settingsFilename = context.readOnly ? "agy-review-settings.json" : "agy-settings.json"
+                let settingsURL = sessions.appendingPathComponent(settingsFilename)
+                let settingsData = try JSONSerialization.data(withJSONObject: settings, options: ClaudeSettings.jsonOptions)
+                try SessionBundle.writeIfChanged(settingsData, to: settingsURL)
+                arguments += ["--settings", settingsURL.path]
+                if let original = prepared.originalFile {
+                    environment["AITERM_STATUSLINE_ORIGINAL_FILE"] = original
+                }
+            }
+
+            let bundle = SessionBundle(arguments: arguments, environment: environment, replacesSettingsFlag: replacesSettingsFlag)
+            return bundle.isEmpty ? nil : bundle
         }
     )
 }

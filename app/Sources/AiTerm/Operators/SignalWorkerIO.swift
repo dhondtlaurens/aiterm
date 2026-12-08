@@ -238,6 +238,7 @@ import AiTermCore
               let token = work.begin(.opening, onTask: task.id) else { throw ActionUnavailable("Its worker cannot open now.") }
         defer { work.end(token) }
         try await checkDelivery(for: task, agent: task.agent)
+        try await checkSessionBundle(for: task, agent: task.agent)
         let fullPrompt = prompt + (try await additionalContext(task))
         _ = try require(task)
         let previous = task.firstWorker(in: live.sessions)
@@ -323,11 +324,11 @@ import AiTermCore
         guard task.signalTask?.current.configuration.agents.contains(AgentChoice(agent: task.agent, model: task.model, reasoning: task.reasoning)) == true else {
             throw ActionUnavailable("This agent and model are not permitted by the task's signal.")
         }
-        let git = ports.git, home = ports.home, executable = ports.workerGuardExecutable
+        let git = ports.git, home = ports.home, executable = ports.workerGuardExecutable, bundles = ports.sessionBundles
         let remote = workspace.state.project(id: task.projectId)?.remoteUrl
         return try await BackgroundWork.run {
             try WorkerGuardLaunch.workerCommand(task: task, prompt: prompt, resuming: conversation, slot: slot, remote: remote,
-                                                home: home, executable: executable, git: git)
+                                                home: home, executable: executable, git: git, sessionBundles: bundles)
         }
     }
     private func checkDelivery(for task: TaskItem, agent: AgentKind) async throws {
@@ -337,6 +338,14 @@ import AiTermCore
         _ = try require(task)
         guard verdict?.policy == .auto, DeliveryCheck.covers(checked: verdict?.version, installed: installed) else {
             throw ActionUnavailable("\(agent.displayName) has not passed Messaging for its installed version. Run its check in Settings › Agents.")
+        }
+    }
+    private func checkSessionBundle(for task: TaskItem, agent: AgentKind) async throws {
+        let bundles = ports.sessionBundles
+        let reason = await BackgroundWork.run { bundles.unreadyReason(for: agent) }
+        _ = try require(task)
+        if let reason {
+            throw ActionUnavailable("\(agent.displayName): \(reason)")
         }
     }
     private func markPending(_ task: TaskItem, tab: String, agent: AgentKind, conversation: String?, workRequested: Bool = false,
@@ -465,6 +474,7 @@ import AiTermCore
             guard workspace.flush() else { throw ActionUnavailable("The work-tab intent could not be saved.") }
         }
         try await checkDelivery(for: task, agent: choice.agent)
+        try await checkSessionBundle(for: task, agent: choice.agent)
         var launched = task; launched.agent = choice.agent; launched.model = choice.model; launched.reasoning = choice.reasoning
         let command = try await command(for: launched, prompt: WorkerPrompt.worktreeLine(branch: task.branch) + "\n\n" + prompt, slot: key)
         _ = try require(task)

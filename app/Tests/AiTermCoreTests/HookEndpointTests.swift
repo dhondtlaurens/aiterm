@@ -89,4 +89,29 @@ import Testing
         #expect(AgyDriver(home: home, endpoint: .fixture, shimPath: HookClientRuntime.fixture.hookCommand
             .deletingLastPathComponent().appendingPathComponent("agy-statusline-shim.sh").path, runtime: .fixture).state == .current)
     }
+
+    @Test func hookCommandSchemaOneAndTwoAreAcceptedAndSuppressionIsDistinguished() throws {
+        let folder = try ScratchFolder.make("hook-schema-")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let hooks = folder.appendingPathComponent("hooks")
+        let daemon = folder.appendingPathComponent("daemon/aitermd")
+        try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: daemon, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: HookClientRuntime.fixture.hookCommand.deletingLastPathComponent().appendingPathComponent("hook-transport.sh"),
+            to: hooks.appendingPathComponent("hook-transport.sh")
+        )
+        let script = daemon.appendingPathComponent("hook_client.py")
+        try FileManager.default.copyItem(at: HookClientRuntime.fixture.script, to: script)
+        let legacyHook = hooks.appendingPathComponent("aiterm-hook.sh")
+        try Data("#!/bin/zsh -f\n# AiTerm hook command schema: 1.\n".utf8).write(to: legacyHook)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: legacyHook.path)
+
+        let legacyRuntime = HookClientRuntime(python: HookClientRuntime.fixture.python, script: script)
+        #expect(legacyRuntime.isUsable)
+        #expect(!HookClientRuntime.supportsSessionSuppression(at: legacyHook))
+        #expect(HookClientRuntime.supportsSessionSuppression(at: HookClientRuntime.fixture.hookCommand))
+        #expect(HookClientRuntime.fixture.postCommand(endpoint: .fixture, route: "/hook/claude", session: true).hasSuffix(" 'session'"))
+        #expect(!HookClientRuntime.fixture.postCommand(endpoint: .fixture, route: "/hook/claude").hasSuffix(" 'session'"))
+    }
 }

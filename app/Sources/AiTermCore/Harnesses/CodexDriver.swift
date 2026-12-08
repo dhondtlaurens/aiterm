@@ -7,8 +7,9 @@ struct CodexDriver: HarnessDriver {
 
     let home: URL, endpoint: HookEndpoint
     let runtime: HookClientRuntime
+    var codexConfig = CodexConfig()
 
-    var config: UserConfigFile { UserConfigFile(home: home, Self.configPath) }
+    var config: UserConfigFile { UserConfigFile(home: home, url: codexConfig.configURL(home: home)) }
 
     func probe() -> DriverProbe {
         let file = config

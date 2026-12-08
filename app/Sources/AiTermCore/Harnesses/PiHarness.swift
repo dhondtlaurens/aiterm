@@ -88,6 +88,23 @@ extension Harness {
             }
             return roots
         },
-        makeDriver: { home, endpoint, _, source in source.map { PiDriver(home: home, endpoint: endpoint, source: $0) } }
+        makeDriver: { home, endpoint, _, source in source.map { PiDriver(home: home, endpoint: endpoint, source: $0) } },
+        prepareSessionBundle: { context in
+            guard let source = context.resources[.pi] else { return nil }
+            if case .present(let globalText) = UserConfigFile(home: context.home, PiDriver.path).readText(),
+               PiDriver.isLegacyOwned(globalText, targeting: context.endpoint) {
+                return nil
+            }
+            let sessions = try SessionBundle.ensureSessionsDirectory(home: context.home)
+            let piDir = sessions.appendingPathComponent("pi")
+            try SessionBundle.ensurePrivateDirectory(piDir)
+            let extURL = piDir.appendingPathComponent("aiterm-status.ts")
+            let rendered = PiDriver.render(source: source, endpoint: context.endpoint, sessionBundle: true)
+            try SessionBundle.writeIfChanged(Data(rendered.utf8), to: extURL)
+            return SessionBundle(
+                arguments: ["-e", extURL.path],
+                environment: ["AITERM_SESSION_BUNDLE": "1"]
+            )
+        }
     )
 }

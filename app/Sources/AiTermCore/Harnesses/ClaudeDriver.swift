@@ -17,9 +17,7 @@ struct ClaudeDriver: HarnessDriver {
             let object: [String: Any]
             do throws(ClaudeSettings.Unmergeable) { object = try ClaudeSettings.mergeable(data) } catch { return .refused(file, error.reason) }
             // Runnable compatible resources from another installed bundle remain current.
-            let hooks = object["hooks"] as? [String: [[String: Any]]]
-            let installed = (hooks?["Stop"]?.first(where: ClaudeSettings.holdsOurHook)?["hooks"] as? [[String: Any]])?
-                .first(where: ClaudeSettings.isOurHook)?["command"] as? String
+            let installed = ClaudeSettings.installedStopCommand(in: object)
             if runtime.isUsable, let installed,
                let command = runtime.installedCommand(installed, endpoint: endpoint, route: Harness.claude.hookEndpoint),
                ClaudeSettings.isInstalled(object, hookCommand: command, shimPath: shimPath) {

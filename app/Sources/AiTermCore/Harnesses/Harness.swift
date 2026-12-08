@@ -98,6 +98,12 @@ public struct Harness: Sendable {
     /// The driver, given the private endpoint, client runtime and bundled resource it installs
     /// (`HarnessResources`); `nil` without one it needs.
     let makeDriver: @Sendable (_ home: URL, _ endpoint: HookEndpoint, _ runtime: HookClientRuntime, _ resource: String?) -> (any HarnessDriver)?
+    /// Materializes this harness's per-session adapter bundle under `AiTermPaths.sessionsDirectory(home:)`,
+    /// or returns `nil` when no per-session injection is needed (e.g. a `.current` global Codex driver
+    /// or an un-repaired legacy Pi extension already targeting `endpoint`).
+    var prepareSessionBundle: (@Sendable (_ context: SessionBundleContext) throws -> SessionBundle?)? = nil
+    /// Why this harness's per-session bundle cannot launch unattended right now, or `nil` when ready.
+    var sessionBundleUnreadyReason: (@Sendable (_ home: URL, _ endpoint: HookEndpoint, _ runtime: HookClientRuntime, _ locate: @Sendable (String) -> String?) -> String?)? = nil
 
     /// The CLI’s model and reasoning flag spellings, shared by interactive and headless runs.
     func modelArguments(model: String, reasoning: String?) -> [String] {
@@ -172,6 +178,21 @@ public struct Harness: Sendable {
         parseTranscriptReply?(record)
     }
 
+    /// Prepares this harness's per-session adapter bundle under `AiTermPaths.sessionsDirectory(home:)`.
+    public func prepareSessionBundle(_ context: SessionBundleContext) throws -> SessionBundle? {
+        try prepareSessionBundle?(context)
+    }
+
+    /// Why this harness's per-session bundle cannot run unattended right now, or `nil` when ready.
+    public func sessionBundleUnreadyReason(home: URL, endpoint: HookEndpoint, runtime: HookClientRuntime,
+                                           locate: @escaping @Sendable (String) -> String? = { LoginShellLocator.shared.locate($0) }) -> String? {
+        sessionBundleUnreadyReason?(home, endpoint, runtime, locate)
+    }
+
+    /// Environment variables whose login-shell values harnesses inspect (kept inside `Harnesses/`
+    /// so `LoginShellLocator` stays agent-neutral).
+    public static let loginShellEnvironmentVariables = ["CODEX_HOME"]
+
     /// The live usage-resets readers for every harness whose manifest reports `usage.resets`.
     public static func defaultUsageResetsReaders() -> [AgentKind: any UsageResetsReader] {
         var readers: [AgentKind: any UsageResetsReader] = [:]
@@ -233,7 +254,13 @@ public extension AgentKind {
         }
     }
 
-    func harness(config: HarnessConfig) -> Harness { self == .claude ? .claude(config: config.claude) : harness }
+    func harness(config: HarnessConfig) -> Harness {
+        switch self {
+        case .claude: return .claude(config: config.claude)
+        case .codex: return .codex(config: config.codex)
+        case .pi, .agy: return harness
+        }
+    }
 
     var displayName: String { harness.displayName }
 }

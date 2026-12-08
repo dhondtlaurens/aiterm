@@ -26,9 +26,12 @@ public final class LoginShellLocator: Sendable {
         public var claudeConfigDirectory: String? = nil
         /// The login shell's `PATH`; nil when it printed none.
         public var path: String? = nil
+        /// Non-empty values for harness environment variables queried from the login shell.
+        public var environment: [String: String] = [:]
     }
 
     private let names: [String]
+    private let environmentVariables: [String]
     private let shell: @Sendable (String) -> String?
     private let isExecutable: @Sendable (String) -> Bool
     private struct Known { var answers: Answers?; var generation = 0 }
@@ -38,9 +41,11 @@ public final class LoginShellLocator: Sendable {
     /// `shell` runs a command in the login shell (`LoginShell.run`); a test passes its own, and
     /// counts the shells it is asked to start.
     public init(names: [String] = AgentKind.allCases.map(\.harness.executable),
+                environmentVariables: [String] = Harness.loginShellEnvironmentVariables,
                 shell: @escaping @Sendable (String) -> String? = { LoginShell.run($0) },
                 isExecutable: @escaping @Sendable (String) -> Bool = { LoginShell.isExecutableFile($0) }) {
         self.names = LoginShell.askable(names)
+        self.environmentVariables = Self.askableVariables(environmentVariables)
         self.shell = shell
         self.isExecutable = isExecutable
     }
@@ -48,13 +53,18 @@ public final class LoginShellLocator: Sendable {
     /// Both questions in one command. The Python half is printed after a marker line, so neither
     /// half's reader ever sees the other's lines; an rc file's banner comes before both.
     var query: String {
-        LoginShell.locateQuery(names) + "; print -r -- \(Self.claudeMarker); "
+        let envFragments = environmentVariables.map { variable in
+            "print -r -- \(Self.envMarker)\(variable); print -r -- \"${\(variable)-}\"; "
+        }.joined()
+        return LoginShell.locateQuery(names) + "; print -r -- \(Self.claudeMarker); "
             + #"print -r -- "${CLAUDE_CONFIG_DIR-}"; "#
+            + envFragments
             + "print -r -- \(Self.pathMarker); " + #"print -r -- "$PATH"; "#
             + "print -r -- \(Self.pythonMarker); " + PythonLocator.candidateQuery
     }
 
     static let claudeMarker = "--aiterm-claude-config-dir--"
+    static let envMarker = "--aiterm-env--"
     static let pathMarker = "--aiterm-path--"
     static let pythonMarker = "--aiterm-python-candidates--"
 
@@ -81,7 +91,7 @@ public final class LoginShellLocator: Sendable {
         resolution.run {
             let generation = known.withLock { $0.generation }
             guard let output = shell(query) else { return nil }
-            let answers = Self.answers(output, names: names, isExecutable: isExecutable)
+            let answers = Self.answers(output, names: names, environmentVariables: environmentVariables, isExecutable: isExecutable)
             // A shell that started before a `forget()` may predate the install that called it.
             known.withLock { if $0.generation == generation { $0.answers = answers } }
             return answers
@@ -98,7 +108,7 @@ public final class LoginShellLocator: Sendable {
         resolution.detach()
     }
 
-    static func answers(_ output: String, names: [String], isExecutable: (String) -> Bool) -> Answers {
+    static func answers(_ output: String, names: [String], environmentVariables: [String] = [], isExecutable: (String) -> Bool) -> Answers {
         let lines = output.components(separatedBy: "\n")
         let marker = lines.lastIndex { $0.trimmingCharacters(in: .whitespacesAndNewlines) == pythonMarker }
         let located = marker.map { lines[..<$0] } ?? lines[...]
@@ -106,10 +116,24 @@ public final class LoginShellLocator: Sendable {
         func after(_ marker: String) -> String? {
             located.lastIndex(of: marker).flatMap { index in index + 1 < located.endIndex ? located[index + 1] : nil }
         }
+        var env: [String: String] = [:]
+        for variable in environmentVariables {
+            if let value = after(envMarker + variable).nonEmpty {
+                env[variable] = value
+            }
+        }
         return Answers(executables: LoginShell.located(names, in: located.joined(separator: "\n"), isExecutable: isExecutable),
                        pythonOutput: python.joined(separator: "\n"),
                        claudeConfigDirectory: after(claudeMarker),
-                       path: after(pathMarker).nonEmpty)
+                       path: after(pathMarker).nonEmpty,
+                       environment: env)
+    }
+
+    private static func askableVariables(_ names: [String]) -> [String] {
+        names.filter { name in
+            guard let first = name.first, first.isASCII && (first.isLetter || first == "_") else { return false }
+            return name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+        }
     }
 }
 

@@ -29,6 +29,13 @@
       "--model",
       "{model}-{reasoning}"
     ],
+    "sessionBundle" : [
+      "agy",
+      "--add-dir",
+      "{bundle}",
+      "--settings",
+      "{settings}"
+    ],
     "task" : [
       "agy",
       "--dangerously-skip-permissions",
@@ -248,6 +255,13 @@
       "--permission-mode",
       "auto"
     ],
+    "sessionBundle" : [
+      "claude",
+      "--plugin-dir",
+      "{plugin}",
+      "--settings",
+      "{settings}"
+    ],
     "task" : [
       "claude",
       "--model",
@@ -320,6 +334,11 @@
       "-c",
       "tools.experimental_request_user_input.enabled=false"
     ],
+    "sessionBundle" : [
+      "codex",
+      "-c",
+      "mcp_servers.aiterm_hooks={mcp}"
+    ],
     "task" : [
       "codex",
       "--dangerously-bypass-approvals-and-sandbox",
@@ -365,6 +384,11 @@
       "{model}",
       "--thinking",
       "{reasoning}"
+    ],
+    "sessionBundle" : [
+      "pi",
+      "-e",
+      "{extension}"
     ],
     "task" : [
       "pi",

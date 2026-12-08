@@ -173,6 +173,42 @@ import Testing
             ? "Review created, but the agent couldn’t start. Start it manually in its window."
             : "Review created. Choose it to open its window once AiTerm reconnects, then start the agent there."))
     }
+
+    @Test func aReviewInAnExistingTaskCarriesItsPerSessionBundle() async throws {
+        let scratch = ScratchFolder.path("aiterm-review-sb-", suffix: ".json")
+        let repo = try GitFixture.withOrigin(branch: "feat/seed")
+        let git = GitRunner.hermetic()
+        let wt = try Repository(repo.path, git: git).addTaskWorktree(slug: "work", branch: "feat/work", base: "main")
+        defer {
+            try? FileManager.default.removeItem(at: scratch)
+            try? FileManager.default.removeItem(atPath: repo.path)
+        }
+        let bundles = SessionBundleProvider(prepare: { _, _ in
+            SessionBundle(arguments: ["--plugin-dir", "/sessions/claude-plugin", "--settings", "/sessions/claude-settings.json"],
+                          environment: ["AITERM_SESSION_BUNDLE": "1"])
+        })
+        let controller = AppController(store: StateStore(url: scratch), preferences: InterfacePreferences(defaults: ScratchDefaults.make()),
+                                       sessionBundles: bundles)
+        defer { controller.shutdown() }
+        try controller.workspace.load()
+        let server = RecordingDaemon()
+        controller.helper.setDaemonClient(server)
+        let project = Project.make(name: "P", path: repo.path)
+        var task = TaskItem.make(project: project.id, title: "Work", branch: "feat/work", worktreePath: wt)
+        task.windowId = "alive"
+        controller.workspace.mutate { $0.items = [.project(project)]; $0.tasks = [task] }
+        var draft = ReviewDraft(mr: nil, agent: .claude, model: "sonnet", reasoning: nil)
+        draft.apply(mr: MergeRequest(iid: 7, title: "Work", sourceBranch: "feat/work", targetBranch: "main",
+                                     author: "me", state: "opened", draft: false, url: "https://gitlab/x/-/merge_requests/7"))
+        draft.promptText = "/code-review"
+
+        try await controller.launcher.createReview(draft: draft, project: project)
+
+        let tab = try #require(server.requests("tab.create").first)
+        let cmd = try #require(tab.params["agentCommand"] as? String)
+        #expect(cmd.hasPrefix("AITERM_SESSION_BUNDLE=1 claude --plugin-dir /sessions/claude-plugin --settings /sessions/claude-settings.json "))
+        #expect(cmd.hasSuffix("'/code-review'"))
+    }
 }
 
 private extension TaskFixture {

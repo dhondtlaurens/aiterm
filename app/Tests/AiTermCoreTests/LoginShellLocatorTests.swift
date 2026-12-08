@@ -136,6 +136,17 @@ import Testing
         #expect(!answers.pythonOutput.contains("/opt/homebrew/bin:/usr/bin:/bin"), "the PATH is no Python candidate")
     }
 
+    /// Configured harness environment variables (`CODEX_HOME`) come back from the same login shell.
+    @Test func theLoginShellsConfiguredEnvironmentVariablesAreCaptured() throws {
+        let locator = LoginShellLocator(names: ["sh"], environmentVariables: ["CODEX_HOME"], shell: { query in
+            let result = try? ProcessRunner.run(URL(fileURLWithPath: "/bin/zsh"),
+                                                ["-fc", "export CODEX_HOME=/tmp/custom-codex; " + query], timeout: 5)
+            return result?.status == 0 ? result?.stdout : nil
+        })
+        let answers = try #require(locator.current())
+        #expect(answers.environment["CODEX_HOME"] == "/tmp/custom-codex")
+    }
+
     /// A shell that failed or ran out of time said nothing, and is not kept as if it had.
     @Test func aShellThatFailedIsNotKept() {
         let shell = CountingShell(nil)

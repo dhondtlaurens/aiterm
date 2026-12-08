@@ -97,6 +97,79 @@ import Testing
         #expect(result.status == 23 && result.stdout.contains("output") && result.stderr.contains("diagnostic"), "\(result.stderr)")
     }
 
+    @Test func workerCommandComposesSessionBundleInsideLaunchScriptWithoutDoubleWrapping() throws {
+        let home = try ScratchFolder.make("aiterm-guard-sb-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let repo = try GitFixture.withOrigin(branch: "feat/sb-1")
+        defer { try? FileManager.default.removeItem(atPath: repo.path) }
+
+        let provider = SessionBundleProvider(prepare: { agent, _ in
+            switch agent {
+            case .codex:
+                return SessionBundle(
+                    arguments: ["-c", "hooks.SessionStart=[]"],
+                    environment: ["AITERM_SESSION_BUNDLE": "1"],
+                    wrapperScript: "/should/not/be/used/codex-launch.sh"
+                )
+            case .claude:
+                return SessionBundle(
+                    arguments: ["--plugin-dir", "/sessions/claude-plugin", "--settings", "/sessions/claude-settings.json"],
+                    environment: ["AITERM_SESSION_BUNDLE": "1", "AITERM_STATUSLINE_ORIGINAL_FILE": "/sessions/orig.cmd"]
+                )
+            default:
+                return nil
+            }
+        })
+
+        // Codex worker: inlines `-c` flags inside launch-codex.sh without double-wrapping codex-launch.sh,
+        // and bin/codex shim prepends allow_login_shell=false cleanly.
+        let codexTask = TaskItem.make(project: UUID(), title: "Codex worker", branch: "feat/sb-1",
+                                      worktreePath: repo.path, agent: .codex, model: "gpt-5.6")
+        let codexWrapped = try WorkerGuardLaunch.workerCommand(
+            task: codexTask, prompt: "Go", resuming: nil, slot: "main", remote: repo.origin,
+            home: home, executable: Self.probe, git: GitRunner.hermetic(), sessionBundles: provider
+        )
+        let codexScriptPath = AiTermPaths.supportDirectory(home: home)
+            .appendingPathComponent("workers/\(codexTask.id.uuidString)/main/launch-codex.sh").path
+        let codexScript = try String(contentsOfFile: codexScriptPath, encoding: .utf8)
+        #expect(codexScript.contains("AITERM_SESSION_BUNDLE=1\nexport AITERM_SESSION_BUNDLE"))
+        #expect(!codexScript.contains("codex-launch.sh"))
+        #expect(codexScript.contains("codex -c 'hooks.SessionStart=[]'"))
+
+        let fakeCodex = home.appendingPathComponent("real-codex")
+        try Data("#!/bin/sh\nprintf '%s\\n' \"$AITERM_SESSION_BUNDLE\"\nprintf '%s\\0' \"$@\"\n".utf8).write(to: fakeCodex)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fakeCodex.path)
+        var codexEnv = ProcessRunner.inheritedEnvironment.filter { !$0.key.hasPrefix("GIT_") }
+        codexEnv.merge(HermeticGit.environment) { _, own in own }
+        codexEnv["AITERM_REAL_CODEX"] = fakeCodex.path
+        let codexRun = try ProcessRunner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", codexWrapped],
+                                             environment: codexEnv, in: URL(fileURLWithPath: repo.path), timeout: 15)
+        #expect(codexRun.status == 0, "\(codexRun.stderr)")
+        #expect(codexRun.stdout.hasPrefix("1\n"))
+        #expect(codexRun.stdout.contains("-c\0allow_login_shell=false\0"))
+        #expect(codexRun.stdout.contains("-c\0hooks.SessionStart=[]\0"))
+
+        // Claude worker: exports both env vars and composes claude-guard + session --plugin-dir.
+        let claudeTask = TaskItem.make(project: UUID(), title: "Claude worker", branch: "feat/sb-1",
+                                       worktreePath: repo.path, agent: .claude, model: "opus")
+        let claudeWrapped = try WorkerGuardLaunch.workerCommand(
+            task: claudeTask, prompt: "Go", resuming: nil, slot: "main", remote: repo.origin,
+            home: home, executable: Self.probe, git: GitRunner.hermetic(), sessionBundles: provider
+        )
+        let fakeClaude = home.appendingPathComponent("real-claude")
+        try Data("#!/bin/sh\nprintf '%s|%s\\n' \"$AITERM_SESSION_BUNDLE\" \"$AITERM_STATUSLINE_ORIGINAL_FILE\"\nprintf '%s\\0' \"$@\"\n".utf8).write(to: fakeClaude)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fakeClaude.path)
+        var claudeEnv = codexEnv
+        claudeEnv["AITERM_REAL_CLAUDE"] = fakeClaude.path
+        let claudeRun = try ProcessRunner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", claudeWrapped],
+                                              environment: claudeEnv, in: URL(fileURLWithPath: repo.path), timeout: 15)
+        #expect(claudeRun.status == 0, "\(claudeRun.stderr)")
+        #expect(claudeRun.stdout.hasPrefix("1|/sessions/orig.cmd\n"))
+        #expect(claudeRun.stdout.contains("--plugin-dir\0"))
+        #expect(claudeRun.stdout.contains("claude-guard\0"))
+        #expect(claudeRun.stdout.contains("/sessions/claude-plugin\0"))
+    }
+
     private struct Fixture {
         let folder: URL, config: URL, path: String, origin: String, sha: String
         let git = GitRunner.hermetic()

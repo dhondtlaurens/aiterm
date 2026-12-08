@@ -19,6 +19,7 @@ import Testing
         }
         let source = try String(contentsOf: Self.hooks.appendingPathComponent("pi-aiterm-status.ts"), encoding: .utf8)
         #expect(source.components(separatedBy: PiDriver.socketPlaceholder).count == 2)
+        #expect(source.components(separatedBy: PiDriver.sessionBundlePlaceholder).count == 2)
         #expect(source.hasPrefix("// AiTerm PI extension schema: \(PiDriver.schemaVersion)\n"))
     }
 

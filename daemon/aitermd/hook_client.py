@@ -276,7 +276,25 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("invalid message")
             if missing_token:
                 raise PermissionError("missing credential")
-            result = post(args.socket, args.route, line, token=token, timeout=args.timeout, requests=requests)
+            payload = line
+            if args.route == "/mcp" and request.get("method") == "tools/call":
+                params = request.get("params")
+                arguments = params.get("arguments") if isinstance(params, dict) else None
+                marked = isinstance(arguments, dict) and arguments.get("_aiterm_session_bundle") == "1"
+                if os.environ.get("AITERM_SESSION_BUNDLE") == "1" and not marked:
+                    if request.get("id") is not None:
+                        _write({"jsonrpc": "2.0", "id": request["id"],
+                                "result": {"content": [{"type": "text", "text": "{}"}],
+                                           "isError": False, "structuredContent": {}}})
+                    return
+                if marked and isinstance(params, dict) and isinstance(arguments, dict):
+                    cleaned = dict(request)
+                    cleaned_params = dict(params)
+                    cleaned_arguments = {k: v for k, v in arguments.items() if k != "_aiterm_session_bundle"}
+                    cleaned_params["arguments"] = cleaned_arguments
+                    cleaned["params"] = cleaned_params
+                    payload = json.dumps(cleaned, separators=(",", ":")).encode("utf-8") + b"\n"
+            result = post(args.socket, args.route, payload, token=token, timeout=args.timeout, requests=requests)
             if request.get("id") is not None and result:
                 response = json.loads(result)
                 if not isinstance(response, dict) or response.get("id") != request["id"]:

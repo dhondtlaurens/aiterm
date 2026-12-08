@@ -6,32 +6,43 @@ import Darwin
 /// person's git/CLI settings. The existing project pre-push hook keeps its arguments and stdin.
 public enum WorkerGuardLaunch {
     public static func command(_ command: String, task: TaskItem, remote: String?, home: URL,
-                               executable: URL, git: any GitRunning, slot: String = "main", publishes: Bool = false) throws -> String {
+                               executable: URL, git: any GitRunning, slot: String = "main", publishes: Bool = false,
+                               environment: [String: String] = [:]) throws -> String {
         var scope = WorkerGuard.Scope(task: task.id, worktree: task.worktreePath, branch: task.branch,
                                       remote: remote ?? ((try? git.run(["remote", "get-url", "origin"], in: task.worktreePath)) ?? ""), allowsPush: publishes)
         scope.ownership = task.signalTask?.ownership ?? 0
         scope.stage = task.signalTask?.stage
-        return try prepare(scope: scope, home: home, slot: slot, executable: executable).wrap(command, agent: task.agent)
+        return try prepare(scope: scope, home: home, slot: slot, executable: executable)
+            .wrap(command, agent: task.agent, environment: environment)
     }
     /// A signal task's agent in its worktree, given `prompt` (empty for none) and resuming `conversation` when there is
     /// one, wrapped in its branch guard on `slot`: the guarded command line its tab runs. A driven task's agent runs as
-    /// a worker; a review's may not push. Blocking: it writes the guard's files.
+    /// a worker; a review's may not push. Blocking: it writes the guard's and session bundle's files.
     public static func workerCommand(task: TaskItem, prompt: String, resuming conversation: String?, slot: String,
-                                     remote: String?, home: URL, executable: URL, git: any GitRunning) throws -> String {
+                                     remote: String?, home: URL, executable: URL, git: any GitRunning,
+                                     sessionBundles: SessionBundleProvider = .none) throws -> String {
+        let bundle = sessionBundles.prepare(for: task.agent)
+        // `launch-<agent>.sh` is already a script file (never limited by MAX_CANON), so export the
+        // bundle's env vars directly inside it and inline its CLI flags without double-wrapping.
+        let inlineBundle = bundle.map {
+            SessionBundle(arguments: $0.arguments, environment: [:], wrapperScript: nil,
+                          replacesSettingsFlag: $0.replacesSettingsFlag)
+        }
         let command = try AgentCommand.build(agent: task.agent, model: task.model, reasoning: task.reasoning, prompt: prompt,
             worktreePath: task.worktreePath, git: git, worker: true,
-            promptFile: "signal-" + UUID().uuidString + ".md", publishing: true, resuming: conversation)
+            promptFile: "signal-" + UUID().uuidString + ".md", publishing: true, resuming: conversation,
+            sessionBundle: inlineBundle)
         return try Self.command(command, task: task, remote: remote, home: home, executable: executable, git: git,
-                                slot: slot, publishes: task.kind != .review)
+                                slot: slot, publishes: task.kind != .review, environment: bundle?.environment ?? [:])
     }
     public struct Prepared: Sendable {
         public var folder: URL
         public var settings: URL
         public var scopeFile: URL
         let executable: URL
-        public func wrap(_ command: String, agent: AgentKind) throws -> String {
+        public func wrap(_ command: String, agent: AgentKind, environment: [String: String] = [:]) throws -> String {
             let script = folder.appendingPathComponent("launch-" + agent.rawValue + ".sh")
-            let content = WorkerGuardLaunch.launchScript(command: command, folder: folder)
+            let content = WorkerGuardLaunch.launchScript(command: command, folder: folder, extraEnvironment: environment)
             try PrivateFile.write(Data(content.utf8), to: script)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
             return "/bin/sh " + AgentCommand.shellQuote(script.path)
@@ -125,7 +136,7 @@ public enum WorkerGuardLaunch {
 
         """
     }
-    private static func launchScript(command: String, folder: URL) -> String {
+    private static func launchScript(command: String, folder: URL, extraEnvironment: [String: String] = [:]) -> String {
         let agentVars = AgentKind.allCases.map { agent -> (env: String, executable: String) in
             let executable = agent.harness.executable
             return ("AITERM_REAL_" + executable.uppercased(), executable)
@@ -133,6 +144,12 @@ public enum WorkerGuardLaunch {
         let resolveAgents = agentVars.map { "\($0.env)=${\($0.env):-$(/usr/bin/which \($0.executable) 2>/dev/null || true)}" }
             .joined(separator: "\n")
         let exportAgents = agentVars.map(\.env).joined(separator: " ")
+        let extraExports = extraEnvironment.keys.sorted().compactMap { key -> String? in
+            guard key.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil,
+                  let value = extraEnvironment[key] else { return nil }
+            return "\(key)=\(AgentCommand.shellWord(value))\nexport \(key)"
+        }.joined(separator: "\n")
+        let extraBlock = extraExports.isEmpty ? "" : extraExports + "\n"
         return """
         #!/bin/sh
         set -eu
@@ -161,7 +178,7 @@ public enum WorkerGuardLaunch {
         GIT_CONFIG_COUNT=$((aiterm_guard_count + 1))
         PATH=\(AgentCommand.shellQuote(folder.appendingPathComponent("bin").path)):"$PATH"
         export GIT_CONFIG_COUNT PATH
-        \(command)
+        \(extraBlock)\(command)
 
         """
     }

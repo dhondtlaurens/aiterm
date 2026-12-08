@@ -68,10 +68,15 @@ public struct HookClientRuntime: Equatable, Sendable {
         return python.path.hasPrefix("/") && manager.isExecutableFile(atPath: python.path)
             && Self.hasMarker(script, "# AiTerm helper client schema: 1")
             && manager.isExecutableFile(atPath: hookCommand.path)
-            && Self.hasMarker(hookCommand, "# AiTerm hook command schema: 1")
+            && (Self.hasMarker(hookCommand, "# AiTerm hook command schema: 2")
+                || Self.hasMarker(hookCommand, "# AiTerm hook command schema: 1"))
             && Self.hasMarker(hookCommand.deletingLastPathComponent().appendingPathComponent("hook-transport.sh"),
                               "# AiTerm hook transport schema: 1")
             && pythonIsSupported
+    }
+
+    static func supportsSessionSuppression(at hookCommand: URL) -> Bool {
+        hasMarker(hookCommand, "# AiTerm hook command schema: 2")
     }
 
     static func hasMarker(_ url: URL, _ marker: String) -> Bool {
@@ -80,7 +85,7 @@ public struct HookClientRuntime: Equatable, Sendable {
         return (try? handle.read(upToCount: 256)).map { String(decoding: $0, as: UTF8.self).contains(marker) } ?? false
     }
 
-    static func currentStatusLine(_ path: String) -> Bool {
+    public static func currentStatusLine(_ path: String) -> Bool {
         hasMarker(URL(fileURLWithPath: path), "# AiTerm status-line schema: 2")
             && FileManager.default.isExecutableFile(atPath: path)
             && hasMarker(URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("hook-transport.sh"),
@@ -93,14 +98,21 @@ public struct HookClientRuntime: Equatable, Sendable {
             + (tokenFile.map { ["--token-file", $0.path] } ?? [])
     }
 
-    func postCommand(endpoint: HookEndpoint, route: String, timeout: String = "2") -> String {
-        [hookCommand.path, endpoint.socketPath, route, timeout].map(Self.shellWord).joined(separator: " ")
+    func postCommand(endpoint: HookEndpoint, route: String, timeout: String = "2", session: Bool = false) -> String {
+        let words = [hookCommand.path, endpoint.socketPath, route, timeout] + (session ? ["session"] : [])
+        return words.map(Self.shellWord).joined(separator: " ")
     }
 
     /// Always quote: compatibility templates also remain shell-safe when their placeholders are filled.
     static func shellWord(_ word: String) -> String { "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
     func installedCommand(_ command: String, endpoint: HookEndpoint, route: String, timeout: String = "2") -> String? {
+        installedHookScript(from: command, endpoint: endpoint, route: route, timeout: timeout) != nil ? command : nil
+    }
+
+    /// The runnable `aiterm-hook.sh` path referenced by an installed global hook command for
+    /// `endpoint`, `route`, and `timeout`, when that command comes from a usable AiTerm bundle.
+    func installedHookScript(from command: String, endpoint: HookEndpoint, route: String, timeout: String = "2") -> URL? {
         let suffix = " " + [endpoint.socketPath, route, timeout].map(Self.shellWord).joined(separator: " ")
         guard command.hasSuffix(suffix) else { return nil }
         let quoted = String(command.dropLast(suffix.count))
@@ -109,6 +121,6 @@ public struct HookClientRuntime: Equatable, Sendable {
         guard Self.shellWord(path) == quoted else { return nil }
         let root = URL(fileURLWithPath: path).deletingLastPathComponent().deletingLastPathComponent()
         let candidate = HookClientRuntime(python: python, script: root.appendingPathComponent("daemon/aitermd/hook_client.py"))
-        return candidate.isUsable && candidate.hookCommand.path == path ? command : nil
+        return candidate.isUsable && candidate.hookCommand.path == path ? candidate.hookCommand : nil
     }
 }

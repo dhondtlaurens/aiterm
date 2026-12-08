@@ -33,7 +33,12 @@ public struct TaskWorkflow: Sendable {
     let removalAttempts = RemovalAttempts()
     /// Runs every git command through the injected runner.
     let git: any GitRunning
-    public init(git: any GitRunning) { self.git = git }
+    /// Prepares per-session adapter bundles off `@MainActor` before building interactive commands.
+    let sessionBundles: SessionBundleProvider
+    public init(git: any GitRunning, sessionBundles: SessionBundleProvider = .none) {
+        self.git = git
+        self.sessionBundles = sessionBundles
+    }
 
     /// The person's explicit choice to create an empty first commit, serialized with checkouts.
     public func initializeRepository(_ project: Project, on branch: String) async throws {
@@ -111,20 +116,24 @@ public struct TaskWorkflow: Sendable {
     }
 
     private func tabCommand(draft: some AgentDraft, prompt: String?, in task: TaskItem) async throws -> String {
-        let git = git, agent = draft.agent, model = draft.model, reasoning = draft.reasoning
+        let git = git, bundles = sessionBundles, agent = draft.agent, model = draft.model, reasoning = draft.reasoning
         return try await BackgroundWork.run(on: GitLanes.shared.lane(for: task.worktreePath)) {
-            try AgentCommand.build(agent: agent, model: model, reasoning: reasoning,
-                                   prompt: prompt, worktreePath: task.worktreePath, git: git)
+            let bundle = bundles.prepare(for: agent)
+            return try AgentCommand.build(agent: agent, model: model, reasoning: reasoning,
+                                          prompt: prompt, worktreePath: task.worktreePath, git: git,
+                                          sessionBundle: bundle)
         }
     }
 
     /// The ordinary agent command `prompt` starts `task`'s agent with, built as a sheet's create builds it: the task's
     /// agent, model and reasoning, never a worker's flags. `resuming` continues that conversation with the prompt.
     public func command(for task: TaskItem, prompt: String, resuming: String? = nil) async throws -> String {
-        let git = git
+        let git = git, bundles = sessionBundles
         return try await BackgroundWork.run(on: GitLanes.shared.lane(for: task.worktreePath)) {
-            try AgentCommand.build(agent: task.agent, model: task.model, reasoning: task.reasoning, prompt: prompt,
-                                   worktreePath: task.worktreePath, git: git, resuming: resuming)
+            let bundle = bundles.prepare(for: task.agent)
+            return try AgentCommand.build(agent: task.agent, model: task.model, reasoning: task.reasoning, prompt: prompt,
+                                          worktreePath: task.worktreePath, git: git, resuming: resuming,
+                                          sessionBundle: bundle)
         }
     }
 
@@ -132,12 +141,14 @@ public struct TaskWorkflow: Sendable {
     /// launch warning, never a failure: it must not discard a real checkout.
     private func checkOut(_ draft: some AgentDraft & Sendable, prompt: String?, in project: Project,
                           _ make: @escaping @Sendable (any GitRunning) throws -> TaskCreator.Made) async throws -> Created {
-        let git = git
+        let git = git, bundles = sessionBundles
         return try await BackgroundWork.run(on: Self.lane(of: project)) {
             let made = try make(git), task = made.task
             do {
+                let bundle = bundles.prepare(for: draft.agent)
                 let command = try AgentCommand.build(agent: draft.agent, model: draft.model, reasoning: draft.reasoning,
-                                                     prompt: prompt, worktreePath: task.worktreePath, git: git)
+                                                     prompt: prompt, worktreePath: task.worktreePath, git: git,
+                                                     sessionBundle: bundle)
                 return Created(task: task, command: command, launchWarning: nil, worktreeInclude: made.worktreeInclude)
             } catch {
                 return Created(task: task, command: nil, launchWarning: error.localizedDescription, worktreeInclude: made.worktreeInclude)

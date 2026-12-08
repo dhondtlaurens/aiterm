@@ -1,0 +1,25 @@
+{
+  "aiterm" : {
+    "PreInvocation" : [
+      {
+        "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/agy' '1' 'session' >/dev/null 2>&1; printf '{}'",
+        "timeout" : 5,
+        "type" : "command"
+      }
+    ],
+    "SessionStart" : [
+      {
+        "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/agy' '1' 'session' >/dev/null 2>&1; printf '{}'",
+        "timeout" : 5,
+        "type" : "command"
+      }
+    ],
+    "Stop" : [
+      {
+        "command" : "'/__AITERM_RESOURCE__/hooks/aiterm-hook.sh' '__AITERM_HOOK_SOCKET__' '/hook/agy' '1' 'session' >/dev/null 2>&1; printf '{}'",
+        "timeout" : 5,
+        "type" : "command"
+      }
+    ]
+  }
+}

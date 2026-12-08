@@ -1,0 +1,69 @@
+import Foundation
+import Synchronization
+
+/// Codex's user-level paths (`CODEX_HOME`). The live value comes from the login shell, never
+/// Finder's environment. Defaults and test homes do not start a shell.
+public struct CodexConfig: Sendable {
+    /// Result of resolving `CODEX_HOME` for a profile-sensitive check.
+    enum Resolution: Equatable, Sendable {
+        /// Login shell (or explicit test override) answered: `nil` means default `~/.codex`.
+        case resolved(String?)
+        /// The login shell failed or timed out, so `CODEX_HOME` is unknown.
+        case unavailable
+    }
+
+    private let resolveBlock: @Sendable () -> Resolution
+
+    public init(_ value: String? = nil) {
+        let normalized = value.nonEmpty
+        self.resolveBlock = { .resolved(normalized) }
+    }
+
+    private init(resolve: @escaping @Sendable () -> Resolution) {
+        self.resolveBlock = resolve
+    }
+
+    /// Resolved lazily off the main actor by the first reader, then fixed for this app launch once
+    /// a login shell has answered.
+    public static let loginShell = loginShell(LoginShellLocator.shared)
+
+    /// `locator`'s answer, asked by the first reader and kept once a shell has given one. A shell
+    /// that failed or ran out of time returns `.unavailable` and is not cached so the next reader
+    /// tries again.
+    static func loginShell(_ locator: LoginShellLocator) -> CodexConfig {
+        let kept = Kept()
+        return CodexConfig(resolve: {
+            if let value = kept.value.withLock({ $0 }) { return .resolved(value) }
+            guard let answers = locator.current() else { return .unavailable }
+            let value = answers.environment["CODEX_HOME"].nonEmpty
+            kept.value.withLock { $0 = .some(value) }
+            return .resolved(value)
+        })
+    }
+
+    private final class Kept: Sendable { let value = Mutex<String??>(nil) }
+
+    func resolve() -> Resolution { resolveBlock() }
+
+    private var override: String? {
+        switch resolveBlock() {
+        case .resolved(let value): return value.nonEmpty
+        case .unavailable: return nil
+        }
+    }
+
+    public func directory(home: URL) -> URL {
+        Self.directory(home: home, override: override)
+    }
+
+    static func directory(home: URL, override: String?) -> URL {
+        guard let path = override.nonEmpty else { return home.appendingPathComponent(".codex") }
+        if path == "~" { return home }
+        if path.hasPrefix("~/") { return home.appendingPathComponent(String(path.dropFirst(2))) }
+        return URL(fileURLWithPath: (path as NSString).expandingTildeInPath, relativeTo: home).standardizedFileURL
+    }
+
+    func configURL(home: URL) -> URL {
+        directory(home: home).appendingPathComponent("config.toml")
+    }
+}

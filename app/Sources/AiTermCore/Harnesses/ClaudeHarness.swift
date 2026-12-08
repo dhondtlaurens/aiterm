@@ -108,6 +108,73 @@ extension Harness {
             },
             makeDriver: { home, endpoint, runtime, shim in
                 shim.map { ClaudeDriver(home: home, endpoint: endpoint, shimPath: $0, runtime: runtime, claudeConfig: config) }
+            },
+            prepareSessionBundle: { context in
+                let sessions = try SessionBundle.ensureSessionsDirectory(home: context.home)
+                let userData: Data? = switch UserConfigFile(home: context.home, url: config.settingsURL(home: context.home)).read() {
+                case .present(let data): data
+                case .missing, .refused: nil
+                }
+                let userObject = userData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                let shimPath = context.resources[.claude]
+                let installedStop = userObject.flatMap(ClaudeSettings.installedStopCommand(in:))
+                let hooksAreComplete: Bool = {
+                    guard let userObject, let installedStop,
+                          let command = context.runtime.installedCommand(installedStop, endpoint: context.endpoint, route: Harness.claude.hookEndpoint) else {
+                        return false
+                    }
+                    return ClaudeSettings.hooksAreInstalled(userObject, hookCommand: command)
+                }()
+                let skipHooks = SessionBundle.globalHookLacksSessionSuppression(
+                    installedCommand: installedStop,
+                    hooksAreComplete: hooksAreComplete,
+                    endpoint: context.endpoint,
+                    route: Harness.claude.hookEndpoint,
+                    runtime: context.runtime
+                )
+
+                var arguments: [String] = []
+                var environment: [String: String] = [:]
+
+                if !skipHooks {
+                    let plugin = sessions.appendingPathComponent("claude-plugin")
+                    try SessionBundle.ensurePrivateDirectory(plugin)
+                    try SessionBundle.ensurePrivateDirectory(plugin.appendingPathComponent(".claude-plugin"))
+                    try SessionBundle.ensurePrivateDirectory(plugin.appendingPathComponent("hooks"))
+                    try SessionBundle.writeIfChanged(
+                        Data(#"{"name":"aiterm-hooks"}"#.utf8),
+                        to: plugin.appendingPathComponent(".claude-plugin/plugin.json")
+                    )
+                    let hookCommand = context.runtime.postCommand(endpoint: context.endpoint, route: Harness.claude.hookEndpoint, session: true)
+                    let hooksData = try ClaudeSettings.sessionPluginHooks(hookCommand: hookCommand)
+                    try SessionBundle.writeIfChanged(hooksData, to: plugin.appendingPathComponent("hooks/hooks.json"))
+                    arguments += ["--plugin-dir", plugin.path]
+                    environment["AITERM_SESSION_BUNDLE"] = "1"
+                }
+
+                if let shimPath, HookClientRuntime.currentStatusLine(shimPath) {
+                    let prepared = try SessionBundle.prepareStatusLine(
+                        userSettingsData: userData,
+                        shimPath: shimPath,
+                        filename: "claude-statusline-original.cmd",
+                        home: context.home,
+                        defaultPadding: 0,
+                        stackWithDefaultWhenMissing: false
+                    )
+                    let settingsURL = sessions.appendingPathComponent("claude-settings.json")
+                    let settingsData = try JSONSerialization.data(
+                        withJSONObject: ["statusLine": prepared.statusLine],
+                        options: ClaudeSettings.jsonOptions
+                    )
+                    try SessionBundle.writeIfChanged(settingsData, to: settingsURL)
+                    arguments += ["--settings", settingsURL.path]
+                    if let original = prepared.originalFile {
+                        environment["AITERM_STATUSLINE_ORIGINAL_FILE"] = original
+                    }
+                }
+
+                let bundle = SessionBundle(arguments: arguments, environment: environment)
+                return bundle.isEmpty ? nil : bundle
             }
         )
     }

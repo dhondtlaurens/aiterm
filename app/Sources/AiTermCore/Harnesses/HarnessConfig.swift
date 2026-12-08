@@ -1,13 +1,14 @@
 import Foundation
 
-/// Per-harness runtime configuration carried neutrally through the app and Core. Today only Claude
-/// Code honors an environment-driven configuration directory (`CLAUDE_CONFIG_DIR`).
+/// Per-harness runtime configuration carried neutrally through the app and Core.
 public struct HarnessConfig: Sendable {
     public var claude: ClaudeConfig
+    public var codex: CodexConfig
 
-    public init(claude: ClaudeConfig = ClaudeConfig()) {
+    public init(claude: ClaudeConfig = ClaudeConfig(), codex: CodexConfig = CodexConfig()) {
         self.claude = claude
+        self.codex = codex
     }
 
-    public static let loginShell = HarnessConfig(claude: .loginShell)
+    public static let loginShell = HarnessConfig(claude: .loginShell, codex: .loginShell)
 }

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import AiTermCore
 @testable import AiTerm
@@ -10,10 +11,19 @@ import Testing
     private let model = AgentModel(id: "m", label: "M", detail: nil, efforts: [], defaultEffort: nil)
 
     private func card(_ agent: AgentKind, integration: HarnessIntegrationState = .current) -> HarnessSnapshot {
-        .reduce(agent: agent, cliAvailable: true, integrationState: integration, models: [model],
-                checks: [HarnessCheck(.cli, passed: true, explanation: nil),
-                         HarnessCheck(.integration, passed: integration == .current,
-                                      explanation: integration == .current ? nil : "Driver is not installed.")])
+        let explanation: String? = switch integration {
+        case .current: nil
+        case .missing: "Driver is not installed."
+        case .outdated: "Driver is out of date."
+        case .invalidOwned: "AiTerm’s driver is invalid."
+        case .foreign: "A different file occupies the driver’s path."
+        case .unreadable: "The driver cannot be read."
+        case .resourceUnavailable: "The bundled driver is unavailable."
+        case .notChecked: "Driver was not checked."
+        }
+        return .reduce(agent: agent, cliAvailable: true, integrationState: integration, models: [model],
+                       checks: [HarnessCheck(.cli, passed: true, explanation: nil),
+                                HarnessCheck(.integration, passed: integration == .current, explanation: explanation)])
     }
 
     private var cards: [AgentKind: HarnessSnapshot] { [.claude: card(.claude), .codex: card(.codex)] }
@@ -21,10 +31,13 @@ import Testing
     private let itermPassed = DeliveryReadiness.ready("iTerm2 checks passed")
 
     private func readiness(agents: [AgentKind] = [.claude, .codex], installed: Set<AgentKind> = [.claude, .codex], cards: [AgentKind: HarnessSnapshot]? = nil,
-                           messaging: [AgentKind: DeliveryReadiness]? = nil, iterm: DeliveryReadiness?? = .none) -> SignalReadiness {
+                           messaging: [AgentKind: DeliveryReadiness]? = nil, iterm: DeliveryReadiness?? = .none,
+                           sessionBundleChecked: Set<AgentKind>? = nil,
+                           sessionBundleIssues: [AgentKind: String] = [:]) -> SignalReadiness {
         let messaging = messaging ?? ready
         return SignalReadiness.of(agents: agents, installed: installed, snapshots: cards ?? self.cards, messaging: { messaging[$0] },
-                                     iterm: iterm ?? itermPassed)
+                                  iterm: iterm ?? itermPassed, sessionBundleChecked: sessionBundleChecked,
+                                  sessionBundleIssues: sessionBundleIssues)
     }
 
     @Test func codexWorkersStillNeedClaudeForTheOperator() {
@@ -50,14 +63,65 @@ import Testing
     @Test func eachMissingPieceIsALineInItsCardsWords() {
         #expect(readiness(messaging: [.claude: .needsAttention("Messaging not checked for 2.1"), .codex: ready[.codex]!])
                 == .notReady(["Claude Code: Messaging not checked for 2.1"]))
-        #expect(readiness(cards: [.claude: card(.claude), .codex: card(.codex, integration: .missing)])
-                == .notReady(["Codex: Driver is not installed"]))
+        #expect(readiness(cards: [.claude: card(.claude), .codex: card(.codex, integration: .outdated)])
+                == .notReady(["Codex: Driver is out of date"]))
         #expect(readiness(iterm: .needsAttention("iTerm2 checks not run")) == .notReady(["iTerm2 checks not run"]))
         #expect(readiness(messaging: [.claude: .needsAttention("Messaging failed: approvalRace"),
                                       .codex: .needsAttention("Messaging not checked for 0.160")],
                           iterm: .needsAttention("iTerm2 checks failed: backgroundWindow"))
                 == .notReady(["Claude Code: Messaging failed: approvalRace", "Codex: Messaging not checked for 0.160",
                               "iTerm2 checks failed: backgroundWindow"]))
+    }
+
+    @Test func missingGlobalDriverIsReadyWithoutBundleIssueWhileDamagedStatesStillWarn() {
+        #expect(readiness(cards: [.claude: card(.claude, integration: .missing),
+                                  .codex: card(.codex, integration: .missing)]) == .ready)
+        for state: HarnessIntegrationState in [.outdated, .invalidOwned, .foreign, .unreadable, .resourceUnavailable] {
+            let result = readiness(cards: [.claude: card(.claude), .codex: card(.codex, integration: state)])
+            #expect(result.lines.count == 1 && result.lines[0].hasPrefix("Codex: "), "Expected warning for \(state)")
+        }
+    }
+
+    @Test func sessionBundleIssuesAreSurfacedForEveryWorkerAgentAndRefreshedByController() async throws {
+        let reason = "Session hooks need review. Launch a Codex task once and choose “Trust all and continue”."
+        #expect(readiness(cards: [.claude: card(.claude, integration: .missing), .codex: card(.codex, integration: .missing)],
+                          sessionBundleChecked: [.claude], sessionBundleIssues: [:]) == .checking)
+        #expect(readiness(cards: [.claude: card(.claude, integration: .missing), .codex: card(.codex, integration: .missing)],
+                          sessionBundleChecked: [.claude, .codex], sessionBundleIssues: [.codex: reason])
+                == .notReady(["Codex: \(reason)"]))
+        // Checked even when integrationState is .current.
+        #expect(readiness(cards: [.claude: card(.claude), .codex: card(.codex)],
+                          sessionBundleChecked: [.claude, .codex], sessionBundleIssues: [.codex: reason])
+                == .notReady(["Codex: \(reason)"]))
+
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("aiterm-readiness-sb-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let policy = AiTermPaths.deliveryPolicyURL(home: home)
+        try FileManager.default.createDirectory(at: policy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"claude":{"version":"2.1.301","pasteSafe":true,"submitSafe":true,"scenarios":{}},"codex":{"version":"0.160.0","pasteSafe":true,"submitSafe":true,"scenarios":{}},"iterm":{"version":"3.7.2","keystrokesPassThrough":true,"backgroundWindow":true,"scenarios":{}}}"#.utf8)
+            .write(to: policy)
+        let currentIssue = Mutex<String?>(reason)
+        let provider = SessionBundleProvider(prepare: { _, _ in nil }, unreadyReason: { $0 == .codex ? currentIssue.withLock { $0 } : nil })
+        let controller = AppController(store: StateStore(url: home.appendingPathComponent("state.json")), preferences: .scratch(),
+                                       harnessHome: home, sessionBundles: provider)
+        defer { controller.shutdown() }
+        controller.agents.availableAgents = [.claude, .codex]
+        let missingCards: [AgentKind: HarnessSnapshot] = [
+            .claude: card(.claude, integration: .missing),
+            .codex: card(.codex, integration: .missing),
+        ]
+        _ = controller.agents.harnessSettingsModel(service: ReadyHarnesses(snapshots: missingCards))
+
+        let checking = Task { await controller.checkSignalReadiness() }
+        defer { checking.cancel() }
+        #expect(await eventually(describing: "session-bundle issue published") {
+            controller.agents.sessionBundleChecked == [.claude, .codex] && controller.messaging.file != nil
+        })
+        #expect(controller.signalReadiness(for: [.claude, .codex]) == .notReady(["Codex: \(reason)"]))
+
+        currentIssue.withLock { $0 = nil }
+        await controller.agents.refreshSessionBundleIssues(for: [.claude, .codex], using: provider)
+        #expect(controller.signalReadiness(for: [.claude, .codex]) == .ready)
     }
 
     /// A signal only checks its own installed agents, in the shared order.

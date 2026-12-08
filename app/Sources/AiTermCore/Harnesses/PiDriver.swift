@@ -4,18 +4,39 @@ import Foundation
 /// tool's. It is AiTerm's when its first line carries the schema marker.
 struct PiDriver: HarnessDriver {
     static let path = ".pi/agent/extensions/aiterm-status.ts"
-    static let schemaVersion = 8
+    static let schemaVersion = 9
     private static let markerPrefix = "// AiTerm PI extension schema: "
     /// Replaced with the per-user socket path encoded as one JSON string literal.
     static let socketPlaceholder = "__AITERM_HOOK_SOCKET__"
+    /// Replaced with `false` for global installs and `true` for per-session `-e` bundles.
+    static let sessionBundlePlaceholder = "__AITERM_SESSION_BUNDLE__"
 
     let home: URL
     let endpoint: HookEndpoint
-    /// The bundled extension, with `socketPlaceholder` where its socket path goes.
+    /// The bundled extension, with `socketPlaceholder` and `sessionBundlePlaceholder` where their values go.
     let source: String
 
+    static func render(source: String, endpoint: HookEndpoint, sessionBundle: Bool) -> String {
+        source
+            .replacingOccurrences(of: socketPlaceholder,
+                                  with: String(decoding: try! JSONEncoder().encode(endpoint.socketPath), as: UTF8.self))
+            .replacingOccurrences(of: sessionBundlePlaceholder, with: sessionBundle ? "true" : "false")
+    }
+
+    /// True when `text` is an un-repaired legacy AiTerm Pi extension (schema < 9, which does not
+    /// check `AITERM_SESSION_BUNDLE`) already targeting `endpoint`: launching without `-e` preserves
+    /// single-queue ordering until Repair upgrades the global copy to schema 9.
+    static func isLegacyOwned(_ text: String, targeting endpoint: HookEndpoint) -> Bool {
+        guard let firstLine = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init),
+              firstLine.hasPrefix(markerPrefix),
+              let version = Int(firstLine.dropFirst(markerPrefix.count)),
+              version < schemaVersion else { return false }
+        let encodedEndpoint = String(decoding: try! JSONEncoder().encode(endpoint.socketPath), as: UTF8.self)
+        return text.contains(encodedEndpoint)
+    }
+
     /// What Install writes, and a current file matches exactly.
-    private var installed: String { source.replacingOccurrences(of: Self.socketPlaceholder, with: String(decoding: try! JSONEncoder().encode(endpoint.socketPath), as: UTF8.self)) }
+    private var installed: String { Self.render(source: source, endpoint: endpoint, sessionBundle: false) }
 
     var file: UserConfigFile { UserConfigFile(home: home, Self.path) }
 
@@ -42,7 +63,8 @@ struct PiDriver: HarnessDriver {
 
     /// Whether this is the owned source with a different JSON-encoded endpoint.
     private func isInstalled(forSomeEndpoint text: String) -> Bool {
-        let pattern = #"\A"# + source.components(separatedBy: Self.socketPlaceholder)
+        let base = source.replacingOccurrences(of: Self.sessionBundlePlaceholder, with: "false")
+        let pattern = #"\A"# + base.components(separatedBy: Self.socketPlaceholder)
             .map(NSRegularExpression.escapedPattern(for:)).joined(separator: #""(?:[^"\\]|\\.)*""#) + #"\z"#
         // Every part of `source` is escaped, so the pattern always compiles.
         guard let expression = try? NSRegularExpression(pattern: pattern) else { return false }

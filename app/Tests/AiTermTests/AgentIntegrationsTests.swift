@@ -332,4 +332,28 @@ extension AgentIntegrationsTests {
         let pi = AgentIntegrations.taskModel(.pi, remembered: [.pi: "openai-codex/gpt-5.6-sol", .claude: "opus"], defaults: defaults)
         #expect(pi.model == "openai-codex/gpt-5.6-sol" && pi.reasoning == nil, "PI's own, never Claude's")
     }
+
+    /// With a complete runnable app bundle, per-session status-line shims keep the usage footer
+    /// connected even when no global driver is installed; an unavailable bundle still warns.
+    @Test func aCompleteBundleReportsStatusLineConnectedWithoutGlobalInstall() async throws {
+        let home = try ScratchFolder.make("statusline-bundle-ready-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let resource = HookClientRuntime.fixture.script.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let runtime = HookClientRuntimeProvider(resources: resource, findPython: { HookClientRuntime.fixture.python })
+        let complete = AgentIntegrations(harnessHome: home, bundledResourcesURL: resource, locateAgents: { nil },
+                                         rememberedModels: { [:] }, defaults: ScratchDefaults.make(), clientRuntime: runtime)
+        await complete.refreshStatusLineState()
+        #expect(complete.statusLineInstalled[.claude] == true)
+        #expect(complete.statusLineInstalled[.agy] == true)
+        let rows = SidebarModel.usageVendorRows(UsageSnapshot.empty, now: Date(), calendar: .current,
+                                                statusLineInstalled: complete.statusLineInstalled)
+        #expect(rows.first { $0.vendor == .claude }?.note == "No usage data yet")
+        #expect(rows.first { $0.vendor == .agy }?.note == "No usage data yet")
+
+        let unavailable = AgentIntegrations(harnessHome: home, bundledResourcesURL: nil, locateAgents: { nil },
+                                            rememberedModels: { [:] }, defaults: ScratchDefaults.make())
+        await unavailable.refreshStatusLineState()
+        #expect(unavailable.statusLineInstalled[.claude] == false)
+        #expect(unavailable.statusLineInstalled[.agy] == false)
+    }
 }

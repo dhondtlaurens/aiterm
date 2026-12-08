@@ -112,10 +112,14 @@ they do, the sidebar says AiTerm isn’t connected to iTerm2, and Settings › I
 
 Tell the person the following. Don't do any of it for them:
 
-- **Agent status needs hooks.** In *AiTerm › Settings › Agents*, press **Install** on the card for
-  each agent they use (Claude Code, Codex, Antigravity, PI). Claude Code, Codex and Antigravity are
-  fully supported, PI at a basic level; other providers, such as Grok, work through PI.
-  AiTerm writes those hooks itself and keeps a backup of every file it changes. Don't edit Claude's
+- **Agent setup and optional global hooks.** Tasks and tabs launched from AiTerm carry each agent's
+  hooks and status line per session automatically, without changing global CLI configs. In
+  *AiTerm › Settings › Agents*, they can press **Install** to install a missing CLI (Claude Code,
+  Codex, Antigravity, PI) or to install an optional global driver so tabs started by hand in iTerm2
+  report status too. Claude Code, Codex and Antigravity are fully supported, PI at a basic level;
+  other providers, such as Grok, work through PI. On Codex without a global driver, Codex asks once
+  to *"Trust all and continue"* AiTerm's session hooks on the first AiTerm-launched Codex task.
+  AiTerm writes global hooks itself and keeps a backup of every file it changes; don't edit Claude's
   `settings.json` (in `~/.claude`, or the folder `$CLAUDE_CONFIG_DIR` names), `~/.codex/` or
   `~/.gemini/` by hand for this.
 - **Jira, GitLab and GitHub** credentials go in *Settings › Integrations*. AiTerm stores them in

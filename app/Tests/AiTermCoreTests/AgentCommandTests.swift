@@ -249,4 +249,113 @@ import Darwin
         #expect(AgentCommand.resume(agent: .claude, conversation: "my session; rm -rf ~", model: nil, reasoning: nil)
                 == "claude --resume 'my session; rm -rf ~'")
     }
+
+    @Test func inlineSessionBundlePrefixesEnvAndFlagsForBuildAndResume() throws {
+        let bundle = SessionBundle(
+            arguments: ["--plugin-dir", "/Users/u/Library/Application Support/AiTerm/sessions/claude-plugin",
+                        "--settings", "/Users/u/Library/Application Support/AiTerm/sessions/claude-settings.json"],
+            environment: [
+                "AITERM_SESSION_BUNDLE": "1",
+                "AITERM_STATUSLINE_ORIGINAL_FILE": "/Users/u/Library/Application Support/AiTerm/sessions/claude-statusline-original.cmd",
+            ]
+        )
+        let built = try AgentCommand.build(agent: .claude, model: "opus", reasoning: "high", prompt: "hi",
+                                           worktreePath: wt, git: .hermetic(), sessionBundle: bundle)
+        #expect(built == "AITERM_SESSION_BUNDLE=1 AITERM_STATUSLINE_ORIGINAL_FILE='/Users/u/Library/Application Support/AiTerm/sessions/claude-statusline-original.cmd' claude --plugin-dir '/Users/u/Library/Application Support/AiTerm/sessions/claude-plugin' --settings '/Users/u/Library/Application Support/AiTerm/sessions/claude-settings.json' --model opus --effort high 'hi'")
+
+        let resumed = AgentCommand.resume(agent: .claude, conversation: "c-1", model: "opus", reasoning: nil, sessionBundle: bundle)
+        #expect(resumed == "AITERM_SESSION_BUNDLE=1 AITERM_STATUSLINE_ORIGINAL_FILE='/Users/u/Library/Application Support/AiTerm/sessions/claude-statusline-original.cmd' claude --plugin-dir '/Users/u/Library/Application Support/AiTerm/sessions/claude-plugin' --settings '/Users/u/Library/Application Support/AiTerm/sessions/claude-settings.json' --resume c-1 --model opus")
+
+        // Inline shell env assignments preserve alias-only installs (e.g. `alias claude=...`, absent
+        // from PATH) and scope the variables strictly to the launched command.
+        let fakeClaude = ScratchFolder.path("ac-alias-claude-", suffix: ".sh")
+        let scriptURL = ScratchFolder.path("ac-alias-", suffix: ".zsh")
+        defer {
+            try? FileManager.default.removeItem(at: fakeClaude)
+            try? FileManager.default.removeItem(at: scriptURL)
+        }
+        try Data("#!/bin/sh\nprintf '%s|%s|%s\\n' \"$AITERM_SESSION_BUNDLE\" \"$AITERM_STATUSLINE_ORIGINAL_FILE\" \"$1\"\n".utf8).write(to: fakeClaude)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeClaude.path)
+        let aliasScript = """
+        alias claude=\(AgentCommand.shellQuote(fakeClaude.path))
+        \(built)
+        printf 'after=%s\\n' "${AITERM_SESSION_BUNDLE-unset}"
+        """
+        try Data(aliasScript.utf8).write(to: scriptURL)
+        let aliasResult = try ProcessRunner.run(URL(fileURLWithPath: "/bin/zsh"), ["-f", scriptURL.path],
+                                                environment: ["PATH": "/usr/bin:/bin"], timeout: 5)
+        #expect(aliasResult.status == 0)
+        #expect(aliasResult.stdout == "1|/Users/u/Library/Application Support/AiTerm/sessions/claude-statusline-original.cmd|--plugin-dir\nafter=unset\n")
+    }
+
+    @Test func agyReviewBundleReplacesBareSettingsFlagWithSingleMergedSettingsFile() throws {
+        let bundle = SessionBundle(
+            arguments: ["--add-dir", "/s/agy", "--settings", "/s/agy-review-settings.json"],
+            environment: ["AITERM_SESSION_BUNDLE": "1"],
+            replacesSettingsFlag: true
+        )
+        let built = try AgentCommand.build(agent: .agy, model: "gemini-4-neon-high", reasoning: nil, prompt: "review",
+                                           worktreePath: wt, git: .hermetic(), worker: true, readOnly: true, sessionBundle: bundle)
+        #expect(built == "AITERM_SESSION_BUNDLE=1 agy --add-dir /s/agy --settings /s/agy-review-settings.json --dangerously-skip-permissions --model gemini-4-neon-high -i 'review'")
+        #expect(built.components(separatedBy: "--settings").count - 1 == 1)
+    }
+
+    @Test func codexWrapperScriptStaysShortAndForwardsArgsAndEnvToCodex() throws {
+        let home = try ScratchFolder.make("ac-codex-wrap-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let bundle = try #require(try Harness.codex.prepareSessionBundle(
+            SessionBundleContext(home: home, endpoint: HookEndpoint(home: home), runtime: .fixture,
+                                 resources: HarnessResources([:], installationAllowed: true, unavailableReason: nil))
+        ))
+        let built = try AgentCommand.build(agent: .codex, model: "gpt-5.6", reasoning: "medium", prompt: "hello",
+                                           worktreePath: wt, git: .hermetic(), sessionBundle: bundle)
+        #expect(built.utf8.count < AgentCommand.inlineLimit)
+        #expect(built.hasPrefix(". '"))
+        #expect(built.hasSuffix("--dangerously-bypass-approvals-and-sandbox -m gpt-5.6 -c model_reasoning_effort=medium 'hello'"))
+
+        let resumed = AgentCommand.resume(agent: .codex, conversation: "t-1", model: "gpt-5.6", reasoning: nil, sessionBundle: bundle)
+        #expect(resumed.utf8.count < AgentCommand.inlineLimit)
+        #expect(resumed.hasSuffix("resume t-1 --dangerously-bypass-approvals-and-sandbox -m gpt-5.6"))
+
+        // Sourcing the wrapper forwards AITERM_SESSION_BUNDLE=1, -c flags, and trailing args to
+        // PATH-resolved codex, alias-only installs, and shell functions without leaking the env var.
+        let fakeBin = home.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: fakeBin, withIntermediateDirectories: true)
+        let fakeCodex = fakeBin.appendingPathComponent("codex")
+        try Data("#!/bin/sh\nprintf '%s\\n' \"$AITERM_SESSION_BUNDLE\"\nprintf '%s\\0' \"$@\"\n".utf8).write(to: fakeCodex)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeCodex.path)
+
+        let ran = try ProcessRunner.run(URL(fileURLWithPath: "/bin/sh"), ["-c", resumed],
+                                        environment: ["PATH": "\(fakeBin.path):/usr/bin:/bin"], in: home, timeout: 5)
+        #expect(ran.status == 0)
+        #expect(ran.stdout.hasPrefix("1\n"))
+        #expect(ran.stdout.contains("-c\0mcp_servers.aiterm_hooks="))
+        #expect(ran.stdout.contains("resume\0t-1\0"))
+
+        let aliasScript = ScratchFolder.path("ac-codex-alias-", suffix: ".zsh")
+        defer { try? FileManager.default.removeItem(at: aliasScript) }
+        try Data("""
+        alias codex=\(AgentCommand.shellQuote(fakeCodex.path))
+        \(resumed)
+        printf 'after=%s\\n' "${AITERM_SESSION_BUNDLE-unset}"
+        """.utf8).write(to: aliasScript)
+        let aliasRun = try ProcessRunner.run(URL(fileURLWithPath: "/bin/zsh"), ["-f", aliasScript.path],
+                                             environment: ["PATH": "/usr/bin:/bin"], in: home, timeout: 5)
+        #expect(aliasRun.status == 0)
+        #expect(aliasRun.stdout.hasPrefix("1\n"))
+        #expect(aliasRun.stdout.contains("resume\0t-1\0"))
+        #expect(aliasRun.stdout.hasSuffix("after=unset\n"))
+
+        let fnScript = ScratchFolder.path("ac-codex-fn-", suffix: ".zsh")
+        defer { try? FileManager.default.removeItem(at: fnScript) }
+        try Data("""
+        codex() { printf 'fn:%s:%s\\n' "$AITERM_SESSION_BUNDLE" "$1"; }
+        \(built)
+        printf 'after=%s\\n' "${AITERM_SESSION_BUNDLE-unset}"
+        """.utf8).write(to: fnScript)
+        let fnRun = try ProcessRunner.run(URL(fileURLWithPath: "/bin/zsh"), ["-f", fnScript.path],
+                                          environment: ["PATH": "/usr/bin:/bin"], in: home, timeout: 5)
+        #expect(fnRun.status == 0)
+        #expect(fnRun.stdout == "fn:1:-c\nafter=unset\n")
+    }
 }

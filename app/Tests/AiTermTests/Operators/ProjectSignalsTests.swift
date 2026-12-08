@@ -98,6 +98,69 @@ import Testing
         #expect(rig.requests.count == 2 && rig.state.tasks.count == 1)
     }
 
+    @Test func openUnattendedBlocksCodexPickupWhenSessionHooksAreUntrusted() async throws {
+        let scratch = ScratchFolder.path("aiterm-unattended-sb-", suffix: ".json")
+        let wt = try ScratchFolder.make("aiterm-unattended-wt-")
+        defer {
+            try? FileManager.default.removeItem(at: scratch)
+            try? FileManager.default.removeItem(at: wt)
+        }
+        let unready = "Session hooks need review. Launch a Codex task once and choose “Trust all and continue”."
+        let bundles = SessionBundleProvider(
+            prepare: { _, _ in nil },
+            unreadyReason: { agent in agent == .codex ? unready : nil }
+        )
+        let controller = AppController(store: StateStore(url: scratch),
+                                       preferences: InterfacePreferences(defaults: ScratchDefaults.make()),
+                                       sessionBundles: bundles)
+        defer { controller.shutdown() }
+        try controller.workspace.load()
+        let server = RecordingDaemon()
+        controller.helper.setDaemonClient(server)
+        let project = Project.make(name: "P", path: wt.path)
+        let task = TaskItem.make(project: project.id, title: "Codex pickup", branch: "feat/codex",
+                                 worktreePath: wt.path, agent: .codex, model: "gpt-5.6")
+        controller.workspace.mutate { $0.items = [.project(project)]; $0.tasks = [task] }
+
+        let failure = await #expect(throws: ActionUnavailable.self) {
+            try await controller.launcher.openUnattended(task.id, prompt: "Start work")
+        }
+        #expect(failure?.message == "Codex: \(unready)")
+        #expect(server.requests("window.createTask").isEmpty && server.requests("tab.create").isEmpty)
+
+        // A closed Claude task with a saved Codex conversation also checks Codex's readiness before opening a window.
+        let mixed = TaskItem.make(project: project.id, title: "Mixed pickup", branch: "feat/mixed",
+                                  worktreePath: wt.path, agent: .claude, model: "claude-sonnet-4-6",
+                                  conversations: [TaskConversation(agent: .codex, id: "codex-thread-1")])
+        controller.workspace.mutate { $0.tasks.append(mixed) }
+        let mixedFailure = await #expect(throws: ActionUnavailable.self) {
+            try await controller.launcher.openUnattended(mixed.id, prompt: "Continue work")
+        }
+        #expect(mixedFailure?.message == "Codex: \(unready)")
+        #expect(server.requests("window.createTask").isEmpty && server.requests("tab.create").isEmpty)
+
+        // When the Claude task already has an open window, openUnattended creates only a Claude tab
+        // and does not block on an unused remembered Codex conversation.
+        let openMixed = TaskItem.make(project: project.id, title: "Open mixed", branch: "feat/open-mixed",
+                                      worktreePath: wt.path, agent: .claude, model: "claude-sonnet-4-6",
+                                      windowId: "w-open",
+                                      conversations: [TaskConversation(agent: .codex, id: "codex-thread-2")])
+        controller.workspace.mutate { $0.tasks.append(openMixed) }
+        let openedTab = try await controller.launcher.openUnattended(openMixed.id, prompt: "Continue in tab")
+        #expect(openedTab)
+        #expect(server.requests("tab.create").count == 1)
+        #expect(server.requests("window.createTask").isEmpty)
+
+        // If that recorded window disappeared (tab.create -> notFound), falling back to opening a
+        // replacement window checks secondary resumed conversations before creating the window.
+        server.failing["tab.create"] = .notFound
+        let vanishedFailure = await #expect(throws: ActionUnavailable.self) {
+            try await controller.launcher.openUnattended(openMixed.id, prompt: "Reopen after close")
+        }
+        #expect(vanishedFailure?.message == "Codex: \(unready)")
+        #expect(server.requests("window.createTask").isEmpty)
+    }
+
     /// Two matches in one project queue: the second create starts only once the first is done.
     @Test func twoMatchesInOneProjectQueue() async throws {
         var world = SignalWorld(); let signal = world.projectSignal()

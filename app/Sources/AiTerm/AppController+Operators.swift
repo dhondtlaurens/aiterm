@@ -17,8 +17,9 @@ extension AppController {
     func checkSignalReadiness() async {
         let workers = AgentCommand.workerAgents.filter(agents.availableAgents.contains), harness = agents.harnessSettingsModel()
         async let probes: Void = harness.load(workers)
+        async let bundles: Void = agents.refreshSessionBundleIssues(for: workers, using: sessionBundles)
         async let watch: Void = messaging.watch()
-        _ = await (probes, watch)
+        _ = await (probes, bundles, watch)
     }
 
     func presentAgentSettings(for agent: AgentKind) {
@@ -82,7 +83,10 @@ extension AppController {
     func signalReadiness(for signalAgents: [AgentKind], showingModels: Bool = false) -> SignalReadiness {
         let messaging = self.messaging
         return .of(agents: signalAgents, installed: agents.availableAgents, snapshots: agents.harnessSettingsModel().snapshots,
-                   messaging: { messaging.readiness(of: $0) }, iterm: messaging.iterm, showingModels: showingModels)
+                   messaging: { messaging.readiness(of: $0) }, iterm: messaging.iterm,
+                   sessionBundleChecked: agents.sessionBundleChecked,
+                   sessionBundleIssues: agents.sessionBundleIssues,
+                   showingModels: showingModels)
     }
 
     /// A row selected through a notification, Focus View or a folded heading's chip opens its section, folding the

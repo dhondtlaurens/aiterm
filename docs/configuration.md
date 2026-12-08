@@ -27,9 +27,17 @@ such as Grok, run through PI. Account usage shows for the agents that report it:
 and Antigravity CLI (its Gemini quota, on a subscription). A row shows while its CLI is installed, or
 while it still has a live reading, such as Codex usage that PI's Codex provider reports. Background work shows for Claude Code, Codex and Antigravity CLI.
 
+Tasks, reviews, tabs, resumes and workers started by AiTerm carry each agent's hooks and status
+line per session without editing global CLI configuration, while keeping any custom user status
+line running beneath them. Global driver installation in **Settings › Agents** is optional and lets
+tabs you start by hand in iTerm2 report status and usage too. When launching Codex without a
+current global Codex driver, Codex asks once to *"Trust all and continue"* AiTerm's session hooks;
+unattended Operator and project-signal Codex launches wait until those hooks are trusted (or a
+current global Codex driver is installed).
+
 Settings tests each agent when it opens. On the agent's card:
 
-- **Install** adds a missing CLI using its vendor's installer, then installs AiTerm's driver.
+- **Install** adds a missing CLI using its vendor's installer, then installs AiTerm's optional global driver.
 - **Repair** repairs the integration; **Reinstall** lets you reinstall a driver that is already ready.
   Driver changes keep backups and preserve integration entries AiTerm does not own.
 - Messaging's **Run check** opens isolated agent sessions in iTerm2 to verify that AiTerm can
@@ -202,10 +210,10 @@ it runs one suite at a time across worktrees and reports each run this way.
 
 ## Local data
 
-Workspace state and logs live under `~/Library/Application Support/AiTerm/`. Task worktrees live
-under their repositories. Installing agent drivers writes integration files in the agents'
-configuration directories with backups. Service credentials and the hotspot password live in the
-Keychain.
+Workspace state, per-session hook bundles (`sessions/`) and logs live under
+`~/Library/Application Support/AiTerm/`. Task worktrees live under their repositories. Installing
+optional global agent drivers writes integration files in the agents' configuration directories
+with backups. Service credentials and the hotspot password live in the Keychain.
 
 Agent hooks and the Operator connect to the per-user private socket
 `~/Library/Application Support/AiTerm/helper/hooks.sock`. The helper and clients verify its private

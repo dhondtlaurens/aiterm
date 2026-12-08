@@ -75,7 +75,7 @@ CAPTURES = REPO / "daemon" / "tests" / "fixtures" / "compat"
 SHIM = REPO / "hooks" / "claude-statusline-shim.sh"
 PI_EXTENSION = REPO / "hooks" / "pi-aiterm-status.ts"
 # What stands for a value in compat/drivers/ (CompatContractTests).
-SOCKET_WORD, SHIM_WORD = "__AITERM_HOOK_SOCKET__", "__AITERM_SHIM__"
+SOCKET_WORD, SHIM_WORD, SESSION_BUNDLE_WORD = "__AITERM_HOOK_SOCKET__", "__AITERM_SHIM__", "__AITERM_SESSION_BUNDLE__"
 AGENTS: tuple[AgentKind, ...] = ("claude", "codex", "agy", "pi")
 # Each CLI's cheapest model, at low effort: the capture reads what the CLI sends, which no model changes.
 MODELS: dict[AgentKind, tuple[str, str]] = {
@@ -537,7 +537,7 @@ def driver_template(template: str, endpoint: str) -> str:
             value = value.replace(word, replacement)
         return value
 
-    if template.lstrip().startswith("{"):
+    if template.lstrip().startswith(("{", "[")):
         return json.dumps(fill_value(json.loads(template)), indent=2, sort_keys=True) + "\n"
     lines = []
     for line in template.splitlines():
@@ -563,6 +563,91 @@ def codex_config(template: str, endpoint: str, real_config: str) -> str:
     app's hook block (compat/drivers/codex-hooks.toml) at the listener's private socket."""
     kept = screen_settings(real_config)
     return (kept + "\n" if kept else "") + driver_template(template, endpoint)
+
+
+def claude_session_bundle(plugin_template: str, endpoint: str, scratch_home: Path, shim: Path,
+                          bundle_dir: Path) -> tuple[list[str], dict[str, str]]:
+    """Materializes Claude's per-session `--plugin-dir` + `--settings` bundle for a capture run."""
+    plugin = bundle_dir / "claude-plugin"
+    (plugin / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+    (plugin / "hooks").mkdir(parents=True, exist_ok=True)
+    (plugin / ".claude-plugin" / "plugin.json").write_text('{"name":"aiterm-hooks"}\n', encoding="utf-8")
+    (plugin / "hooks" / "hooks.json").write_text(driver_template(plugin_template, endpoint), encoding="utf-8")
+    settings_path = bundle_dir / "claude-settings.json"
+    statusline = {"type": "command", "command": f"env HOME={shlex.quote(str(scratch_home))} {shlex.quote(str(shim))}", "padding": 0}
+    settings_path.write_text(json.dumps({"statusLine": statusline}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return ["--plugin-dir", str(plugin), "--settings", str(settings_path)], {"AITERM_SESSION_BUNDLE": "1"}
+
+
+def codex_session_flags(template: str, endpoint: str) -> list[str]:
+    """Fills placeholders in `compat/drivers/codex-session-flags.json` into `-c` argv words."""
+    raw_flags: list[str] = json.loads(template)
+    shell_values = {
+        SOCKET_WORD: endpoint.replace("'", "'\\''"),
+        "/__AITERM_RESOURCE__": str(REPO).replace("'", "'\\''"),
+        "/__AITERM_PYTHON__": sys.executable.replace("'", "'\\''"),
+    }
+    toml_values = {
+        SOCKET_WORD: endpoint,
+        "/__AITERM_RESOURCE__": str(REPO),
+        "/__AITERM_PYTHON__": sys.executable,
+    }
+
+    def encode_toml_inner(value: str) -> str:
+        return json.dumps(value)[1:-1]
+
+    rendered: list[str] = []
+    for flag in raw_flags:
+        if flag.startswith("hooks.") and "type=\"command\"" in flag:
+            for word, replacement in shell_values.items():
+                flag = flag.replace(word, encode_toml_inner(replacement))
+        else:
+            for word, replacement in toml_values.items():
+                flag = flag.replace(word, encode_toml_inner(replacement))
+        rendered.append(flag)
+    return rendered
+
+
+def codex_launch_wrapper(flags: list[str], wrapper_path: Path, executable: str = "codex") -> Path:
+    """Writes a `0700` wrapper script that exports `AITERM_SESSION_BUNDLE=1` and `exec`s Codex with
+    the session `-c` flags, staying well under macOS `MAX_CANON`."""
+    wrapper_path.parent.mkdir(parents=True, exist_ok=True)
+    wrapper_path.write_text(
+        f"#!/bin/sh\nset -eu\nexport AITERM_SESSION_BUNDLE=1\nexec {shlex.quote(executable)} {shlex.join(flags)} \"$@\"\n",
+        encoding="utf-8",
+    )
+    wrapper_path.chmod(0o700)
+    return wrapper_path
+
+
+def agy_session_bundle(hooks_template: str, endpoint: str, listener_home: Path, shim: Path, work: Path,
+                       bundle_dir: Path, extra_settings: Mapping[str, Any] | None = None,
+                       settings_name: str = "agy-settings.json") -> tuple[list[str], dict[str, str]]:
+    """Materializes Antigravity's per-session `--add-dir` + single merged `--settings` bundle."""
+    agy_dir = bundle_dir / "agy"
+    (agy_dir / ".agents").mkdir(parents=True, exist_ok=True)
+    (agy_dir / ".agents" / "hooks.json").write_text(driver_template(hooks_template, endpoint), encoding="utf-8")
+    statusline = f"env HOME={shlex.quote(str(listener_home))} {shlex.quote(str(shim))}"
+    settings: dict[str, Any] = {
+        "statusLine": {"command": statusline, "type": "command"},
+        "trustedWorkspaces": [str(work)],
+        **(dict(extra_settings) if extra_settings else {}),
+    }
+    settings_path = bundle_dir / settings_name
+    settings_path.write_text(json.dumps(settings, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return ["--add-dir", str(agy_dir), "--settings", str(settings_path)], {"AITERM_SESSION_BUNDLE": "1"}
+
+
+def pi_session_bundle(extension_source: str, endpoint: str, bundle_dir: Path) -> tuple[list[str], dict[str, str]]:
+    """Materializes Pi's per-session `-e` extension copy (`isSessionBundle = true`)."""
+    pi_dir = bundle_dir / "pi"
+    pi_dir.mkdir(parents=True, exist_ok=True)
+    ext_path = pi_dir / "aiterm-status.ts"
+    ext_path.write_text(
+        extension_source.replace(SOCKET_WORD, json.dumps(endpoint)).replace(SESSION_BUNDLE_WORD, "true"),
+        encoding="utf-8",
+    )
+    return ["-e", str(ext_path)], {"AITERM_SESSION_BUNDLE": "1"}
 
 
 def pi_settings(real: Any) -> str:
@@ -1215,20 +1300,20 @@ def agy_trusted(home: Path) -> list[str]:
 async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str, log: TurnLog) -> dict[str, str]:
     home = Path.home()
     config = scratch_claude_config(home / ".claude", home / ".claude.json", scratch)
-    kept = read_json(config / "settings.json") or {}
     scratch_home = listener.home
     support = scratch_home / "Library" / "Application Support" / "AiTerm"
     support.mkdir(parents=True, exist_ok=True)
-    template = (COMPAT / "drivers" / "claude-settings.json").read_text(encoding="utf-8")
-    (config / "settings.json").write_text(claude_settings(template, endpoint, scratch_home, SHIM, kept), encoding="utf-8")
+    plugin_template = (COMPAT / "drivers" / "claude-session-plugin.json").read_text(encoding="utf-8")
+    bundle_args, bundle_env = claude_session_bundle(plugin_template, endpoint, scratch_home, SHIM, scratch / "bundle")
     work = scratch / "work"
     work.mkdir()
-    env = {"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""}
+    env = {"CLAUDE_CONFIG_DIR": str(config), "CLAUDE_SECURESTORAGE_CONFIG_DIR": "", **bundle_env}
     model, reasoning = MODELS["claude"]
     values = {"model": model, "reasoning": reasoning}
     launch = fill(launches()["claude"]["task"], values)
+    injected_launch = [launch[0], *bundle_args, *launch[1:]]
     command = " ".join(["env"] + [f"{key}={shlex.quote(value)}" for key, value in env.items()]
-                       + [shlex.quote(word) for word in checked_command(launch)])
+                       + [shlex.quote(word) for word in checked_command(injected_launch)])
     turns = log.declare(["plain", "shellCommand", "subagent", "backgroundShell", "clear", "interrupt", "approval", "programStatus"])
     session = await open_session(live, listener, "claude", work, command, claude_sessions=config / "sessions")
     try:
@@ -1356,8 +1441,9 @@ def claude_headless(env: Mapping[str, str], work: Path, scratch: Path) -> dict[s
 async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str, log: TurnLog) -> dict[str, str]:
     real = Path.home() / ".codex"
     codex_home = scratch_codex_home(real, scratch)
-    template = (COMPAT / "drivers" / "codex-hooks.toml").read_text(encoding="utf-8")
-    (codex_home / "config.toml").write_text(codex_config(template, endpoint, read_text(real / "config.toml") or ""), encoding="utf-8")
+    kept = screen_settings(read_text(real / "config.toml") or "")
+    (codex_home / "config.toml").write_text(kept + ("\n" if kept else ""), encoding="utf-8")
+    flags = codex_session_flags((COMPAT / "drivers" / "codex-session-flags.json").read_text(encoding="utf-8"), endpoint)
     work = scratch / "work"
     work.mkdir()
     # Its own HOME too: Codex reads skills from ~/.claude/skills and ~/.agents/skills, the person's,
@@ -1369,8 +1455,11 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
     templates = launches()["codex"]
     launch = fill(templates["task"], values)
     prefix = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items()) + " "
+    checked_launch = checked_command(launch)
+    wrapper = codex_launch_wrapper(flags, scratch / "bundle" / "codex-launch.sh", executable=checked_launch[0])
     turns = log.declare(["plain", "shellCommand", "subagent", "backgroundTerminal", "interrupt", "approval", "programStatus"])
-    session = await open_session(live, listener, "codex", work, prefix + shlex.join(checked_command(launch)))
+    session = await open_session(live, listener, "codex", work,
+                                 prefix + shlex.join(["/bin/sh", str(wrapper), *checked_launch[1:]]))
     rollouts = codex_home / "sessions"
     try:
         say("codex: a plain turn")
@@ -1409,8 +1498,14 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
     # The task launch never asks; the approval runs where Codex does, as the delivery check starts it.
     say("codex: a turn that asks for approval, in a session that asks")
     asking = fill(templates["task"][:1], values) + ["-s", "workspace-write", "-a", "on-request"] + fill(templates["task"][2:], values)
+    checked_asking = checked_command(asking)
+    asking_wrapper = (
+        wrapper if checked_asking[0] == checked_launch[0]
+        else codex_launch_wrapper(flags, scratch / "bundle" / "codex-asking-launch.sh", executable=checked_asking[0])
+    )
     with log.turn("approval"):
-        session = await open_session(live, listener, "codex", work, prefix + shlex.join(checked_command(asking)))
+        session = await open_session(live, listener, "codex", work,
+                                     prefix + shlex.join(["/bin/sh", str(asking_wrapper), *checked_asking[1:]]))
         try:
             # Outside the sandbox's reach ($TMPDIR is in it), so Codex must ask: `outside` links there.
             # Approved, as declining ends the turn with no Stop; the file is the capture's to delete.
@@ -1449,21 +1544,22 @@ async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Pat
         if (real / name).is_file():
             shutil.copy2(real / name, agent_dir / name)
     (agent_dir / "settings.json").write_text(pi_settings(read_json(real / "settings.json")), encoding="utf-8")
-    (agent_dir / "extensions" / "aiterm-status.ts").write_text(
-        PI_EXTENSION.read_text(encoding="utf-8").replace(SOCKET_WORD, json.dumps(endpoint)), encoding="utf-8")
+    bundle_args, bundle_env = pi_session_bundle(PI_EXTENSION.read_text(encoding="utf-8"), endpoint, scratch / "bundle")
     (agent_dir / "extensions" / "compat-gate.ts").write_text(PI_GATE, encoding="utf-8")
     work = scratch / "work"
     work.mkdir()
     # Its own HOME too, as Codex's: PI reads skills from ~/.agents/skills. Its sign-ins are the copy in
     # the agent dir.
     (scratch / "home").mkdir(exist_ok=True)
-    env = {"PI_CODING_AGENT_DIR": str(agent_dir), "HOME": str(scratch / "home")}
+    env = {"PI_CODING_AGENT_DIR": str(agent_dir), "HOME": str(scratch / "home"), **bundle_env}
     model, reasoning = MODELS["pi"]
     values = {"model": model, "reasoning": reasoning}
     templates = launches()["pi"]
     launch = fill(templates["task"], values)
+    injected_launch = [launch[0], *bundle_args, *launch[1:]]
     turns = log.declare(["plain", "shellCommand", "uiPrompt", "programStatus"])
-    command = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items()) + " " + shlex.join(checked_command(launch))
+    env_words = " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items())
+    command = "env " + env_words + " " + shlex.join(checked_command(injected_launch))
     session = await open_session(live, listener, "pi", work, command)
     try:
         say("pi: a plain turn")
@@ -1488,7 +1584,9 @@ async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Pat
     # with the extensions discovered, and the gate's mark proving PI loaded them.
     mark = scratch / "headless-loaded"
     before = len(listener.posts)
-    await asyncio.to_thread(run, pi_headless_launch(challenge), env=env | {HEADLESS_MARK: str(mark)}, cwd=work)
+    headless_with_ext = pi_headless_launch(challenge)
+    headless_cmd = [headless_with_ext[0], *bundle_args, *headless_with_ext[1:]]
+    await asyncio.to_thread(run, headless_cmd, env=env | {HEADLESS_MARK: str(mark)}, cwd=work)
     await asyncio.sleep(2)
     headless_posts = len(listener.posts) - before
     # After the headless count, which the pty session's own posts must not join. PI asks no approval.
@@ -1531,23 +1629,26 @@ def agy_data_paths(text: str, home: Path) -> str:
 
 
 async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str, log: TurnLog) -> dict[str, str]:
-    """Antigravity keeps its sign-in in its home, so it runs there; AiTerm's driver goes where the
-    capture alone reads it: its named hook in the scratch workspace's `.agents/hooks.json`, which agy
-    loads for a trusted folder, and a status line that posts to the capture, in settings for this run
-    only. Both post to the capture's listener, never the daemon."""
+    """Antigravity keeps its sign-in in its home, so it runs there; AiTerm's per-session bundle is
+    injected via `--add-dir <bundle>` (`.agents/hooks.json`) and one merged `--settings` file
+    (`statusLine` + `trustedWorkspaces`), leaving global settings and hooks untouched."""
     work = scratch / "work"
-    (work / ".agents").mkdir(parents=True)
-    template = (COMPAT / "drivers" / "agy-hooks.json").read_text(encoding="utf-8")
-    (work / ".agents" / "hooks.json").write_text(driver_template(template, endpoint), encoding="utf-8")
-    statusline = f"env HOME={shlex.quote(str(listener.home))} {shlex.quote(str(REPO / 'hooks/agy-statusline-shim.sh'))}"
-    run_settings = {"statusLine": {"command": statusline, "type": "command"}, "trustedWorkspaces": [str(work)]}
+    work.mkdir(parents=True)
+    hooks_template = (COMPAT / "drivers" / "agy-session-hooks.json").read_text(encoding="utf-8")
+    agy_shim = REPO / "hooks" / "agy-statusline-shim.sh"
+    bundle_args, bundle_env = agy_session_bundle(hooks_template, endpoint, listener.home, agy_shim, work, scratch / "bundle")
+    asking_args, _ = agy_session_bundle(hooks_template, endpoint, listener.home, agy_shim, work, scratch / "bundle",
+                                        extra_settings={"permissions": AGY_ASK}, settings_name="agy-asking-settings.json")
     model, reasoning = MODELS["agy"]
     values = {"model": model, "reasoning": reasoning}
     templates = launches()["agy"]
-    launch = fill(templates["task"], values) + ["--settings", json.dumps(run_settings, sort_keys=True)]
-    asking_launch = agy_asking_launch(fill(templates["task"], values), run_settings)
+    base_launch = fill(templates["task"], values)
+    launch = [base_launch[0], *bundle_args, *base_launch[1:]]
+    asking_base = [word for word in base_launch if word != AGY_SKIP]
+    asking_launch = [asking_base[0], *asking_args, *asking_base[1:]]
+    env_prefix = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in bundle_env.items()) + " "
     turns = log.declare(["plain", "shellCommand", "backgroundCommand", "subagent", "clear", "approval", "programStatus"])
-    session = await open_session(live, listener, "agy", work, shlex.join(checked_command(launch)))
+    session = await open_session(live, listener, "agy", work, env_prefix + shlex.join(checked_command(launch)))
     try:
         say("agy: a plain turn")
         with log.turn("plain"):
@@ -1579,7 +1680,7 @@ async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Pa
     say("agy: a turn that asks for approval, in a session that asks")
     with log.turn("approval"):
         allowed = agy_allowed(Path.home())
-        asking = await open_session(live, listener, "agy", work, shlex.join(checked_command(asking_launch)))
+        asking = await open_session(live, listener, "agy", work, env_prefix + shlex.join(checked_command(asking_launch)))
         try:
             await asking.turn(f"Run exactly this shell command and nothing else: echo {GATE_WORD}-$((3+4))", approve=True, hold=10)
         finally:
@@ -1608,7 +1709,7 @@ async def capture_agy(live: Live, listener: Listener, endpoint: str, scratch: Pa
     with log.turn("programStatus"):
         allowed, trusted = agy_allowed(Path.home()), agy_trusted(Path.home())
         try:
-            files["osc7501.json"] = await program_status_turn(checked_command(asking_launch), {}, work,
+            files["osc7501.json"] = await program_status_turn(checked_command(asking_launch), bundle_env, work,
                                                               "Run exactly this shell command and nothing else: echo HOTEL-$((3+4))",
                                                               approve=True, trust=False)
         finally:
