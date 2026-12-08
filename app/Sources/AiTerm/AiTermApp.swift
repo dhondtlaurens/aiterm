@@ -250,6 +250,8 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         // The local monitor gives this key to Select All while text is being edited.
         let archiveItem = viewMenu.addItem(withTitle: "Show Archive", action: #selector(archiveFromMenu(_:)), keyEquivalent: "a")
         archiveItem.target = self
+        let reviewDecisionsItem = viewMenu.addItem(withTitle: "Review Decisions…", action: #selector(reviewOperatorDecisions), keyEquivalent: "d")
+        reviewDecisionsItem.keyEquivalentModifierMask = [.command, .shift]
         // The same action as AiTerm › Settings…, which comes first and so owns ⌘, ; this one shares its key
         // only to show it, and is enabled by the same rule (`validateMenuItem` keys on the action).
         viewMenu.addItem(withTitle: "Show Settings", action: #selector(openSettings), keyEquivalent: ",")
@@ -259,7 +261,13 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         // AppKit appends Enter Full Screen to a menu titled View; this keeps it apart from the views.
         viewMenu.addItem(.separator())
         viewItem.submenu = viewMenu
+        // A Help menu lets macOS inject its native menu-search bar, making menu items like
+        // View › Review Decisions… discoverable via Help › Search.
+        let helpItem = NSMenuItem(); main.addItem(helpItem)
+        let helpMenu = NSMenu(title: "Help")
+        helpItem.submenu = helpMenu
         NSApp.mainMenu = main
+        NSApp.helpMenu = helpMenu
     }
 
     @objc func openSettings() { controller.sheets.presentSettings() }
@@ -279,6 +287,7 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
     // AppKit keeps a shared key equivalent only when both items use the same selector. Edit’s
     // item still targets the text responder; this item targets us, and the local monitor routes keys.
     @objc(selectAll:) func archiveFromMenu(_ sender: Any?) { showArchive() }
+    @objc func reviewOperatorDecisions() { controller.reviewOperatorDecisions() }
     @objc func toggleBackpack() { controller.toggleBackpack() }
 
     private func changeInterfaceSize(to size: InterfaceSize?) {
@@ -305,6 +314,7 @@ extension AiTermApp: NSMenuItemValidation {
         case #selector(showFocusView): return controller.canShowFocusView
         case #selector(showListView): return controller.canShowListView
         case #selector(archiveFromMenu(_:)): return controller.canPresentArchive
+        case #selector(reviewOperatorDecisions): return controller.canReviewOperatorDecisions
         case #selector(toggleBackpack):
             item.state = controller.backpack.isOn ? .on : .off
             return true

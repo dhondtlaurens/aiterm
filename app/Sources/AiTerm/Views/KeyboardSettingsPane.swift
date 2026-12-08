@@ -53,6 +53,7 @@ enum KeyBindings {
             KeyBinding(action: "Focus View", keys: ["⌘", "F"]),
             KeyBinding(action: "List View", keys: ["⌘", "L"]),
             KeyBinding(action: "Show Archive", keys: ["⌘", "A"]),
+            KeyBinding(action: "Review Decisions…", keys: ["⇧", "⌘", "D"]),
             KeyBinding(action: "Backpack Mode", keys: ["⌘", "B"]),
             KeyBinding(action: "Settings…", keys: ["⌘", ","]),
             KeyBinding(action: "Hide AiTerm", keys: ["⌘", "H"]),

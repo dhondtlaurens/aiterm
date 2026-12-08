@@ -19,6 +19,7 @@ then cancels.
 | ⌘F | Focus View | Opens the projects with attention rows, in both sections, and peeks at the first. The Operator's chat questions count; ordinary unseen done rows still count. |
 | ⌘L | List View | Opens every project, in both sections; they remain visible together. |
 | ⌘A | Show Archive | Outside a text field. During text editing it stays Select All. |
+| ⇧⌘D | Review Decisions… | Opens the native Operator decision panel while any decision is waiting or declined. |
 | ⌘B | Backpack Mode | Opens setup at the desk, turns it off while on. |
 | ⌘Q | Quit | Flushes state and stops the helper; agents keep running in iTerm2. |
 | ⌘Z / ⇧⌘Z | Undo / Redo | Standard Edit menu, alongside Cut, Copy, Paste, Delete and Select All. |
@@ -27,7 +28,7 @@ then cancels.
 Creation keys are disabled while a sheet is open or the workspace cannot change. A task/review
 needs a compatible project; a terminal also accepts a plain folder. Row menus keep Rename, Open in…,
 Pull, Archive and Remove. The Operator heading's context menu has Pause Operator, or Resume Operator
-while paused; its + has New Signal…. The Projects heading's + has Add Project…, New Signal… and Add Divider…. Each
+while paused, plus Review Decisions… while any native decision is waiting or declined; its + has New Signal… and, while reviewable, Review Decisions…; and its heading shows a decisions button left of its signals icon while decisions are waiting or declined. The Projects heading's + has Add Project…, New Signal… and Add Divider…. Each
 heading's signals icon opens its signals sheet, whose rows' menus, behind each row's gear, have Edit Signal…, Switch
 Off/On, Move Up/Move Down and Remove Signal…; a double-click edits. Its search field keeps the keyboard: ↑/↓ moves the
 highlight with wrap, ⌘Delete asks Remove Signal's question for the highlighted signal, Escape clears a search before
@@ -36,7 +37,8 @@ Divider; in the Operator's section a divider and a project heading have no menu.
 is on the menu of a task still under the Operator; there is no Hand Back.
 
 `KeyBindings.all` feeds Settings › Interface; `KeyboardSettingsTests` compares it to the actual
-menu titles, keys and modifiers. There is no Window menu or ⌘W/⌘M binding.
+menu titles, keys and modifiers. A Help menu provides macOS's native menu search; there is no
+Window menu or ⌘W/⌘M binding.
 
 ## Sidebar
 

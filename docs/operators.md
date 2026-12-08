@@ -361,8 +361,10 @@ read that only fetched changes since the last one is no such evidence.
 Workers end a question with a `Question:` paragraph. The Operator proposes an answer and the Oracle
 critiques it, for up to three rounds per question. An agreed answer goes to the worker and its
 journal. If they disagree, either calls it your decision, or the Oracle is off or unavailable,
-AiTerm saves a native decision. Its row says **waiting on you · n** and a notification opens
-the decision panel. Use **Review Decisions…** in the OPERATOR heading’s context menu to inspect
+AiTerm saves a native decision. Its row says **waiting on you · n**, the **OPERATOR** heading shows
+an amber decisions count button, and a notification opens the decision panel. Click the decisions
+button on the **OPERATOR** heading — or use **Review Decisions…** in its **+** menu, its context
+menu, or **View › Review Decisions…** (`⇧⌘D`) — to inspect
 the current worker question and exact proposed reply, then choose **Approve Once** or **Decline**.
 Command and directory fields escape every non-ASCII character. Other fields escape hidden,
 control or right-to-left text. These fields are marked **escaped** and use visible Unicode

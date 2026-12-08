@@ -315,6 +315,7 @@ final class AppController {
             return (activity.actsByTask, activity.latestAct)
         }
         rows.operatorWaking = { [weak self] in self?.signalController.activity.waking ?? [] }
+        rows.approvedDecisions = { [weak self] in self?.signalController.userDecisions.available ?? [] }
         signalController.onChange { [weak self] in self?.refreshRows() }
         refreshRows()
     }
