@@ -78,7 +78,11 @@ import AiTermCore
     private(set) var unread: Set<String> = []
     var selected: String?
     var showing = false
+    /// A decision changed: redraw and notify. The Operator's own calls end here, since their reply told it already.
     var changed: () -> Void = {}
+    /// The person decided (Approve Once, Decline), or AiTerm withdrew or invalidated a decision itself: wake the
+    /// Operator. Called in place of `changed`, so it redraws too.
+    var decided: () -> Void = {}
 
     init(workspace: WorkspaceStore, now: @escaping () -> Date, context: @escaping () -> String = { "" },
          binding: @escaping (UUID, String) -> WorkerBinding) {
@@ -181,7 +185,8 @@ import AiTermCore
             return
         }
         guard decision.state != .consumed else { throw ActionUnavailable("This decision has already been used.") }
-        discard(key); decision.state = .withdrawn; decision.withdrawalReason = reason; decision.updatedAt = now(); decision.reported = false
+        // The Operator's own call: its reply reports the withdrawal, so no unreported record keeps the chat open.
+        discard(key); decision.state = .withdrawn; decision.withdrawalReason = reason; decision.updatedAt = now(); decision.reported = true
         replace(decision)
         guard workspace.flush() else { throw ActionUnavailable("The withdrawal couldn’t be saved.") }
         if selected == key { showing = false }
@@ -194,11 +199,15 @@ import AiTermCore
             }
         }
     }
+    /// A settings save: its caller wakes the Operator with `settings_changed`. The refresh each write would run is held
+    /// off, or it could invalidate the rest first and wake with `question_waiting`.
     func invalidate() {
         activeEffects.removeAll()
+        let held = refreshing; refreshing = true
         for var decision in decisions where decision.needsYou || available.contains(decision.id) {
             discard(decision.id); decision.state = .invalidated; replace(decision)
         }
+        refreshing = held
         changed()
     }
     /// Shutdown revokes capabilities without changing the saved pending obligation after the quit save.
@@ -236,7 +245,7 @@ import AiTermCore
         let live = Set(decisions.map(\.id))
         for id in Array(receipts.keys) where !live.contains(id) { discard(id) }
         if showing, let selected, !reviewable.contains(where: { $0.id == selected }) { showing = false }
-        if invalidated { changed() }
+        if invalidated { decided() }
     }
     func effectIsCurrent(scope: String) -> Bool {
         guard let decision = decisions.last(where: { $0.scope == scope }), let stamp = activeEffects[decision.id] else { return false }
@@ -267,7 +276,7 @@ import AiTermCore
             if case .approve = choice { current.state = .invalidated; current.reported = false; replace(current) }
         }
         if case .dismiss = choice { return }
-        changed()
+        decided()
     }
     // Swift String equality folds canonically equivalent spellings; an approval binds bytes.
     private func sameBytes(_ value: String?, _ expected: String) -> Bool { value?.utf8.elementsEqual(expected.utf8) == true }

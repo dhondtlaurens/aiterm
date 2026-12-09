@@ -31,8 +31,9 @@ import Testing
         if declined { root.userDecisions.presentation(for: pending.decision.id)?.respond(.decline) }
         await root.reconcile(); await ports.work.settled()
         _ = await root.tools.respond(request("run_status", [:]))
+        // Only the person's decline wakes the Operator; its own referral and answer do not.
         let deliveries = daemon.requests("session.deliver").count
-        #expect(deliveries > 0 && !root.waker.unread)
+        #expect(deliveries == (declined ? 1 : 0) && !root.waker.unread)
         #expect(await root.gate.respond(request("gate_command", ["command": "./inspect", "directory": .string(h.folder.path)]))["decision"] == "deny")
         #expect(!root.waker.unread)
         await root.reconcile(); await ports.work.settled()
@@ -219,6 +220,7 @@ import Testing
         #expect(await root.tools.respond(request("resolve_question", ["question": "ordinary", "answer": "The brief summary.", "key": "ordinary-answer"])).message == nil)
         #expect(h.workspace.state.operatorHasWork && !h.workspace.state.currentOperatorQuestions.isEmpty)
         #expect(await attempt("claim-only", from: decision.id)?[kind == .shell ? "decision" : "status"] == .string(kind == .shell ? "deny" : "pending"))
+        #expect(!root.waker.unread, "the Operator's own referral, claim and answers do not wake it")
         let presenter = OperatorDecisionPanelPresenter(decisions: root.userDecisions, present: { panel in
             panel.alphaValue = 0; panel.ignoresMouseEvents = true
         })
@@ -237,10 +239,11 @@ import Testing
         }
         #expect(daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool != true }.isEmpty)
         if let task { #expect(h.workspace.state.task(id: task)?.signalTask?.phase == .working) }
-        await root.reconcile(); await ports.work.settled()
+        await ports.work.settled()
         #expect(daemon.requests("session.deliver").isEmpty, "A busy Operator is not interrupted.")
+        // Its turn end delivers the wake, with no tick.
         live.sessions[0].state = .done
-        await root.reconcile(); await ports.work.settled()
+        await ports.work.settled()
         let wake = try #require(daemon.requests("session.deliver").last)
         #expect((wake.params["text"] as? String)?.contains("question_waiting") == true && wake.params["wake"] as? Bool == true)
         let status = await root.tools.respond(request("run_status", [:]))
