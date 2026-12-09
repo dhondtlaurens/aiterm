@@ -465,12 +465,14 @@ extension EnvironmentValues {
     }
 }
 
-/// A debug fixture can paint a row's hover by identity, or pass the real background-card or signal-card hover
+/// A debug fixture can paint a row's hover or a heading tunnel badge's by identity, or pass the real background-card or signal-card hover
 /// state to a directly hosted row. Seeding the pill alone never opens a card.
 struct SeededHover {
     var row: UUID? = nil
     var backgroundCard: BackgroundCardHover? = nil
     var signalCard: BackgroundCardHover? = nil
+    /// The SSH connection whose heading badge is hovered, its hover chip up (`badgeHoverSeeded`).
+    var tunnel: UUID? = nil
 }
 
 private struct SeededHoverKey: EnvironmentKey { static let defaultValue: SeededHover? = nil }

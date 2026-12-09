@@ -333,7 +333,8 @@
   .ai-badge .checked-mark .ck.attention { background: var(--amber); }
   .ai-badge .checked-mark .ck svg { display: block; width: 8px; height: 8px; }
   /* HoverChip: Size.chip tall, Space.tight across, Typography.help (11, tabular) in Palette.text, on Palette.menu
-     inside Palette.borderStrong at Radius.chip. raisingHoverChip: centered over what raised it, its foot
+     inside Palette.borderStrong at Radius.chip. layingHoverChip: on its target's line instead, over a quiet
+     badge's wash. raisingHoverChip: centered over what raised it, its foot
      Space.hairline above that view's head. */
   .ai-hover-raise { position: relative; display: inline-flex; flex: none; }
   .ai-hover-chip { display: inline-flex; align-items: center; height: var(--size-chip); box-sizing: border-box;
@@ -522,28 +523,6 @@
      kept while the tab is empty so the next proposal starts from it. Mocks are drawn
      1 CSS px = 1 pt at InterfaceScale ×1, from the tokens above. */
   .tabs button.proposal-tab, .tabs button.proposal-tab[aria-selected="true"] { color: var(--amber); }
-  /* Proposal · tunnel hover chip: a heading row mock, scoped to .hcp. */
-  #proposals .hcp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: var(--space-section); margin-top: var(--space-block); }
-  #proposals .hcp-side { width: 340px; background: var(--sidebar); border-radius: var(--radius-control); padding: var(--space-base) 0; margin-top: var(--space-block); }
-  #proposals .hcp-div { display: flex; align-items: center; gap: var(--space-base); height: var(--size-menu-row); padding-inline: var(--space-base); }
-  #proposals .hcp-div .rule { flex: 1; height: 1px; background: var(--border-strong); }
-  #proposals .hcp-rowbox { position: relative; padding-block: var(--space-tight); margin-top: var(--space-tight); }
-  #proposals .hcp-rowbox.clips { overflow: hidden; }
-  #proposals .hcp-rowbox.clips::before { content: ""; position: absolute; inset: 0 0 auto 0; border-top: 1px dashed var(--destructive); opacity: 0.6; }
-  #proposals .hcp-head { position: relative; display: flex; align-items: center; gap: var(--space-base); height: var(--size-control); padding-inline: var(--space-base); }
-  #proposals .hcp-head .chev { width: 10px; color: var(--muted); display: inline-flex; }
-  #proposals .hcp-head .mark { width: var(--size-avatar); height: var(--size-avatar); display: inline-flex; align-items: center; justify-content: center; }
-  #proposals .hcp-head .name { font: 500 13px/1 var(--font); color: var(--text); }
-  #proposals .hcp-head .tunnels { display: inline-flex; align-items: center; gap: var(--space-gap); }
-  #proposals .hcp-head .ai-badge.faint { background: transparent; padding-inline: 0; color: var(--tertiary); }
-  #proposals .hcp-head .ring { width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--amber); flex: none; }
-  #proposals .hcp-head .spacer { flex: 1; }
-  #proposals .hcp-head .slot { width: var(--size-slot); height: var(--size-slot); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
-  #proposals .hcp-anchor { position: relative; display: inline-flex; }
-  #proposals .hcp-anchor > .ai-hover-chip { position: absolute; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 14px; }
-  #proposals .hcp-anchor.raised > .ai-hover-chip { left: 0; bottom: calc(100% + var(--space-hairline)); }
-  #proposals .hcp-anchor.over > .ai-hover-chip { left: calc(-1 * var(--space-tight)); top: 0; }
-  #proposals .hcp-anchor.beside > .ai-hover-chip { left: calc(100% + var(--space-tight)); top: 0; }
   .proposal-flag { color: var(--amber); margin-bottom: var(--space-snug); }
   .no-proposals { margin-top: var(--space-block); color: var(--muted); }
 
@@ -1770,7 +1749,7 @@
             for an approved request with unresolved threads. With no threads, an approved request stays green.
             The corner overhangs the icon by <code>Space.hairline</code> and has an unscaled one-point ring in the surface's <code>occludingBackground</code>.
             A merged request draws a joined-branches suffix in the label ink and drops its thread count. On hover,
-            <code>Done</code>, <code>Approved</code> or <code>Merged</code> appears centered over the whole badge with its foot <code>Space.hairline</code> clear, as the footer's reset does. A task row's badges have no tooltip besides; only the row's own, when it has one. A badge is a chip at its own width, never squeezed or stretched by the
+            <code>Done</code>, <code>Approved</code> or <code>Merged</code> appears centered over the whole badge with its foot <code>Space.hairline</code> clear, as the footer's reset does. A mark-led badge in a row that clips past its pill (a project heading's failed tunnel) lays its chip on its own line instead, <code>hoverChipPlacement: .onLine</code>: over its wash, starting <code>Space.tight</code> before a quiet badge where the wash does, drawn by the row's <code>drawingLaidHoverChips()</code> over the parts after it. A task row's badges have no tooltip besides; only the row's own, when it has one. A badge is a chip at its own width, never squeezed or stretched by the
             row around it. <code>style: .quiet</code> drops the box at rest: no outer padding, the
             label in the surface's <code>secondaryInk</code>, and the hovered wash drawn
             <code>Space.tight</code> outside the content so nothing moves; its content shape keeps the
@@ -2461,7 +2440,7 @@
 <tr><td><code>SectionDecisionsButton</code></td><td>The <code>checkmark.shield</code> glyph and reviewable decision count in Typography.chip.tabular, in Palette.amber while decisions wait and the surface's secondary ink when only declined decisions remain; opens Review Decisions…; VoiceOver says “2 decisions waiting” or “1 declined decision”.</td><td>SidebarHeadings.swift</td></tr>
 <tr><td><code>SectionSignalsButton</code></td><td>The signals glyph and the section's signal count in Typography.chip.tabular, in the +'s ink, Palette.amber while a source fails or an item is skipped (its help names the first); opens the section's signals sheet; VoiceOver says “3 Operator signals”.</td><td>SidebarHeadings.swift</td></tr>
 <tr><td><code>SectionFoldLabel</code>, <code>SectionFoldChevron</code></td><td>Operator and Projects fold into each other: the heading's click switches, the chevron sits before the +, and folded, the section's status counts, as a folded project's, each chip opening the section at its first row in that status.</td><td>SidebarHeadings.swift</td></tr>
-<tr><td><code>HeadingRow</code></td><td>One heading row for a project on the same grid: fold, mark, title and help. Right after the name, under Projects, the project's SSH connections (a <code>Badge</code> each: off its name alone, <code>.faint</code>; otherwise led by its state's ring at <code>Size.trailingGlyph</code>, the background mark's dashed ring connecting, a <code>Palette.green</code> ring on and boxed, a <code>Palette.amber</code> ring failed with ssh's reason in its hover chip, which starts at the chip and is cut at the heading's trailing edge, and whole in its tooltip; one click switches it; past three, the rest behind a <code>+n</code> chip whose menu checks those on; a narrow heading cuts its name first, down to <code>Size.headingNameMinimum</code> or its own width, then shows fewer chips, down to <code>+n</code> alone). On the right, the counts while folded, the project's Jira badge directly after them (its count off until Settings asks for it) and the + or the status line's slot, so the badges share one column; under Projects its + and menu, in the Operator's section none, folding there alone, its trailing slot carrying the status line or a folded project's stop.</td><td>SidebarHeadings.swift</td></tr>
+<tr><td><code>HeadingRow</code></td><td>One heading row for a project on the same grid: fold, mark, title and help. Right after the name, under Projects, the project's SSH connections (a <code>Badge</code> each: off its name alone, <code>.faint</code>; otherwise led by its state's ring at <code>Size.trailingGlyph</code>, the background mark's dashed ring connecting, a <code>Palette.green</code> ring on and boxed, a <code>Palette.amber</code> ring failed with ssh's reason in its hover chip, laid on the badge's line over its wash and the heading's later parts and cut at the heading's trailing edge, and whole in its tooltip; one click switches it; past three, the rest behind a <code>+n</code> chip whose menu checks those on; a narrow heading cuts its name first, down to <code>Size.headingNameMinimum</code> or its own width, then shows fewer chips, down to <code>+n</code> alone). On the right, the counts while folded, the project's Jira badge directly after them (its count off until Settings asks for it) and the + or the status line's slot, so the badges share one column; under Projects its + and menu, in the Operator's section none, folding there alone, its trailing slot carrying the status line or a folded project's stop.</td><td>SidebarHeadings.swift</td></tr>
 <tr><td><code>DividerRow</code></td><td>A named rule between projects; in the Operator's section it has no menu and its rule ends before the trailing slot, which carries the status line.</td><td>DividerRow.swift</td></tr>
 <tr><td><code>HeadingValue</code></td><td>What a heading row draws; counts only while folded, child rows absent.</td><td>../HeadingValue.swift</td></tr>
 <tr><td><code>SignalOperatorRow</code></td><td>Active-workload chat row titled “Running 3 tasks”, event-driven activity, pause, waiting count and window recovery.</td><td>Operators/SignalRows.swift</td></tr>
@@ -2470,7 +2449,7 @@
 <tr><td><code>DecodeWordsView</code></td><td>Draws the caption whatever it says and morphs old words into new: the new settle from the left behind a four-character band of own-case glyphs, the old stand past it; one self-drawn line that spans the row, never resized by a change, never animated on its own, cut at the tail in its own face, never empty.</td><td>OperatorBadge.swift</td></tr>
 <tr><td><code>StatusMark</code></td><td>Idle, working, input, done and background rings; on a sidebar row the input and done rings glow (<code>beckons</code>); Reduce Motion keeps shape.</td><td>StatusMark.swift</td></tr>
 <tr><td><code>SettledMark</code></td><td>A filled disc for a state that holds: finished (green, white check), attention (the same check in amber, still needing action) and paused (idle ring's grey, bars cut out); rings are states that move.</td><td>AiTermUI/SettledMark.swift</td></tr>
-<tr><td><code>HoverChip</code></td><td>A one-line chip raised above what the pointer is over, at once: the footer's reset, a sidebar badge's Done, Approved or Merged, a list row's state. Size.chip on Palette.menu inside Palette.borderStrong; raisingHoverChip places it, centred, with .trailing ending at its target's trailing edge, or with .leading starting at its leading edge; maxWidth cuts its words at the tail past a cap.</td><td>AiTermUI/HoverChip.swift</td></tr>
+<tr><td><code>HoverChip</code></td><td>A one-line chip shown over what the pointer is over, at once: the footer's reset, a sidebar badge's Done, Approved or Merged, a list row's state, a project heading's failed tunnel. Size.chip on Palette.menu inside Palette.borderStrong; raisingHoverChip places it above, centred, with .trailing ending at its target's trailing edge, or with .leading starting at its leading edge; layingHoverChip lays it on its target's own line, centred on it and starting leadingOutset before it, drawn by the nearest drawingLaidHoverChips() container over all its content, for a row that clips past its pill; maxWidth cuts its words at the tail past a cap.</td><td>AiTermUI/HoverChip.swift</td></tr>
 <tr><td><code>StatusCountChips</code></td><td>Folded heading counts in shared status vocabulary; OPERATOR's own chip (its most urgent state, its workload) and the green finished chip.</td><td>StatusCountChips.swift</td></tr>
 <tr><td><code>AvatarGroupView</code></td><td>Agent marks and overflow count; a task a signal started wears the signals disc (a SymbolMark at Size.cornerBadge) on the first mark's corner, its Size.chip hover square opening the signal card.</td><td>AvatarGroupView.swift</td></tr>
 <tr><td><code>VendorMark</code></td><td>Agent disc with the vendor artwork. The shell's is iTerm2's own prompt on <code>markInk</code>: Menlo Bold's <code>$</code> in <code>itermPrompt</code> and a block cursor in <code>itermCursor</code> (<code>ShellPrompt</code>); the iTerm2 Integrations card wears it too.</td><td>VendorMark.swift</td></tr>
@@ -2799,65 +2778,7 @@
 
 
 
-    <div class="section">
-      <p class="eyebrow proposal-flag">Proposal · a failed tunnel's hover chip · 9 Dec 2026</p>
-      <h2>Keep a failed tunnel's reason inside its heading</h2>
-      <p class="why"><strong>What is wrong today.</strong> A project heading's failed SSH tunnel raises its reason
-        above the heading: the chip's foot is <code>Space.hairline</code> over the badge, so it spans from 12 pt above the
-        heading's 28 pt pill to 4 pt below its top. The sidebar is a native list, and each list row clips 4 pt past its pill
-        (<code>StatusLineSeamTests</code>), so half of the chip is cut off at every heading, whatever row is above it. The
-        dashed line marks the row's edge.</p>
-      <div class="hcp-side">
-            <div class="hcp-div"><span class="ai-heading">Frontend</span><span class="rule"></span></div>
-            <div class="hcp-rowbox clips">
-              <div class="hcp-head">
-                <span class="chev"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mark"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="#E24329" d="M12 23.6 7.6 10h8.8z"/><path fill="#FC6D26" d="M12 23.6 2 10h5.6zM12 23.6 22 10h-5.6z"/><path fill="#FCA326" d="M2 10 .6 14.2c-.1.4 0 .9.4 1.1L12 23.6zM22 10l1.4 4.2c.1.4 0 .9-.4 1.1L12 23.6z"/><path fill="#E24329" d="M2 10 4.6 1.9c.1-.4.7-.4.9 0L7.6 10zM22 10 19.4 1.9c-.1-.4-.7-.4-.9 0L16.4 10z"/></svg></span><span class="name">frontend</span>
-                <span class="tunnels"><span class="ai-badge faint">Dev</span><span class="hcp-anchor raised"><span class="ai-badge quiet hovered"><span class="ring"></span><span>Prd</span></span><span class="ai-hover-chip" style="max-width: 220px">Prd · ssh ended without saying why</span></span></span>
-                <span class="spacer"></span>
-                <span class="ai-badge quiet"><svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z"/></svg><span>2</span></span><span class="slot"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1v8M1 5h8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
-              </div>
-            </div>
-          </div>
-      <div class="hcp-grid">
-        <div class="option pick">
-          <header><span class="letter">A</span><h3>Over the badge, on its line</h3><span class="rec">Recommended</span></header>
-          <p>The chip covers the badge's hover wash exactly: its leading edge on the wash's (the badge's minus
-            <code>Space.tight</code>), its height the badge's (<code>Size.chip</code>), so its words start where the ring
-            was and read as the badge opening up to say why. It keeps <b>Prd · reason</b>, is cut at the heading's trailing
-            edge as today, and passes over the Jira badge and +, which the pointer is not on. One new placement in
-            <code>raisingHoverChip</code>, used by <code>ConnectionChip</code> alone.</p>
-          <div class="hcp-side">
-            <div class="hcp-div"><span class="ai-heading">Frontend</span><span class="rule"></span></div>
-            <div class="hcp-rowbox">
-              <div class="hcp-head">
-                <span class="chev"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mark"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="#E24329" d="M12 23.6 7.6 10h8.8z"/><path fill="#FC6D26" d="M12 23.6 2 10h5.6zM12 23.6 22 10h-5.6z"/><path fill="#FCA326" d="M2 10 .6 14.2c-.1.4 0 .9.4 1.1L12 23.6zM22 10l1.4 4.2c.1.4 0 .9-.4 1.1L12 23.6z"/><path fill="#E24329" d="M2 10 4.6 1.9c.1-.4.7-.4.9 0L7.6 10zM22 10 19.4 1.9c-.1-.4-.7-.4-.9 0L16.4 10z"/></svg></span><span class="name">frontend</span>
-                <span class="tunnels"><span class="ai-badge faint">Dev</span><span class="hcp-anchor over"><span class="ai-badge quiet hovered"><span class="ring"></span><span>Prd</span></span><span class="ai-hover-chip" style="max-width: 238px">Prd · ssh ended without saying why</span></span></span>
-                <span class="spacer"></span>
-                <span class="ai-badge quiet"><svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z"/></svg><span>2</span></span><span class="slot"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1v8M1 5h8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="option">
-          <header><span class="letter">B</span><h3>Beside the badge, on its line</h3></header>
-          <p>The badge keeps its ring and wash; the chip starts <code>Space.tight</code> past the wash and carries the
-            <b>reason alone</b>, since the name sits just before it. The badge stays visible under the pointer, but the
-            reason gets the badge's width less room before the heading's edge cuts it, and the chip reads as a second
-            badge rather than this one's words.</p>
-          <div class="hcp-side">
-            <div class="hcp-div"><span class="ai-heading">Frontend</span><span class="rule"></span></div>
-            <div class="hcp-rowbox">
-              <div class="hcp-head">
-                <span class="chev"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mark"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="#E24329" d="M12 23.6 7.6 10h8.8z"/><path fill="#FC6D26" d="M12 23.6 2 10h5.6zM12 23.6 22 10h-5.6z"/><path fill="#FCA326" d="M2 10 .6 14.2c-.1.4 0 .9.4 1.1L12 23.6zM22 10l1.4 4.2c.1.4 0 .9-.4 1.1L12 23.6z"/><path fill="#E24329" d="M2 10 4.6 1.9c.1-.4.7-.4.9 0L7.6 10zM22 10 19.4 1.9c-.1-.4-.7-.4-.9 0L16.4 10z"/></svg></span><span class="name">frontend</span>
-                <span class="tunnels"><span class="ai-badge faint">Dev</span><span class="hcp-anchor beside"><span class="ai-badge quiet hovered"><span class="ring"></span><span>Prd</span></span><span class="ai-hover-chip" style="max-width: 176px">ssh ended without saying why</span></span></span>
-                <span class="spacer"></span>
-                <span class="ai-badge quiet"><svg width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z"/></svg><span>2</span></span><span class="slot"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1v8M1 5h8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <p class="no-proposals">No open proposals.</p>
 
   </section>
 

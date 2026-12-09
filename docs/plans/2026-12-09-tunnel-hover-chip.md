@@ -70,9 +70,9 @@ A test reaches the hover through the debug-only `SeededHover` environment the si
 
 ## To-dos
 
-- [ ] `SeededHover.tunnel`, the badge's debug-only seeded hover, and the hosted test, failing
-- [ ] The on-the-line placement (preference and container overlay) in `HoverChip.swift` and `Badge`, with
+- [x] `SeededHover.tunnel`, the badge's debug-only seeded hover, and the hosted test, failing
+- [x] The on-the-line placement (preference and container overlay) in `HoverChip.swift` and `Badge`, with
   `HoverChipTests`
-- [ ] `ConnectionChip` uses it with the wider cap and `HeadingRow` draws it; the hosted test passes
-- [ ] The snapshot fixture seeds the hover; before and after read, plain and hosted
-- [ ] README and design-system Components synced, proposal removed; gate green
+- [x] `ConnectionChip` uses it with the wider cap and `HeadingRow` draws it; the hosted test passes
+- [x] The snapshot fixture seeds the hover; before and after read, plain and hosted
+- [x] README and design-system Components synced, proposal removed; gate green
