@@ -40,7 +40,8 @@
     "session.opened",
     "usage.changed",
     "window.activated",
-    "window.closed"
+    "window.closed",
+    "worker.report"
   ],
   "externalMethods": [
     "helper.openTab",
@@ -70,7 +71,8 @@
       "session.opened": "event.session.opened.json",
       "usage.changed": "event.usage.changed.json",
       "window.activated": "event.window.activated.json",
-      "window.closed": "event.window.closed.json"
+      "window.closed": "event.window.closed.json",
+      "worker.report": "event.worker.report.json"
     },
     "replies": {
       "connection.authenticate": [

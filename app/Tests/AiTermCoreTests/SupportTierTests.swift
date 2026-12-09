@@ -80,7 +80,9 @@ import Foundation
         #expect(loaded.supportsUsageResets(for: .codex))
         #expect(!loaded.supportsUsageResets(for: .claude))
         #expect(loaded.supportsOperator(for: .claude))
-        #expect(!loaded.supportsOperator(for: .codex))
+        #expect(loaded.supportsOperator(for: .codex))
+        #expect(!loaded.supportsOperator(for: .agy))
+        #expect(!loaded.supportsOperator(for: .pi))
 
         // Malformed manifest fails closed both inside and outside `.app`.
         try Data("{not json".utf8).write(to: target)

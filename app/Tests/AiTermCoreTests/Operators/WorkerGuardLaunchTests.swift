@@ -170,6 +170,66 @@ import Testing
         #expect(claudeRun.stdout.contains("/sessions/claude-plugin\0"))
     }
 
+    @Test func workerGuardInjectsTokenlessWorkerMcpAcrossClaudeCodexAndAgy() throws {
+        let home = try ScratchFolder.make("aiterm-guard-worker-mcp-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let endpoint = HookEndpoint(socketPath: home.appendingPathComponent("helper/hooks.sock").path)
+        let runtime = HookClientRuntime(
+            python: URL(fileURLWithPath: "/usr/bin/python3"),
+            script: Self.root.appendingPathComponent("daemon/aitermd/hook_client.py")
+        )
+        let workerMcp = WorkerMcpConfig(endpoint: endpoint, runtime: runtime)
+        let scope = WorkerGuard.Scope(task: UUID(), worktree: home.path, branch: "feat/mcp", remote: "origin", allowsPush: true)
+        let prepared = try WorkerGuardLaunch.prepare(scope: scope, home: home, executable: Self.probe, workerMcp: workerMcp)
+
+        // Claude: writes 0600 worker-mcp.json with /worker route (no token file) and passes --mcp-config + --allowedTools
+        // without --strict-mcp-config so user MCP servers stay intact.
+        let claudeMcpFile = prepared.folder.appendingPathComponent("worker-mcp.json")
+        #expect(FileManager.default.fileExists(atPath: claudeMcpFile.path))
+        let claudeMcpJSON = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: claudeMcpFile))
+        let claudeServer = claudeMcpJSON["mcpServers"]?["aiterm_worker"]
+        #expect(claudeServer?["type"] == "stdio")
+        #expect(claudeServer?["command"] == .string(runtime.python.path))
+        let claudeArgs = try #require(claudeServer?["args"]?.arrayValue).compactMap(\.stringValue)
+        #expect(claudeArgs.contains("--route") && claudeArgs.contains("/worker"))
+        #expect(!claudeArgs.contains("--token-file") && !claudeArgs.contains("--token-file-env"))
+        let claudeShim = try String(contentsOf: prepared.folder.appendingPathComponent("bin/claude"), encoding: .utf8)
+        #expect(claudeShim.contains("--mcp-config"))
+        #expect(claudeShim.contains(claudeMcpFile.path))
+        #expect(claudeShim.contains("--allowedTools"))
+        #expect(claudeShim.contains("mcp__aiterm_worker__worker_report"))
+        #expect(!claudeShim.contains("--strict-mcp-config"))
+
+        // Codex: bin/codex shim prepends allow_login_shell=false and -c mcp_servers.aiterm_worker={...}.
+        let codexShim = try String(contentsOf: prepared.folder.appendingPathComponent("bin/codex"), encoding: .utf8)
+        #expect(codexShim.contains("allow_login_shell=false"))
+        #expect(codexShim.contains("mcp_servers.aiterm_worker="))
+        #expect(codexShim.contains("/worker"))
+        #expect(codexShim.contains("enabled=true,required=false"))
+        #expect(!codexShim.contains("--token-file"))
+
+        // Antigravity: writes plugin.json and mcp_config.json inside agy-policy/.agents/plugins/aiterm-worker/.
+        let agyPlugin = prepared.folder.appendingPathComponent("agy-policy/.agents/plugins/aiterm-worker")
+        let agyPluginJSON = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: agyPlugin.appendingPathComponent("plugin.json")))
+        #expect(agyPluginJSON["name"] == "aiterm-worker")
+        let agyMcpJSON = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: agyPlugin.appendingPathComponent("mcp_config.json")))
+        let agyServer = agyMcpJSON["mcpServers"]?["aiterm_worker"]
+        #expect(agyServer?["command"] == .string(runtime.python.path))
+        let agyArgs = try #require(agyServer?["args"]?.arrayValue).compactMap(\.stringValue)
+        #expect(agyArgs.contains("/worker") && !agyArgs.contains("--token-file"))
+        let agyShim = try String(contentsOf: prepared.folder.appendingPathComponent("bin/agy"), encoding: .utf8)
+        #expect(agyShim.contains("--add-dir") && agyShim.contains("agy-policy"))
+
+        // Preparing again without workerMcp removes stale worker MCP files and shim flags cleanly.
+        _ = try WorkerGuardLaunch.prepare(scope: scope, home: home, executable: Self.probe, workerMcp: nil)
+        #expect(!FileManager.default.fileExists(atPath: claudeMcpFile.path))
+        #expect(!FileManager.default.fileExists(atPath: agyPlugin.path))
+        let claudeShimWithout = try String(contentsOf: prepared.folder.appendingPathComponent("bin/claude"), encoding: .utf8)
+        #expect(!claudeShimWithout.contains("--mcp-config"))
+        let codexShimWithout = try String(contentsOf: prepared.folder.appendingPathComponent("bin/codex"), encoding: .utf8)
+        #expect(!codexShimWithout.contains("mcp_servers.aiterm_worker"))
+    }
+
     private struct Fixture {
         let folder: URL, config: URL, path: String, origin: String, sha: String
         let git = GitRunner.hermetic()

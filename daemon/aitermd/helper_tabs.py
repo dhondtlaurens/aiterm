@@ -19,9 +19,16 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from . import protocol
+from .caller_identity import (
+    HELPER_PREFIX,
+    MAX_ANCESTORS,
+    WORKER_PREFIX,
+    CallerIdentityError,
+    is_helper,
+    resolve_tab_caller,
+)
 from .iterm_port import ItermPort, TerminalOwner
 from .models import SessionInfo
-from .offload import run_detached
 from .agents.registry import REPORTED_USAGE_PARSERS
 from .process_agents import Process, read_processes
 from .rpc_auth import Caller
@@ -31,17 +38,9 @@ from .sessions import SessionRegistry
 
 log = logging.getLogger(__name__)
 
-HELPER_PREFIX = "psg-review-"
-# The Operator's extra worker tabs (WorkerTab.daemonKey): a worker may open helpers like a main tab.
-WORKER_PREFIX = "worker:"
 # A review opens one tab per reviewer, three at most today: the cap only stops a loop.
 MAX_HELPER_TABS = 8
-# Parent links followed from the caller before giving up: deeper than any shell, agent and tool nesting.
-MAX_ANCESTORS = 64
-
-
-def is_helper(session: SessionInfo) -> bool:
-    return bool(session.tab_key and session.tab_key.startswith(HELPER_PREFIX))
+__all__ = ["HELPER_PREFIX", "MAX_ANCESTORS", "MAX_HELPER_TABS", "WORKER_PREFIX", "HelperTabs", "is_helper"]
 
 
 def _unauthorized(reason: str) -> RpcError:
@@ -156,29 +155,13 @@ class HelperTabs:
         if self.worktrees is None:
             raise _unauthorized("AiTerm has not named its tasks' worktrees yet")
         try:
-            processes = await run_detached(self.processes)
-        except Exception as exc:
-            raise _unauthorized("the caller's processes could not be read") from exc
-        parents = {process.pid: process.parent for process in processes}
-        by_job = {pid: s for s in self.registry.all() for pid in (s.iterm_job_pid, s.job_pid) if pid}
-        pid, hops = caller.pid, 0
-        while pid > 1 and hops < MAX_ANCESTORS:
-            # The nearest tab decides: a helper's own reviewer asking is refused, not passed up to its task.
-            if (session := by_job.get(pid)) is not None:
-                return self._allowed(session, from_helper_tab)
-            pid, hops = parents.get(pid, 0), hops + 1
-        raise _unauthorized("the caller does not run in an AiTerm task tab")
-
-    def _allowed(self, session: SessionInfo, from_helper_tab: bool) -> tuple[SessionInfo, str, str]:
-        assert self.worktrees is not None
-        key = session.tab_key
-        if key is not None and not key.startswith(WORKER_PREFIX) and not from_helper_tab:
-            raise _unauthorized("a helper tab cannot open helper tabs")
-        if session.project_id or session.terminal_id:
-            raise _unauthorized("a terminal is not a task")
-        task = session.task_id
-        worktree = self.worktrees.get(task) if task else None
-        if task is None or worktree is None:
+            session, task = await resolve_tab_caller(
+                caller, self.registry, self.processes, from_helper_tab=from_helper_tab
+            )
+        except CallerIdentityError as exc:
+            raise _unauthorized(str(exc)) from exc
+        worktree = self.worktrees.get(task)
+        if worktree is None:
             raise _unauthorized("the caller's tab is not a task with a checkout")
         return session, task, worktree
 

@@ -25,11 +25,15 @@ enum SignalReadiness: Equatable {
                    messaging: (AgentKind) -> DeliveryReadiness?, iterm: DeliveryReadiness?,
                    sessionBundleChecked: Set<AgentKind>? = nil,
                    sessionBundleIssues: [AgentKind: String] = [:],
+                   operatorAgent: AgentKind = AgentKind.operatorAgent,
+                   operatorUnreadyReason: String? = nil,
                    showingModels: Bool = false) -> SignalReadiness {
-        let operatorAgent = AgentKind.operatorAgent
         guard installed.contains(operatorAgent) else { return .notReady(["The Operator needs \(operatorAgent.displayName). Install it in Settings › Agents."]) }
         let agents = AgentCommand.workerAgents.filter { agents.contains($0) && installed.contains($0) }
         var lines: [String] = [], reading = false
+        if let operatorUnreadyReason {
+            lines.append("\(operatorAgent.displayName): \(operatorUnreadyReason)")
+        }
         for agent in agents {
             let bundleChecked = sessionBundleChecked?.contains(agent) ?? true
             guard let snapshot = snapshots[agent], let messaging = messaging(agent), bundleChecked else { reading = true; continue }

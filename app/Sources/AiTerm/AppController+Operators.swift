@@ -82,10 +82,13 @@ extension AppController {
 
     func signalReadiness(for signalAgents: [AgentKind], showingModels: Bool = false) -> SignalReadiness {
         let messaging = self.messaging
+        let operatorAgent = signalController.profile.agent
         return .of(agents: signalAgents, installed: agents.availableAgents, snapshots: agents.harnessSettingsModel().snapshots,
                    messaging: { messaging.readiness(of: $0) }, iterm: messaging.iterm,
                    sessionBundleChecked: agents.sessionBundleChecked,
                    sessionBundleIssues: agents.sessionBundleIssues,
+                   operatorAgent: operatorAgent,
+                   operatorUnreadyReason: agents.operatorUnreadyReasons[operatorAgent],
                    showingModels: showingModels)
     }
 

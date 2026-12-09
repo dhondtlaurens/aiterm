@@ -1,0 +1,4 @@
+[
+  "-c",
+  "mcp_servers.aiterm_worker={command=\"/__AITERM_PYTHON__\",args=[\"-I\",\"/__AITERM_RESOURCE__/daemon/aitermd/hook_client.py\",\"mcp\",\"--socket\",\"__AITERM_HOOK_SOCKET__\",\"--route\",\"/worker\"],enabled=true,required=false}"
+]

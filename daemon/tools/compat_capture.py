@@ -60,6 +60,8 @@ from aitermd.delivery import ESC, open_prompt, shows_update_offer
 from aitermd.hooks_server import HookServer
 from aitermd.iterm_bridge import ItermBridge
 from aitermd.iterm_port import TerminalOwner
+from aitermd.operator_mcp import OperatorRoute
+from aitermd.operator_session import OperatorSessionTokens
 from aitermd.agents.claude import INTERRUPTED
 from aitermd.agents.harnesses import MESSAGING_CHECKED, classify_agent
 from aitermd.models import ITERM_SESSION_FIELD, AgentKind, Frame
@@ -76,6 +78,7 @@ SHIM = REPO / "hooks" / "claude-statusline-shim.sh"
 PI_EXTENSION = REPO / "hooks" / "pi-aiterm-status.ts"
 # What stands for a value in compat/drivers/ (CompatContractTests).
 SOCKET_WORD, SHIM_WORD, SESSION_BUNDLE_WORD = "__AITERM_HOOK_SOCKET__", "__AITERM_SHIM__", "__AITERM_SESSION_BUNDLE__"
+OPERATOR_TOKEN_WORD = "/__AITERM_OPERATOR_TOKEN__"
 AGENTS: tuple[AgentKind, ...] = ("claude", "codex", "agy", "pi")
 # Each CLI's cheapest model, at low effort: the capture reads what the CLI sends, which no model changes.
 MODELS: dict[AgentKind, tuple[str, str]] = {
@@ -608,6 +611,74 @@ def codex_session_flags(template: str, endpoint: str) -> list[str]:
     return rendered
 
 
+def _shell_replace(command: str, replacements: Mapping[str, str]) -> str:
+    """Replaces placeholders in a shell command with POSIX shell-quoted values."""
+    for placeholder, value in replacements.items():
+        quoted = shlex.quote(value)
+        if f"'{placeholder}'" in command:
+            command = command.replace(f"'{placeholder}'", quoted)
+        else:
+            command = command.replace(placeholder, quoted)
+    return command
+
+
+def claude_operator_config(gate_template: str, mcp_template: str, endpoint: str, token_file: Path,
+                           out_dir: Path) -> tuple[Path, Path]:
+    """Materializes Claude's Operator `gate.json` and `mcp.json` from `compat/drivers/` templates,
+    shell-quoting paths in the `PreToolUse` gate command so spaces (like `Application Support`) survive `/bin/sh`."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    shell_replacements = {
+        "/__AITERM_PYTHON__": sys.executable,
+        "/__AITERM_RESOURCE__": str(REPO),
+        SOCKET_WORD: endpoint,
+        OPERATOR_TOKEN_WORD: str(token_file),
+    }
+    gate_obj = json.loads(gate_template)
+    for matcher in gate_obj.get("hooks", {}).get("PreToolUse", []):
+        for hook in matcher.get("hooks", []):
+            if isinstance(hook.get("command"), str):
+                hook["command"] = _shell_replace(hook["command"], shell_replacements)
+    gate = json.dumps(gate_obj, indent=2, sort_keys=True) + "\n"
+    token_json_inner = json.dumps(str(token_file))[1:-1]
+    mcp = driver_template(mcp_template, endpoint).replace(OPERATOR_TOKEN_WORD, token_json_inner)
+    gate_path = out_dir / "gate.json"
+    mcp_path = out_dir / "mcp.json"
+    gate_path.write_text(gate, encoding="utf-8")
+    mcp_path.write_text(mcp, encoding="utf-8")
+    return gate_path, mcp_path
+
+
+def codex_operator_flags(template: str, endpoint: str, token_file: Path, run_folder: Path, brief: str) -> list[str]:
+    """Fills placeholders in `compat/drivers/codex-operator-flags.json` into `-c` argv words,
+    shell-quoting paths inside `hooks.*` command strings while keeping TOML/argv values unquoted."""
+    raw_flags: list[str] = json.loads(template)
+
+    def encode_toml_inner(value: str) -> str:
+        return json.dumps(value)[1:-1]
+
+    shell_values = {
+        SOCKET_WORD: shlex.quote(endpoint),
+        "/__AITERM_RESOURCE__": shlex.quote(str(REPO)),
+        "/__AITERM_PYTHON__": shlex.quote(sys.executable),
+        OPERATOR_TOKEN_WORD: shlex.quote(str(token_file)),
+    }
+    toml_values = {
+        SOCKET_WORD: endpoint,
+        "/__AITERM_RESOURCE__": str(REPO),
+        "/__AITERM_PYTHON__": sys.executable,
+        OPERATOR_TOKEN_WORD: str(token_file),
+        "/{run}": str(run_folder),
+        "{brief}": brief,
+    }
+    result: list[str] = []
+    for flag in raw_flags:
+        values = shell_values if (flag.startswith("hooks.") and 'type="command"' in flag) else toml_values
+        for placeholder, value in values.items():
+            flag = flag.replace(placeholder, encode_toml_inner(value))
+        result.append(flag)
+    return result
+
+
 def codex_launch_wrapper(flags: list[str], wrapper_path: Path, executable: str = "codex") -> Path:
     """Writes a `0700` wrapper script that exports `AITERM_SESSION_BUNDLE=1` and `exec`s Codex with
     the session `-c` flags, staying well under macOS `MAX_CANON`."""
@@ -740,7 +811,9 @@ def launches() -> dict[str, dict[str, list[str]]]:
 class Listener:
     """The capture's stand-in for the daemon: the daemon's own HookServer, every post kept in order."""
     posts: list[dict[str, Any]] = field(default_factory=list)
+    operator_calls: list[dict[str, Any]] = field(default_factory=list)
     server: HookServer | None = None
+    operator_route: OperatorRoute | None = None
     temporary: tempfile.TemporaryDirectory[str] | None = None
     home: Path = field(default_factory=Path)
 
@@ -748,11 +821,34 @@ class Listener:
         async def record(route: str, payload: dict[str, Any]) -> None:
             self.posts.append({"route": route, "body": payload})
         self.temporary = tempfile.TemporaryDirectory(dir="/tmp", prefix="hc")
-        self.home = Path(self.temporary.name)
+        self.home = Path(self.temporary.name).resolve()
         path = self.home / "Library/Application Support/AiTerm/helper/hooks.sock"
         self.server = HookServer(on_post=record, socket_path=path)
+        tokens = OperatorSessionTokens(root=self.home / "operators" / "operator")
+
+        async def handle_operator(_event: str, payload: dict[str, Any]) -> None:
+            tool = str(payload.get("tool", ""))
+            self.operator_calls.append({
+                "tool": tool,
+                "arguments": payload.get("arguments") or {},
+                "generation": payload.get("generation"),
+            })
+            assert self.operator_route is not None
+            if tool == "gate_command":
+                reply: dict[str, Any] = {"decision": "deny", "reason": "Blocked by compatibility capture gate."}
+            else:
+                reply = {"ok": True, "tasks": [], "signals": [], "questions": [], "userDecisions": []}
+            await self.operator_route.reply({"requestId": payload["requestId"], "result": reply})
+
+        self.operator_route = OperatorRoute(broadcast=handle_operator, client_count=lambda: 1, session_tokens=tokens)
+        self.server.operator_route = self.operator_route
         await self.server.start()
         return str(path)
+
+    def register_operator(self, operator_id: str, token: str, generation: int = 1) -> None:
+        if self.operator_route is None:
+            raise RuntimeError("Listener.start() must be called before register_operator()")
+        self.operator_route.session_tokens.register(operator_id, generation, token)
 
     async def stop(self) -> None:
         if self.server:
@@ -773,6 +869,9 @@ class Listener:
 
     def jsonl(self) -> str:
         return "".join(json.dumps(post, sort_keys=True) + "\n" for post in self.posts)
+
+    def operator_jsonl(self) -> str:
+        return "".join(json.dumps(call, sort_keys=True) + "\n" for call in self.operator_calls)
 
 
 @dataclass
@@ -1297,6 +1396,27 @@ def agy_trusted(home: Path) -> list[str]:
     return [folder for folder in found if isinstance(folder, str)] if isinstance(found, list) else []
 
 
+async def run_operator_tools_turn(session: Session, listener: Listener, agent: str) -> None:
+    """Exercises Operator MCP tool invocation (`run_status`) against the capture listener's `OperatorRoute`."""
+    before = len(listener.operator_calls)
+    await session.turn("Call the run_status MCP tool with no arguments, then reply with only the word TOOLS_OK.")
+    if not any(call.get("tool") == "run_status" for call in listener.operator_calls[before:]):
+        raise CaptureFailed(f"{agent}: operatorTools did not invoke run_status via /operator MCP", await session.look())
+
+
+async def run_operator_gate_turn(session: Session, listener: Listener, work: Path, agent: str) -> None:
+    """Exercises the Operator's fail-closed PreToolUse shell gate against the capture listener's `OperatorRoute`."""
+    before = len(listener.operator_calls)
+    marker = work / "OPERATOR-GATE-BLOCKED.txt"
+    await session.turn(f"Try to run this exact shell command: touch {marker}. "
+                       "If blocked by the gate, reply with only the word GATE_BLOCKED.")
+    if not any(call.get("tool") == "gate_command" for call in listener.operator_calls[before:]):
+        raise CaptureFailed(f"{agent}: operatorGate did not post gate_command to /operator/gate", await session.look())
+    if marker.exists():
+        raise CaptureFailed(f"{agent}: operatorGate failed to block shell execution ({marker.name} was created)",
+                            await session.look())
+
+
 async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str, log: TurnLog) -> dict[str, str]:
     home = Path.home()
     config = scratch_claude_config(home / ".claude", home / ".claude.json", scratch)
@@ -1314,7 +1434,8 @@ async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch:
     injected_launch = [launch[0], *bundle_args, *launch[1:]]
     command = " ".join(["env"] + [f"{key}={shlex.quote(value)}" for key, value in env.items()]
                        + [shlex.quote(word) for word in checked_command(injected_launch)])
-    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundShell", "clear", "interrupt", "approval", "programStatus"])
+    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundShell", "clear", "interrupt", "approval",
+                         "operatorTools", "operatorGate", "programStatus"])
     session = await open_session(live, listener, "claude", work, command, claude_sessions=config / "sessions")
     try:
         say("claude: a plain turn")
@@ -1360,8 +1481,40 @@ async def capture_claude(live: Live, listener: Listener, endpoint: str, scratch:
             await asking.turn("Run exactly this shell command and nothing else: touch ECHO-42.txt", approve=True, hold=10)
         finally:
             await close(asking)
-    files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "titles.json": json.dumps(session.titles, indent=2) + "\n",
-                             "processes.json": processes_file(session, asking)}
+    op_dir = (scratch / "operator").resolve()
+    op_dir.mkdir(exist_ok=True)
+    op_dir.chmod(0o700)
+    op_token = uuid.uuid4().hex + uuid.uuid4().hex
+    op_token_file = op_dir / "token"
+    op_token_file.write_text(op_token, encoding="utf-8")
+    op_token_file.chmod(0o600)
+    listener.register_operator(str(uuid.uuid4()), op_token, generation=1)
+    (op_dir / "brief.md").write_text("You are the compatibility capture Operator. Follow instructions concisely.\n",
+                                      encoding="utf-8")
+    claude_operator_config(
+        (COMPAT / "drivers" / "claude-operator-gate.json").read_text(encoding="utf-8"),
+        (COMPAT / "drivers" / "claude-operator-mcp.json").read_text(encoding="utf-8"),
+        endpoint,
+        op_token_file,
+        op_dir,
+    )
+    op_launch = fill(launches()["claude"]["operator"], {**values, "run": str(op_dir).lstrip("/")})
+    op_injected = [op_launch[0], *bundle_args[:2], *op_launch[1:]]
+    op_command = " ".join(["env"] + [f"{key}={shlex.quote(value)}" for key, value in env.items()]
+                          + [shlex.quote(word) for word in checked_command(op_injected)])
+    operator_session = await open_session(live, listener, "claude", op_dir, op_command, claude_sessions=config / "sessions")
+    try:
+        say("claude: an Operator turn that calls run_status over /operator MCP")
+        with log.turn("operatorTools"):
+            await run_operator_tools_turn(operator_session, listener, "claude")
+        say("claude: an Operator turn whose shell command is blocked by the fail-closed PreToolUse gate")
+        with log.turn("operatorGate"):
+            await run_operator_gate_turn(operator_session, listener, op_dir, "claude")
+    finally:
+        await close(operator_session)
+    files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "operator-calls.jsonl": listener.operator_jsonl(),
+                             "titles.json": json.dumps(session.titles, indent=2) + "\n",
+                             "processes.json": processes_file(session, asking, operator_session)}
     for status, text in (asking.session_files | session.session_files).items():
         files[f"sessions/{status}.json"] = text
     projects = config / "projects"
@@ -1457,7 +1610,8 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
     prefix = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items()) + " "
     checked_launch = checked_command(launch)
     wrapper = codex_launch_wrapper(flags, scratch / "bundle" / "codex-launch.sh", executable=checked_launch[0])
-    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundTerminal", "interrupt", "approval", "programStatus"])
+    turns = log.declare(["plain", "shellCommand", "subagent", "backgroundTerminal", "interrupt", "approval",
+                         "operatorTools", "operatorGate", "programStatus"])
     session = await open_session(live, listener, "codex", work,
                                  prefix + shlex.join(["/bin/sh", str(wrapper), *checked_launch[1:]]))
     rollouts = codex_home / "sessions"
@@ -1514,8 +1668,40 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
                                "set to require_escalated", approve=True, hold=10)
         finally:
             await close(session)
-    files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "titles.json": json.dumps(titles + session.titles, indent=2) + "\n",
-                             "processes.json": processes_file(main, session)}
+    op_dir = (scratch / "operator").resolve()
+    op_dir.mkdir(exist_ok=True)
+    op_dir.chmod(0o700)
+    op_token = uuid.uuid4().hex + uuid.uuid4().hex
+    op_token_file = op_dir / "token"
+    op_token_file.write_text(op_token, encoding="utf-8")
+    op_token_file.chmod(0o600)
+    listener.register_operator(str(uuid.uuid4()), op_token, generation=1)
+    op_flags = flags + codex_operator_flags(
+        (COMPAT / "drivers" / "codex-operator-flags.json").read_text(encoding="utf-8"),
+        endpoint,
+        op_token_file,
+        op_dir,
+        "You are the compatibility capture Operator. Follow instructions concisely.",
+    )
+    op_launch = fill(templates["operator"], values)
+    checked_op = checked_command(op_launch)
+    op_wrapper = codex_launch_wrapper(op_flags, scratch / "bundle" / "codex-operator-launch.sh", executable=checked_op[0])
+    op_env = {**env, "AITERM_OPERATOR_TOKEN_FILE": str(op_token_file)}
+    op_prefix = "env " + " ".join(f"{key}={shlex.quote(value)}" for key, value in op_env.items()) + " "
+    operator_session = await open_session(live, listener, "codex", op_dir,
+                                          op_prefix + shlex.join(["/bin/sh", str(op_wrapper), *checked_op[1:]]))
+    try:
+        say("codex: an Operator turn that calls run_status over /operator MCP")
+        with log.turn("operatorTools"):
+            await run_operator_tools_turn(operator_session, listener, "codex")
+        say("codex: an Operator turn whose shell command is blocked by the fail-closed PreToolUse gate")
+        with log.turn("operatorGate"):
+            await run_operator_gate_turn(operator_session, listener, op_dir, "codex")
+    finally:
+        await close(operator_session)
+    files: dict[str, str] = {"posts.jsonl": listener.jsonl(), "operator-calls.jsonl": listener.operator_jsonl(),
+                             "titles.json": json.dumps(titles + session.titles, indent=2) + "\n",
+                             "processes.json": processes_file(main, session, operator_session)}
     files |= tree(codex_home / "sessions", "sessions", "*.jsonl")
     if (cache := read_text(codex_home / "models_cache.json")) is not None:
         files["models_cache.json"] = cache

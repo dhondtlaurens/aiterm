@@ -29,8 +29,11 @@ OPERATOR_REQUEST = "operator.request"
 # before its MCP servers connect, and the app holds its wakes until this (operator_mcp). Typing a wake takes far
 # longer than the tool list's way back to Claude.
 OPERATOR_CONNECTED = "operator.connected"
+# A worker's structured question or turn summary sent over the parent-PID-authenticated /worker MCP route.
+WORKER_REPORT = "worker.report"
 EVENTS = (ITERM_CONNECTED, ITERM_DISCONNECTED, ITERM_AUTH_FAILED, ITERM_COOKIE_REQUESTED, WINDOW_ACTIVATED, WINDOW_CLOSED,
-          SESSION_OPENED, SESSION_CHANGED, SESSION_CLOSED, USAGE_CHANGED, OPERATOR_REQUEST, OPERATOR_CONNECTED)
+          SESSION_OPENED, SESSION_CHANGED, SESSION_CLOSED, USAGE_CHANGED, OPERATOR_REQUEST, OPERATOR_CONNECTED,
+          WORKER_REPORT)
 
 # The codes of an error reply.
 BAD_PARAMS = "bad_params"

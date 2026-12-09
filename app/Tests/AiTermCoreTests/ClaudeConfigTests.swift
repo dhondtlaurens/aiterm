@@ -113,9 +113,10 @@ extension ClaudeConfigTests {
             }
         })
         let config = ClaudeConfig.loginShell(locator), home = ScratchHome.bare
-        #expect(config.directory(home: home) == home.appendingPathComponent(".claude"), "the shell failed: nothing is known")
+        #expect(config.resolve() == .unavailable, "the shell failed: profile resolution fails closed")
+        #expect(config.resolve() == .resolved("~/Claude Profile"))
         #expect(config.directory(home: home) == home.appendingPathComponent("Claude Profile"))
-        #expect(config.directory(home: home) == home.appendingPathComponent("Claude Profile"))
+        #expect(config.globalJSON(home: home) == home.appendingPathComponent("Claude Profile/.claude.json"))
         #expect(shells.withLock { $0 } == 2, "an answer is kept")
     }
 }

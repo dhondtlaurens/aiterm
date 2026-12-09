@@ -5,8 +5,15 @@ import AiTermUI
 /// The roles and standing instructions, staged until Settings' Save.
 struct OperatorSettingsPane: View {
     let model: OperatorSettingsModel
-    static var operatorHelp: String {
-        "One \(AgentKind.operatorAgent.displayName) chat while tasks remain. Click its sidebar row to open it. When work finishes the chat closes; signals keep watching and the next match starts a fresh chat."
+    static let operatorHelp = "One Operator chat while tasks remain. Click its sidebar row to open it. When work finishes the chat closes; signals keep watching and the next match starts a fresh chat."
+    static func operatorUninstalledHelp(for agent: AgentKind) -> String {
+        "\(agent.displayName) isn’t installed. Install it in Settings › Agents or choose another agent."
+    }
+    static func instructionsSkillHelp(for agent: AgentKind) -> String {
+        let sigil = agent.harness.skillSigil
+        return sigil == "/"
+            ? "Type / for skills. You can also tell the Operator in its chat."
+            : "Type \(sigil) for skills or / for commands. You can also tell the Operator in its chat."
     }
     static let operatorDoes = [
         "Starts a task for each ticket or merge request a signal picks up, in its own worktree and window.",
@@ -30,8 +37,31 @@ struct OperatorSettingsPane: View {
                 SettingsGroup(title: "Operator", help: Self.operatorHelp) {
                     SettingsRoleLines(lines: Self.operatorDoes)
                     HelpText(Self.operatorNever)
-                    ModelFields(agent: .operatorAgent, models: model.models[.operatorAgent] ?? [], model: model.model, reasoning: model.reasoning,
-                        selectModel: { model.select(model: $0) }, selectReasoning: { model.select(reasoning: $0) })
+                    HStack(alignment: .top, spacing: Space.gap) {
+                        FormField("Agent") {
+                            Select(values: model.operatorAgentChoices,
+                                   selection: Binding(get: { model.agent }, set: { model.select(agent: $0) }),
+                                   label: { $0.displayName })
+                        }.frame(maxWidth: .infinity)
+                        let catalogue = model.models[model.agent] ?? []
+                        let selected = catalogue.first { $0.id == model.model }
+                        if catalogue.isEmpty && model.model.isEmpty {
+                            FormField("Model") { HelpText(model.agent.harness.noModelsExplanation) }.frame(maxWidth: .infinity)
+                        } else {
+                            let fields = ModelReasoningFields(
+                                models: catalogue, model: model.model,
+                                reasoning: Binding(get: { model.reasoning }, set: { if let value = $0 { model.select(reasoning: value) } }),
+                                reasoningOptions: selected.map { OperatorSettingsModel.efforts(of: $0, keeping: model.reasoning) } ?? [],
+                                selectModel: { model.select(model: $0) })
+                            fields.modelField
+                            fields.reasoningField
+                        }
+                    }
+                    if !model.isOperatorAgentInstalled {
+                        HelpText(Self.operatorUninstalledHelp(for: model.agent), tone: .warning)
+                    } else if !model.model.isEmpty, !(model.models[model.agent] ?? []).contains(where: { $0.id == model.model }) {
+                        HelpText(ModelReasoningFields.unavailableHelp, tone: .warning)
+                    }
                 }
                 OracleGroup(model: model)
                 OperatorInstructionsGroup(model: model)
@@ -99,7 +129,7 @@ private struct OperatorInstructionsGroup: View {
     var body: some View {
         SettingsGroup(title: "Steer the Operator", help: OperatorSettingsPane.instructionsHelp) {
             FormField("Instructions") {
-                PromptEditor(text: Binding(get: { model.instructions }, set: { model.instructions = $0 }), agent: .operatorAgent,
+                PromptEditor(text: Binding(get: { model.instructions }, set: { model.instructions = $0 }), agent: model.agent,
                     completions: model.completions, onFocusChange: { focused = $0 })
                     .frame(height: Self.editorHeight)
                     .overlay(alignment: .topLeading) {
@@ -115,31 +145,7 @@ private struct OperatorInstructionsGroup: View {
                     }
                     .accessibilityLabel("Instructions")
             }
-            HelpText("Type / for skills. You can also tell the Operator in its chat.")
-        }
-    }
-}
-/// Model, and Reasoning beside it while the model takes one, from `agent`'s catalogue; the saved
-/// model is marked Unavailable when the catalogue no longer lists it.
-private struct ModelFields: View {
-    let agent: AgentKind
-    let models: [AgentModel]
-    let model: String
-    let reasoning: String?
-    let selectModel: (AgentModel) -> Void
-    let selectReasoning: (String) -> Void
-
-    var body: some View {
-        let selected = models.first { $0.id == model }
-        if models.isEmpty && model.isEmpty {
-            HelpText(agent.harness.noModelsExplanation)
-        } else {
-            ModelReasoningFields(
-                models: models, model: model,
-                reasoning: Binding(get: { reasoning }, set: { if let value = $0 { selectReasoning(value) } }),
-                reasoningOptions: selected.map { OperatorSettingsModel.efforts(of: $0, keeping: reasoning) } ?? [],
-                selectModel: selectModel)
-            if selected == nil, !model.isEmpty { HelpText(ModelReasoningFields.unavailableHelp, tone: .warning) }
+            HelpText(OperatorSettingsPane.instructionsSkillHelp(for: model.agent))
         }
     }
 }

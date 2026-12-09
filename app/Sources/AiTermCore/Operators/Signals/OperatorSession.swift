@@ -45,6 +45,7 @@ public struct OperatorSession: Codable, Equatable, Sendable {
         public init(key: String, result: JSONValue, at: Date, arguments: String? = nil) { self.key = key; self.result = result; self.at = at; self.arguments = arguments }
     }
     public var id: UUID
+    public var agent: AgentKind
     public var generation = 1
     public var createdAt: Date
     public var window: String?
@@ -61,7 +62,9 @@ public struct OperatorSession: Codable, Equatable, Sendable {
     public var launchPolicy = 0
     public var oracleRounds: [OracleRound] = []
     public var ledger: [LedgerEntry] = []
-    public init(id: UUID = UUID(), createdAt: Date) { self.id = id; self.createdAt = createdAt }
+    public init(id: UUID = UUID(), createdAt: Date, agent: AgentKind = AgentKind.operatorAgent) {
+        self.id = id; self.createdAt = createdAt; self.agent = agent
+    }
     public var latestUserDecisions: [OperatorUserDecision] {
         var scopes: Set<String> = []
         return userDecisions.reversed().filter { scopes.insert($0.scope).inserted }.reversed()

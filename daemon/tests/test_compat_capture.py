@@ -9,10 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from tools.compat_capture import (CaptureFailed, Leak, account_values, agy_session_bundle, chosen_agents, claude_session_bundle,
-                                  claude_settings, codex_config, codex_launch_wrapper, codex_session_flags, delivery_problems,
-                                  fill, leaks, merged_verified, osc_file, osc_records, pi_session_bundle, pi_settings, private_terms,
-                                  program_status_record, pty_status_turn, scrub, secrets, version_line, without_account, write_capture)
+from tools.compat_capture import (CaptureFailed, Leak, account_values, agy_session_bundle, chosen_agents, claude_operator_config,
+                                  claude_session_bundle, claude_settings, codex_config, codex_launch_wrapper, codex_operator_flags,
+                                  codex_session_flags, delivery_problems, fill, leaks, merged_verified, osc_file, osc_records,
+                                  pi_session_bundle, pi_settings, private_terms, program_status_record, pty_status_turn, scrub,
+                                  secrets, version_line, without_account, write_capture)
 
 HOME = Path("/Users/someone")
 SCRATCH = HOME / "Library" / "Caches" / "aiterm-compat-claude-x1"
@@ -700,3 +701,186 @@ def test_session_bundle_helpers_materialize_per_session_configs_for_all_four_har
     assert pi_args[0] == "-e"
     pi_text = Path(pi_args[1]).read_text()
     assert json.dumps(endpoint) in pi_text and "const b = true;" in pi_text
+
+
+def test_operator_templates_render_with_socket_token_and_brief(tmp_path):
+    import tomllib
+
+    endpoint = "/tmp/aiterm-op/hooks.sock"
+    token = tmp_path / "cred" / "token"
+    run_folder = tmp_path / "run"
+
+    gate_tpl = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{
+        "type": "command",
+        "command": (
+            "/__AITERM_PYTHON__ -I /__AITERM_RESOURCE__/daemon/aitermd/hook_client.py gate "
+            "--socket __AITERM_HOOK_SOCKET__ --route /operator/gate --token-file /__AITERM_OPERATOR_TOKEN__ || exit 1"
+        ),
+        "onFailure": "block",
+    }]}]}})
+    mcp_tpl = json.dumps({"mcpServers": {"aiterm": {
+        "type": "stdio", "command": "/__AITERM_PYTHON__",
+        "args": ["-I", "/__AITERM_RESOURCE__/daemon/aitermd/hook_client.py", "mcp",
+                 "--socket", "__AITERM_HOOK_SOCKET__", "--route", "/operator", "--token-file", "/__AITERM_OPERATOR_TOKEN__"],
+    }}})
+    gate_path, mcp_path = claude_operator_config(gate_tpl, mcp_tpl, endpoint, token, tmp_path / "claude-op")
+    gate_obj = json.loads(gate_path.read_text())
+    mcp_obj = json.loads(mcp_path.read_text())
+    assert str(token) in gate_obj["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert gate_obj["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"] == "block"
+    assert str(token) in mcp_obj["mcpServers"]["aiterm"]["args"]
+    assert endpoint in mcp_obj["mcpServers"]["aiterm"]["args"]
+
+    codex_tpl = json.dumps([
+        "-c", 'approval_policy="never"',
+        "-c", (
+            'mcp_servers.aiterm={command="/__AITERM_PYTHON__",args=["-I","/__AITERM_RESOURCE__/daemon/aitermd/hook_client.py",'
+            '"mcp","--socket","__AITERM_HOOK_SOCKET__","--route","/operator","--token-file","/__AITERM_OPERATOR_TOKEN__"],'
+            'enabled=true,required=true}'
+        ),
+        "-c", 'projects={"/{run}"={trust_level="trusted"}}',
+        "-c", 'developer_instructions="{brief}"',
+    ])
+    flags = codex_operator_flags(codex_tpl, endpoint, token, run_folder, 'Line 1\n"Line 2"')
+    parsed_mcp = tomllib.loads(flags[3])["mcp_servers"]["aiterm"]
+    assert endpoint in parsed_mcp["args"] and str(token) in parsed_mcp["args"]
+    assert tomllib.loads(flags[5])["projects"][str(run_folder)]["trust_level"] == "trusted"
+    assert tomllib.loads(flags[7])["developer_instructions"] == 'Line 1\n"Line 2"'
+
+
+def test_capture_listener_serves_operator_mcp_and_fail_closed_gate(tmp_path):
+    import asyncio
+    import subprocess
+    import sys
+    from tools.compat_capture import CaptureFailed, Listener, run_operator_gate_turn, run_operator_tools_turn
+
+    hook_client = Path(__file__).resolve().parents[1] / "aitermd" / "hook_client.py"
+
+    async def exercise():
+        listener = Listener()
+        socket_path = await listener.start()
+        try:
+            op_dir = (tmp_path / "op").resolve()
+            op_dir.mkdir(mode=0o700)
+            token = "a" * 64
+            token_file = op_dir / "op-token"
+            token_file.write_text(token, encoding="utf-8")
+            token_file.chmod(0o600)
+            listener.register_operator("00000000-0000-0000-0000-000000000001", token, generation=1)
+
+            # Call run_status via real hook_client.py mcp over stdio -> Unix socket -> Listener.operator_route.
+            def run_mcp_session() -> list[dict[str, object]]:
+                proc = subprocess.Popen(
+                    [sys.executable, "-I", str(hook_client), "mcp", "--socket", socket_path,
+                     "--route", "/operator", "--token-file", str(token_file)],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+                assert proc.stdin is not None and proc.stdout is not None
+                replies: list[dict[str, object]] = []
+                for req in (
+                    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                    {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "run_status", "arguments": {}}},
+                ):
+                    proc.stdin.write(json.dumps(req) + "\n")
+                    proc.stdin.flush()
+                    line = proc.stdout.readline()
+                    assert line, proc.stderr.read() if proc.stderr else "no reply"
+                    replies.append(json.loads(line))
+                proc.stdin.close()
+                proc.wait(timeout=5)
+                assert proc.returncode == 0
+                return replies
+
+            mcp_replies = {r["id"]: r for r in await asyncio.to_thread(run_mcp_session)}
+            assert 1 in mcp_replies and 2 in mcp_replies
+            assert mcp_replies[2]["result"].get("isError") is not True
+
+            # Call gate via real hook_client.py gate -> Listener.operator_route.gate denies the command.
+            gate_payload = json.dumps({"tool_name": "Bash", "cwd": str(op_dir),
+                                       "tool_input": {"command": "touch nope.txt"}})
+            gate_proc = await asyncio.to_thread(
+                subprocess.run,
+                [sys.executable, "-I", str(hook_client), "gate", "--socket", socket_path,
+                 "--route", "/operator/gate", "--token-file", str(token_file)],
+                input=gate_payload, text=True, capture_output=True, check=False,
+            )
+            assert gate_proc.returncode == 0, gate_proc.stderr
+            gate_out = json.loads(gate_proc.stdout)
+            assert gate_out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+            # Execute BOTH real rendered Operator gate templates (Claude & Codex) through /bin/sh -c against
+            # Listener's actual socket path (which contains "Application Support" with a space!).
+            import os
+            import tomllib
+            from tools.compat_capture import COMPAT
+
+            claude_gate_path, claude_mcp_path = claude_operator_config(
+                (COMPAT / "drivers" / "claude-operator-gate.json").read_text(encoding="utf-8"),
+                (COMPAT / "drivers" / "claude-operator-mcp.json").read_text(encoding="utf-8"),
+                socket_path,
+                token_file,
+                op_dir,
+            )
+            claude_gate_cmd = json.loads(claude_gate_path.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+            claude_shell = await asyncio.to_thread(
+                subprocess.run, ["/bin/sh", "-c", claude_gate_cmd],
+                input=gate_payload, text=True, capture_output=True, check=False,
+            )
+            assert claude_shell.returncode == 0, claude_shell.stderr
+            assert json.loads(claude_shell.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+            assert socket_path in json.loads(claude_mcp_path.read_text())["mcpServers"]["aiterm"]["args"]
+
+            codex_flags = codex_operator_flags(
+                (COMPAT / "drivers" / "codex-operator-flags.json").read_text(encoding="utf-8"),
+                socket_path,
+                token_file,
+                op_dir,
+                "Test brief",
+            )
+            pre_tool_flag = next(f for f in codex_flags if f.startswith("hooks.PreToolUse="))
+            codex_gate_cmd = tomllib.loads(pre_tool_flag)["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+            codex_env = {**os.environ, "AITERM_OPERATOR_TOKEN_FILE": str(token_file)}
+            codex_shell_deny = await asyncio.to_thread(
+                subprocess.run, ["/bin/sh", "-c", codex_gate_cmd],
+                input=gate_payload, text=True, capture_output=True, check=False, env=codex_env,
+            )
+            assert codex_shell_deny.returncode == 0, codex_shell_deny.stderr
+            assert json.loads(codex_shell_deny.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+            mcp_allow_payload = json.dumps({"tool_name": "mcp__aiterm__run_status", "cwd": str(op_dir), "tool_input": {}})
+            codex_shell_allow = await asyncio.to_thread(
+                subprocess.run, ["/bin/sh", "-c", codex_gate_cmd],
+                input=mcp_allow_payload, text=True, capture_output=True, check=False, env=codex_env,
+            )
+            assert codex_shell_allow.returncode == 0, codex_shell_allow.stderr
+            assert json.loads(codex_shell_allow.stdout)["hookSpecificOutput"]["permissionDecision"] == "allow"
+
+            assert [c["tool"] for c in listener.operator_calls] == ["run_status", "gate_command", "gate_command", "gate_command"]
+            assert "run_status" in listener.operator_jsonl() and "gate_command" in listener.operator_jsonl()
+
+            # Turn helpers succeed when both calls arrive without creating the marker file.
+            class FakeSession:
+                async def turn(self, prompt: str) -> None:
+                    if "run_status" in prompt:
+                        listener.operator_calls.append({"tool": "run_status", "arguments": {}, "generation": 1})
+                    else:
+                        listener.operator_calls.append({"tool": "gate_command", "arguments": {}, "generation": 1})
+
+                async def look(self) -> str:
+                    return "screen"
+
+            await run_operator_tools_turn(FakeSession(), listener, "claude")
+            await run_operator_gate_turn(FakeSession(), listener, op_dir, "claude")
+
+            # If the gate fails to stop command creation of the marker file, run_operator_gate_turn fails closed.
+            class LeakingSession(FakeSession):
+                async def turn(self, prompt: str) -> None:
+                    await super().turn(prompt)
+                    if "OPERATOR-GATE-BLOCKED.txt" in prompt:
+                        (op_dir / "OPERATOR-GATE-BLOCKED.txt").write_text("leaked", encoding="utf-8")
+
+            with pytest.raises(CaptureFailed, match="failed to block"):
+                await run_operator_gate_turn(LeakingSession(), listener, op_dir, "codex")
+        finally:
+            await listener.stop()
+
+    asyncio.run(exercise())

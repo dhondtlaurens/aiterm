@@ -40,7 +40,7 @@ public struct CapabilitiesManifest: Equatable, Sendable {
     /// `compat/capabilities.json` by `SupportTierTests`.
     public static let fallback = CapabilitiesManifest(supported: [
         .claude: [launchWorker, workerReply, deliveryPaste, deliverySubmit, launchOperator, stateError],
-        .codex: [launchWorker, workerReply, deliveryPaste, deliverySubmit, usageResets],
+        .codex: [launchWorker, workerReply, deliveryPaste, deliverySubmit, launchOperator, usageResets],
         .agy: [launchWorker, workerReply, deliveryPaste, deliverySubmit],
         .pi: [],
     ])

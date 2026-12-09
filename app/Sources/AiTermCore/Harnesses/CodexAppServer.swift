@@ -28,7 +28,7 @@ public enum CodexAppServer {
         #"{"jsonrpc":"2.0","id":2,"method":"hooks/list","params":{}}"#,
     ]
     /// The six `sessionFlags` hook events AiTerm injects for Codex (`HooksListResponse.HookEventName`).
-    static let expectedSessionHookEvents: Set<String> = [
+    public static let expectedSessionHookEvents: Set<String> = [
         "sessionStart", "userPromptSubmit", "subagentStart", "subagentStop", "stop", "permissionRequest",
     ]
     /// The most standard output a conversation keeps before it gives up on a reply.
@@ -48,6 +48,7 @@ public enum CodexAppServer {
         let executableStamp: String
         let flagsDigest: String
         let configStamp: String
+        let expectedEvents: String
     }
 
     private static let trustCache = Mutex<[TrustCacheKey: SessionHooksTrust]>([:])
@@ -72,9 +73,10 @@ public enum CodexAppServer {
                  environment: environment, timeout: timeout)
     }
 
-    /// Parses a `hooks/list` `result` object (`HooksListResponse`) to decide whether all six
+    /// Parses a `hooks/list` `result` object (`HooksListResponse`) to decide whether all expected
     /// `sessionFlags` hooks are present, enabled, and `trusted`. Fails closed on unexpected shapes.
-    public static func parseSessionHooksTrust(_ result: Data) -> SessionHooksTrust {
+    public static func parseSessionHooksTrust(_ result: Data,
+                                              expectedEvents: Set<String> = expectedSessionHookEvents) -> SessionHooksTrust {
         struct Response: Decodable {
             struct Entry: Decodable {
                 struct Hook: Decodable {
@@ -92,19 +94,20 @@ public enum CodexAppServer {
         let sessionHooks = decoded.data.flatMap(\.hooks).filter { $0.source == "sessionFlags" }
         guard !sessionHooks.isEmpty else { return .checkFailed }
         let seen = Set(sessionHooks.map(\.eventName))
-        guard expectedSessionHookEvents.isSubset(of: seen) else { return .checkFailed }
+        guard expectedEvents.isSubset(of: seen) else { return .checkFailed }
         return sessionHooks.allSatisfy { $0.trustStatus == "trusted" && $0.enabled } ? .trusted : .untrusted
     }
 
     /// Cached live trust check for Codex's `-c` session hooks, keyed on `(codexBinaryStamp,
-    /// flagsDigest, config.toml Stamp)`. Only deterministic `.trusted`/`.untrusted` outcomes are
-    /// cached so a transient `.checkFailed` timeout retries on the next check.
+    /// flagsDigest, config.toml Stamp, expectedEvents)`. Only deterministic `.trusted`/`.untrusted`
+    /// outcomes are cached so a transient `.checkFailed` timeout retries on the next check.
     public static func sessionHooksTrusted(
         executable: URL,
         extraArguments: [String],
         home: URL,
         environment: [String: String],
         timeout: TimeInterval = 5,
+        expectedEvents: Set<String> = expectedSessionHookEvents,
         read: ((_ executable: URL, _ extraArguments: [String], _ environment: [String: String], _ timeout: TimeInterval) -> Data?)? = nil
     ) -> SessionHooksTrust {
         let configURL = environment["CODEX_HOME"].map { URL(fileURLWithPath: $0).appendingPathComponent("config.toml") }
@@ -114,12 +117,13 @@ public enum CodexAppServer {
         let key = TrustCacheKey(
             executableStamp: fileStamp(executable.path) + "|" + fileStamp(executable.resolvingSymlinksInPath().path),
             flagsDigest: digest,
-            configStamp: fileStamp(configURL.path)
+            configStamp: fileStamp(configURL.path),
+            expectedEvents: expectedEvents.sorted().joined(separator: ",")
         )
         if let cached = trustCache.withLock({ $0[key] }) { return cached }
         let reader = read ?? { Self.readHooksList(executable: $0, extraArguments: $1, environment: $2, timeout: $3) }
         guard let data = reader(executable, extraArguments, environment, timeout) else { return .checkFailed }
-        let trust = parseSessionHooksTrust(data)
+        let trust = parseSessionHooksTrust(data, expectedEvents: expectedEvents)
         if trust != .checkFailed {
             trustCache.withLock { $0[key] = trust }
         }

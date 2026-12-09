@@ -77,9 +77,11 @@ Signal workers use the task-branch publishing guard. See the
 
 ## Operator
 
-Choose the Operator's Claude Code model and reasoning, the Oracle's agent/model/reasoning, and
-standing instructions under **Steer the Operator**. The page explains what each role does and
-when it asks you. Saved instructions reach the current chat and subsequent Oracle checks.
+Choose the Operator's agent (Claude Code or Codex), model and reasoning, the Oracle's
+agent/model/reasoning, and standing instructions under **Steer the Operator**. The page explains
+what each role does and when it asks you. Saved instructions reach the current chat and subsequent
+Oracle checks; changing the Operator's agent closes and revokes the running chat before opening a
+fresh one on the new harness.
 
 A **signal** watches Jira, GitLab or GitHub, starts a task per item matching its Start query and
 follows your prompt until the item matches its Done query. Permitted workers and automatic merging are chosen per signal.

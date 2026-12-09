@@ -32,9 +32,9 @@ import Foundation
                 skills: [])
         }, save: { OperatorProfileStore.save($0, defaults) },
            isSaved: { OperatorProfileStore.saved(defaults) != nil },
-           operatorDefault: { models in
-               let claude = OperatorProfileStore.operatorDefault(models: models, defaults: defaults)
-               return ModelPreference(model: claude.model, reasoning: claude.reasoning)
+           operatorDefault: { agent, models in
+               let chosen = OperatorProfileStore.operatorDefault(for: agent, models: models, defaults: defaults)
+               return ModelPreference(model: chosen.model, reasoning: chosen.reasoning)
            })
     }
 
@@ -272,13 +272,64 @@ import Foundation
 
     @Test func theCopyDescribesSignalsQuestionsAndHowToSteerThem() {
         typealias Pane = OperatorSettingsPane
-        #expect(Pane.operatorHelp.contains("One Claude Code chat"))
+        #expect(Pane.operatorHelp.contains("One Operator chat"))
         #expect(Pane.operatorDoes.count == 3 && Pane.oracleAsks.count == 3)
         #expect(Pane.oracleNever.contains("every worker question comes to you"))
+        #expect(Pane.operatorUninstalledHelp(for: .codex).contains("Codex isn’t installed"))
+        #expect(Pane.instructionsSkillHelp(for: .claude).contains("Type / for skills"))
+        #expect(Pane.instructionsSkillHelp(for: .codex).contains("Type $ for skills"))
         #expect(!Pane.instructionsPlaceholder.contains("\n"), "A one-line hint of what goes there, not a worked example.")
         let copy = [Pane.operatorHelp, Pane.operatorNever, Pane.oracleHelp, Pane.oracleNever, Pane.instructionsHelp]
             + Pane.operatorDoes + Pane.oracleAsks
         #expect(copy.allSatisfy { !$0.contains("broadcast") && !$0.contains("slice") && !$0.contains("digest") })
+    }
+
+    @Test func operatorAgentPickerFiltersToSupportedHarnessesAdoptsDefaultAndRefreshesCompletions() async {
+        let defaults = ScratchDefaults.make()
+        let claudeSkill = AgentCompletion(name: "plan", kind: .skill, detail: nil, source: .user)
+        let codexSkill = AgentCompletion(name: "review", kind: .skill, detail: nil, source: .user)
+        let model = OperatorSettingsModel(
+            installed: { [.claude, .codex, .agy, .pi] },
+            load: { fatalError("handed in") },
+            save: { OperatorProfileStore.save($0, defaults) }
+        )
+        model.received(.init(
+            profile: OperatorProfile(agent: .claude, model: "claude-opus-5-5", reasoning: "high"),
+            models: [.claude: [Self.opus, Self.sonnet], .codex: [Self.mini, Self.astra], .pi: [Self.sol]],
+            agentDefaults: [.claude: ModelPreference(model: "claude-opus-5-5", reasoning: "high"),
+                            .codex: ModelPreference(model: "gpt-6-mini", reasoning: "low")],
+            skills: [claudeSkill, codexSkill],
+            skillsByAgent: [.claude: [claudeSkill], .codex: [codexSkill]]
+        ))
+
+        #expect(OperatorSettingsModel.operatorAgents == [.claude, .codex])
+        #expect(model.operatorAgentChoices == [.claude, .codex], "only Operator-capable harnesses appear")
+        #expect(model.isOperatorAgentInstalled)
+        #expect(model.completions.all == [claudeSkill])
+
+        model.select(agent: .codex)
+        #expect(model.agent == .codex && model.model == "gpt-6-mini" && model.reasoning == "low")
+        #expect(model.completions.all == [codexSkill])
+        model.save()
+        #expect(saved(defaults).agent == .codex && saved(defaults).model == "gpt-6-mini" && saved(defaults).reasoning == "low")
+
+        // A saved Operator agent that is not installed stays in choices (not swapped) and reports uninstalled.
+        let uninstalled = OperatorSettingsModel(
+            installed: { [.claude] },
+            load: { fatalError("handed in") },
+            save: { _ in }
+        )
+        uninstalled.received(.init(
+            profile: OperatorProfile(agent: .codex, model: "gpt-6-astra", reasoning: "medium"),
+            models: [.claude: [Self.opus], .codex: [Self.astra]],
+            agentDefaults: [:],
+            skills: []
+        ))
+        #expect(uninstalled.operatorAgentChoices == [.claude, .codex])
+        #expect(!uninstalled.isOperatorAgentInstalled)
+        uninstalled.select(agent: .claude)
+        #expect(uninstalled.isOperatorAgentInstalled)
+        #expect(uninstalled.operatorAgentChoices == [.claude, .codex], "saved Codex stays selectable to revert")
     }
 }
 

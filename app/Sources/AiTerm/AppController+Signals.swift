@@ -23,14 +23,16 @@ extension AppController {
         // What the query writer is told, read once as the sheet opens; a part that cannot be read is left out.
         let projects = self.state.projects, readProfile = ports.profile, headless = ports.queryWriter
         let writerContext = Task { await controller.connections().writerContext(projects: projects) }
-        model.writeQuery = { trigger, start in
+        model.queryWriterAgent = controller.profile.agent
+        model.writeQuery = { [weak model] trigger, start in
             let links = await controller.connections()
             // Write cron's "now" is the moment Write is pressed, not when the sheet opened.
             var context = await writerContext.value
             context.now = ports.now(); context.timeZone = .current
             let profile = await BackgroundWork.run(readProfile)
+            model?.queryWriterAgent = profile.agent
             let runner = QueryWriterRunner(headless: headless, check: { await links.check($0, start: $1, query: $2) },
-                                           model: profile.model, reasoning: profile.reasoning)
+                                           agent: profile.agent, model: profile.model, reasoning: profile.reasoning)
             return await runner.write(source: trigger.source, start: start, description: trigger.description, context: context)
         }
         model.readiness = { [weak self] in self?.signalReadiness(for: $0, showingModels: $1) ?? .ready }

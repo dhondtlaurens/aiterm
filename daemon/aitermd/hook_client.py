@@ -40,7 +40,7 @@ MAX_FRAME_BYTES = 1 << 20
 # reply's own keys and a numeric id written back longer than it was sent.
 MAX_RESPONSE_BYTES = MAX_FRAME_BYTES * 39 // 5 + 3 * MAX_BYTES + (64 << 10)
 ROUTES = {"/hook/claude", "/hook/codex", "/hook/agy", "/hook/pi", "/statusline", "/statusline/agy",
-          "/mcp", "/operator", "/operator/gate"}
+          "/mcp", "/operator", "/operator/gate", "/worker"}
 OUTPUT_LOCK = threading.Lock()
 
 
@@ -227,21 +227,47 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--socket", type=Path, required=True)
     parser.add_argument("--route", choices=sorted(ROUTES), required=True)
     parser.add_argument("--token-file", type=Path)
+    parser.add_argument("--token-file-env")
+    parser.add_argument("--shell-tool")
+    parser.add_argument("--allow-tool-prefix", action="append", default=[])
     parser.add_argument("--timeout", type=float, default=230)
     args = parser.parse_args(argv)
+    if args.route == "/worker" and (args.token_file is not None or args.token_file_env is not None):
+        parser.error("credentials are not allowed on /worker")
     token = None
     missing_token = False
     if args.route in ("/operator", "/operator/gate"):
-        try:
-            token = read_token(args.token_file)
-        except (OSError, ValueError):
+        if args.token_file is not None and args.token_file_env is not None:
             missing_token = True
+        else:
+            token_path = args.token_file
+            if args.token_file_env is not None:
+                raw_path = os.environ.get(args.token_file_env, "").strip()
+                token_path = Path(raw_path) if raw_path else None
+            try:
+                token = read_token(token_path)
+            except (OSError, ValueError):
+                missing_token = True
     if args.mode == "gate":
         if missing_token:
             _write(gate_decision("deny", "This Operator token is missing or revoked."))
             return 0
         try:
-            result = json.loads(post(args.socket, args.route, sys.stdin.buffer.read(MAX_BYTES + 1), token=token,
+            raw_body = sys.stdin.buffer.read(MAX_BYTES + 1)
+            if len(raw_body) > MAX_BYTES:
+                raise ValueError("payload too large")
+            if args.shell_tool is not None or args.allow_tool_prefix:
+                hook = json.loads(raw_body)
+                tool_name = hook.get("tool_name") if isinstance(hook, dict) else None
+                if not isinstance(tool_name, str) or not tool_name:
+                    raise ValueError("missing tool_name")
+                if any(tool_name.startswith(prefix) for prefix in args.allow_tool_prefix if prefix):
+                    _write(gate_decision("allow", "Allowed by tool policy."))
+                    return 0
+                if args.shell_tool is None or tool_name != args.shell_tool:
+                    _write(gate_decision("deny", f"Tool '{tool_name}' is not permitted in this Operator session."))
+                    return 0
+            result = json.loads(post(args.socket, args.route, raw_body, token=token,
                                      timeout=args.timeout))
             output = result.get("hookSpecificOutput") if isinstance(result, dict) else None
             if (not isinstance(output, dict) or output.get("hookEventName") != "PreToolUse"

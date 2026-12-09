@@ -92,10 +92,13 @@ public struct HookClientRuntime: Equatable, Sendable {
                          "# AiTerm hook transport schema: 1")
     }
 
-    public func arguments(mode: String, endpoint: HookEndpoint, route: String, tokenFile: URL? = nil) -> [String] {
+    public func arguments(mode: String, endpoint: HookEndpoint, route: String, tokenFile: URL? = nil,
+                          tokenFileEnv: String? = nil, extraArguments: [String] = []) -> [String] {
         ["-I", script.path, mode, "--socket", endpoint.socketPath, "--route", route]
             + (route == "/mcp" ? ["--timeout", "2"] : [])
             + (tokenFile.map { ["--token-file", $0.path] } ?? [])
+            + (tokenFileEnv.map { ["--token-file-env", $0] } ?? [])
+            + extraArguments
     }
 
     func postCommand(endpoint: HookEndpoint, route: String, timeout: String = "2", session: Bool = false) -> String {

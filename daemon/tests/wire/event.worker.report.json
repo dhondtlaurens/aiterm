@@ -1,0 +1,17 @@
+{
+  "event": "worker.report",
+  "payload": {
+    "choices": [
+      "All items",
+      "Active only"
+    ],
+    "conversationId": "pi-wire",
+    "fingerprint": "5dcc195294347c7e319948ef8b7d945ce82a4e9f782c8700e6f798d3e2db0db6",
+    "kind": "question",
+    "reportId": "wr-00000000000000000000000000000003-1",
+    "sessionId": "s2",
+    "tabKey": null,
+    "taskId": "2F9C4B7E-5A1D-4C3B-9E8F-0A1B2C3D4E5F",
+    "text": "Should the export include archived items?"
+  }
+}

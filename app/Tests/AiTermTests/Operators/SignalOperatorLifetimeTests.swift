@@ -191,6 +191,115 @@ import Testing
         #expect(daemon.requests("window.createTask").isEmpty)
         root.stop()
     }
+
+    @Test func switchingOperatorAgentClosesRevokesOldHarnessAndOpensReplacement() async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        let session = OperatorSession.open(createdAt: world.now, conversation: "claude-chat")
+        world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        nonisolated(unsafe) let defaults = ports.preferences
+        let claudeProfile = OperatorProfile(agent: .claude, model: "claude-opus-5-5", reasoning: "high")
+        OperatorProfileStore.save(claudeProfile, defaults)
+        ports.profile = { OperatorProfileStore.saved(defaults) ?? claudeProfile }
+        ports.installedVersions = { _ in [.claude: "2.1.301", .codex: "0.174.0"] }
+        let claudeTab = OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, agent: .claude, state: .done, conversation: "claude-chat")
+        live.sessions = [claudeTab]
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        #expect(h.workspace.state.operatorSession?.agent == .claude && h.workspace.state.operatorSession?.generation == 1)
+
+        // Switch Settings › Operator to Codex while Claude is open.
+        OperatorProfileStore.save(OperatorProfile(agent: .codex, model: "gpt-6-astra", reasoning: "medium"), defaults)
+        await ports.work.settled()
+
+        let updated = try #require(h.workspace.state.operatorSession)
+        #expect(updated.agent == .codex)
+        #expect(updated.generation == 2)
+        #expect(updated.lifecycle.isOpen)
+        let names = daemon.requests.map(\.method)
+        #expect(try #require(names.firstIndex(of: "session.closeIdle")) < #require(names.firstIndex(of: "operator.revoke")))
+        #expect(try #require(names.firstIndex(of: "operator.revoke")) < #require(names.firstIndex(of: "window.createTask")))
+        let createdCommand = try #require(daemon.requests("window.createTask").last?.params["agentCommand"] as? String)
+        #expect(createdCommand.hasPrefix(". "))
+        root.stop()
+    }
+
+    @Test func switchingOperatorAgentRecoversFromFailedOpeningSession() async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        var session = OperatorSession(createdAt: world.now, agent: .claude)
+        session.lifecycle = .opening
+        world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        try FileManager.default.createDirectory(at: ports.home, withIntermediateDirectories: true)
+        // Corrupt Claude's trust file so Claude preparation fails and leaves lifecycle in `.opening`.
+        try Data("{not json".utf8).write(to: ports.home.appendingPathComponent(".claude.json"))
+        nonisolated(unsafe) let defaults = ports.preferences
+        let claudeProfile = OperatorProfile(agent: .claude, model: "claude-opus-5-5", reasoning: "high")
+        OperatorProfileStore.save(claudeProfile, defaults)
+        ports.profile = { OperatorProfileStore.saved(defaults) ?? claudeProfile }
+        ports.installedVersions = { _ in [.claude: "2.1.301", .codex: "0.174.0"] }
+
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        #expect(h.workspace.state.operatorSession?.lifecycle == .opening)
+        #expect(h.workspace.state.operatorSession?.agent == .claude)
+        #expect(daemon.requests("window.createTask").isEmpty)
+
+        // Switching Settings › Operator to Codex hands over the failed `.opening` generation and launches Codex.
+        OperatorProfileStore.save(OperatorProfile(agent: .codex, model: "gpt-6-astra", reasoning: "medium"), defaults)
+        await ports.work.settled()
+
+        let updated = try #require(h.workspace.state.operatorSession)
+        #expect(updated.agent == .codex)
+        #expect(updated.generation == 2)
+        #expect(updated.lifecycle.isOpen)
+        let names = daemon.requests.map(\.method)
+        #expect(try #require(names.firstIndex(of: "operator.revoke")) < #require(names.firstIndex(of: "window.createTask")))
+        let createdCommand = try #require(daemon.requests("window.createTask").last?.params["agentCommand"] as? String)
+        #expect(createdCommand.hasPrefix(". "))
+        root.stop()
+    }
+
+    @Test func claudeOperatorOpenForwardsStatusLineResourceIntoGateSettings() async throws {
+        var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        try FileManager.default.createDirectory(at: ports.home, withIntermediateDirectories: true)
+        let shim = ports.home.appendingPathComponent("aiterm-statusline.sh")
+        try "#!/bin/sh\n# AiTerm status-line schema: 2\nexit 0\n".write(to: shim, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shim.path)
+        let transport = ports.home.appendingPathComponent("hook-transport.sh")
+        try "#!/bin/sh\n# AiTerm hook transport schema: 1\n".write(to: transport, atomically: true, encoding: .utf8)
+        ports.operatorResources = { [.claude: shim.path] }
+        nonisolated(unsafe) let defaults = ports.preferences
+        let claudeProfile = OperatorProfile(agent: .claude, model: "claude-opus-5-5", reasoning: "high")
+        OperatorProfileStore.save(claudeProfile, defaults)
+        ports.profile = { OperatorProfileStore.saved(defaults) ?? claudeProfile }
+        ports.installedVersions = { _ in [.claude: "2.1.301"] }
+
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+
+        let session = try #require(h.workspace.state.operatorSession)
+        #expect(session.lifecycle.isOpen)
+        let gateFile = OperatorLaunch.clientFolder(for: session, in: OperatorLaunch.folder(home: ports.home))
+            .appendingPathComponent(OperatorLaunch.gateFile)
+        let gateJSON = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: gateFile)) as? [String: Any])
+        let statusLine = try #require(gateJSON["statusLine"] as? [String: Any])
+        #expect((statusLine["command"] as? String)?.contains(shim.path) == true)
+        root.stop()
+    }
 }
 
 private actor EmptySignalReader: SignalSourceReader {

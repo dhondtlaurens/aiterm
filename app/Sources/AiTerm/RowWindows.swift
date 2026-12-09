@@ -95,7 +95,7 @@ final class RowWindows {
             }
             // A context fill, a model, a title: nothing a pass reads moved (`LiveSessions.rowSessions`).
             if live.rowSessions != passedSessions { pass() }
-        case .itermCookieRequested, .windowActivated, .sessionClosed, .usageChanged, .operatorRequest, .operatorConnected, .unknown:
+        case .itermCookieRequested, .windowActivated, .sessionClosed, .usageChanged, .operatorRequest, .operatorConnected, .workerReport, .unknown:
             break // the app's, `live`'s, the operators', or nobody's
         }
     }

@@ -550,3 +550,35 @@ async def test_mcp_stop_is_answered_before_routing_finishes(sock_dir):
     finally:
         release.set()
         await srv.stop()
+
+
+async def test_worker_route_receives_kernel_caller_and_fails_closed_without_peer_identity(server, monkeypatch):
+    srv, _ = server
+    seen: list[object] = []
+
+    class RecordingWorkerRoute:
+        async def serve(self, method, headers, body, caller=None):
+            seen.append(caller)
+            if caller is None:
+                return 403, '{"error":"missing caller"}'
+            return 200, '{"ok":true}'
+
+    # Without worker_route attached, /worker stays 404.
+    status, _ = await post_json(srv.socket_path, "/worker", {})
+    assert status == 404
+
+    srv.worker_route = RecordingWorkerRoute()
+    # Missing X-AiTerm-Hook stays 404.
+    status, _ = await post_json(srv.socket_path, "/worker", {}, hook=False)
+    assert status == 404
+
+    status, body = await post_json(srv.socket_path, "/worker", {})
+    assert status == 200 and body == {"ok": True}
+    assert seen[-1] is not None and seen[-1].pid > 0
+
+    def broken(_sock):
+        raise OSError("peer lookup failed")
+
+    monkeypatch.setattr(hooks_server, "peer_identity", broken)
+    status, _ = await post_json(srv.socket_path, "/worker", {})
+    assert status == 403 and seen[-1] is None

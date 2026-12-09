@@ -352,3 +352,13 @@ def test_an_error_after_every_turn_passed_records_a_failed_capture(tmp_path, fak
     record = compat_capture.read_json(state_path)["captures"]["codex"]
     assert record["outcome"] == "failed" and record["failedAt"] == "capture" and record["turns"] == {"plain": "passed"}
     assert cm.capture_problem(record, "0.1.0") == "its capture of 0.1.0 failed at capture"
+
+
+def test_operator_capture_turns_map_to_operator_capabilities():
+    log = turn_log(["operatorTools", "operatorGate"], passed=["operatorTools"], failed="operatorGate")
+    record = compat_capture.capture_outcome("0.174.0", log, error="gate failed")
+    evidence = cm.turn_evidence("codex", record, "0.174.0")
+    assert Evidence("codex", "operator.tools", "capture turn operatorTools", "passed", live=True) in evidence
+    assert Evidence("codex", "launch.operator", "capture turn operatorTools", "passed", live=True) in evidence
+    assert Evidence("codex", "operator.gate", "capture turn operatorGate", "failed", live=True) in evidence
+    assert Evidence("codex", "launch.operator", "capture turn operatorGate", "failed", live=True) in evidence

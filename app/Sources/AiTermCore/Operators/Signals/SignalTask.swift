@@ -20,6 +20,33 @@ public struct SignalWorkerReply: Codable, Equatable, Sendable {
     public init(at: Date, fingerprint: String?) { self.at = at; self.fingerprint = fingerprint }
 }
 
+/// An active worker MCP report persisted on `SignalTask` so an accepted question and its exact
+/// fingerprint survive app and daemon restarts without losing `QuestionRounds` or native decision bindings.
+public struct SavedWorkerReport: Codable, Equatable, Sendable {
+    public var reportId: String
+    public var sessionId: String
+    public var conversationId: String?
+    public var text: String
+    public var fingerprint: String
+    public var settled: Bool
+    /// The worker conversation's `lastReply.fingerprint` before this report's closing line landed
+    /// (`""` on a first turn with no prior reply). Lets delayed same-turn transcript flushes lock
+    /// `transcriptFingerprint` on the first change instead of falsely dropping the active report.
+    public var baselineTranscriptFingerprint: String?
+    /// The worker conversation's `lastReply.fingerprint` of this report's own closing line once
+    /// observed (`nil` until a reply differing from `baselineTranscriptFingerprint` lands). A later
+    /// transcript fingerprint differing from this proves another turn finished without MCP reporting.
+    public var transcriptFingerprint: String?
+    public init(reportId: String, sessionId: String, conversationId: String?, text: String,
+                fingerprint: String, settled: Bool, baselineTranscriptFingerprint: String? = nil,
+                transcriptFingerprint: String? = nil) {
+        self.reportId = reportId; self.sessionId = sessionId; self.conversationId = conversationId
+        self.text = text; self.fingerprint = fingerprint; self.settled = settled
+        self.baselineTranscriptFingerprint = baselineTranscriptFingerprint
+        self.transcriptFingerprint = transcriptFingerprint
+    }
+}
+
 public struct SignalTask: Codable, Equatable, Sendable {
     /// The stage this task runs now: its signal, item, the signal's configuration as it was when
     /// the stage matched, and its prompt.
@@ -34,6 +61,8 @@ public struct SignalTask: Codable, Equatable, Sendable {
     public var startedAt: Date
     public var pendingStages: [SignalStage] = []
     public var pendingReplies: [String: SignalWorkerReply]?
+    /// Active MCP worker reports keyed by tab name, omitted when empty so restart recovers exact bindings.
+    public var workerReports: [String: SavedWorkerReport]?
     public var launch: LaunchAttempt?
     public var extraTabs: [ExtraTab] = []
     public var watchedRequest: SignalRequestRef?

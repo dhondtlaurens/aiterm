@@ -46,9 +46,9 @@ import Testing
                 uses["worker"] = AgentCommand.workerWords(agent: agent, model: model, reasoning: reasoning)
                 uses["review"] = AgentCommand.workerWords(agent: agent, model: model, reasoning: reasoning, readOnly: true)
             }
-            if agent == .claude {
-                uses["operator"] = OperatorLaunch.launchWords(model: model, effort: reasoning, folder: folder)
-                uses["operatorResume"] = OperatorLaunch.launchWords(model: model, effort: reasoning, folder: folder, resuming: "{conversation}")
+            if harness.supportsOperator {
+                uses["operator"] = OperatorLaunch.launchWords(agent: agent, model: model, effort: reasoning, folder: folder)
+                uses["operatorResume"] = OperatorLaunch.launchWords(agent: agent, model: model, effort: reasoning, folder: folder, resuming: "{conversation}")
             }
             uses["sessionBundle"] = switch agent {
             case .claude: ["claude", "--plugin-dir", "{plugin}", "--settings", "{settings}"]
@@ -161,6 +161,58 @@ import Testing
             .replacingOccurrences(of: "__AITERM_HOOK_SOCKET__", with: "\"hooks.sock\"")
             .replacingOccurrences(of: "__AITERM_SESSION_BUNDLE__", with: "true"),
                 "the per-session extension the app renders is not the one the capture loads")
+    }
+
+    @Test(.enabled(if: CompatAgent.runs(.claude)))
+    func theClaudeOperatorGateTemplateIsWhatTheAppWrites() throws {
+        let token = URL(fileURLWithPath: "/__AITERM_OPERATOR_TOKEN__")
+        let gate = try OperatorLaunch.gateSettings(for: .claude, endpoint: Self.endpoint, runtime: Self.runtime, tokenFile: token)
+        try Self.check("drivers/claude-operator-gate.json", Self.json(Self.object(Data(gate.utf8))))
+    }
+
+    @Test(.enabled(if: CompatAgent.runs(.claude)))
+    func theClaudeOperatorMcpTemplateIsWhatTheAppWrites() throws {
+        let token = URL(fileURLWithPath: "/__AITERM_OPERATOR_TOKEN__")
+        let mcp = try OperatorLaunch.mcpConfig(endpoint: Self.endpoint, runtime: Self.runtime, tokenFile: token)
+        try Self.check("drivers/claude-operator-mcp.json", Self.json(Self.object(Data(mcp.utf8))))
+    }
+
+    @Test(.enabled(if: CompatAgent.runs(.codex)))
+    func theCodexOperatorFlagsTemplateIsWhatTheAppWrites() throws {
+        let token = URL(fileURLWithPath: "/__AITERM_OPERATOR_TOKEN__")
+        let flags = CodexHookConfig.operatorFlags(
+            endpoint: Self.endpoint,
+            runtime: Self.runtime,
+            credentialFile: token,
+            physicalFolder: "/{run}",
+            brief: "{brief}",
+            includeSessionTelemetry: false
+        )
+        try Self.check("drivers/codex-operator-flags.json", Self.json(flags))
+    }
+
+    @Test(arguments: CompatAgent.agents([.claude, .codex, .agy]))
+    func workerGuardInjectsWorkerMcpTemplates(_ agent: AgentKind) throws {
+        let home = try ScratchFolder.make("aiterm-compat-worker-mcp-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let workerMcp = WorkerMcpConfig(endpoint: Self.endpoint, runtime: Self.runtime)
+        let prepared = try WorkerGuardLaunch.prepare(
+            scope: .init(task: UUID(), worktree: home.path, branch: "task", remote: "", allowsPush: false),
+            home: home, executable: URL(fileURLWithPath: "/usr/bin/false"), workerMcp: workerMcp
+        )
+        switch agent {
+        case .claude:
+            let data = try Data(contentsOf: prepared.folder.appendingPathComponent("worker-mcp.json"))
+            try Self.check("drivers/worker-mcp.json", Self.json(Self.object(data)))
+        case .agy:
+            let data = try Data(contentsOf: prepared.folder.appendingPathComponent("agy-policy/.agents/plugins/aiterm-worker/mcp_config.json"))
+            try Self.check("drivers/agy-worker-mcp.json", Self.json(Self.object(data)))
+        case .codex:
+            let flags = CodexHookConfig.workerMcpFlag(endpoint: Self.endpoint, runtime: Self.runtime)
+            try Self.check("drivers/codex-worker-mcp.json", Self.json(flags))
+        case .pi:
+            break
+        }
     }
 
     @Test(.enabled(if: CompatAgent.runs(.agy)))

@@ -357,12 +357,35 @@ public struct OperatorConnected: Decodable, Equatable, Sendable {
     public init(operatorId: String, generation: Int) { self.operatorId = operatorId; self.generation = generation }
 }
 
+/// A worker's structured question or turn summary sent over the parent-PID-authenticated `/worker` MCP route.
+public struct WorkerReport: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Equatable, Sendable {
+        case question, summary
+    }
+    public var reportId: String
+    public var sessionId: String
+    public var taskId: String
+    public var tabKey: String?
+    public var conversationId: String?
+    public var kind: Kind
+    public var text: String
+    public var choices: [String]?
+    public var fingerprint: String
+    public init(reportId: String, sessionId: String, taskId: String, tabKey: String? = nil,
+                conversationId: String? = nil, kind: Kind, text: String, choices: [String]? = nil,
+                fingerprint: String) {
+        self.reportId = reportId; self.sessionId = sessionId; self.taskId = taskId; self.tabKey = tabKey
+        self.conversationId = conversationId; self.kind = kind; self.text = text; self.choices = choices
+        self.fingerprint = fingerprint
+    }
+}
+
 public enum DaemonEvent: Equatable, Sendable {
     case snapshot(DaemonSnapshot)
     case itermConnected(String?), itermDisconnected, itermAuthFailed(String), itermCookieRequested(Int)
     case windowActivated(String), windowClosed(String)
     case sessionOpened(SessionInfo), sessionClosed(String), sessionChanged(SessionInfo)
-    case usageChanged(UsageSnapshot), operatorRequest(OperatorRequest), operatorConnected(OperatorConnected), unknown(String)
+    case usageChanged(UsageSnapshot), operatorRequest(OperatorRequest), operatorConnected(OperatorConnected), workerReport(WorkerReport), unknown(String)
 }
 
 /// What routes a line from the daemon: a reply's `id` and `error`, or an event's name. The rest of

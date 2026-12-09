@@ -44,6 +44,22 @@ import Testing
         let result = readiness(agents: [.codex], installed: [.codex])
         #expect(result.lines.contains { $0.contains("Claude Code") })
     }
+
+    @Test func codexOperatorRequiresCodexAndSurfacesOperatorHookUnreadyReason() {
+        let missingCodex = SignalReadiness.of(agents: [.claude], installed: [.claude], snapshots: cards,
+                                              messaging: { ready[$0] }, iterm: itermPassed, operatorAgent: .codex)
+        #expect(missingCodex == .notReady(["The Operator needs Codex. Install it in Settings › Agents."]))
+
+        let hookIssue = "Operator hook needs review. Open the Operator once and choose “Trust all and continue”."
+        let unready = SignalReadiness.of(agents: [.codex], installed: [.codex], snapshots: cards,
+                                         messaging: { ready[$0] }, iterm: itermPassed,
+                                         operatorAgent: .codex, operatorUnreadyReason: hookIssue)
+        #expect(unready == .notReady(["Codex: \(hookIssue)"]))
+
+        let codexReady = SignalReadiness.of(agents: [.codex], installed: [.codex], snapshots: cards,
+                                            messaging: { ready[$0] }, iterm: itermPassed, operatorAgent: .codex)
+        #expect(codexReady == .ready)
+    }
     @Test func everythingReadyIsReady() {
         #expect(readiness() == .ready)
     }

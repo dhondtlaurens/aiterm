@@ -72,6 +72,7 @@ struct SignalOperatorRowValue: Equatable, Identifiable {
     var id: UUID { OperatorSession.rowID }
     /// What the Operator runs: "Running 3 tasks", or "No tasks". Its heading already says "Operator".
     var title = Self.title(tasks: 0)
+    var agent: AgentKind = AgentKind.operatorAgent
     var line: OperatorLine
     var status: TaskStatus
     var paused: Bool
@@ -97,7 +98,7 @@ struct SignalOperatorRowValue: Equatable, Identifiable {
         let tasks = workload.count
         // A closed generation's last snapshot must not resurrect its row or permission prompt.
         let own = session.flatMap { session in
-            session.window.flatMap { window in sessions.first { $0.taskUUID == session.id && $0.agent == AgentKind.operatorAgent.session && $0.windowId == window } }
+            session.window.flatMap { window in sessions.first { $0.taskUUID == session.id && $0.agent == session.agent.session && $0.windowId == window } }
         }
         let line: OperatorLine
         if session?.paused == true && tasks > 0 { line = .paused }
@@ -123,7 +124,8 @@ struct SignalOperatorRowValue: Equatable, Identifiable {
         let status: TaskStatus = line.look == .needsYou ? .needsInput : line.look == .acting ? .working : .idle
         let shown = tasks > 0 || !questions.isEmpty || own?.state == .needsInput || own?.state == .working || issue != nil
             || session?.lifecycle.isRetiring == true || (session?.window != nil && activity?.line != nil)
-        return Self(title: Self.title(tasks: tasks), line: shown ? line : Self.empty.line, status: shown ? status : .idle, paused: session?.paused == true,
+        return Self(title: Self.title(tasks: tasks), agent: session?.agent ?? AgentKind.operatorAgent,
+                    line: shown ? line : Self.empty.line, status: shown ? status : .idle, paused: session?.paused == true,
                     shown: shown, event: shown ? activity?.id : nil,
                     completedActivity: shown && line.look != .needsYou && session?.paused != true
                         && session?.lifecycle.isChanging != true ? activity?.completed : nil)

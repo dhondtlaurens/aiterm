@@ -72,6 +72,8 @@ public enum DaemonEventName: String, CaseIterable, Sendable {
     case operatorRequest = "operator.request"
     /// An Operator chat asked for its tools on `/operator`, sent with them: a wake typed into it from now can call them.
     case operatorConnected = "operator.connected"
+    /// A worker's structured question or turn summary sent over the parent-PID `/worker` MCP route.
+    case workerReport = "worker.report"
 }
 
 extension DaemonError {

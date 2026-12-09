@@ -5,6 +5,7 @@ import json
 import logging
 from pathlib import Path
 import socket
+import struct
 from http.client import responses
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
@@ -13,6 +14,7 @@ from . import mcp
 from .agents.registry import HOOK_PARSERS, MCP_HOOKS, STATUSLINE_PARSERS
 from .models import ITERM_SESSION_FIELD
 from .hook_client import prepare_endpoint
+from .rpc_auth import Caller, peer_identity
 
 log = logging.getLogger(__name__)
 ROUTES = {*HOOK_PARSERS, *STATUSLINE_PARSERS, "/mcp"}
@@ -30,6 +32,8 @@ OPERATOR_ROUTE = "/operator"
 # The operator's PreToolUse hook on its Bash calls (OperatorRoute.gate): answered in Claude's hook
 # JSON, after the app has decided, so it waits as long as GATE_TIMEOUT.
 OPERATOR_GATE_ROUTE = "/operator/gate"
+# The worker's tokenless, parent-PID-authenticated MCP server (worker_mcp.WorkerMcpRoute).
+WORKER_ROUTE = "/worker"
 
 
 class Route(Protocol):
@@ -37,6 +41,12 @@ class Route(Protocol):
     status and JSON body out."""
     async def serve(self, method: str, headers: dict[str, str], body: bytes) -> tuple[int, str]: ...
     async def gate(self, method: str, headers: dict[str, str], body: bytes) -> tuple[int, str]: ...
+
+
+class WorkerRoute(Protocol):
+    """A tokenless MCP route authorized by the kernel peer identity on the accepted socket."""
+    async def serve(self, method: str, headers: dict[str, str], body: bytes,
+                    caller: Caller | None = None) -> tuple[int, str]: ...
 
 
 class _HeadTooLarge(Exception):
@@ -55,6 +65,8 @@ class HookServer:
         self._stopping = False
         # Set by the service to the operator's MCP server; /operator is a 404 without it.
         self.operator_route: Route | None = None
+        # Set by the service to the worker's parent-PID MCP server; /worker is a 404 without it.
+        self.worker_route: WorkerRoute | None = None
 
     async def start(self) -> None:
         self._stopping = False
@@ -187,6 +199,10 @@ class HookServer:
             if path == OPERATOR_GATE_ROUTE and (route := self.operator_route) is not None:
                 await self._serve_route(writer, route.gate, method, headers, body)
                 return
+            if path == WORKER_ROUTE and (worker := self.worker_route) is not None:
+                caller = self._caller(writer)
+                await self._serve_route(writer, lambda m, h, b: worker.serve(m, h, b, caller=caller), method, headers, body)
+                return
 
             if method != "POST" or path not in ROUTES:
                 await self._reply(writer, 404, "not found")
@@ -222,6 +238,18 @@ class HookServer:
             if isinstance(test_id := payload.get(field), str) and test_id:
                 return json.dumps({"ok": True, key: test_id}, separators=(",", ":"))
         return None
+
+    @staticmethod
+    def _caller(writer: asyncio.StreamWriter) -> Caller | None:
+        """Read kernel peer credentials from the accepted Unix socket, failing closed as None."""
+        sock = writer.get_extra_info("socket")
+        if sock is None:
+            return None
+        try:
+            pid, uid = peer_identity(sock)
+        except (OSError, ValueError, struct.error):
+            return None
+        return Caller(pid, uid)
 
     async def _serve_route(self, writer: asyncio.StreamWriter, handler: Callable[[str, dict[str, str], bytes], Awaitable[tuple[int, str]]],
                            method: str, headers: dict[str, str], body: bytes) -> None:

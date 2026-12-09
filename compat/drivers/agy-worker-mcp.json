@@ -1,0 +1,16 @@
+{
+  "mcpServers" : {
+    "aiterm_worker" : {
+      "args" : [
+        "-I",
+        "/__AITERM_RESOURCE__/daemon/aitermd/hook_client.py",
+        "mcp",
+        "--socket",
+        "__AITERM_HOOK_SOCKET__",
+        "--route",
+        "/worker"
+      ],
+      "command" : "/__AITERM_PYTHON__"
+    }
+  }
+}

@@ -25,11 +25,14 @@ one you make: its agent asks you directly in its own window, and no branch guard
 the first turn, which runs with nobody watching. Operator signals never continue or adopt a task a
 project signal started.
 
-The Operator keeps one Claude Code chat while it has unfinished tasks. Its row is first under
+The Operator keeps one chat (on **Claude Code** or **Codex**, chosen in **Settings › Operator**) while
+it has unfinished tasks. Its row is first under
 **Operator**; click it to open the chat. The chat reads your project folders without adding them to
 its session, so it opens without asking you to trust a folder, your home folder included. Closing
 the chat's window asks nothing: choosing the row
-opens it again, and a wake for the Operator reopens it. When the workload finishes, the chat closes
+opens it again, and a wake for the Operator reopens it. Switching the Operator's agent in
+**Settings › Operator** closes and revokes the running chat cleanly before opening a fresh one on
+the newly chosen harness. When the workload finishes, the chat closes
 and its row disappears. Configured signals keep polling without a chat; the next match starts a
 fresh one. Project signals never open the chat.
 
@@ -407,19 +410,31 @@ or unreadable saved settings, does not make that choice: configure a reviewer or
 the off setting. Hard denials and unanswered user questions still block with the Oracle off.
 A missing or revoked Operator token always refuses the gated call, including revocation during review.
 
-The Operator requires Claude Code 2.1.295 or later so its shell hook can block on connection
-failure, invalid responses and timeouts. An unreadable version refuses the launch and can be retried.
+The Operator requires Claude Code 2.1.295 or later, or Codex 0.174.0 or later, so its shell hook
+can block on connection failure, invalid responses and timeouts (`onFailure: "block"`). On Codex,
+the `PreToolUse` gate also denies write tools (`apply_patch`) and foreign MCP servers while allowing
+`mcp__aiterm__*` and gating `Bash`, keeping a constant command string (credential path read from
+`AITERM_OPERATOR_TOKEN_FILE`, excluded from model shell commands via `shell_environment_policy.exclude`)
+so Codex's one-time *"Trust all and continue"* hook review stays valid across renewals. An unreadable
+version refuses the launch and can be retried.
 After upgrading, AiTerm attempts to close and revoke a legacy Operator before checking the
 replacement CLI, even when paused or the CLI is unavailable. It preserves unsent input and extra
 tabs; complete that work or **close the old Operator window yourself**, then choose its row to
-reopen it. A paused Operator stays paused after cleanup; opening its replacement requires Claude
-Code 2.1.295 or newer. A later wake can also reopen an unpaused, supported chat. An already-running
+reopen it. A paused Operator stays paused after cleanup; opening its replacement requires a
+supported Operator CLI version. A later wake can also reopen an unpaused, supported chat. An already-running
 pre-change chat can retain its old TCP hook until this relaunch or normal renewal. The updated
 helper no longer serves that TCP endpoint, so every gated shell call in that old chat runs without
 review until it is relaunched. It also keeps sending command content and its bearer to the retired
 address, where a different local receiver could collect them. Close that window before relying on
 shell review or private helper delivery, then reopen through the Operator row. Updating the
 settings file alone is not proof that an old chat loaded the protection.
+
+Operator workers (Claude Code, Codex and Antigravity CLI) also receive a tokenless `/worker` MCP
+server (`worker_report`) injected per session through `WorkerGuardLaunch`, authenticated solely by
+the daemon's kernel peer-PID ancestor walk (`caller_identity.py`) to the owning tagged non-helper
+task tab. Accepted reports persist on `SignalTask.workerReports` so questions, fingerprints,
+`read_task` and pending decision bindings survive closing transcript lines and app restarts; workers
+that do not call `worker_report` fall back to `Question:` transcript reading.
 
 The MCP client and shell gate use the per-user private helper socket. Their credential reference
 is immutable for each chat generation. MCP/gate settings and the deferred launch script live beside

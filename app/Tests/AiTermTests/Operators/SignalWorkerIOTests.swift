@@ -915,6 +915,551 @@ import Synchronization
         #expect(tabFailure?.message == "Codex: Could not check session hook trust. Launch a Codex task once and choose “Trust all and continue”.")
         #expect(daemon.requests("tab.create").isEmpty)
     }
+
+    @Test func workerReportValidatesOwnershipSessionAndTabAndRejectsHelperTabs() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let now = world.now
+        world.state.updateSignalTask(id) {
+            $0.extraTabs = [ExtraTab(key: "review", agent: .codex, model: "gpt-5.6", reasoning: "medium",
+                                     modelReason: "Review", brief: "Review.", launch: LaunchAttempt(number: 1, requestedAt: now, openedAt: now))]
+        }
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [
+            SessionInfo.make("main-s", window: "w", task: id, state: .working, conversation: "conv-main"),
+            SessionInfo.make("extra-s", window: "w", tabIndex: 1, task: id, agent: .codex, state: .done, conversation: "conv-extra", tabKey: WorkerTab.daemonKey("review")),
+            SessionInfo.make("helper-s", window: "w", tabIndex: 2, task: id, state: .done, conversation: "conv-helper", tabKey: "review"),
+        ]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { nil }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        var wakes: [UUID] = []; io.onTurn = { wakes.append($0) }
+
+        // Helper tab (non-`worker:` tabKey) is rejected.
+        let helperReport = WorkerReport(reportId: "wr-1", sessionId: "helper-s", taskId: id.uuidString, tabKey: "review",
+                                        conversationId: "conv-helper", kind: .question, text: "Wrong caller?", fingerprint: "fp-helper")
+        #expect(!io.recordReport(helperReport))
+        // Mismatched sessionId is rejected.
+        let wrongSession = WorkerReport(reportId: "wr-2", sessionId: "other-s", taskId: id.uuidString, tabKey: nil,
+                                        conversationId: "conv-main", kind: .question, text: "Wrong session?", fingerprint: "fp-wrong")
+        #expect(!io.recordReport(wrongSession))
+        #expect(wakes.isEmpty && h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+
+        // Valid extra worker tab (`worker:review`) is accepted and formatted canonically.
+        let extraReport = WorkerReport(reportId: "wr-3", sessionId: "extra-s", taskId: id.uuidString, tabKey: WorkerTab.daemonKey("review"),
+                                       conversationId: "conv-extra", kind: .question, text: "Cap retries at 3?", choices: ["Yes", "No"], fingerprint: "fp-extra")
+        #expect(io.recordReport(extraReport))
+        #expect(wakes == [id])
+        let extraQ = try #require(io.question(id, tab: "review"))
+        #expect(extraQ.fingerprint == "fp-extra")
+        #expect(extraQ.message == "Question: Cap retries at 3?\n- Yes\n- No")
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["review"]?.settled == true)
+
+        // Taken-over task rejects reports.
+        h.workspace.mutate { $0.takeOver(id) }
+        let afterTakeOver = WorkerReport(reportId: "wr-4", sessionId: "main-s", taskId: id.uuidString, tabKey: nil,
+                                         conversationId: "conv-main", kind: .summary, text: "Done.", fingerprint: "fp-taken")
+        #expect(!io.recordReport(afterTakeOver))
+    }
+
+    @Test func workerReportSurvivesRestartPreservesClosingTranscriptAndBindsDecisionsAndAnswerWorker() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .working, conversation: "conv-1")]
+        let io1 = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+
+        // Worker reports a question mid-turn (`settled == false`), then writes a non-question closing line and ends its turn.
+        let report = WorkerReport(reportId: "wr-restart-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-1", kind: .question, text: "Should retries be capped?",
+                                  choices: ["Cap at 3", "No cap"], fingerprint: "fp-mcp-restart-1")
+        #expect(io1.recordReport(report))
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == false)
+
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let closing = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting for your answer."}]}}"# + "\n"
+        try closing.write(to: folder.appendingPathComponent("conv-1.jsonl"), atomically: true, encoding: .utf8)
+        live.sessions[0].state = .done
+
+        // Settle the turn on io1 and create a pending native OperatorUserDecision bound to this exact MCP question.
+        await io1.refreshTurns()
+        let qBeforeRestart = try #require(io1.question(id, tab: "main"))
+        #expect(qBeforeRestart.fingerprint == "fp-mcp-restart-1")
+        #expect(qBeforeRestart.text.contains("Should retries be capped?"))
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == true)
+
+        let oracle1 = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
+        let decisions1 = OperatorUserDecisions(workspace: h.workspace, now: { world.now }, binding: { taskId, tab in
+            guard let record = h.workspace.state.task(id: taskId)?.signalTask else { return .absent }
+            if let q = io1.question(taskId, tab: tab) {
+                return .bound(QuestionRounds.binding(task: taskId, stage: record.stage, ownership: record.ownership, question: q))
+            }
+            return io1.questionUnread(taskId, tab: tab) ? .unknown : .absent
+        })
+        let rounds1 = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle1.consult,
+                                     ports: .init(question: io1.question, deliver: { _, _, _ in }), decisions: decisions1)
+        let pending = try await rounds1.answer(task: id, proposal: "Cap at 3.")
+        let decisionKey = try #require(pending["questionKey"]?.stringValue)
+        #expect(pending["status"] == "pending")
+
+        // Simulate full app restart: reload workspace from disk and construct brand-new SignalWorkerIO & OperatorUserDecisions.
+        try h.workspace.load()
+        let io2 = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let decisions2 = OperatorUserDecisions(workspace: h.workspace, now: { world.now }, binding: { taskId, tab in
+            guard let record = h.workspace.state.task(id: taskId)?.signalTask else { return .absent }
+            if let q = io2.question(taskId, tab: tab) {
+                return .bound(QuestionRounds.binding(task: taskId, stage: record.stage, ownership: record.ownership, question: q))
+            }
+            return io2.questionUnread(taskId, tab: tab) ? .unknown : .absent
+        })
+        // Before refreshTurns() validates the on-disk transcript after restart, the recovered report keeps
+        // busy() true and holds OperatorUserDecisions as `.unknown` (preserved, not invalidated, not yet approvable).
+        decisions2.refresh()
+        #expect(io2.busy(id))
+        #expect(io2.questionUnread(id, tab: "main"))
+        #expect(io2.question(id, tab: "main") == nil)
+        let unverifiedPresentation = try #require(decisions2.presentation(for: decisionKey))
+        #expect(!unverifiedPresentation.canApprove)
+
+        // Once refreshTurns() verifies the transcript anchor matches, the exact MCP question and approval binding unlock.
+        await io2.refreshTurns()
+        decisions2.refresh()
+        #expect(!io2.questionUnread(id, tab: "main"))
+        #expect(io2.question(id, tab: "main") == qBeforeRestart)
+        let presentation = try #require(decisions2.presentation(for: decisionKey))
+        #expect(presentation.canApprove)
+        let readJSON = try await io2.read(try #require(h.workspace.state.task(id: id)))
+        #expect(readJSON["workers"]?.arrayValue?.first?["lastMessage"] == .string(qBeforeRestart.message))
+
+        // Approve the native decision and deliver via answer_worker -> SignalWorkerIO.message.
+        presentation.respond(.approve)
+        let oracle2 = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
+        let rounds2 = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle2.consult,
+                                     ports: .init(question: io2.question, deliver: { task, question, text in
+                                         try await io2.message(task, text: text, tab: question.tab,
+                                                               allowed: { io2.stillAnswering(task.id, question: question) })
+                                     }), decisions: decisions2)
+        let answered = try await rounds2.answer(task: id, proposal: "Cap at 3.", fromQuestion: decisionKey)
+        #expect(answered["status"] == "answered")
+        #expect(daemon.requests("session.deliver").count == 1)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        #expect(io2.question(id, tab: "main") == nil)
+    }
+
+    @Test func refusedDeliveryPreservesWorkerReportAndSettledReportClearsOnDirectUserInput() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .done, conversation: "conv-1")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+
+        let report = WorkerReport(reportId: "wr-refuse-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-1", kind: .question, text: "Use strict mode?", fingerprint: "fp-refuse-1")
+        #expect(io.recordReport(report))
+        daemon.deliveries = [Delivery(result: .refused, reason: "busy", code: .prompt)]
+        let task = try #require(h.workspace.state.task(id: id))
+        await #expect(throws: ActionUnavailable.self) {
+            try await io.message(task, text: "Yes.", tab: "main", allowed: { true })
+        }
+        // Zero bytes typed: persisted MCP report and question stay intact.
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.fingerprint == "fp-refuse-1")
+        #expect(io.question(id, tab: "main")?.fingerprint == "fp-refuse-1")
+
+        // Direct user input re-enters `.working` -> settled report clears; next turn falls back to transcript cleanly.
+        live.sessions[0].state = .working
+        await io.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        #expect(io.question(id, tab: "main") == nil)
+
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let transcript = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Question: Transcript fallback question?"}]}}"# + "\n"
+        try transcript.write(to: folder.appendingPathComponent("conv-1.jsonl"), atomically: true, encoding: .utf8)
+        live.sessions[0].state = .done
+        await io.refreshTurns()
+        #expect(io.question(id, tab: "main")?.text == "Question: Transcript fallback question?")
+    }
+
+    @Test func settledReportDropsWhenLaterTurnCompletesUnseenOrAcrossRestart() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let transcriptURL = folder.appendingPathComponent("conv-1.jsonl")
+
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .working, conversation: "conv-1")]
+        let io1 = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let report = WorkerReport(reportId: "wr-turn-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-1", kind: .question, text: "Use strict mode?", fingerprint: "fp-turn-1")
+        #expect(io1.recordReport(report))
+
+        // After calling worker_report, the worker writes its closing line and ends Turn 1.
+        let turn1 = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Asked via worker_report."}]}}"# + "\n"
+        try turn1.write(to: transcriptURL, atomically: true, encoding: .utf8)
+
+        // Turn 1 settles: live session edge triggers onReportSettled, and refreshTurns anchors transcriptFingerprint.
+        var settledNotifications = 0
+        io1.onReportSettled = { settledNotifications += 1 }
+        live.sessions[0].state = .done
+        #expect(!io1.handleLiveSessionsChanged())
+        #expect(settledNotifications == 1)
+        await io1.refreshTurns()
+        let saved = try #require(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"])
+        #expect(saved.settled == true)
+        #expect(saved.transcriptFingerprint != nil && saved.transcriptFingerprint != "")
+        #expect(io1.question(id, tab: "main")?.fingerprint == "fp-turn-1")
+
+        // Simulate the person answering directly in the worker tab and turn 2 finishing WITHOUT AiTerm observing `.working`
+        // (either within a 60s window or while AiTerm was closed and restarted).
+        let turn2 = turn1 + #"{"type":"assistant","message":{"content":[{"type":"text","text":"Done with turn 2."}]}}"# + "\n"
+        try turn2.write(to: transcriptURL, atomically: true, encoding: .utf8)
+
+        let io2 = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        // Even before refreshTurns() runs, read() sees the newer transcript fingerprint and refuses to return the stale report.
+        let earlyRead = try await io2.read(try #require(h.workspace.state.task(id: id)))
+        #expect(earlyRead["workers"]?.arrayValue?.first?["lastMessage"] == .string("Done with turn 2."))
+
+        // refreshTurns() drops the stale report, reads turn 2's transcript, and fires onTurn.
+        var wakes: [UUID] = []
+        io2.onTurn = { wakes.append($0) }
+        await io2.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        #expect(io2.question(id, tab: "main") == nil)
+        #expect(wakes == [id])
+        let lateRead = try await io2.read(try #require(h.workspace.state.task(id: id)))
+        #expect(lateRead["workers"]?.arrayValue?.first?["lastMessage"] == .string("Done with turn 2."))
+    }
+
+    @Test func liveSessionTransitionToWorkingImmediatelyClearsSettledReport() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .done, conversation: "conv-1")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let report = WorkerReport(reportId: "wr-live-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-1", kind: .question, text: "Continue?", fingerprint: "fp-live-1")
+        #expect(io.recordReport(report))
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == true)
+
+        live.sessions[0].state = .working
+        #expect(io.handleLiveSessionsChanged())
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        #expect(io.question(id, tab: "main") == nil)
+    }
+
+    @Test func delayedSameTurnTranscriptFlushLocksAnchorWithoutDroppingReport() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let transcriptURL = folder.appendingPathComponent("conv-delay.jsonl")
+
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .working, conversation: "conv-delay")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let report = WorkerReport(reportId: "wr-delay-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-delay", kind: .question, text: "Ship option A?", fingerprint: "fp-delay-1")
+        #expect(io.recordReport(report))
+
+        // Turn ends BEFORE the closing assistant line flushes to the transcript file (as on Antigravity).
+        live.sessions[0].state = .done
+        await io.refreshTurns()
+        let settledBeforeFlush = try #require(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"])
+        #expect(settledBeforeFlush.settled == true)
+        #expect(settledBeforeFlush.transcriptFingerprint == nil)
+        #expect(io.question(id, tab: "main")?.fingerprint == "fp-delay-1")
+
+        // The same turn's closing line now lands on disk: first change from baseline locks transcriptFingerprint and KEEPS the report!
+        let closingLine = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting for your answer."}]}}"# + "\n"
+        try closingLine.write(to: transcriptURL, atomically: true, encoding: .utf8)
+        await io.refreshTurns()
+        let anchored = try #require(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"])
+        #expect(anchored.transcriptFingerprint != nil && anchored.transcriptFingerprint != "")
+        #expect(io.question(id, tab: "main")?.fingerprint == "fp-delay-1")
+        let readAfterFlush = try await io.read(try #require(h.workspace.state.task(id: id)))
+        #expect(readAfterFlush["workers"]?.arrayValue?.first?["lastMessage"] == .string("Question: Ship option A?"))
+
+        // A second change (later turn without MCP reporting) now drops the report and reads the new reply.
+        let turn2 = closingLine + #"{"type":"assistant","message":{"content":[{"type":"text","text":"Turn 2 complete."}]}}"# + "\n"
+        try turn2.write(to: transcriptURL, atomically: true, encoding: .utf8)
+        await io.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        #expect(io.question(id, tab: "main") == nil)
+        let readTurn2 = try await io.read(try #require(h.workspace.state.task(id: id)))
+        #expect(readTurn2["workers"]?.arrayValue?.first?["lastMessage"] == .string("Turn 2 complete."))
+    }
+
+    @Test func unsettledReportSavedBeforeQuitIsDroppedOnRestart() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let transcriptURL = folder.appendingPathComponent("conv-quit.jsonl")
+
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .working, conversation: "conv-quit")]
+        let io1 = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let report = WorkerReport(reportId: "wr-quit-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-quit", kind: .question, text: "Old question?", fingerprint: "fp-quit-1")
+        #expect(io1.recordReport(report))
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == false)
+
+        // AiTerm quits before the turn settles; while closed, the user answers and Turn 2 finishes without MCP reporting.
+        let turn2 = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Offline turn 2 finished."}]}}"# + "\n"
+        try turn2.write(to: transcriptURL, atomically: true, encoding: .utf8)
+        live.sessions[0].state = .done
+
+        let io2 = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        #expect(io2.question(id, tab: "main") == nil)
+        let earlyRead = try await io2.read(try #require(h.workspace.state.task(id: id)))
+        #expect(earlyRead["workers"]?.arrayValue?.first?["lastMessage"] == .string("Offline turn 2 finished."))
+        await io2.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        #expect(io2.question(id, tab: "main") == nil)
+    }
+
+    @Test func uncorroboratedAntigravityDaemonRestartPreservesSettledReport() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(id) { $0.agent = .agy } }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+
+        var corroborated = SessionInfo.make("agy-s", window: "w", task: id, agent: .agy, state: .done, conversation: "agy-conv")
+        corroborated.contextPercent = 12
+        live.sessions = [corroborated]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let report = WorkerReport(reportId: "wr-agy-1", sessionId: "agy-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "agy-conv", kind: .question, text: "Approve migration?", fingerprint: "fp-agy-1")
+        #expect(io.recordReport(report))
+        await io.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == true)
+
+        // Daemon restarts and re-adopts the Antigravity tab before its first /statusline/agy post (uncorroborated).
+        live.sessions = [SessionInfo.make("agy-s", window: "w", task: id, agent: .agy, state: .done, conversation: nil)]
+        #expect(live.sessions[0].isUncorroborated)
+        #expect(!io.handleLiveSessionsChanged())
+        await io.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.fingerprint == "fp-agy-1")
+
+        // Corroboration arrives with the same conversation still idle: exact report and binding survive.
+        corroborated.contextPercent = 14
+        live.sessions = [corroborated]
+        #expect(!io.handleLiveSessionsChanged())
+        await io.refreshTurns()
+        #expect(io.question(id, tab: "main")?.fingerprint == "fp-agy-1")
+    }
+
+    @Test func receiveReportReadsPreExistingOnDiskTranscriptSoDelayedFlushDoesNotDropReport() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let transcriptURL = folder.appendingPathComponent("conv-resumed.jsonl")
+        // Transcript ALREADY holds an earlier reply (or mid-turn assistant text) before this SignalWorkerIO ever ran.
+        let priorReply = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Earlier reply before restart."}]}}"# + "\n"
+        try priorReply.write(to: transcriptURL, atomically: true, encoding: .utf8)
+
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .working, conversation: "conv-resumed")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let report = WorkerReport(reportId: "wr-resumed-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-resumed", kind: .question, text: "Proceed with cleanup?", fingerprint: "fp-resumed-1")
+        #expect(await io.receiveReport(report))
+
+        // Turn ends BEFORE the closing line flushes: observed == priorReply == baseline, so transcriptFingerprint stays nil.
+        live.sessions[0].state = .done
+        await io.refreshTurns()
+        let settledBeforeFlush = try #require(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"])
+        #expect(settledBeforeFlush.settled == true)
+        #expect(settledBeforeFlush.baselineTranscriptFingerprint != "")
+        #expect(settledBeforeFlush.transcriptFingerprint == nil)
+        #expect(io.question(id, tab: "main")?.fingerprint == "fp-resumed-1")
+
+        // Delayed closing line lands on disk: first change past priorReply locks transcriptFingerprint and KEEPS the report!
+        let withClosing = priorReply + #"{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting for answer."}]}}"# + "\n"
+        try withClosing.write(to: transcriptURL, atomically: true, encoding: .utf8)
+        await io.refreshTurns()
+        let locked = try #require(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"])
+        #expect(locked.transcriptFingerprint != nil && locked.transcriptFingerprint != locked.baselineTranscriptFingerprint)
+        #expect(io.question(id, tab: "main")?.fingerprint == "fp-resumed-1")
+
+        // A later turn's transcript reply now drops the settled report.
+        let withNextTurn = withClosing + #"{"type":"assistant","message":{"content":[{"type":"text","text":"Next turn done."}]}}"# + "\n"
+        try withNextTurn.write(to: transcriptURL, atomically: true, encoding: .utf8)
+        await io.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        #expect(io.question(id, tab: "main") == nil)
+    }
+
+    @Test func obsoleteDecisionAfterOfflineTurnIsNeverApprovableBeforeValidation() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let transcriptURL = folder.appendingPathComponent("conv-offline.jsonl")
+
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .working, conversation: "conv-offline")]
+        let io1 = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let report = WorkerReport(reportId: "wr-offline-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-offline", kind: .question, text: "Deploy now?", fingerprint: "fp-offline-1")
+        #expect(await io1.receiveReport(report))
+        let closing = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting on answer."}]}}"# + "\n"
+        try closing.write(to: transcriptURL, atomically: true, encoding: .utf8)
+        live.sessions[0].state = .done
+        await io1.refreshTurns()
+
+        let decisions1 = OperatorUserDecisions(workspace: h.workspace, now: { world.now }, binding: { taskId, tab in
+            guard let record = h.workspace.state.task(id: taskId)?.signalTask else { return .absent }
+            if let q = io1.question(taskId, tab: tab) {
+                return .bound(QuestionRounds.binding(task: taskId, stage: record.stage, ownership: record.ownership, question: q))
+            }
+            return io1.questionUnread(taskId, tab: tab) ? .unknown : .absent
+        })
+        let oracle1 = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
+        let rounds1 = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle1.consult,
+                                     ports: .init(question: io1.question, deliver: { _, _, _ in }), decisions: decisions1)
+        let referred = try await rounds1.answer(task: id, proposal: "Yes, deploy.")
+        let decisionKey = try #require(referred["questionKey"]?.stringValue)
+
+        // While AiTerm is closed, the user answers directly in the tab and Turn 2 finishes without MCP reporting.
+        try (closing + #"{"type":"assistant","message":{"content":[{"type":"text","text":"Deployed."}]}}"# + "\n")
+            .write(to: transcriptURL, atomically: true, encoding: .utf8)
+
+        // AiTerm restarts: on initial sessions.snapshot (before refreshTurns), the obsolete decision MUST NOT be approvable.
+        let io2 = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let decisions2 = OperatorUserDecisions(workspace: h.workspace, now: { world.now }, binding: { taskId, tab in
+            guard let record = h.workspace.state.task(id: taskId)?.signalTask else { return .absent }
+            if let q = io2.question(taskId, tab: tab) {
+                return .bound(QuestionRounds.binding(task: taskId, stage: record.stage, ownership: record.ownership, question: q))
+            }
+            return io2.questionUnread(taskId, tab: tab) ? .unknown : .absent
+        })
+        decisions2.refresh()
+        #expect(io2.question(id, tab: "main") == nil)
+        #expect(io2.questionUnread(id, tab: "main"))
+        let beforeValidation = try #require(decisions2.presentation(for: decisionKey))
+        #expect(beforeValidation.decision.state == .pending && !beforeValidation.canApprove)
+
+        // First refreshTurns validates the transcript, drops the stale report, and invalidates the obsolete decision.
+        await io2.refreshTurns()
+        decisions2.refresh()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        let afterValidation = try #require(decisions2.presentation(for: decisionKey))
+        #expect(afterValidation.decision.state == .invalidated && !afterValidation.canApprove)
+    }
+
+    @Test func liveTurnEndMarksReportSettledSynchronouslySoImmediateWorkingClearsItEvenIfReconcileIsBusy() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let transcriptURL = folder.appendingPathComponent("conv-busy.jsonl")
+
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .working, conversation: "conv-busy")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let report = WorkerReport(reportId: "wr-busy-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-busy", kind: .question, text: "Use cache?", fingerprint: "fp-busy-1")
+        #expect(await io.receiveReport(report))
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == false)
+
+        // Turn 1 ends while reconcile() is busy (refreshTurns does NOT run): handleLiveSessionsChanged marks settled=true synchronously!
+        live.sessions[0].state = .done
+        #expect(!io.handleLiveSessionsChanged())
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == true)
+
+        // User replies immediately in the tab before reconcile runs: .working clears the settled report right away.
+        live.sessions[0].state = .working
+        #expect(io.handleLiveSessionsChanged())
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+
+        // Turn 2 finishes without MCP reporting: refreshTurns reads Turn 2's transcript and never resurrects Turn 1's question.
+        try (#"{"type":"assistant","message":{"content":[{"type":"text","text":"Cache disabled per user."}]}}"# + "\n")
+            .write(to: transcriptURL, atomically: true, encoding: .utf8)
+        live.sessions[0].state = .done
+        await io.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        #expect(io.question(id, tab: "main") == nil)
+        let readJSON = try await io.read(try #require(h.workspace.state.task(id: id)))
+        #expect(readJSON["workers"]?.arrayValue?.first?["lastMessage"] == .string("Cache disabled per user."))
+    }
+
+    @Test func inFlightReceiveReportIsDroppedWhenTurnEndsAndRestartsDuringAwait() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .working, conversation: "conv-race")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let report = WorkerReport(reportId: "wr-race-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-race", kind: .question, text: "Old turn question?", fingerprint: "fp-race-1")
+
+        // Deterministically interleave Turn 1 ending (`.done`) and Turn 2 starting (`.working`) while
+        // receiveReport's background transcript read is in flight.
+        let accepted = await io.receiveReport(report) {
+            live.sessions[0].state = .done
+            _ = io.handleLiveSessionsChanged()
+            live.sessions[0].state = .working
+            _ = io.handleLiveSessionsChanged()
+        }
+
+        #expect(!accepted)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        #expect(io.question(id, tab: "main") == nil)
+    }
+
+    @Test func supersededConcurrentReportCompletionCannotOverwriteNewerQuestion() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .done, conversation: "conv-order")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+
+        let earlierSummary = WorkerReport(reportId: "wr-ord-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                          conversationId: "conv-order", kind: .summary, text: "Drafted changes.", fingerprint: "fp-ord-1")
+        let newerQuestion = WorkerReport(reportId: "wr-ord-2", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                         conversationId: "conv-order", kind: .question, text: "Run migrations?", fingerprint: "fp-ord-2")
+
+        // Earlier summary starts ingesting; before its background read finishes, the newer question arrives and records.
+        let summaryAccepted = await io.receiveReport(earlierSummary) {
+            #expect(io.recordReport(newerQuestion))
+        }
+
+        // Reversed completion order MUST reject the superseded summary and preserve the newer question.
+        #expect(!summaryAccepted)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.reportId == "wr-ord-2")
+        #expect(io.question(id, tab: "main")?.fingerprint == "fp-ord-2")
+    }
 }
 
 /// A host read held until released, so a Take Over can land while the stage waits for it.
