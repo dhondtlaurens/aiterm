@@ -64,6 +64,8 @@ struct HeadingRow: View, Equatable {
         .frame(height: scale(Size.projectRow))
         .coordinateSpace(.named(Self.space))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // A failed tunnel's hover chip, over everything after its badge.
+        .drawingLaidHoverChips()
         .modifier(StatusLineOverlay(id: value.id, rows: value.isOperatorProject ? controller.rows : nil, reach: StatusLineReach.halfGap))
         .modifier(SidebarHeadingInset())
         .modifier(RowPill(selected: selected))
@@ -566,8 +568,10 @@ struct HeaderTitle: View {
 
 /// A project's SSH connection on its heading, after the name. Off it is its name alone, faint: nothing to report. Otherwise
 /// its name follows its state's ring, so every mark a tunnel draws is a ring: connecting the background mark's dashed
-/// ring, on a green ring and boxed, failed an amber ring whose hover chip carries ssh's reason, starting at the chip and
-/// cut at the heading's trailing edge, and its tooltip the same in full. A click switches it.
+/// ring, on a green ring and boxed, failed an amber ring whose hover chip carries ssh's reason, and its tooltip the same
+/// in full. A click switches it. The hover chip lies on the badge's line, over its wash, and runs to the heading's
+/// trailing edge, where it is cut, over the parts after it (the heading draws it, `drawingLaidHoverChips`): raised
+/// above, the list row's clip cut it in half.
 private struct ConnectionChip: View {
     let connection: SSHConnection
     let state: TunnelState
@@ -577,6 +581,9 @@ private struct ConnectionChip: View {
     @Environment(\.interfaceScale) private var scale
     /// Where the chip starts in the heading.
     @State private var leading: CGFloat = 0
+    #if DEBUG
+    @Environment(\.seededHover) private var seededHover
+    #endif
 
     var body: some View {
         Group {
@@ -584,19 +591,23 @@ private struct ConnectionChip: View {
                 Badge(connection.name, help: help, style: .faint, accessibilityLabel: label, action: toggle)
             } else {
                 Badge(connection.name, help: help, hoverChip: reason.map { connection.name + " · " + $0 },
-                      hoverChipAlignment: .leading, hoverChipMaxWidth: room, style: state == .on ? .boxed : .quiet,
+                      hoverChipPlacement: .onLine, hoverChipMaxWidth: room, style: state == .on ? .boxed : .quiet,
                       accessibilityLabel: label, action: toggle) {
                     mark
                 }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(HeadingRow.space)).minX } action: { leading = $0 }
+        #if DEBUG
+        .environment(\.badgeHoverSeeded, seededHover?.tunnel == connection.id)
+        #endif
     }
 
     private var label: String { "SSH \(connection.name), \(spoken)" }
 
-    /// From the chip's start to the heading's trailing edge, once both are measured.
-    private var room: CGFloat? { headingWidth > leading ? headingWidth - leading : nil }
+    /// From the hover chip's start, `Space.tight` before the badge's where its wash starts, to the heading's trailing
+    /// edge, once both are measured.
+    private var room: CGFloat? { headingWidth > leading ? headingWidth - leading + scale(Space.tight) : nil }
 
     @ViewBuilder private var mark: some View {
         let size = scale(Size.trailingGlyph)

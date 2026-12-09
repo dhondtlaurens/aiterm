@@ -164,21 +164,22 @@ enum SidebarSnapshots {
                 }
             },
             // A project's SSH connections on its heading, open and folded: dev on, acc failed, prd connecting, and dr
-            // off behind +1.
+            // off behind +1; then open again with acc hovered, its reason on its line over the parts after it.
             Snapshot("sidebar-ssh-connections.png") {
                 let fixture = Fixture(), controller = fixture.controller(), project = fixture.project
                 let connections = ["dev", "acc", "prd", "dr"].map { SSHConnection(id: UUID(), name: $0, host: "search-" + $0, auth: .config) }
                 controller.workspace.mutate { $0.updateProject(id: project.id) { $0.sshConnections = connections } }
-                for (connection, state) in zip(connections, [TunnelState.on, .failed("Permission denied (publickey)."), .connecting]) {
+                for (connection, state) in zip(connections, [TunnelState.on, .failed("ssh: connect to host search-acc port 22: Operation timed out"), .connecting]) {
                     controller.tunnels.seedSnapshotState(state, of: connection.id, in: project.id)
                 }
                 let folded = fixture.controller()
                 folded.workspace.mutate { $0.updateProject(id: project.id) { $0.sshConnections = connections; $0.collapsed = true } }
                 folded.tunnels.seedSnapshotState(.on, of: connections[0].id, in: project.id)
-                return SnapshotColumn(height: 96) {
+                return SnapshotColumn(height: 128) {
                     SectionHeading(controller: controller, kind: .projects)
                     heading(of: project.id, in: controller)
                     heading(of: project.id, in: folded)
+                    heading(of: project.id, in: controller).environment(\.seededHover, SeededHover(tunnel: connections[1].id))
                     Spacer()
                 }
             },
