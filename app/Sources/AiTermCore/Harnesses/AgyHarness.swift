@@ -2,8 +2,12 @@ import Foundation
 
 /// What an Antigravity Oracle may not do, as its permission rules spell it: run a command, write a file,
 /// call an MCP server, fetch a URL or leave the terminal sandbox. It still reads, and searches the web,
-/// which no rule stops (docs/research/2026-11-26-antigravity-cli.md).
-private let agyReadOnlyDenials = ["command(*)", "write_file(*)", "mcp(*)", "url(*)", "unsandboxed(*)"]
+/// which no rule stops. agy 1.5 ignores a rule whose action it does not know, as it did `url(*)`.
+private let agyReadOnlyDenials = ["command(*)", "write_file(*)", "mcp(*)", "execute_url(*)", "unsandboxed(*)"]
+/// What an Antigravity Oracle may do without asking: read any file, as Claude's and Codex's Oracles may.
+/// Print mode cannot ask, so a read agy gates (a repository's `.git` files under the home folder) is
+/// denied and the whole run cancelled. A deny rule still beats this (docs/plans/2026-12-09-agy-oracle-reads.md).
+private let agyReadOnlyAllows = ["read_file(*)"]
 /// What an Antigravity review tab may not do: write a file, or write through git, so the commit it
 /// reviews is the one it reads. Rules match a command by its start, as Claude's review denials do.
 private let agyReviewDenials = ["write_file(*)"] + ["commit", "checkout", "switch", "reset", "rebase", "merge", "stash", "add"]
@@ -94,18 +98,22 @@ extension Harness {
             ["--add-dir", folder.appendingPathComponent("agy-policy").path]
         },
         readOnlyHeadless: { prompt, folder, readable, _, model, reasoning in
-            // Settings for this run only, never saved: the folders trusted, so no dialog waits, and
-            // the rules that keep it to reading.
-            let json = agySettings(["trustedWorkspaces": [folder] + readable, "permissions": ["deny": agyReadOnlyDenials]])
+            // Settings for this run only, never saved: the folders trusted, so no dialog waits, the
+            // reads it may make unasked, and the rules that keep it to reading.
+            let json = agySettings(["trustedWorkspaces": [folder] + readable,
+                                    "permissions": ["allow": agyReadOnlyAllows, "deny": agyReadOnlyDenials]])
             return ["-p", prompt, "--output-format", "json", "--settings", json]
                 + readable.flatMap { ["--add-dir", $0] }
                 + (model.isEmpty ? [] : Harness.agy.modelArguments(model: model, reasoning: reasoning))
         },
         readsAnswerFromFile: false,
         headlessAnswer: { stdout, _ in
-            struct AgyResult: Decodable { var status: String?; var response: String? }
+            // A run with a denied action was cancelled at the denial, though it says SUCCESS: what it
+            // wrote before is cut off, never an answer.
+            struct Denied: Decodable {}
+            struct AgyResult: Decodable { var status: String?; var response: String?; var denied_actions: [Denied]? }
             guard let result = try? JSONDecoder().decode(AgyResult.self, from: Data(stdout.utf8)),
-                  result.status == nil || result.status == "SUCCESS" else { return nil }
+                  result.status == nil || result.status == "SUCCESS", result.denied_actions?.isEmpty ?? true else { return nil }
             return result.response
         },
         resumeArguments: { ["--conversation", $0] },

@@ -150,4 +150,50 @@ import Testing
         try driver(home).install()
         #expect(driver(home).state == .current)
     }
+
+    // MARK: The Oracle's headless answer
+
+    /// agy 1.5.27's real `-p --output-format json` stdouts, captured with the Oracle's own invocation
+    /// (`Operators/Fixtures/agy-headless`, the conversation ids replaced).
+    private func headless(_ name: String) throws -> String {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Operators/Fixtures/agy-headless/\(name).json")
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+    private func critique(_ stdout: String, status: Int32 = 0) -> String? {
+        OracleLaunch.critique(.agy, output: ProcessOutput(status: status, stdout: stdout, stderr: "", timedOut: false), answerFile: nil)
+    }
+
+    @Test func aFinishedRunsResponseIsTheAnswer() throws {
+        #expect(Harness.agy.headlessAnswer(try headless("answered"), nil) == "agreed\n")
+        #expect(critique(try headless("answered")) == "agreed")
+    }
+
+    /// Print mode cannot ask before a gated read, so agy denies it, cancels the run and still says SUCCESS with
+    /// `denied_actions`. Whatever the run wrote before the cancel is cut off, never an answer, even a YES.
+    @Test func aRunWithADeniedActionGaveNoAnswer() throws {
+        let denied = try headless("denied")
+        #expect(Harness.agy.headlessAnswer(denied, nil) == nil)
+        #expect(critique(denied) == nil)
+        let cutOff = denied.replacingOccurrences(of: #""response":"""#, with: #""response":"YES, after one more file.""#)
+        #expect(cutOff != denied)
+        #expect(Harness.agy.headlessAnswer(cutOff, nil) == nil)
+    }
+
+    @Test func anErrorStatusGaveNoAnswer() throws {
+        let error = try headless("error")
+        #expect(Harness.agy.headlessAnswer(error, nil) == nil)
+        #expect(critique(error, status: 1) == nil)
+        // An error status is no answer whatever text it carries.
+        let withText = error.replacingOccurrences(of: #""response":"""#, with: #""response":"YES""#)
+        #expect(Harness.agy.headlessAnswer(withText, nil) == nil)
+    }
+
+    /// An empty or blank answer is never agreement: the Oracle gave no critique.
+    @Test func anEmptyResponseGaveNoCritique() throws {
+        let answered = try headless("answered")
+        #expect(critique(answered.replacingOccurrences(of: #""response":"agreed\n""#, with: #""response":"""#)) == nil)
+        #expect(critique(answered.replacingOccurrences(of: #""response":"agreed\n""#, with: #""response":" \n\t ""#)) == nil)
+        #expect(critique("") == nil)
+    }
 }

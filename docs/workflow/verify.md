@@ -33,7 +33,8 @@ Building without launching is fine: `scripts/make-app.sh` writes `build/AiTerm.a
 - **Packaging** (bundle, daemon vendoring, signing): `scripts/make-app.sh` then
   `scripts/test-app-bundle.sh build/AiTerm.app`.
 - **Live boundaries** stay opt-in and out of the gate, run only when asked: `AITERMD_LIVE=1`
-  (iTerm2 integration, needs iTerm2's Python API enabled), `AITERM_LIVE_OPERATOR=1` (spends quota), and `scripts/compat-check.sh`
+  (iTerm2 integration, needs iTerm2's Python API enabled), `AITERM_LIVE_OPERATOR=1` (spends quota),
+  `AITERM_LIVE_ORACLE=1` (one Antigravity Oracle check through `OracleRunner`, signed in, spends quota), and `scripts/compat-check.sh`
   (updates the agent CLIs, opens iTerm2 windows, spends quota).
 
 ## Pitfalls

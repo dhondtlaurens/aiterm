@@ -77,6 +77,9 @@ merge request.
 - create `app/Tests/AiTermTests/Operators/OracleLiveTests.swift`: opt-in with
   `AITERM_LIVE_ORACLE=1`, outside the gate. `OracleRunner.ask` on agy (`gemini-4-neon`, `high`) in a
   scratch folder, with `run` wrapping `HeadlessRun.live.run` so the test keeps the raw stdout. The
+  scratch folder is in the checkout's ignored `build/` (found through `#filePath`), not the temporary
+  folder: agy reads `.git` files under the temporary folder without asking, so a repo there passed
+  on the unfixed code, while the same read under the home folder was denied. The
   project is a disposable git repo whose main checkout is on a branch named by a random token, plus
   a worktree on another branch. The prompt is a `workerAnswer` check whose proposal names the main
   checkout's branch wrongly, and the token appears nowhere in the prompt, so only reading the
@@ -87,7 +90,7 @@ merge request.
 - modify `scripts/test-routes.tsv`: `AgyDriverTests` on the `# reads only its own target:` line; a row
   sending `app/Tests/AiTermCoreTests/Operators/Fixtures/agy-headless/*` to
   `suite:AiTermTests.OracleRunnerTests` too, since that suite reads the fixtures across targets;
-  `OracleLiveTests` on the `# opt-in, reads outside its target:` line only if it uses `#filePath`.
+  `OracleLiveTests` on the `# opt-in, reads outside its target:` line, since it finds `build/` by `#filePath`.
   `scripts/test-test-select.sh` checks the routing.
 
 ## Proof
@@ -105,13 +108,13 @@ merge request.
 
 ## To-dos
 
-- [ ] 1. Branch `fix/agy-oracle-reads` from `main`; commit this plan as
+- [x] 1. Branch `fix/agy-oracle-reads` from `main`; commit this plan as
       `docs/plans/2026-12-09-agy-oracle-reads.md`.
-- [ ] 2. Live test first; run it on the base to show `.unanswered`.
-- [ ] 3. Fixtures and the `headlessAnswer` tests (red); the `denied_actions` check (green).
-- [ ] 4. Settings: read allow and `execute_url`; argv test; re-record `compat/launch.json`; doc comment.
-- [ ] 5. OracleRunner tests over the fixtures.
-- [ ] 6. Live test green; `verify.md` line; test routes; gate `scripts/test.sh`; commit `fix: …`;
+- [x] 2. Live test first; run it on the base to show `.unanswered`.
+- [x] 3. Fixtures and the `headlessAnswer` tests (red); the `denied_actions` check (green).
+- [x] 4. Settings: read allow and `execute_url`; argv test; re-record `compat/launch.json`; doc comment.
+- [x] 5. OracleRunner tests over the fixtures.
+- [x] 6. Live test green; `verify.md` line; test routes; gate `scripts/test.sh`; commit `fix: …`;
       then `scripts/test.sh all` on the clean tree and `scripts/test-history.py require-full`.
 - [ ] 7. Report: test outputs, the live before/after, and that the agy compat capture is stale until
       `scripts/compat-check.sh` runs (your call).
