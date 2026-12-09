@@ -3,6 +3,8 @@ import AiTermCore
 
 /// Wakes the Operator's chat: one wake line at a time, typed only into an idle tab of the open chat,
 /// saved on the open chat (`OperatorSession.Lifecycle.Wake`) until a global `run_status` reads it.
+/// A wake goes out as soon as the chat can take it (`deliverSoon`, uncounted); the reconcile tick retries it and
+/// counts its failures toward the Operator's issue.
 @MainActor final class OperatorWaker {
     /// The wake under way. The first event wins while one is pending or being typed.
     enum State: Equatable { case none, pending(OperatorWakeEvent, UUID), delivering(OperatorWakeEvent, UUID) }
@@ -14,6 +16,8 @@ import AiTermCore
     /// Whether the Operator runs.
     private let running: @MainActor () -> Bool
     private(set) var state = State.none
+    /// Asked on every wake left pending: one delivery attempt now, if the chat can take it.
+    var deliverSoon: @MainActor () -> Void = {}
 
     init(workspace: WorkspaceStore, daemon: @escaping @MainActor () -> (any DaemonCommands)?, activity: OperatorActivityTracker,
          log: ActivityWriter, tab: @escaping @MainActor () -> SessionInfo?, running: @escaping @MainActor () -> Bool) {
@@ -30,6 +34,7 @@ import AiTermCore
         if event == .workerEnded || event == .taskBlocked { activity.woke(task: id) }
         activity.pulse()
         if state == .none { state = .pending(event, id) }
+        if case .pending = state { deliverSoon() }
     }
     /// A blocked stage or one waiting for its agent choice is the Operator's to act on.
     func wakeIfWaiting(_ id: UUID) {
@@ -62,15 +67,21 @@ import AiTermCore
         log.succeed(.wake)
     }
 
-    func deliver() async {
+    /// `counting` false: an attempt between ticks, whose failure keeps the wake pending (and an uncertain paste saved)
+    /// but is not counted toward the Operator's issue; only the tick's attempts are.
+    func deliver(counting: Bool = true) async {
         guard case .pending(let event, let id) = state, let session = workspace.state.operatorSession,
               session.lifecycle.isOpen, !session.paused, let tab = tab(), tab.state.turnEnded, let daemon = daemon() else { return }
         state = .delivering(event, id)
-        let delivered = await activity.during("waking its session") { await send(event, id: id, session: session, tab: tab, daemon: daemon) }
+        let delivered = await activity.during("waking its session") {
+            await send(event, id: id, session: session, tab: tab, daemon: daemon, counting: counting)
+        }
         if state == .delivering(event, id) { state = delivered ? .none : .pending(event, id) }
     }
     /// Whether the line was sent. Anything else keeps the wake pending.
-    private func send(_ event: OperatorWakeEvent, id: UUID, session: OperatorSession, tab: SessionInfo, daemon: any DaemonCommands) async -> Bool {
+    private func send(_ event: OperatorWakeEvent, id: UUID, session: OperatorSession, tab: SessionInfo, daemon: any DaemonCommands,
+                      counting: Bool) async -> Bool {
+        func fail(_ text: String) { if counting { log.fail(.wake, text) } }
         var typing = false
         do {
             try await daemon.setOwnership(sessionId: tab.sessionId, ownership: session.generation)
@@ -87,7 +98,7 @@ import AiTermCore
                 return true
             case .partial:
                 save(.maybeUnsent); workspace.flush()
-                log.fail(.wake, "A wake line was pasted into the Operator's chat but not sent. Press Enter there.")
+                fail("A wake line was pasted into the Operator's chat but not sent. Press Enter there.")
             case .refused:
                 // This attempt typed nothing. Without a previous uncertain paste there is no
                 // unread wake to keep a finished workload's chat alive.
@@ -96,14 +107,14 @@ import AiTermCore
                 switch result.code {
                 case .typing?, .prompt?: break // Not now: the person is typing, or a prompt the session already shows is open.
                 case .unsentInput? where !unsent: break
-                case .unsentInput?: log.fail(.wake, "Text waits unsent in the Operator's chat, so it cannot be woken. Send or clear it there.")
-                default: log.fail(.wake, "The helper refused the wake: " + (result.reason ?? result.code?.rawValue ?? "no reason given"))
+                case .unsentInput?: fail("Text waits unsent in the Operator's chat, so it cannot be woken. Send or clear it there.")
+                default: fail("The helper refused the wake: " + (result.reason ?? result.code?.rawValue ?? "no reason given"))
                 }
             }
         } catch {
             // The reply may be what was lost (a timeout after the paste): the line may sit unsent in the chat.
             if typing { save(.maybeUnsent); workspace.flush() }
-            log.fail(.wake, "The wake could not be sent: " + OperationIssue.reason(of: error))
+            fail("The wake could not be sent: " + OperationIssue.reason(of: error))
         }
         return false
     }

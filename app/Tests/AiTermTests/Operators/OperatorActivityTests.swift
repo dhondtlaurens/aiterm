@@ -78,6 +78,21 @@ import Testing
         #expect(activity.waking == [id, other])
     }
 
+    /// Every wake left pending asks for a delivery at once, also one that finds a wake already pending (refused while the
+    /// person typed): the tick is the fallback, not the way a wake goes out.
+    @Test func everyWakeLeftPendingAsksForADeliveryAtOnce() throws {
+        var world = SignalWorld(); let signal = world.signal(); let id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let activity = OperatorActivityTracker()
+        let log = ActivityWriter(folder: h.folder.appendingPathComponent("log"), work: OperatorWork(), now: { world.now }, activity: activity)
+        let waker = OperatorWaker(workspace: h.workspace, daemon: { nil }, activity: activity, log: log, tab: { nil }, running: { true })
+        var asked = 0; waker.deliverSoon = { asked += 1 }
+        waker.wake(.questionWaiting, id: id)
+        #expect(asked == 1 && waker.state == .pending(.questionWaiting, id))
+        waker.wake(.workerEnded, id: id)
+        #expect(asked == 2 && waker.state == .pending(.questionWaiting, id), "the first event still wins")
+    }
+
     /// A launch shows "starting its worker" on the task's row while it runs and nothing once it ended. The act is
     /// not saved: a relaunch from what was saved mid-launch shows the launching stage, not an act.
     @Test func aLaunchesActIsGoneWhenItEndsAndAfterARelaunch() async throws {

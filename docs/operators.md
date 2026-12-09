@@ -366,6 +366,8 @@ an amber decisions count button, and a notification opens the decision panel. Cl
 button on the **OPERATOR** heading — or use **Review Decisions…** in its **+** menu, its context
 menu, or **View › Review Decisions…** (`⇧⌘D`) — to inspect
 the current worker question and exact proposed reply, then choose **Approve Once** or **Decline**.
+Your choice wakes the Operator at once, or as soon as its turn ends if it is busy; the Operator's own
+questions and referrals do not wake it.
 Command and directory fields escape every non-ASCII character. Other fields escape hidden,
 control or right-to-left text. These fields are marked **escaped** and use visible Unicode
 escapes, with literal backslashes doubled. Approval binds the original UTF-8 bytes; the displayed
