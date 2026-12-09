@@ -11,14 +11,14 @@ The Oracle on Antigravity (agy 1.5.27) returned "The Oracle gave no critique (ex
 answer_worker checks at 2026-12-08 22:23Z and 22:59Z. (The ask_oracle call at 22:34Z was answered:
 the activity log has "Overall **agree** …" at 22:35:55Z.)
 
-**Cause (proven): #3, the settings make agy stop without a final reply. The parser is not at fault.**
+**Cause (proven): the Oracle's settings make agy stop without a final reply. The parser is not at fault.**
 
 - agy's own log for both failed runs: `Print mode: soft-denying tool confirmation "ReadFile" at step 8`,
   then `CancelCascadeInvocation`. In each run the model read a worktree's `.git` file and then the
   main repo's `.git/HEAD`. agy asks for confirmation before that read, print mode can't ask anyone,
   so it denies the read and cancels the whole run. Our deny rules are not involved: the transcript
   says "*user* denied permission for read_file".
-- I reproduced it with the exact invocation. The prompt asked agy to read `<repo>/.git/HEAD`, and it
+- Reproduced on 2026-12-09 with the exact invocation. The prompt asked agy to read `<repo>/.git/HEAD`, and it
   exited 0 with this stdout:
   `{"conversation_id":"…","status":"SUCCESS","response":"", …,"denied_actions":[{"action":"read_file","display_name":"ReadFile"}]}`
   stderr: `no output produced — a tool required the "read_file" permission that headless mode cannot
@@ -51,10 +51,7 @@ anywhere, so `read_file(*)` gives agy the same reach.
    I won't run `scripts/compat-check.sh` (it updates CLIs, opens iTerm2 and spends quota) unless you
    ask.
 
-Branch: `fix/agy-oracle-reads`, cut from `main` (this worktree is on `feat/operator`, whose extra
-commit is the step-7 plan, which belongs to another branch). Switching this worktree to the new
-branch leaves `feat/operator` itself untouched. Commits: the plan, then `fix: …`. No push, no
-merge request.
+Branch: `fix/agy-oracle-reads`, from `main`. No push and no merge request.
 
 ## Files
 
@@ -65,7 +62,7 @@ merge request.
 - modify `app/Tests/AiTermCoreTests/AgentCommandTests.swift`: `agyOracleRunsReadOnlyThroughItsDenyRules`
   expects the new settings JSON.
 - create `app/Tests/AiTermCoreTests/Operators/Fixtures/agy-headless/{answered,denied,error}.json`:
-  the real stdouts captured today. The conversation ids become a fixed placeholder UUID; the long
+  the real stdouts of agy 1.5.27, captured 2026-12-09. The conversation ids become a fixed placeholder UUID; the long
   model list in the error text becomes `…`. They contain no paths or personal data.
 - modify `app/Tests/AiTermCoreTests/AgyDriverTests.swift`: `headlessAnswer` over the three fixtures.
   answered → "agreed"; denied (SUCCESS, empty response, denied_actions) → nil; error → nil. Also
@@ -86,17 +83,18 @@ merge request.
   worktree's `.git` file and the main repo's `.git/HEAD` can find it. It expects `.critique`
   containing the token, and stdout without `denied_actions`. On the base, the same test shows
   `.unanswered` and `denied_actions: read_file` in stdout.
-- modify `docs/workflow/verify.md`: add `AITERM_LIVE_ORACLE=1` to the "Live boundaries" line.
+- modify `docs/workflow/verify.md`: add `AITERM_LIVE_ORACLE=1` to the "Live boundaries" line, and
+  (agreed with the maintainer after the build) a Pitfalls line on agy's print-mode read denials.
 - modify `scripts/test-routes.tsv`: `AgyDriverTests` on the `# reads only its own target:` line; a row
   sending `app/Tests/AiTermCoreTests/Operators/Fixtures/agy-headless/*` to
   `suite:AiTermTests.OracleRunnerTests` too, since that suite reads the fixtures across targets;
   `OracleLiveTests` on the `# opt-in, reads outside its target:` line, since it finds `build/` by `#filePath`.
-  `scripts/test-test-select.sh` checks the routing.
+  `scripts/test-test-select.sh` checks the routing, and a `check` case there pins the fixture row.
 
 ## Proof
 
-- Red first: the new fixture tests and the updated argv test fail on the current code; the
-  denied-with-text case passes wrongly today.
+- Red first: the new fixture tests and the updated argv test fail on the code before the fix, where
+  the denied-with-text case is read as an answer.
 - `scripts/test.sh swift -- --filter 'AgyDriverTests|OracleRunnerTests|AgentCommandTests|CompatContractTests'`
   while iterating, then the gate `scripts/test.sh` and the commit; then `scripts/test.sh all` (plain)
   on the committed, clean tree, and `test-history.py require-full`, which refuses a run started dirty.

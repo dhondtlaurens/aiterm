@@ -39,6 +39,9 @@ Building without launching is fine: `scripts/make-app.sh` writes `build/AiTerm.a
 
 ## Pitfalls
 
+- agy's print mode cannot ask: a read it gates (a repository's `.git` files under the home folder,
+  not under the temporary folder) is denied and the whole run cancelled, still exit 0 and status
+  SUCCESS with `denied_actions`. A live agy test needs its repo outside the temporary folder.
 - A visible test window is a bug: test windows are transparent and click-through. A new AiTerm
   preference domain fails the run; tests use `ScratchDefaults`.
 - Wall-clock tests flake under load. Check `uptime` and rerun the test alone before blaming the

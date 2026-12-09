@@ -48,8 +48,8 @@ app/Tests/AiTermCoreTests/CompatContractTests.swift	daemon
 app/Tests/AiTermTests/CompatTranscriptTests.swift	daemon
 docs/research/2026-12-05-harness-touchpoints.md	daemon
 
-# Antigravity's real headless answers, which the Oracle runner reads across targets too.
-app/Tests/AiTermCoreTests/Operators/Fixtures/agy-headless/*	suite:AiTermCoreTests.AgyDriverTests suite:AiTermTests.OracleRunnerTests
+# Antigravity's real headless answers: AgyDriverTests reads them in its own target, the Oracle runner's tests across targets.
+app/Tests/AiTermCoreTests/Operators/Fixtures/agy-headless/*	suite:AiTermTests.OracleRunnerTests
 
 # Swift sources: each target is built into the ones above it, and the test support is shared.
 # The manifest is the toolchain guard's too: it loads it with the pinned Swift and fails on a warning.
