@@ -587,3 +587,164 @@ async def test_mcp_bridge_suppresses_unmarked_tool_calls_under_session_bundle_an
         bridge.stdin.close()
         await asyncio.wait_for(bridge.wait(), 5)
         await server.stop()
+
+
+async def test_gate_supports_token_file_env_and_neutral_tool_policy(endpoint):
+    """Gate mode resolves credentials via --token-file-env, allows configured prefixes, forwards only
+    the configured shell tool to /operator/gate, denies all other tools, and still fails closed."""
+    from aitermd.hook_client import post
+    from aitermd.operator_mcp import OperatorRoute
+    from aitermd.operator_session import OperatorSessionTokens
+    from tests.test_operator_mcp import App, ID, TOKEN
+
+    tokens = OperatorSessionTokens()
+    tokens.register(ID, 1, TOKEN)
+    app = App(attached=True)
+    route = OperatorRoute(app.broadcast, app.client_count, tokens)
+    forwarded_commands: list[str] = []
+
+    class AnsweringGate:
+        async def serve(self, method, headers, body):
+            return await route.serve(method, headers, body)
+
+        async def gate(self, method, headers, body):
+            payload = json.loads(body)
+            cmd = payload["tool_input"]["command"]
+            forwarded_commands.append(cmd)
+            if "rewrite" in cmd:
+                return 200, json.dumps({
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "allow",
+                        "permissionDecisionReason": "Rewritten by gate.",
+                        "updatedInput": {**payload["tool_input"], "command": "echo safe"},
+                    }
+                })
+            return 200, json.dumps({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                    "permissionDecisionReason": "Allowed by gate.",
+                }
+            })
+
+    server = HookServer(socket_path=endpoint)
+    server.operator_route = AnsweringGate()
+    await server.start()
+    private = endpoint.parent.parent / "gen-1"
+    private.mkdir(mode=0o700)
+    credential = private / "token"
+    credential.write_text(TOKEN)
+    credential.chmod(0o600)
+    script = str(Path(__file__).parents[1] / "aitermd/hook_client.py")
+
+    async def run_gate(stdin_bytes: bytes, *, env_extra: dict[str, str] | None = None,
+                       extra_args: list[str] | None = None) -> dict:
+        env = {**os.environ, **(env_extra or {})}
+        cmd = [
+            sys.executable, "-I", script, "gate",
+            "--socket", str(endpoint),
+            "--route", "/operator/gate",
+            "--token-file-env", "AITERM_OPERATOR_TOKEN_FILE",
+            "--shell-tool", "Bash",
+            "--allow-tool-prefix", "mcp__aiterm__",
+            *(extra_args or []),
+        ]
+        child = await asyncio.create_subprocess_exec(
+            *cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env
+        )
+        out, err = await asyncio.wait_for(child.communicate(stdin_bytes), 5)
+        assert child.returncode == 0 and err == b""
+        return json.loads(out)["hookSpecificOutput"]
+
+    try:
+        good_env = {"AITERM_OPERATOR_TOKEN_FILE": str(credential)}
+
+        # Allowed tool prefix passes locally without calling /operator/gate.
+        allowed_mcp = await run_gate(
+            b'{"tool_name":"mcp__aiterm__run_status","tool_input":{},"cwd":"/tmp"}', env_extra=good_env
+        )
+        assert allowed_mcp["permissionDecision"] == "allow"
+        assert forwarded_commands == []
+
+        # Non-shell write / foreign tools are denied locally without calling /operator/gate.
+        denied_patch = await run_gate(
+            b'{"tool_name":"apply_patch","tool_input":{"input":"*** Begin Patch"},"cwd":"/tmp"}', env_extra=good_env
+        )
+        assert denied_patch["permissionDecision"] == "deny"
+        denied_foreign = await run_gate(
+            b'{"tool_name":"mcp__other__write","tool_input":{},"cwd":"/tmp"}', env_extra=good_env
+        )
+        assert denied_foreign["permissionDecision"] == "deny"
+        assert forwarded_commands == []
+
+        # Shell tool forwards to /operator/gate and preserves updatedInput rewrites.
+        allowed_bash = await run_gate(
+            b'{"tool_name":"Bash","tool_input":{"command":"echo rewrite"},"cwd":"/tmp"}', env_extra=good_env
+        )
+        assert allowed_bash["permissionDecision"] == "allow"
+        assert allowed_bash["updatedInput"]["command"] == "echo safe"
+        assert forwarded_commands == ["echo rewrite"]
+
+        # Missing env var fails closed EVEN for allowed prefixes.
+        missing_env = await run_gate(
+            b'{"tool_name":"mcp__aiterm__run_status","tool_input":{},"cwd":"/tmp"}',
+            env_extra={"AITERM_OPERATOR_TOKEN_FILE": ""},
+        )
+        assert missing_env["permissionDecision"] == "deny"
+
+        # Passing both --token-file and --token-file-env fails closed.
+        both_flags = await run_gate(
+            b'{"tool_name":"mcp__aiterm__run_status","tool_input":{},"cwd":"/tmp"}',
+            env_extra=good_env,
+            extra_args=["--token-file", str(credential)],
+        )
+        assert both_flags["permissionDecision"] == "deny"
+
+        # Malformed stdin fails closed.
+        malformed = await run_gate(b"{not-json", env_extra=good_env)
+        assert malformed["permissionDecision"] == "deny"
+
+        # /worker refuses Bearer tokens in both post() and CLI args.
+        with pytest.raises(ValueError):
+            post(endpoint, "/worker", b"{}", token=TOKEN)
+        bad_cli = await asyncio.create_subprocess_exec(
+            sys.executable, "-I", script, "mcp", "--socket", str(endpoint), "--route", "/worker",
+            "--token-file", str(credential),
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        _, _ = await asyncio.wait_for(bad_cli.communicate(b""), 5)
+        assert bad_cli.returncode == 2
+    finally:
+        await server.stop()
+
+
+def test_codex_operator_and_worker_mcp_templates_parse_as_valid_toml():
+    import tomllib
+    from typing import Any
+
+    repo = Path(__file__).parents[2]
+    op_flags = json.loads((repo / "compat/drivers/codex-operator-flags.json").read_text(encoding="utf-8"))
+    parsed: dict[str, Any] = {}
+    for index in range(0, len(op_flags), 2):
+        assert op_flags[index] == "-c"
+        table = tomllib.loads(op_flags[index + 1])
+        parsed.update(table)
+    assert parsed["approval_policy"] == "never"
+    assert parsed["sandbox_mode"] == "danger-full-access"
+    assert parsed["shell_environment_policy"] == {"exclude": ["AITERM_OPERATOR_TOKEN_FILE"]}
+    pre_tool = parsed["hooks"]["PreToolUse"][0]
+    assert pre_tool["matcher"] == ""
+    hook = pre_tool["hooks"][0]
+    assert hook["onFailure"] == "block"
+    assert "--token-file-env AITERM_OPERATOR_TOKEN_FILE" in hook["command"]
+    assert "--shell-tool Bash" in hook["command"]
+    assert "--allow-tool-prefix mcp__aiterm__" in hook["command"]
+    mcp = parsed["mcp_servers"]["aiterm"]
+    assert mcp["enabled"] is True and mcp["required"] is True and "/operator" in mcp["args"]
+
+    worker_flags = json.loads((repo / "compat/drivers/codex-worker-mcp.json").read_text(encoding="utf-8"))
+    assert worker_flags[0] == "-c"
+    worker_mcp = tomllib.loads(worker_flags[1])["mcp_servers"]["aiterm_worker"]
+    assert worker_mcp["enabled"] is True and worker_mcp["required"] is False
+    assert "/worker" in worker_mcp["args"] and "--token-file" not in worker_mcp["args"]

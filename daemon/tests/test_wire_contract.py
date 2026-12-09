@@ -28,7 +28,7 @@ from aitermd.process_agents import Process
 from aitermd.rpc_auth import HELPERS
 from uuid import UUID
 from aitermd.models import AgentKind, State, StoppedOn
-from tests.conftest import FRAME, operator_post, TEST_AUTHORITY
+from tests.conftest import FRAME, http_request, operator_post, TEST_AUTHORITY
 from aitermd.iterm_bridge import ItermUnavailable
 from tests.fake_iterm import FakeIterm
 
@@ -108,6 +108,7 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
     `tmp_path`, which no frame names."""
     monkeypatch.setattr("aitermd.operator_mcp.uuid.uuid4", lambda: UUID(int=1))
     monkeypatch.setattr("aitermd.helper_tabs.uuid4", lambda: UUID(int=2))
+    monkeypatch.setattr("aitermd.worker_mcp.uuid4", lambda: UUID(int=3))
     # Only this script ticks: a poll between its steps would make what each event carries depend
     # on timing.
     monkeypatch.setattr(service, "POLL_SECONDS", 3600)
@@ -308,6 +309,28 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
         replies["helper.reportUsage"] = await app.call("helper.reportUsage", {"vendor": "claude", "reading": {
             "type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {
                 "five_hour": {"utilization": 0.19, "resetsAt": 1796666400}}}}})
+        # A task tab reporting a structured question over the parent-PID /worker MCP route.
+        svc.workers.processes = lambda: [Process(os.getpid(), iterm.sessions[main_tab].job_pid or 0, 0, "python")]
+        mark = app.mark()
+        worker_status, worker_reply = await http_request(
+            svc.hooks.socket_path,
+            "/worker",
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "worker_report",
+                    "arguments": {
+                        "kind": "question",
+                        "text": "Should the export include archived items?",
+                        "choices": ["All items", "Active only"],
+                    },
+                },
+            },
+        )
+        assert worker_status == 200 and worker_reply["result"]["structuredContent"] == {"ok": True, "recorded": True}
+        events[protocol.WORKER_REPORT] = await app.event(protocol.WORKER_REPORT, mark)
         mark = app.mark()
         await iterm.disconnect()
         events[protocol.ITERM_DISCONNECTED] = await app.event(protocol.ITERM_DISCONNECTED, mark)

@@ -311,6 +311,38 @@
       "model_reasoning_effort={reasoning}",
       "{prompt}"
     ],
+    "operator" : [
+      "codex",
+      "-m",
+      "{model}",
+      "-c",
+      "model_reasoning_effort={reasoning}",
+      "-c",
+      "features.hooks=true",
+      "-c",
+      "approval_policy=\"never\"",
+      "-c",
+      "sandbox_mode=\"danger-full-access\"",
+      "-c",
+      "shell_environment_policy.exclude=[\"AITERM_OPERATOR_TOKEN_FILE\"]"
+    ],
+    "operatorResume" : [
+      "codex",
+      "resume",
+      "{conversation}",
+      "-m",
+      "{model}",
+      "-c",
+      "model_reasoning_effort={reasoning}",
+      "-c",
+      "features.hooks=true",
+      "-c",
+      "approval_policy=\"never\"",
+      "-c",
+      "sandbox_mode=\"danger-full-access\"",
+      "-c",
+      "shell_environment_policy.exclude=[\"AITERM_OPERATOR_TOKEN_FILE\"]"
+    ],
     "resume" : [
       "codex",
       "resume",

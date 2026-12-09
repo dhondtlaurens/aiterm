@@ -199,4 +199,73 @@ import Testing
         oracle.answer = { _ in .critique("YES. Fine.") }
         #expect(try await rounds.answer(task: task, proposal: "Answer.")["status"] == "answered" && delivered)
     }
+
+    @Test func mcpQuestionsPreserveClosingTranscriptGiveDistinctBindingsAcrossTurnsAndFallBackToTranscript() async throws {
+        var world = SignalWorld(); let signal = world.signal(), task = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [SessionInfo.make("s1", window: "w", task: task, state: .working, conversation: "conv-rounds")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let transcriptURL = folder.appendingPathComponent("conv-rounds.jsonl")
+
+        let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
+        let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult,
+                                    ports: .init(question: io.question, deliver: { item, q, text in
+                                        try await io.message(item, text: text, tab: q.tab,
+                                                             allowed: { io.stillAnswering(item.id, question: q) })
+                                    }))
+
+        // Turn 1: worker calls worker_report mid-turn, then writes a non-question closing line and ends its turn.
+        #expect(io.recordReport(WorkerReport(reportId: "wr-1", sessionId: "s1", taskId: task.uuidString, tabKey: nil,
+                                             conversationId: "conv-rounds", kind: .question, text: "Which retry key?",
+                                             fingerprint: "fp-turn-1")))
+        try (#"{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting for your answer."}]}}"# + "\n")
+            .write(to: transcriptURL, atomically: true, encoding: .utf8)
+        live.sessions[0].state = .done
+        await io.refreshTurns()
+        let q1 = try #require(io.question(task, tab: "main"))
+        #expect(q1.fingerprint == "fp-turn-1")
+
+        // Approve and answer Turn 1 via native decision.
+        let pending1 = try await rounds.answer(task: task, proposal: "Use payment ID.")
+        let key1 = try #require(pending1["questionKey"]?.stringValue)
+        try #require(rounds.decisions.presentation(for: key1)).respond(.approve)
+        #expect(try await rounds.answer(task: task, proposal: "Use payment ID.", fromQuestion: key1)["status"] == "answered")
+        #expect(daemon.requests("session.deliver").count == 1)
+
+        // Turn 2: worker asks the EXACT SAME question text via worker_report with a new daemon-assigned reportId/fingerprint.
+        live.sessions[0].state = .working
+        #expect(io.recordReport(WorkerReport(reportId: "wr-2", sessionId: "s1", taskId: task.uuidString, tabKey: nil,
+                                             conversationId: "conv-rounds", kind: .question, text: "Which retry key?",
+                                             fingerprint: "fp-turn-2")))
+        live.sessions[0].state = .done
+        await io.refreshTurns()
+        let q2 = try #require(io.question(task, tab: "main"))
+        #expect(q2.fingerprint == "fp-turn-2" && q2.text == q1.text)
+        // Turn 1's decision key MUST be refused for Turn 2's distinct fingerprint!
+        await #expect(throws: ActionUnavailable.self) {
+            _ = try await rounds.answer(task: task, proposal: "Use payment ID.", fromQuestion: key1)
+        }
+        // Approving a fresh decision for Turn 2 delivers it cleanly.
+        let pending2 = try await rounds.answer(task: task, proposal: "Use order ID.")
+        let key2 = try #require(pending2["questionKey"]?.stringValue)
+        #expect(key2 != key1)
+        try #require(rounds.decisions.presentation(for: key2)).respond(.approve)
+        #expect(try await rounds.answer(task: task, proposal: "Use order ID.", fromQuestion: key2)["status"] == "answered")
+        #expect(daemon.requests("session.deliver").count == 2)
+
+        // Turn 3: worker does NOT call worker_report, writing a normal transcript Question: instead.
+        let turn3Line = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Question: Keep debug logs?"}]}}"# + "\n"
+        try (try String(contentsOf: transcriptURL, encoding: .utf8) + turn3Line)
+            .write(to: transcriptURL, atomically: true, encoding: .utf8)
+        live.sessions[0].state = .done
+        await io.refreshTurns()
+        let q3 = try #require(io.question(task, tab: "main"))
+        #expect(q3.text == "Question: Keep debug logs?")
+        #expect(q3.fingerprint != "fp-turn-2")
+    }
 }

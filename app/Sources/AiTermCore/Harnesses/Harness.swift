@@ -52,7 +52,7 @@ public struct Harness: Sendable {
     /// some, where the CLI has a way.
     public let noModelsExplanation: String
     /// What a picked skill is written with in the prompt; a command is always written with `/`.
-    let skillSigil: Character
+    public let skillSigil: Character
     /// CLI arguments for listing installed skills when the harness supports discovery.
     var skillListArguments: [String]? = nil
     /// Standard input sent to the skill-listing CLI when it reads a request on stdin.
@@ -79,10 +79,10 @@ public struct Harness: Sendable {
     /// A worker's launch arguments after the CLI when they differ from ordinary/read-only launch arguments.
     let workerArguments: (@Sendable (_ model: String, _ reasoning: String?, _ readOnly: Bool, _ publishing: Bool) -> [String])?
     /// Per-harness files written inside a worker-guard environment (`folder`), returning the harness's hook settings
-    /// file when it creates one.
-    let workerGuardSetup: (@Sendable (_ folder: URL, _ scopeFile: URL, _ executable: URL) throws -> URL?)?
+    /// file when it creates one. When `workerMcp` is provided, also injects the tokenless `/worker` MCP server.
+    let workerGuardSetup: (@Sendable (_ folder: URL, _ scopeFile: URL, _ executable: URL, _ workerMcp: WorkerMcpConfig?) throws -> URL?)?
     /// Arguments the worker-guard CLI shim prepends before `"$@"` when wrapping this harness's executable.
-    let workerGuardShimArguments: (@Sendable (_ folder: URL) -> [String])?
+    let workerGuardShimArguments: (@Sendable (_ folder: URL, _ workerMcp: WorkerMcpConfig?) -> [String])?
     /// A single read-only answer, with an empty model left to the CLI.
     let readOnlyHeadless: @Sendable (_ prompt: String, _ folder: String, _ readable: [String], _ answerFile: String,
                                    _ model: String, _ reasoning: String?) -> [String]
@@ -104,6 +104,22 @@ public struct Harness: Sendable {
     var prepareSessionBundle: (@Sendable (_ context: SessionBundleContext) throws -> SessionBundle?)? = nil
     /// Why this harness's per-session bundle cannot launch unattended right now, or `nil` when ready.
     var sessionBundleUnreadyReason: (@Sendable (_ home: URL, _ endpoint: HookEndpoint, _ runtime: HookClientRuntime, _ locate: @Sendable (String) -> String?) -> String?)? = nil
+    /// Minimum CLI version required for fail-closed Operator support, or `nil` when this harness cannot host the Operator.
+    public var operatorMinimumVersion: ReleaseVersion? = nil
+    /// Per-generation client files expected under `credentials/<id>/<gen>/` for `OperatorLaunch.needsClientReload`.
+    public var operatorExpectedClientFiles: [String] = []
+    /// Harness-level shell denial patterns that mirror `ShellGate.hardDenial` as a CLI backstop.
+    public var operatorShellDenials: [String] = []
+    /// Builds this harness's Operator gate settings payload when it writes one to a file.
+    var operatorGateSettings: (@Sendable (_ endpoint: HookEndpoint, _ runtime: HookClientRuntime, _ tokenFile: URL) throws -> String)? = nil
+    /// Static CLI launch words for an Operator session (used by contract tests and Claude launch assembly).
+    var operatorLaunchWords: (@Sendable (_ model: String, _ reasoning: String?, _ folder: URL, _ resuming: String?, _ clientFolder: URL?) -> [String])? = nil
+    /// Prepares profile-level trust / validates login-shell config resolution before acquiring `authority.lock`.
+    var prepareOperatorTrust: (@Sendable (_ folder: URL, _ home: URL) throws -> Void)? = nil
+    /// Writes per-generation Operator client files under `context.clientFolder` and returns the launch command.
+    var prepareOperatorLaunch: (@Sendable (_ context: OperatorLaunchContext) throws -> OperatorLaunchAdapterResult)? = nil
+    /// Why this harness's Operator cannot launch unattended right now (e.g. untrusted Operator hook), or `nil` when ready.
+    var operatorUnreadyReason: (@Sendable (_ home: URL, _ endpoint: HookEndpoint, _ runtime: HookClientRuntime, _ locate: @Sendable (String) -> String?) -> String?)? = nil
 
     /// The CLI’s model and reasoning flag spellings, shared by interactive and headless runs.
     func modelArguments(model: String, reasoning: String?) -> [String] {
@@ -189,6 +205,42 @@ public struct Harness: Sendable {
         sessionBundleUnreadyReason?(home, endpoint, runtime, locate)
     }
 
+    /// Whether `version` meets this harness's minimum version for fail-closed Operator support.
+    public func supportsOperatorVersion(_ version: String?) -> Bool {
+        guard let minimum = operatorMinimumVersion, let version, let parsed = ReleaseVersion(version) else { return false }
+        return parsed >= minimum
+    }
+
+    /// Whether this harness implements an Operator launch adapter.
+    public var hasOperatorAdapter: Bool { prepareOperatorLaunch != nil }
+
+    /// Static Operator CLI launch words when this harness exposes them.
+    public func operatorLaunchWords(model: String, reasoning: String?, folder: URL, resuming: String? = nil,
+                                    clientFolder: URL? = nil) -> [String]? {
+        operatorLaunchWords?(model, reasoning, folder, resuming, clientFolder)
+    }
+
+    /// Validates profile resolution and records any folder trust needed before acquiring `authority.lock`.
+    public func prepareOperatorTrust(folder: URL, home: URL) throws {
+        try prepareOperatorTrust?(folder, home)
+    }
+
+    /// Materializes this harness's per-generation Operator files and returns the command typed in its window.
+    public func prepareOperatorLaunch(_ context: OperatorLaunchContext) throws -> OperatorLaunchAdapterResult? {
+        try prepareOperatorLaunch?(context)
+    }
+
+    /// Builds this harness's Operator gate settings payload when it writes one to a file.
+    public func operatorGateSettings(endpoint: HookEndpoint, runtime: HookClientRuntime, tokenFile: URL) throws -> String? {
+        try operatorGateSettings?(endpoint, runtime, tokenFile)
+    }
+
+    /// Why this harness's Operator cannot run unattended right now, or `nil` when ready.
+    public func operatorUnreadyReason(home: URL, endpoint: HookEndpoint, runtime: HookClientRuntime,
+                                      locate: @escaping @Sendable (String) -> String? = { LoginShellLocator.shared.locate($0) }) -> String? {
+        operatorUnreadyReason?(home, endpoint, runtime, locate)
+    }
+
     /// Environment variables whose login-shell values harnesses inspect (kept inside `Harnesses/`
     /// so `LoginShellLocator` stays agent-neutral).
     public static let loginShellEnvironmentVariables = ["CODEX_HOME"]
@@ -203,6 +255,52 @@ public struct Harness: Sendable {
         }
         return readers
     }
+}
+
+/// Inputs passed to a harness's Operator launch adapter (`Harness.prepareOperatorLaunch`).
+public struct OperatorLaunchContext: Sendable {
+    public var model: String
+    public var reasoning: String?
+    public var instructions: String
+    public var folder: URL
+    public var clientFolder: URL
+    public var credentialFile: URL
+    public var home: URL
+    public var endpoint: HookEndpoint
+    public var runtime: HookClientRuntime
+    public var resuming: String?
+    public var resources: [AgentKind: String]
+
+    public init(model: String, reasoning: String?, instructions: String, folder: URL, clientFolder: URL,
+                credentialFile: URL, home: URL, endpoint: HookEndpoint, runtime: HookClientRuntime,
+                resuming: String? = nil, resources: [AgentKind: String] = [:]) {
+        self.model = model; self.reasoning = reasoning; self.instructions = instructions
+        self.folder = folder; self.clientFolder = clientFolder; self.credentialFile = credentialFile
+        self.home = home; self.endpoint = endpoint; self.runtime = runtime
+        self.resuming = resuming; self.resources = resources
+    }
+}
+
+/// Runtime and socket endpoint needed to inject the tokenless `/worker` MCP server into an Operator worker.
+public struct WorkerMcpConfig: Equatable, Sendable {
+    public var endpoint: HookEndpoint
+    public var runtime: HookClientRuntime
+
+    public init(endpoint: HookEndpoint, runtime: HookClientRuntime) {
+        self.endpoint = endpoint
+        self.runtime = runtime
+    }
+
+    /// Arguments for `hook_client.py mcp --socket <sock> --route /worker` (tokenless, parent-PID-authenticated).
+    public var arguments: [String] {
+        runtime.arguments(mode: "mcp", endpoint: endpoint, route: "/worker")
+    }
+}
+
+/// Output of a harness's Operator launch adapter: the command typed into the Operator's window.
+public struct OperatorLaunchAdapterResult: Equatable, Sendable {
+    public var command: String
+    public init(command: String) { self.command = command }
 }
 
 /// How far AiTerm supports an agent, as `docs/configuration.md` tells the person.

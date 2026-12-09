@@ -1,0 +1,18 @@
+[
+  "-c",
+  "features.hooks=true",
+  "-c",
+  "approval_policy=\"never\"",
+  "-c",
+  "sandbox_mode=\"danger-full-access\"",
+  "-c",
+  "mcp_servers.aiterm={command=\"/__AITERM_PYTHON__\",args=[\"-I\",\"/__AITERM_RESOURCE__/daemon/aitermd/hook_client.py\",\"mcp\",\"--socket\",\"__AITERM_HOOK_SOCKET__\",\"--route\",\"/operator\",\"--token-file\",\"/__AITERM_OPERATOR_TOKEN__\"],enabled=true,required=true}",
+  "-c",
+  "hooks.PreToolUse=[{matcher=\"\",hooks=[{type=\"command\",command=\"/__AITERM_PYTHON__ -I /__AITERM_RESOURCE__/daemon/aitermd/hook_client.py gate --socket __AITERM_HOOK_SOCKET__ --route /operator/gate --token-file-env AITERM_OPERATOR_TOKEN_FILE --shell-tool Bash --allow-tool-prefix mcp__aiterm__ || exit 1\",timeout=240,onFailure=\"block\"}]}]",
+  "-c",
+  "shell_environment_policy.exclude=[\"AITERM_OPERATOR_TOKEN_FILE\"]",
+  "-c",
+  "projects={\"/{run}\"={trust_level=\"trusted\"}}",
+  "-c",
+  "developer_instructions=\"{brief}\""
+]

@@ -58,6 +58,32 @@ import Testing
         #expect(try decoder.decode(AppState.self, from: encoder.encode(open)).operatorOpen)
     }
 
+    @Test func savedWorkerReportsRoundTripAndOmitWhenEmpty() throws {
+        let folder = try ScratchFolder.make("aiterm-signal-worker-reports-")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = StateStore(url: folder.appendingPathComponent("state.json"))
+        var state = Self.state()
+        try store.save(state)
+        let withoutReports = String(decoding: try Data(contentsOf: store.url), as: UTF8.self)
+        #expect(!withoutReports.contains("workerReports"))
+
+        let report = SavedWorkerReport(
+            reportId: "wr-test-1",
+            sessionId: "worker-session",
+            conversationId: "worker-conversation",
+            text: "Question: Should retries be capped?\n- Yes\n- No",
+            fingerprint: "fp-report-1",
+            settled: true,
+            baselineTranscriptFingerprint: "fp-baseline-0",
+            transcriptFingerprint: "fp-transcript-1"
+        )
+        state.tasks[0].signalTask?.workerReports = ["main": report]
+        try store.save(state)
+        let loaded = try store.load()
+        #expect(loaded == state)
+        #expect(loaded.tasks[0].signalTask?.workerReports?["main"] == report)
+    }
+
     /// The workspace the golden holds; `Update2_0_0Tests` brings 1.5.0's file of it forward.
     static func state(includeUserDecisions: Bool = true) -> AppState {
         func id(_ n: Int) -> UUID { UUID(uuidString: "E7A1C0DE-0000-4000-8000-" + String(format: "%012X", n))! }

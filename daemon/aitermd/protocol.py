@@ -25,8 +25,10 @@ SESSION_CLOSED = "session.closed"
 USAGE_CHANGED = "usage.changed"
 # An operator's tool call, forwarded to the app, which answers it with operator.reply (operator_mcp).
 OPERATOR_REQUEST = "operator.request"
+# A worker's structured question or turn summary sent over the parent-PID-authenticated /worker MCP route.
+WORKER_REPORT = "worker.report"
 EVENTS = (ITERM_CONNECTED, ITERM_DISCONNECTED, ITERM_AUTH_FAILED, ITERM_COOKIE_REQUESTED, WINDOW_ACTIVATED, WINDOW_CLOSED,
-          SESSION_OPENED, SESSION_CHANGED, SESSION_CLOSED, USAGE_CHANGED, OPERATOR_REQUEST)
+          SESSION_OPENED, SESSION_CHANGED, SESSION_CLOSED, USAGE_CHANGED, OPERATOR_REQUEST, WORKER_REPORT)
 
 # The codes of an error reply.
 BAD_PARAMS = "bad_params"

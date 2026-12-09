@@ -140,7 +140,8 @@ import AiTermCore
         if mutating {
             guard workspace.canChangeWorkspace, !session.paused, !Task.isCancelled else { throw ToolRefusal("The Operator is paused or the workspace is unavailable.") }
             guard ports.actionsAllowed() else {
-                throw ToolRefusal("The Operator's launch authority is unavailable. Check its session issue: \(AgentKind.operatorAgent.displayName) 2.1.295 or newer and a renewed approval gate are required.")
+                let minimum = session.agent.harness.operatorMinimumVersion?.description ?? "a supported version"
+                throw ToolRefusal("The Operator's launch authority is unavailable. Check its session issue: \(session.agent.displayName) \(minimum) or newer and a renewed approval gate are required.")
             }
         }
     }

@@ -135,10 +135,15 @@ before forwarding. Status-line scripts retain their shell/curl path, accept an o
 `AITERM_STATUSLINE_ORIGINAL_FILE` inside `$SUPPORT/sessions/` (validated with `zstat -L`), and use
 `zsh/stat` rather than a Python or external-stat process on every tick.
 
-Operator MCP has a separate token/ownership-controlled surface. Its thirteen tools are described by
-`aitermd/signal_tools.json`, which `SignalOperatorContractTests` holds byte for byte against
+Operator MCP has a separate token/ownership-controlled surface (`/operator` and `/operator/gate`,
+supporting both `--token-file` and `--token-file-env` plus neutral `--shell-tool` /
+`--allow-tool-prefix` tool-policy enforcement in `hook_client.py`). Its thirteen tools are described
+by `aitermd/signal_tools.json`, which `SignalOperatorContractTests` holds byte for byte against
 `app/Tests/AiTermCoreTests/Operators/Fixtures/operator-signals/tools.json`, beside the Python schema
-and forwarded-reply tests. Update transcript/vendor parsers for actual supported CLI versions,
+and forwarded-reply tests. Worker MCP (`aitermd/worker_mcp.py`) serves a tokenless `/worker` route
+exposing `worker_report`, authenticated strictly by kernel peer-PID ancestry (`aitermd/caller_identity.py`,
+shared with `helper_tabs.py`) to the owning tagged non-helper task tab, broadcasting `worker.report`
+to attached apps. Update transcript/vendor parsers for actual supported CLI versions,
 without adding a separate execution path.
 
 ## Polling

@@ -118,12 +118,12 @@ struct SignalTriggerStep: View {
         if let error = writing.error { return (error, .warning) }
         if let refusal = start ? model.startRefusal : model.doneRefusal { return (refusal.message, .warning) }
         if writing.written, let checker = Self.checker(source) {
-            return ("Written by \(AgentKind.operatorAgent.harness.shortName) from your description and checked by \(checker). Edit it as you like.", .secondary)
+            return ("Written by \(model.queryWriterAgent.harness.shortName) from your description and checked by \(checker). Edit it as you like.", .secondary)
         }
         if !start, model.isScheduled, source == .gitLab || source == .gitHub {
             return ("Checked against the merge request its run opens. A run without one isn’t done.", .secondary)
         }
-        return (Self.syntaxHelp(source, start: start), .secondary)
+        return (Self.syntaxHelp(source, start: start, writer: model.queryWriterAgent), .secondary)
     }
     static func doneLabel(_ kind: SignalModel.DoneKind) -> String {
         switch kind { case .query: "A query matches"; case .operatorDecides: "The Operator decides"; case .youDecide: "You decide" }
@@ -160,14 +160,14 @@ struct SignalTriggerStep: View {
         case (.operator, _), (.person, _): ""
         }
     }
-    private static func syntaxHelp(_ source: SignalTrigger.Source, start: Bool) -> String {
+    private static func syntaxHelp(_ source: SignalTrigger.Source, start: Bool, writer: AgentKind) -> String {
         switch (source, start) {
         case (.jira, true): "Your JQL as written, in the Jira projects you can see. AiTerm checks every minute."
         case (.gitLab, true): "GitLab’s search syntax, naming you in one role: author:@me, assignee:@me or reviewer:@me. AiTerm checks every minute."
         case (.gitHub, true): "GitHub’s search syntax, for pull requests. AiTerm checks every minute."
         case (.jira, false): "Checked against each task’s own ticket: for a merge request, the key in its branch or title."
         case (.gitLab, false), (.gitHub, false): "Checked against each task’s own merge request. A task without one isn’t done."
-        case (.schedule, _): "Minute, hour, day of month, month, weekday. Type your own, or describe it and let \(AgentKind.operatorAgent.harness.shortName) write it."
+        case (.schedule, _): "Minute, hour, day of month, month, weekday. Type your own, or describe it and let \(writer.harness.shortName) write it."
         case (.operator, _): "Left empty: the prompt’s work is complete."
         case (.person, _): "No query: you decide when it’s done."
         }

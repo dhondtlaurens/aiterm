@@ -115,4 +115,16 @@ import Testing
         #expect(context.jiraProjects.map(\.key) == ["SHOP", "PAY"])
         #expect(context.remotes == ["gitlab.example.com/shop/webshop"])
     }
+
+    @Test func invocationAndAnswerFollowTheConfiguredOperatorAgent() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("aiterm-qw-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let codex = QueryWriter.invocation(agent: .codex, prompt: "Write JQL", folder: dir.path, model: "gpt-6-astra", reasoning: "medium")
+        #expect(codex.executable == "codex")
+        let answerPath = try #require(codex.answerFile)
+        try Data("status = Done\n".utf8).write(to: URL(fileURLWithPath: answerPath))
+        let output = ProcessOutput(status: 0, stdout: "", stderr: "", timedOut: false)
+        #expect(QueryWriter.answer(output, agent: .codex, answerFile: answerPath) == "status = Done")
+    }
 }

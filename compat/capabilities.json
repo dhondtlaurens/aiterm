@@ -167,13 +167,13 @@
       },
       "launch.worker": {
         "support": "native",
-        "via": "--plugin-dir guard hook, --disallowedTools",
-        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
+        "via": "--plugin-dir guard hook, --disallowedTools, --mcp-config /worker",
+        "untested": "only its flags and /worker MCP template are checked (notes on launch.task and driver.install): a capture does not run this launch"
       },
       "launch.operator": {
         "support": "native",
         "via": "--mcp-config, gate hook, --append-system-prompt-file",
-        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
+        "untested": "operatorTools and operatorGate capture turns and template checks are wired; awaiting the next live compat-check capture"
       },
       "catalogue.models": {
         "support": "native",
@@ -212,12 +212,12 @@
       "operator.tools": {
         "support": "native",
         "via": "MCP /operator",
-        "untested": "the Operator capture is step 7 of the harness adapters plan"
+        "untested": "operatorTools capture turn and template checks are wired; awaiting the next live compat-check capture"
       },
       "operator.gate": {
         "support": "native",
         "via": "PreToolUse hook, onFailure block",
-        "untested": "the Operator capture is step 7 of the harness adapters plan"
+        "untested": "operatorGate capture turn and template checks are wired; awaiting the next live compat-check capture"
       }
     },
     "codex": {
@@ -343,12 +343,13 @@
       },
       "launch.worker": {
         "support": "native",
-        "via": "PATH shims",
-        "untested": "only its flags are checked, against the CLI's --help (notes on launch.task): a capture does not run this launch"
+        "via": "PATH shims, -c mcp_servers.aiterm_worker",
+        "untested": "only its flags and /worker MCP template are checked (notes on launch.task and driver.install): a capture does not run this launch"
       },
       "launch.operator": {
-        "support": "unsupported",
-        "via": "Claude only"
+        "support": "native",
+        "via": "-c mcp_servers.aiterm, -c hooks.PreToolUse, -c developer_instructions, -c projects",
+        "untested": "operatorTools and operatorGate capture turns and template checks are wired; awaiting the next live compat-check capture"
       },
       "catalogue.models": {
         "support": "native",
@@ -385,12 +386,14 @@
         "via": "rollout agent_message"
       },
       "operator.tools": {
-        "support": "unsupported",
-        "via": "Claude only"
+        "support": "native",
+        "via": "MCP /operator (-c mcp_servers.aiterm)",
+        "untested": "operatorTools capture turn and template checks are wired; awaiting the next live compat-check capture"
       },
       "operator.gate": {
-        "support": "unsupported",
-        "via": "Claude only"
+        "support": "native",
+        "via": "PreToolUse hook (-c hooks.PreToolUse), onFailure block",
+        "untested": "operatorGate capture turn and template checks are wired; awaiting the next live compat-check capture"
       }
     },
     "agy": {
@@ -514,11 +517,11 @@
       },
       "launch.worker": {
         "support": "native",
-        "via": "--add-dir policy, ask_question denied"
+        "via": "--add-dir policy (ask_question denied, /worker MCP plugin)"
       },
       "launch.operator": {
         "support": "unsupported",
-        "via": "Claude only"
+        "via": "Claude and Codex only"
       },
       "catalogue.models": {
         "support": "native",
@@ -555,11 +558,11 @@
       },
       "operator.tools": {
         "support": "unsupported",
-        "via": "Claude only"
+        "via": "Claude and Codex only"
       },
       "operator.gate": {
         "support": "unsupported",
-        "via": "Claude only"
+        "via": "no fail-closed PreToolUse hook"
       }
     },
     "pi": {
@@ -686,7 +689,7 @@
       },
       "launch.operator": {
         "support": "unsupported",
-        "via": "Claude only"
+        "via": "Claude and Codex only"
       },
       "catalogue.models": {
         "support": "native",
@@ -723,11 +726,11 @@
       },
       "operator.tools": {
         "support": "unsupported",
-        "via": "Claude only"
+        "via": "Claude and Codex only"
       },
       "operator.gate": {
         "support": "unsupported",
-        "via": "Claude only"
+        "via": "Claude and Codex only"
       }
     }
   },
@@ -920,6 +923,50 @@
       "agent": "agy",
       "caps": [
         "driver.install"
+      ]
+    },
+    "CompatContractTests.theClaudeOperatorGateTemplateIsWhatTheAppWrites": {
+      "agent": "claude",
+      "caps": [
+        "driver.install"
+      ],
+      "secondary": [
+        "operator.gate",
+        "launch.operator"
+      ]
+    },
+    "CompatContractTests.theClaudeOperatorMcpTemplateIsWhatTheAppWrites": {
+      "agent": "claude",
+      "caps": [
+        "driver.install"
+      ],
+      "secondary": [
+        "operator.tools",
+        "launch.operator"
+      ]
+    },
+    "CompatContractTests.theCodexOperatorFlagsTemplateIsWhatTheAppWrites": {
+      "agent": "codex",
+      "caps": [
+        "driver.install"
+      ],
+      "secondary": [
+        "launch.operator",
+        "operator.tools",
+        "operator.gate"
+      ]
+    },
+    "CompatContractTests.workerGuardInjectsWorkerMcpTemplates": {
+      "agent": [
+        "claude",
+        "codex",
+        "agy"
+      ],
+      "caps": [
+        "driver.install"
+      ],
+      "secondary": [
+        "launch.worker"
       ]
     },
     "CompatContractTests.antigravityWorkersLaunchWithTheQuestionDenial": {

@@ -243,12 +243,15 @@ hostile proxy settings must receive no private request bytes, while the intended
 the expected positive deliveries. Ownership-policy injection is labelled as such; it is not a real
 second-account operating-system test.
 
-`SignalOperatorLaunchTests` passes the actual generated MCP/gate configurations to the stdlib-only
-`operator_client_probe.py`. That probe checks positive delivery, restart, credential rotation,
+`SignalOperatorLaunchTests` passes the actual generated Claude and Codex MCP/gate configurations to
+the stdlib-only `operator_client_probe.py`. That probe checks positive delivery, restart, credential
+rotation, env-var token resolution (`--token-file-env`), write/foreign-tool denial on Codex,
 transport/malformed-answer denials and zero decoy bytes. The separate
 `aMissingGateScriptRetainsFailureBlocking` test in `SignalOperatorLaunchTests` verifies the generated
 failure-blocking setting and failed-launch exit status. Authority cleanup tests hold the
 prepare lock and retry retirement across a successor so new credentials cannot be swept or deleted.
+`test_worker_mcp.py` verifies kernel peer-PID ancestor authorization on `/worker` (accepting `main`
+and `worker:*` task tabs while rejecting helper tabs, terminals, foreign UIDs and non-task callers).
 
 The status-line suites run the bundled zsh clients against private scratch-home receivers. Pi's
 fake event source sends over real Node Unix HTTP and checks order, acknowledgement and nonblocking

@@ -29,6 +29,8 @@ struct OperatorOpenDeferred: Error {}
         var wanted: @MainActor () -> Bool = { true }
         /// Runs the retry that opens a held chat after your pause, owned apart from any pass.
         var start: @MainActor (@escaping @MainActor () async -> Void) -> Task<Void, Never> = { body in Task { await body() } }
+        /// Which agent a newly opened or renewed Operator generation runs on.
+        var sessionAgent: @MainActor () -> AgentKind = { AgentKind.operatorAgent }
     }
     private let workspace: WorkspaceStore
     private let now: () -> Date
@@ -87,7 +89,7 @@ struct OperatorOpenDeferred: Error {}
         do {
             if workspace.state.operatorSession == nil {
                 guard !retire else { return }
-                var session = OperatorSession(createdAt: now()); session.lifecycle = .opening
+                var session = OperatorSession(createdAt: now(), agent: ports.sessionAgent()); session.lifecycle = .opening
                 workspace.mutate { $0.operatorSession = session }
                 guard workspace.flush() else { return }
             }
@@ -101,7 +103,7 @@ struct OperatorOpenDeferred: Error {}
                     guard !retire else { return }
                     // A retired record stays for source metadata and pause. Every later workload needs
                     // the same durable opening intent as the first chat, including a lost open reply.
-                    guard let next = save({ $0.lifecycle = .opening; $0.createdAt = now() }) else { return }
+                    guard let next = save({ $0.lifecycle = .opening; $0.agent = ports.sessionAgent(); $0.createdAt = now() }) else { return }
                     session = next
                 case .opening where retire:
                     // An opening may have completed before its reply or state save. Adopt without
@@ -176,6 +178,7 @@ struct OperatorOpenDeferred: Error {}
                         record.withdrawGateQuestions(at: now(), reason: "The chat that tried this command ended.")
                         record.userDecisions.removeAll { $0.kind == .shell }
                         record.generation += 1
+                        record.agent = ports.sessionAgent()
                         record.launchPolicy = 0
                         record.createdAt = now()
                         record.conversation = nil; record.session = nil

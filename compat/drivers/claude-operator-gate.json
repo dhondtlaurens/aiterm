@@ -1,0 +1,22 @@
+{
+  "disableAllHooks" : false,
+  "env" : {
+    "BASH_MAX_OUTPUT_LENGTH" : "16000"
+  },
+  "hooks" : {
+    "PreToolUse" : [
+      {
+        "hooks" : [
+          {
+            "command" : "/__AITERM_PYTHON__ -I /__AITERM_RESOURCE__/daemon/aitermd/hook_client.py gate --socket __AITERM_HOOK_SOCKET__ --route /operator/gate --token-file /__AITERM_OPERATOR_TOKEN__ || exit 1",
+            "onFailure" : "block",
+            "timeout" : 240,
+            "type" : "command"
+          }
+        ],
+        "matcher" : "Bash"
+      }
+    ]
+  },
+  "idleCompaction" : false
+}

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#endif
 
 /// Ignore user configuration so MCP servers cannot run outside the sandbox; auth still comes from `CODEX_HOME`.
 private let codexQuiet = ["--ignore-user-config", "--disable", "hooks"]
@@ -69,7 +72,13 @@ extension Harness {
         workerGuardSetup: nil,
         // Codex exec_command defaults to a login shell, which resets PATH and loses the guard.
         // A per-launch setting preserves the shims without changing personal CLI settings.
-        workerGuardShimArguments: { _ in ["-c", "allow_login_shell=false"] },
+        workerGuardShimArguments: { _, workerMcp in
+            var arguments = ["-c", "allow_login_shell=false"]
+            if let workerMcp {
+                arguments += CodexHookConfig.workerMcpFlag(endpoint: workerMcp.endpoint, runtime: workerMcp.runtime)
+            }
+            return arguments
+        },
         readOnlyHeadless: { prompt, folder, _, answerFile, model, reasoning in
             ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--json", "-C", folder, "-o", answerFile]
                 + codexQuiet + (model.isEmpty ? [] : Harness.codex.modelArguments(model: model, reasoning: reasoning)) + [prompt]
@@ -154,6 +163,108 @@ extension Harness {
                 return "Session hooks need review. Launch a Codex task once and choose “Trust all and continue”."
             case .checkFailed:
                 return "Could not check session hook trust. Launch a Codex task once and choose “Trust all and continue”."
+            }
+        },
+        operatorMinimumVersion: ReleaseVersion(major: 0, minor: 174, patch: 0),
+        operatorExpectedClientFiles: [OperatorLaunch.launchFile],
+        operatorLaunchWords: { model, reasoning, _, resuming, _ in
+            let head = resuming.map { ["codex", "resume", $0] + Harness.codex.modelArguments(model: model, reasoning: reasoning) }
+                ?? (["codex"] + Harness.codex.modelArguments(model: model, reasoning: reasoning))
+            return head + [
+                "-c", "features.hooks=true",
+                "-c", #"approval_policy="never""#,
+                "-c", #"sandbox_mode="danger-full-access""#,
+                "-c", #"shell_environment_policy.exclude=["AITERM_OPERATOR_TOKEN_FILE"]"#,
+            ]
+        },
+        prepareOperatorTrust: { _, _ in
+            // Codex trusts the Operator folder per session via `-c projects={...}`, without mutating
+            // `~/.codex/config.toml`, but still resolves `CODEX_HOME` fail-closed from the login shell
+            // so Operator launch and driver detection never silently fall back to `~/.codex`.
+            if case .unavailable = config.resolve() {
+                throw HarnessServiceError.resourceUnavailable("Could not resolve Codex’s configuration directory from the login shell.")
+            }
+        },
+        prepareOperatorLaunch: { context in
+            let resolvedOverride: String?
+            switch config.resolve() {
+            case .resolved(let override): resolvedOverride = override
+            case .unavailable:
+                throw HarnessServiceError.resourceUnavailable("Could not resolve Codex’s configuration directory from the login shell.")
+            }
+            let resolvedConfig = CodexConfig(resolvedOverride)
+            let isGlobalCurrent = CodexDriver(home: context.home, endpoint: context.endpoint, runtime: context.runtime,
+                                              codexConfig: resolvedConfig).probe().state == .current
+            let physicalFolder: String = {
+                guard let resolved = realpath(context.folder.path, nil) else { return context.folder.standardizedFileURL.path }
+                defer { free(resolved) }
+                return String(cString: resolved)
+            }()
+            let head = context.resuming.map {
+                ["codex", "resume", $0] + Harness.codex.modelArguments(model: context.model, reasoning: context.reasoning)
+            } ?? (["codex"] + Harness.codex.modelArguments(model: context.model, reasoning: context.reasoning))
+            let brief = context.resuming == nil ? OperatorLaunch.configuredBrief(instructions: context.instructions) : nil
+            let flags = CodexHookConfig.operatorFlags(
+                endpoint: context.endpoint,
+                runtime: context.runtime,
+                credentialFile: context.credentialFile,
+                physicalFolder: physicalFolder,
+                brief: brief,
+                includeSessionTelemetry: !isGlobalCurrent
+            )
+            let script = CodexHookConfig.operatorLaunchScript(
+                words: head + flags,
+                credentialFile: context.credentialFile,
+                firstMessage: context.resuming == nil,
+                includeSessionBundleEnv: !isGlobalCurrent
+            )
+            let launchFile = context.clientFolder.appendingPathComponent(OperatorLaunch.launchFile)
+            try PrivateFile.write(Data(script.utf8), to: launchFile)
+            let relativeLaunch = String(launchFile.path.dropFirst(context.folder.path.count + 1))
+            return OperatorLaunchAdapterResult(command: ". " + AgentCommand.shellWord(relativeLaunch))
+        },
+        operatorUnreadyReason: { home, endpoint, runtime, locate in
+            let resolvedOverride: String?
+            switch config.resolve() {
+            case .resolved(let override): resolvedOverride = override
+            case .unavailable:
+                return "Could not check Operator hook trust. Open the Operator once and choose “Trust all and continue”."
+            }
+            let resolvedConfig = CodexConfig(resolvedOverride)
+            let isGlobalCurrent = CodexDriver(home: home, endpoint: endpoint, runtime: runtime,
+                                              codexConfig: resolvedConfig).probe().state == .current
+            guard let executablePath = locate(Harness.codex.executable),
+                  LoginShell.isExecutableFile(executablePath) else { return nil }
+            let preToolUse = ["-c", "features.hooks=true"] + CodexHookConfig.operatorPreToolUseFlag(endpoint: endpoint, runtime: runtime)
+            let extraArguments = isGlobalCurrent
+                ? preToolUse
+                : CodexHookConfig.sessionFlags(endpoint: endpoint, runtime: runtime) + preToolUse
+            let expectedEvents: Set<String> = isGlobalCurrent
+                ? ["preToolUse"]
+                : CodexAppServer.expectedSessionHookEvents.union(["preToolUse"])
+            var environment = ProcessRunner.inheritedEnvironment.merging(
+                ProcessRunner.environment(runningCLI: executablePath),
+                uniquingKeysWith: { _, override in override }
+            )
+            environment["HOME"] = home.path
+            if let override = resolvedOverride {
+                environment["CODEX_HOME"] = CodexConfig.directory(home: home, override: override).path
+            } else {
+                environment.removeValue(forKey: "CODEX_HOME")
+            }
+            switch CodexAppServer.sessionHooksTrusted(
+                executable: URL(fileURLWithPath: executablePath),
+                extraArguments: extraArguments,
+                home: home,
+                environment: environment,
+                expectedEvents: expectedEvents
+            ) {
+            case .trusted:
+                return nil
+            case .untrusted:
+                return "Operator hook needs review. Open the Operator once and choose “Trust all and continue”."
+            case .checkFailed:
+                return "Could not check Operator hook trust. Open the Operator once and choose “Trust all and continue”."
             }
         }
         )

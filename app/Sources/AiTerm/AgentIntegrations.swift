@@ -39,6 +39,8 @@ final class AgentIntegrations {
     let config: HarnessConfig
     let clientRuntime: HookClientRuntimeProvider
     private let upgradeNotice: @MainActor ([AgentKind], Bool) -> Void
+    /// Per-agent readiness issue for an Operator harness (e.g. Codex Operator hook trust), read off `@MainActor`.
+    private(set) var operatorUnreadyReasons: [AgentKind: String] = [:]
     private(set) var configPaths: [AgentKind: String] = [:]
 
     /// Settings › Operator's profile as these defaults keep it, read by the Operator for its next
@@ -48,8 +50,9 @@ final class AgentIntegrations {
         nonisolated(unsafe) let defaults = defaults
         let catalogue = catalogue, availability = profileAvailability
         return {
-            OperatorProfileStore.load(defaults, operatorDefault: OperatorProfileStore.operatorDefault(
-                models: (try? catalogue.models(for: .operatorAgent)) ?? [], defaults: defaults), installed: availability.get())
+            let savedAgent = OperatorProfileStore.saved(defaults)?.agent ?? .operatorAgent
+            return OperatorProfileStore.load(defaults, operatorDefault: OperatorProfileStore.operatorDefault(
+                for: savedAgent, models: (try? catalogue.models(for: savedAgent)) ?? [], defaults: defaults), installed: availability.get())
         }
     }
 
@@ -187,14 +190,24 @@ final class AgentIntegrations {
     /// Checks each worker agent's per-session bundle readiness off `@MainActor` (for example
     /// Codex's live `hooks/list` trust) and publishes the results for `SignalReadiness`.
     func refreshSessionBundleIssues(for agents: [AgentKind], using provider: SessionBundleProvider) async {
-        let results = await BackgroundWork.run { () -> [(AgentKind, String?)] in
-            agents.map { ($0, provider.unreadyReason(for: $0)) }
+        let home = harnessHome, config = self.config, runtime = clientRuntime
+        let operatorAgent = OperatorProfileStore.saved(defaults)?.agent ?? AgentKind.operatorAgent
+        let (results, operatorReason) = await BackgroundWork.run { () -> ([(AgentKind, String?)], String?) in
+            let bundleResults = agents.map { ($0, provider.unreadyReason(for: $0)) }
+            let opReason: String? = {
+                guard let client = runtime.resolve() else { return nil }
+                return operatorAgent.harness(config: config).operatorUnreadyReason(
+                    home: home, endpoint: HookEndpoint(home: home), runtime: client
+                )
+            }()
+            return (bundleResults, opReason)
         }
         guard !Task.isCancelled else { return }
         for (agent, reason) in results {
             sessionBundleChecked.insert(agent)
             sessionBundleIssues[agent] = reason
         }
+        operatorUnreadyReasons[operatorAgent] = operatorReason
     }
 
     static let upgradeIssueTitle = "Agent integrations need an update."
@@ -207,6 +220,15 @@ final class AgentIntegrations {
         if operatorNeedsReload { actions.append("Operator: close and reopen its chat window once to activate its private helper connection.") }
         guard !actions.isEmpty else { return nil }
         return OperationIssue(title: upgradeIssueTitle, reason: actions.joined(separator: " ") + " Existing work is kept.")
+    }
+
+    /// Bundled status-line shim paths (when installable) for per-session Operator launches such as Claude's
+    /// `gate.json` status-line composition, enabling context-token tracking without a global status-line driver.
+    var operatorStatusLineResources: [AgentKind: String] {
+        guard statusLineShims.installationAllowed else { return [:] }
+        return Dictionary(uniqueKeysWithValues: AgentKind.statusLineFeedAgents.compactMap { agent in
+            statusLineShims[agent].map { (agent, $0) }
+        })
     }
 
     func refreshUpgradeNotice() async {

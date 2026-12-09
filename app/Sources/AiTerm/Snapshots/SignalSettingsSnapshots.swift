@@ -5,21 +5,36 @@ import AiTermUI
 
 @MainActor enum SignalSettingsSnapshots {
     static var all: [Snapshot] {
-        [false, true].map { off in
-            Snapshot(off ? "settings-operator-oracle-off.png" : "settings-operator-full.png", hostedOnly: true) {
-                OperatorSettingsPane(model: model(off: off)).padding(Space.margin)
+        [
+            Snapshot("settings-operator-full.png", hostedOnly: true) {
+                OperatorSettingsPane(model: model(agent: .claude, off: false)).padding(Space.margin)
                     .frame(width: Sheet.width).background(Palette.surface)
-            }
-        }
+            },
+            Snapshot("settings-operator-oracle-off.png", hostedOnly: true) {
+                OperatorSettingsPane(model: model(agent: .claude, off: true)).padding(Space.margin)
+                    .frame(width: Sheet.width).background(Palette.surface)
+            },
+            Snapshot("settings-operator-codex.png", hostedOnly: true) {
+                OperatorSettingsPane(model: model(agent: .codex, off: false)).padding(Space.margin)
+                    .frame(width: Sheet.width).background(Palette.surface)
+            },
+        ]
     }
-    static func model(off: Bool) -> OperatorSettingsModel {
-        var profile = OperatorProfile(model: "claude-opus-5-5", reasoning: "high")
-        profile.oracle.isOn = !off
+    static func model(agent: AgentKind = .claude, off: Bool) -> OperatorSettingsModel {
+        let profile: OperatorProfile
+        if agent == .codex {
+            profile = OperatorProfile(agent: .codex, model: "gpt-6-astra", reasoning: "medium",
+                                      oracle: OracleSetting(isOn: !off, agent: .claude, model: "claude-opus-5-5", reasoning: "high"))
+        } else {
+            var value = OperatorProfile(agent: .claude, model: "claude-opus-5-5", reasoning: "high")
+            value.oracle.isOn = !off
+            profile = value
+        }
         let loaded = OperatorSettingsModel.Loaded(profile: profile, models: [
-            .claude: [AgentModel(id: profile.model, label: "Opus 5.5", detail: nil, efforts: ["low", "medium", "high"], defaultEffort: "high")],
-            .codex: [AgentModel(id: profile.oracle.model, label: "gpt-6-astra", detail: nil, efforts: ["low", "medium", "high"], defaultEffort: "medium")],
+            .claude: [AgentModel(id: "claude-opus-5-5", label: "Opus 5.5", detail: nil, efforts: ["low", "medium", "high"], defaultEffort: "high")],
+            .codex: [AgentModel(id: "gpt-6-astra", label: "gpt-6-astra", detail: nil, efforts: ["low", "medium", "high"], defaultEffort: "medium")],
         ], agentDefaults: [:], skills: [])
-        let model = OperatorSettingsModel(load: { loaded }, save: { _ in })
+        let model = OperatorSettingsModel(installed: { [.claude, .codex] }, load: { loaded }, save: { _ in })
         model.received(loaded); return model
     }
 }

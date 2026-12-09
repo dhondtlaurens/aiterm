@@ -285,3 +285,12 @@ by hand alongside `OperatorLaunch.brief` so the Operator directs the person to t
 decisions button on the OPERATOR heading, its `+` menu, its context menu, or View › Review
 Decisions… (`⇧⌘D`) instead of the old heading-menu-only copy. No tool definitions or saved-state
 fixtures changed.
+
+## Multi-harness Operator and durable worker reports, workspace format 3.12.0
+
+On 9 Dec 2026 (`docs/plans/2026-12-06-harness-adapters/7-aiterm-mcp.md`), `OperatorSession` gained
+the required `agent` field (recording which harness owns the open Operator chat window) and
+`SignalTask` gained the optional `workerReports` map (omitted when empty). `state.json` was
+re-recorded with `AITERM_RECORD_SIGNAL_STATE=1 scripts/test.sh swift -- --filter SignalSavedFormatTests`;
+the only changes are `"agent": "claude"` on `operatorSession` and the version stamp, 3.7.0 to 3.12.0.
+`brief.md` and `tools.json` were not touched and remain byte-equal.

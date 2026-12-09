@@ -34,6 +34,7 @@ from .status import StatusEngine
 from .test_activity import TestActivityReader
 from .usage import UsageReadFailure, UsageStore
 from .windows import WindowManager
+from .worker_mcp import WorkerMcpRoute
 
 log = logging.getLogger(__name__)
 
@@ -104,6 +105,9 @@ class Service:
         # None keeps tokens in memory only.
         self.operators = OperatorRoute(rpc.broadcast, lambda: rpc.client_count, OperatorSessionTokens(operator_folder))
         self.hooks.operator_route = self.operators
+        # The worker's tokenless MCP server, authorized by kernel peer PID and task tab ancestry.
+        self.workers = WorkerMcpRoute(self.registry, rpc.broadcast, lambda: rpc.client_count, tick=self.tick)
+        self.hooks.worker_route = self.workers
         self._poll_task: asyncio.Task[None] | None = None
         self._tick_lock = asyncio.Lock()
         # Ticks started so far, and the number of the last to finish without raising: a tick whose

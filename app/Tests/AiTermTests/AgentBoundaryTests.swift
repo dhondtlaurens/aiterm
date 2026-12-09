@@ -362,13 +362,6 @@ import Testing
         "AiTermCore/Operators/OperatorProfile.swift": [
             "enum:.codex": 1,
         ],
-        "AiTermCore/Operators/Signals/OperatorLaunch.swift": [
-            "enum:.claude": 2,
-            "name:ClaudeConfig": 1,
-            "name:claude": 3,
-            "name:claudeConfig": 3,
-            "str:is busy in another Claude session. Try opening the Operator again": 1,
-        ],
         "AiTermCore/Updates/Scripts/Update2_0_0.swift": [
             "str:claude": 2,
             "str:codex": 1,

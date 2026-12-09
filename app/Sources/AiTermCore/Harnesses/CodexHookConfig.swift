@@ -70,6 +70,78 @@ enum CodexHookConfig {
         """
     }
 
+    /// Per-session `-c` flag injecting the tokenless `/worker` MCP server into an Operator Codex worker.
+    static func workerMcpFlag(endpoint: HookEndpoint, runtime: HookClientRuntime) -> [String] {
+        let mcpArgs = runtime.arguments(mode: "mcp", endpoint: endpoint, route: "/worker")
+        let mcpValue = "{command=\(json(runtime.python.path)),args=\(json(mcpArgs)),enabled=true,required=false}"
+        return ["-c", "mcp_servers.aiterm_worker=\(mcpValue)"]
+    }
+
+    static let operatorTokenEnvVar = "AITERM_OPERATOR_TOKEN_FILE"
+
+    /// Constant PreToolUse command string for the Codex Operator so Codex's `[hooks.state]` SHA-256
+    /// hash stays identical across every generation rotation, renewal, and restart.
+    static func operatorGateCommand(endpoint: HookEndpoint, runtime: HookClientRuntime) -> String {
+        let words = [runtime.python.path] + runtime.arguments(
+            mode: "gate",
+            endpoint: endpoint,
+            route: "/operator/gate",
+            tokenFileEnv: operatorTokenEnvVar,
+            extraArguments: [
+                "--shell-tool", "Bash",
+                "--allow-tool-prefix", "mcp__aiterm__",
+            ]
+        )
+        return words.map(AgentCommand.shellWord).joined(separator: " ") + " || exit 1"
+    }
+
+    /// Fail-closed `PreToolUse` override for Codex Operator (`onFailure="block"` camelCase; snake_case fails open).
+    static func operatorPreToolUseFlag(endpoint: HookEndpoint, runtime: HookClientRuntime) -> [String] {
+        let cmd = operatorGateCommand(endpoint: endpoint, runtime: runtime)
+        let value = #"[{matcher="",hooks=[{type="command",command="# + json(cmd) + #",timeout=240,onFailure="block"}]}]"#
+        return ["-c", "hooks.PreToolUse=\(value)"]
+    }
+
+    /// Complete per-session `-c` flags for a Codex Operator launch: approval/sandbox, generation-scoped
+    /// `/operator` MCP server, constant fail-closed `PreToolUse` gate, env exclusion for the credential
+    /// path, per-session folder trust, optional fresh-session brief, and optional session telemetry hooks.
+    static func operatorFlags(endpoint: HookEndpoint, runtime: HookClientRuntime, credentialFile: URL,
+                              physicalFolder: String, brief: String?, includeSessionTelemetry: Bool) -> [String] {
+        let mcpArgs = runtime.arguments(mode: "mcp", endpoint: endpoint, route: "/operator", tokenFile: credentialFile)
+        let mcpValue = "{command=\(json(runtime.python.path)),args=\(json(mcpArgs)),enabled=true,required=true}"
+        var flags: [String] = [
+            "-c", "features.hooks=true",
+            "-c", #"approval_policy="never""#,
+            "-c", #"sandbox_mode="danger-full-access""#,
+            "-c", "mcp_servers.aiterm=\(mcpValue)",
+        ]
+        flags += operatorPreToolUseFlag(endpoint: endpoint, runtime: runtime)
+        flags += [
+            "-c", "shell_environment_policy.exclude=[\(json(operatorTokenEnvVar))]",
+            "-c", "projects={\(json(physicalFolder))={trust_level=\"trusted\"}}",
+        ]
+        if let brief {
+            flags += ["-c", "developer_instructions=\(json(brief))"]
+        }
+        if includeSessionTelemetry {
+            flags += sessionFlags(endpoint: endpoint, runtime: runtime)
+        }
+        return flags
+    }
+
+    /// Per-generation Codex Operator launch script (`credentials/<id>/<gen>/launch.sh`), sourced via
+    /// `. '<relative-launch.sh>'` so interactive shell aliases/functions for `codex` are preserved,
+    /// `AITERM_OPERATOR_TOKEN_FILE` stays scoped only to the launch, and the typed line stays short.
+    static func operatorLaunchScript(words: [String], credentialFile: URL, firstMessage: Bool,
+                                     includeSessionBundleEnv: Bool) -> String {
+        var envAssignments = ["\(operatorTokenEnvVar)=\(AgentCommand.shellWord(credentialFile.path))"]
+        if includeSessionBundleEnv {
+            envAssignments.append("AITERM_SESSION_BUNDLE=1")
+        }
+        let commandLine = OperatorLaunch.command(words: words, firstMessage: firstMessage)
+        return envAssignments.joined(separator: " ") + " " + commandLine + "\n"
+    }
+
     static func installedRuntime(in text: String) -> HookClientRuntime? {
         guard let table = TOMLStatements.tables(text).first(where: { $0.path == ["mcp_servers", "aiterm_hooks"] }) else { return nil }
         func value<T: Decodable>(_ key: String, as type: T.Type) -> T? {

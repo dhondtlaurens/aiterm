@@ -39,7 +39,8 @@ import AiTermCore
                 guard let self, self.context.running(), self.context.tabsKnown(), self.daemon() != nil else { return false }
                 let lifecycle = self.workspace.state.operatorSession?.lifecycle
                 let cleaning = lifecycle?.isChanging == true && lifecycle != .opening
-                return cleaning || (!self.context.profile().model.isEmpty && self.ports.installedAgents().contains(.operatorAgent))
+                let targetAgent = self.context.profile().agent
+                return cleaning || (!self.context.profile().model.isEmpty && self.ports.installedAgents().contains(targetAgent))
             },
             close: { [weak self] window in try await self?.closeOperator(window) },
             revoke: { [weak self] id in
@@ -53,10 +54,11 @@ import AiTermCore
                 let sessions = try await daemon.sessions()
                 guard self.context.running(), self.workspace.state.operatorSession?.id == session.id,
                       self.workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }
-                return sessions.first { $0.taskUUID == session.id && $0.agent == AgentKind.operatorAgent.session }?.windowId
+                return sessions.first { $0.taskUUID == session.id && $0.agent == session.agent.session }?.windowId
             }, pause: ports.pause,
             wanted: { [weak self] in self?.workspace.state.operatorHasWork == true },
-            start: { [work = ports.work] body in work.start(body) }))
+            start: { [work = ports.work] body in work.start(body) },
+            sessionAgent: { [weak self] in self?.context.profile().agent ?? AgentKind.operatorAgent }))
         keeper.activity = activity
         keeper.failed = { [weak self] reason in self?.log.fail(.session, reason) }
         keeper.succeeded = { [weak self] in self?.log.succeed(.session) }
@@ -68,7 +70,7 @@ import AiTermCore
     /// The Operator's chat tab in its saved window, as the daemon last listed it.
     func operatorTab() -> SessionInfo? {
         guard let session = workspace.state.operatorSession, let window = session.window else { return nil }
-        return live.sessions.first { $0.taskUUID == session.id && $0.agent == AgentKind.operatorAgent.session && $0.windowId == window }
+        return live.sessions.first { $0.taskUUID == session.id && $0.agent == session.agent.session && $0.windowId == window }
     }
     /// Saves the chat tab's window, session and conversation.
     func remember() {
@@ -97,49 +99,58 @@ import AiTermCore
         }
         await keeper.ensure(allowPaused: cleaning, reopen: context.wakeUnread())
     }
-    private func checkedVersion(retryFailures: Bool = false) async throws {
+    private func checkedVersion(for operatorAgent: AgentKind, retryFailures: Bool = false) async throws {
         let versions = ports.installedVersions
-        let operatorAgent = AgentKind.operatorAgent
         let cached: @Sendable () -> String? = { versions([operatorAgent])[operatorAgent] }
-        let read = retryFailures ? (ports.operatorVersion ?? cached) : cached
+        let retryRead: (@Sendable () -> String?)? = ports.operatorVersionFor.map { reader in { reader(operatorAgent) } }
+            ?? (operatorAgent == .operatorAgent ? ports.operatorVersion : nil)
+        let freshRead: (@Sendable () -> String?)? = ports.freshOperatorVersionFor.map { reader in { reader(operatorAgent) } }
+            ?? (operatorAgent == .operatorAgent ? ports.freshOperatorVersion : nil)
+        let read = retryFailures ? (retryRead ?? cached) : cached
         var version = await BackgroundWork.run(read)
         // An upgrade behind a version manager's shim leaves the stamp the cache is keyed on as it
         // was, so a launch reads a version below the requirement once more, past the cache, rather
         // than refusing the Operator until AiTerm restarts. A failed re-read keeps the old answer.
-        if retryFailures, let old = version, ReleaseVersion(old) != nil, !OperatorLaunch.supportsUserDecisionGate(old),
-           let fresh = ports.freshOperatorVersion {
+        if retryFailures, let old = version, ReleaseVersion(old) != nil,
+           !OperatorLaunch.supportsUserDecisionGate(old, for: operatorAgent),
+           let fresh = freshRead {
             version = await BackgroundWork.run(fresh) ?? old
         }
-        let operatorName = AgentKind.operatorAgent.displayName
+        let operatorName = operatorAgent.displayName
+        let minimum = operatorAgent.harness.operatorMinimumVersion?.description ?? "a supported version"
         guard let version, ReleaseVersion(version) != nil else {
             versionCompatible = false
-            throw ActionUnavailable("The \(operatorName) version could not be read. The Operator needs 2.1.295 or newer. Retry opening the Operator.")
+            throw ActionUnavailable("The \(operatorName) version could not be read. The Operator needs \(minimum) or newer. Retry opening the Operator.")
         }
-        versionCompatible = OperatorLaunch.supportsUserDecisionGate(version)
+        versionCompatible = OperatorLaunch.supportsUserDecisionGate(version, for: operatorAgent)
         guard versionCompatible else {
-            throw ActionUnavailable("The Operator needs \(operatorName) 2.1.295 or newer with a readable version. Update it or retry the version check.")
+            throw ActionUnavailable("The Operator needs \(operatorName) \(minimum) or newer with a readable version. Update it or retry the version check.")
         }
     }
-    /// A legacy window cannot become current merely because preparation rewrote its files.
+    /// A legacy window (or one running a different agent than Settings › Operator now picks) cannot
+    /// become current merely because preparation rewrote its files.
     private func prepareSecurity(retryFailures: Bool = false) async -> Bool {
         guard context.running(), workspace.canChangeWorkspace else { return false }
         do {
-            if let session = workspace.state.operatorSession, session.launchPolicy != OperatorLaunch.userDecisionPolicy,
-               session.lifecycle.isOpen {
+            let desiredAgent = context.profile().agent
+            if let session = workspace.state.operatorSession,
+               (session.launchPolicy != OperatorLaunch.userDecisionPolicy && session.lifecycle.isOpen)
+                   || (session.agent != desiredAgent && (session.lifecycle.isOpen || session.lifecycle == .opening)) {
                 guard let daemon = daemon() else { return false }
                 let actual = try await daemon.sessions()
                 guard workspace.state.operatorSession?.id == session.id, workspace.state.operatorSession?.generation == session.generation else { return false }
-                let window = session.window ?? actual.first { $0.taskUUID == session.id && $0.agent == AgentKind.operatorAgent.session }?.windowId
+                let window = session.window ?? actual.first { $0.taskUUID == session.id && $0.agent == session.agent.session }?.windowId
                 workspace.mutate { state in
                     state.operatorSession?.window = window
                     state.operatorSession?.lifecycle = .closing(then: .renew)
                 }
                 guard workspace.flush() else { return false }
             }
-            // Cleanup uses the running legacy session, never the replacement CLI. Let the keeper
+            // Cleanup uses the running legacy/previous session, never the replacement CLI. Let the keeper
             // close and revoke first; its opening port checks version support before any new launch.
             if let lifecycle = workspace.state.operatorSession?.lifecycle, lifecycle.isChanging, lifecycle != .opening { return true }
-            try await checkedVersion(retryFailures: retryFailures || workspace.state.operatorSession?.lifecycle.isOpen != true)
+            let activeAgent = workspace.state.operatorSession.flatMap { $0.lifecycle.isOpen ? $0.agent : nil } ?? desiredAgent
+            try await checkedVersion(for: activeAgent, retryFailures: retryFailures || workspace.state.operatorSession?.lifecycle.isOpen != true)
             guard context.running() else { return false }
             return true
         } catch { log.fail(.session, OperationIssue.reason(of: error)); return false }
@@ -171,10 +182,11 @@ import AiTermCore
     var sessionIssue: String? {
         if let session = workspace.state.operatorSession, session.launchPolicy != OperatorLaunch.userDecisionPolicy,
            session.window != nil {
-            return "The previous Operator must close before its approval gate is safe. Finish unsent input and close that window; reopen with \(AgentKind.operatorAgent.displayName) 2.1.295 or newer."
+            let minimum = session.agent.harness.operatorMinimumVersion?.description ?? "a supported version"
+            return "The previous Operator must close before its approval gate is safe. Finish unsent input and close that window; reopen with \(session.agent.displayName) \(minimum) or newer."
         }
         if let tab = operatorTab(), let stopped = tab.stoppedOn {
-            return "The Operator " + stopped.reason(now: ports.now(), agent: tab.agent.agentKind ?? .operatorAgent) + "."
+            return "The Operator " + stopped.reason(now: ports.now(), agent: tab.agent.agentKind ?? workspace.state.operatorSession?.agent ?? .operatorAgent) + "."
         }
         if let session = workspace.state.operatorSession, case .open(let since, _) = session.lifecycle, let window = session.window,
            ports.now().timeIntervalSince(since) >= OperatorTiming.openingGrace, operatorTab() == nil,
@@ -197,26 +209,28 @@ import AiTermCore
 
     private func open(_ session: OperatorSession) async throws -> String {
         guard context.running(), let daemon = daemon() else { throw ActionUnavailable("The helper is unavailable.") }
-        guard !context.profile().model.isEmpty, ports.installedAgents().contains(.operatorAgent) else {
+        let agent = session.agent
+        let minimum = agent.harness.operatorMinimumVersion?.description ?? "a supported version"
+        guard !context.profile().model.isEmpty, ports.installedAgents().contains(agent) else {
             versionCompatible = false
-            throw ActionUnavailable("Opening the Operator needs a configured model and \(AgentKind.operatorAgent.displayName) 2.1.295 or newer.")
+            throw ActionUnavailable("Opening the Operator needs a configured model and \(agent.displayName) \(minimum) or newer.")
         }
-        try await checkedVersion(retryFailures: true)
+        try await checkedVersion(for: agent, retryFailures: true)
         guard context.running(), !Task.isCancelled, workspace.state.operatorSession?.id == session.id,
               workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }
-        let runtime = ports.clientRuntime
+        let runtime = ports.clientRuntime, operatorResources = ports.operatorResources
         let home = ports.home, config = ports.harnessConfig, profile = OperatorProfileStore.saved(ports.preferences) ?? context.profile()
         let prepared = try await BackgroundWork.run {
             guard let runtime = runtime() else { throw ActionUnavailable("AiTerm’s Python client is unavailable.") }
             return try OperatorLaunch.prepare(session: session, profile: profile, runtime: runtime, home: home,
-                                              config: config, resuming: session.conversation)
+                                              config: config, resources: operatorResources(), resuming: session.conversation, agent: agent)
         }
         guard context.running(), workspace.state.operatorSession?.id == session.id, workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }
         try await daemon.registerOperator(operatorId: session.id.uuidString, token: prepared.token, generation: session.generation)
         let actual = try await daemon.sessions()
         guard context.running(), workspace.state.operatorSession?.generation == session.generation else { throw ActionUnavailable("The Operator session changed.") }
         let window: String
-        if let existing = actual.first(where: { $0.taskUUID == session.id && $0.agent == AgentKind.operatorAgent.session }) {
+        if let existing = actual.first(where: { $0.taskUUID == session.id && $0.agent == agent.session }) {
             guard session.launchPolicy == OperatorLaunch.userDecisionPolicy else {
                 workspace.mutate { $0.operatorSession?.window = existing.windowId; $0.operatorSession?.lifecycle = .closing(then: .renew) }
                 workspace.flush()

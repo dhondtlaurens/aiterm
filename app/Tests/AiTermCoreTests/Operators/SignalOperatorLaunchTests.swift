@@ -1,5 +1,8 @@
 import Foundation
 import Testing
+#if canImport(Darwin)
+import Darwin
+#endif
 @testable import AiTermCore
 @testable import AiTermTestSupport
 
@@ -210,6 +213,168 @@ import Testing
     }
     @Test(arguments: [(nil, false), ("", false), ("unknown", false), ("2.1.294", false), ("2.1.295", true), ("2.1.301", true), ("2.2.0", true)])
     func theGateRequiresAKnownVersionWithBlockingHookFailures(version: String?, supported: Bool) {
-        #expect(OperatorLaunch.supportsUserDecisionGate(version) == supported)
+        #expect(OperatorLaunch.supportsUserDecisionGate(version, for: .claude) == supported)
+    }
+
+    @Test(arguments: [(nil, false), ("", false), ("unknown", false), ("0.173.9", false), ("0.174.0", true), ("0.175.0", true), ("1.0.0", true)])
+    func codexOperatorRequiresMinimumVersion0_174_0(version: String?, supported: Bool) {
+        #expect(OperatorLaunch.supportsUserDecisionGate(version, for: .codex) == supported)
+        #expect(!OperatorLaunch.supportsUserDecisionGate("9.9.9", for: .agy))
+        #expect(!OperatorLaunch.supportsUserDecisionGate("9.9.9", for: .pi))
+    }
+
+    @Test(.blocking) func codexGeneratedClientsKeepCredentialsPrivateAndEnforceToolPolicy() async throws {
+        try await BackgroundWork.run {
+            let home = try ScratchFolder.make("codex-operator-proof-")
+            let socketRoot = URL(fileURLWithPath: "/tmp/hc-" + UUID().uuidString.prefix(8))
+            defer {
+                try? FileManager.default.removeItem(at: home)
+                try? FileManager.default.removeItem(at: socketRoot)
+            }
+            try FileManager.default.createDirectory(at: socketRoot, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let endpoint = HookEndpoint(socketPath: socketRoot.appendingPathComponent("private/hooks.sock").path)
+            var session = OperatorSession(createdAt: Date(timeIntervalSince1970: 1_800_000_000))
+            let profile = OperatorProfile(model: "gpt-6-astra", reasoning: "medium", instructions: "Follow repo checks.")
+            var scripts: [JSONValue] = []
+            var folder: URL?
+            for _ in 1...2 {
+                let prepared = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture,
+                                                          endpoint: endpoint, home: home, agent: .codex)
+                folder = prepared.folder
+                #expect(prepared.command.hasPrefix(". "))
+                #expect(!OperatorLaunch.needsClientReload(home: home, agent: .codex))
+                let launch = OperatorLaunch.clientFolder(for: session, in: prepared.folder).appendingPathComponent(OperatorLaunch.launchFile)
+                scripts.append(.string(launch.path))
+                // Codex Operator must not touch ~/.codex/config.toml to trust its folder.
+                #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".codex/config.toml").path))
+                session.generation += 1
+            }
+            let rawFolder = try #require(folder)
+            let physical = realpath(rawFolder.path, nil).map { ptr in defer { free(ptr) }; return String(cString: ptr) } ?? rawFolder.path
+            let input: JSONValue = [
+                "mode": "codex",
+                "endpoint": .string(endpoint.socketPath),
+                "launchScripts": .array(scripts),
+                "physicalFolder": .string(physical),
+            ]
+            let daemon = HookClientRuntime.fixture.script.deletingLastPathComponent().deletingLastPathComponent()
+            let config = home.appendingPathComponent("probe-codex.json")
+            try PrivateFile.write(JSONEncoder().encode(input), to: config)
+            let result = try ProcessRunner.run(HookClientRuntime.fixture.python,
+                                               ["-I", daemon.appendingPathComponent("tests/operator_client_probe.py").path, config.path],
+                                               in: home, timeout: 30)
+            #expect(result.status == 0 && result.stdout == "codex private receiver proof passed\n", "\(result.stderr)")
+        }
+    }
+
+    @Test(.blocking) func codexOperatorComposesTelemetryWhenNoGlobalDriverAndOmitsBriefOnResume() async throws {
+        try await BackgroundWork.run {
+            let home = try ScratchFolder.make("codex-operator-resume-")
+            defer { try? FileManager.default.removeItem(at: home) }
+            let endpoint = HookEndpoint(home: home)
+            let session = OperatorSession(createdAt: Date(timeIntervalSince1970: 1_800_000_000))
+            let profile = OperatorProfile(model: "gpt-6-astra", reasoning: "medium", instructions: "Always cite files.")
+
+            // Even if the user disabled hooks in config.toml, the Operator launch explicitly re-enables them.
+            let codexDir = home.appendingPathComponent(".codex")
+            try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
+            try "[features]\nhooks = false\n".write(to: codexDir.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
+
+            // Without global Codex driver, session telemetry hooks are composed alongside the Operator gate.
+            let fresh = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture,
+                                                   endpoint: endpoint, home: home, agent: .codex)
+            let freshScript = try String(contentsOf: OperatorLaunch.clientFolder(for: session, in: fresh.folder)
+                .appendingPathComponent(OperatorLaunch.launchFile), encoding: .utf8)
+            #expect(freshScript.contains("features.hooks=true"))
+            #expect(freshScript.contains("AITERM_SESSION_BUNDLE=1"))
+            #expect(freshScript.contains("mcp_servers.aiterm_hooks="))
+            #expect(freshScript.contains("developer_instructions="))
+            #expect(freshScript.contains("first-message.md"))
+
+            // With a .current global Codex driver and a resumed conversation, telemetry and brief are omitted.
+            let driver = CodexDriver(home: home, endpoint: endpoint, runtime: .fixture)
+            try driver.install()
+            let resumed = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture,
+                                                     endpoint: endpoint, home: home, resuming: "thread-1", agent: .codex)
+            let resumedScript = try String(contentsOf: OperatorLaunch.clientFolder(for: session, in: resumed.folder)
+                .appendingPathComponent(OperatorLaunch.launchFile), encoding: .utf8)
+            #expect(!resumedScript.contains("AITERM_SESSION_BUNDLE=1"))
+            #expect(!resumedScript.contains("mcp_servers.aiterm_hooks="))
+            #expect(!resumedScript.contains("developer_instructions="))
+            #expect(!resumedScript.contains("first-message.md"))
+            #expect(resumedScript.contains("codex resume thread-1"))
+        }
+    }
+
+    @Test(.blocking, arguments: [AgentKind.claude, AgentKind.codex])
+    func unavailableLoginShellFailsClosedBeforePublishingOperatorFiles(agent: AgentKind) async throws {
+        try await BackgroundWork.run {
+            let home = try ScratchFolder.make("operator-shell-unavailable-")
+            defer { try? FileManager.default.removeItem(at: home) }
+            let failingLocator = LoginShellLocator(names: ["claude", "codex"], shell: { _ in nil })
+            let config = HarnessConfig(claude: .loginShell(failingLocator), codex: .loginShell(failingLocator))
+            #expect(throws: HarnessServiceError.self) {
+                try OperatorLaunch.prepare(session: OperatorSession(createdAt: Date()),
+                                           profile: OperatorProfile(model: "sonnet", reasoning: "high", instructions: ""),
+                                           runtime: .fixture, home: home, config: config, agent: agent)
+            }
+            #expect(!FileManager.default.fileExists(atPath: OperatorLaunch.folder(home: home).appendingPathComponent("session.json").path))
+            #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude.json").path))
+            #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".codex/config.toml").path))
+        }
+    }
+
+    @Test func unsupportedHarnessesRefuseOperatorPrepare() throws {
+        let home = try ScratchFolder.make("operator-unsupported-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        for agent in [AgentKind.agy, AgentKind.pi] {
+            #expect(throws: HarnessServiceError.self) {
+                try OperatorLaunch.prepare(session: OperatorSession(createdAt: Date()),
+                                           profile: OperatorProfile(model: "m", reasoning: nil, instructions: ""),
+                                           runtime: .fixture, home: home, agent: agent)
+            }
+        }
+    }
+
+    @Test func codexOperatorPreToolUseTrustParsesExpectedEvents() throws {
+        let trusted = Data(#"{"data":[{"hooks":[{"eventName":"preToolUse","source":"sessionFlags","trustStatus":"trusted","enabled":true}]}]}"#.utf8)
+        let untrusted = Data(#"{"data":[{"hooks":[{"eventName":"preToolUse","source":"sessionFlags","trustStatus":"untrusted","enabled":true}]}]}"#.utf8)
+        #expect(CodexAppServer.parseSessionHooksTrust(trusted, expectedEvents: ["preToolUse"]) == .trusted)
+        #expect(CodexAppServer.parseSessionHooksTrust(untrusted, expectedEvents: ["preToolUse"]) == .untrusted)
+        #expect(CodexAppServer.parseSessionHooksTrust(trusted, expectedEvents: CodexAppServer.expectedSessionHookEvents.union(["preToolUse"])) == .checkFailed)
+    }
+
+    @Test func needsClientReloadUsesRecordedAuthorityAgentNotSettingsChoice() throws {
+        let home = try ScratchFolder.make("operator-reload-agent-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let session = OperatorSession(createdAt: Date(timeIntervalSince1970: 1_800_000_000), agent: .codex)
+        let profile = OperatorProfile(agent: .codex, model: "gpt-6-astra", reasoning: "medium", instructions: "")
+        _ = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home, agent: .codex)
+
+        // Authority records `.codex`; checking reload even if Settings now picks `.claude` must NOT raise a false reload notice.
+        #expect(!OperatorLaunch.needsClientReload(home: home))
+        #expect(!OperatorLaunch.needsClientReload(home: home, agent: .claude))
+
+        // Removing Codex's expected launch.sh makes needsClientReload report true.
+        let launchFile = OperatorLaunch.clientFolder(for: session, in: OperatorLaunch.folder(home: home))
+            .appendingPathComponent(OperatorLaunch.launchFile)
+        try FileManager.default.removeItem(at: launchFile)
+        #expect(OperatorLaunch.needsClientReload(home: home))
+    }
+
+    @Test func claudeOperatorGateExplicitlyReEnablesHooksAgainstUserDisableAllHooks() throws {
+        let home = try ScratchFolder.make("operator-claude-hooks-enabled-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let claudeDir = home.appendingPathComponent(".claude")
+        try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+        try Data(#"{"disableAllHooks":true}"#.utf8).write(to: claudeDir.appendingPathComponent("settings.json"))
+
+        let session = OperatorSession(createdAt: Date(timeIntervalSince1970: 1_800_000_000), agent: .claude)
+        let profile = OperatorProfile(agent: .claude, model: "claude-opus-5-5", reasoning: "high", instructions: "")
+        let prepared = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home, agent: .claude)
+        let gateURL = OperatorLaunch.clientFolder(for: session, in: prepared.folder).appendingPathComponent(OperatorLaunch.gateFile)
+        let gateJSON = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: gateURL)) as? [String: Any])
+        #expect(gateJSON["disableAllHooks"] as? Bool == false)
     }
 }

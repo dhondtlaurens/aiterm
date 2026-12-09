@@ -1,0 +1,19 @@
+{
+  "mcpServers" : {
+    "aiterm" : {
+      "args" : [
+        "-I",
+        "/__AITERM_RESOURCE__/daemon/aitermd/hook_client.py",
+        "mcp",
+        "--socket",
+        "__AITERM_HOOK_SOCKET__",
+        "--route",
+        "/operator",
+        "--token-file",
+        "/__AITERM_OPERATOR_TOKEN__"
+      ],
+      "command" : "/__AITERM_PYTHON__",
+      "type" : "stdio"
+    }
+  }
+}

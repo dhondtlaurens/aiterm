@@ -72,7 +72,7 @@ final class LiveSessions {
         case .windowClosed(let wid): sessions.removeAll { $0.windowId == wid }
         case .usageChanged(let value): receiveUsage(value)
         case .itermConnected, .itermDisconnected, .itermAuthFailed, .itermCookieRequested,
-             .windowActivated, .operatorRequest, .unknown: break
+             .windowActivated, .operatorRequest, .workerReport, .unknown: break
         }
     }
 

@@ -70,4 +70,22 @@ import Foundation
         OperatorProfileStore.save(chosen, defaults)
         #expect(OperatorProfileStore.load(defaults, operatorDefault: ("opus", nil), installed: [.claude]).oracle.isOn)
     }
+
+    @Test func legacyUserDefaultsWithoutAgentDecodeAsDefaultOperatorAndCodexRoundTrips() throws {
+        let defaults = ScratchDefaults.make()
+        let legacy = Data(#"{"model":"claude-opus-5-5","reasoning":"high","oracle":{"isOn":true,"agent":"codex","model":"gpt-6-astra","reasoning":"medium"},"instructions":"Keep it brief."}"#.utf8)
+        defaults.set(legacy, forKey: "operator.profile")
+        let migrated = OperatorProfileStore.load(defaults, operatorDefault: (model: "opus", reasoning: "high"))
+        #expect(migrated.agent == AgentKind.operatorAgent && migrated.model == "claude-opus-5-5")
+
+        let codexProfile = OperatorProfile(agent: .codex, model: "gpt-6-astra", reasoning: "medium",
+                                           oracle: OracleSetting(isOn: true, agent: .claude, model: "claude-opus-5-5", reasoning: "high"),
+                                           instructions: "Use repo scripts.")
+        OperatorProfileStore.save(codexProfile, defaults)
+        #expect(OperatorProfileStore.load(defaults, operatorDefault: (model: "opus", reasoning: "high")) == codexProfile)
+
+        let codexModels = [AgentModel(id: "gpt-6-astra", label: "Astra", detail: nil, efforts: ["low", "medium", "high"], defaultEffort: "medium")]
+        let codexDefault = OperatorProfileStore.operatorDefault(for: .codex, models: codexModels, defaults: ScratchDefaults.make())
+        #expect(codexDefault.model == "gpt-6-astra" && codexDefault.reasoning == "medium")
+    }
 }

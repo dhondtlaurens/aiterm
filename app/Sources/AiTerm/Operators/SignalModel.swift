@@ -48,6 +48,8 @@ import AiTermCore
     @ObservationIgnored private var previewKey: UUID?
     @ObservationIgnored private let readPreview: @MainActor (SignalTrigger) async throws -> SignalRead
     @ObservationIgnored private let save: @MainActor (Signal) async throws -> Void
+    /// The configured Operator agent running Write queries (shown in trigger help copy).
+    var queryWriterAgent: AgentKind = AgentKind.operatorAgent
     /// Writes a trigger's query from its description, as a Start (`true`) or Done trigger: `QueryWriterRunner` in the app.
     @ObservationIgnored var writeQuery: @MainActor (SignalTrigger, Bool) async -> QueryWriterRunner.Outcome = { _, _ in
         .failed("AiTerm can’t write queries here.", query: nil)

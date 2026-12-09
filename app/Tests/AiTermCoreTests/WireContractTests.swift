@@ -75,6 +75,16 @@ import Testing
             #expect(request.requestId == payload["requestId"] as? String)
             #expect(request.operatorId == payload["operatorId"] as? String)
             #expect(request.tool == payload["tool"] as? String)
+        case (.workerReport, .workerReport(let report)):
+            #expect(report.reportId == payload["reportId"] as? String)
+            #expect(report.sessionId == payload["sessionId"] as? String)
+            #expect(report.taskId == payload["taskId"] as? String)
+            #expect(report.tabKey == payload["tabKey"] as? String)
+            #expect(report.conversationId == payload["conversationId"] as? String)
+            #expect(report.kind.rawValue == payload["kind"] as? String)
+            #expect(report.text == payload["text"] as? String)
+            #expect(report.choices == payload["choices"] as? [String])
+            #expect(report.fingerprint == payload["fingerprint"] as? String)
         case (_, let event): Issue.record("\(name.rawValue) read as \(event)")
         }
     }

@@ -156,7 +156,7 @@ update marks legacy launches for close/revoke/reopen, and a launch-policy revisi
 a generation actually created with the current hook and brief. A legacy close/revoke runs before replacement CLI checks, including while paused or without an
 installed CLI; pause still prevents an automatic replacement launch. Version checks precede launch
 or adoption. Launch attempts and explicit retries refresh an unavailable version; ordinary status
-reads remain cached. Both daemon gate transport and the private command hook deny on failure (`onFailure: "block"`, Claude Code ≥2.1.295). Default status gives one journal entry per task; task-specific status gives the
+reads remain cached. Both daemon gate transport and the private command hook deny on failure (`onFailure: "block"`, Claude Code ≥2.1.295 or Codex ≥0.174.0). Harness-specific Operator launch, trust, gate and readiness details live behind `Harness`; `OperatorLaunch` stays agent-neutral. Operator workers on Claude, Codex and Antigravity receive a tokenless `/worker` MCP server (`worker_report`), authorized in `aitermd` by kernel peer-PID ancestry (`caller_identity.py`) and persisted durably on `SignalTask.workerReports` with `WorkerTranscript` fallback. Default status gives one journal entry per task; task-specific status gives the
 full state tail and prompt. Descriptions arrive only as quoted data on demand. There is no task
 concurrency cap. [Operator guide](operators.md); [contract protection](testing.md).
 

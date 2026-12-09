@@ -98,4 +98,24 @@ import Synchronization
             .write(source: .jira, start: true, description: "Mine", context: .init())
         #expect(late == .failed("Claude didn’t answer within a minute.", query: nil))
     }
+
+    @Test func codexOperatorQueryWriterReadsItsAnswerFileAndUsesCodexWording() async throws {
+        let headless = HeadlessRun(locate: { "/synthetic/bin/\($0)" }, run: { executable, arguments, _, _, _ in
+            #expect(executable == "/synthetic/bin/codex")
+            if let outIndex = arguments.firstIndex(of: "-o"), outIndex + 1 < arguments.count {
+                try Data("assignee = currentUser()".utf8).write(to: URL(fileURLWithPath: arguments[outIndex + 1]))
+            }
+            return ProcessOutput(status: 0, stdout: "", stderr: "", timedOut: false)
+        })
+        let codexRunner = QueryWriterRunner(headless: headless, check: { _, _, _ in .passed },
+                                            agent: .codex, model: "gpt-6-astra", reasoning: "medium")
+        let outcome = await codexRunner.write(source: .jira, start: true, description: "Mine", context: .init())
+        #expect(outcome == .written("assignee = currentUser()"))
+
+        let missing = QueryWriterRunner(headless: HeadlessRun(locate: { _ in nil }, run: { _, _, _, _, _ in
+            Issue.record("nothing runs"); throw CancellationError()
+        }), check: { _, _, _ in .passed }, agent: .codex, model: "gpt-6-astra", reasoning: nil)
+        #expect(await missing.write(source: .jira, start: true, description: "Mine", context: .init())
+                == .failed("Codex isn’t installed.", query: nil))
+    }
 }

@@ -76,7 +76,7 @@ extension Harness {
                 + Harness.agy.modelArguments(model: model, reasoning: reasoning)
         },
         workerArguments: nil,
-        workerGuardSetup: { folder, _, _ in
+        workerGuardSetup: { folder, _, _, workerMcp in
             let manager = FileManager.default
             let agyPolicy = folder.appendingPathComponent("agy-policy/.agents")
             try manager.createDirectory(at: agyPolicy, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -87,10 +87,27 @@ extension Harness {
             let question: JSONValue = ["aiterm-worker": ["PreToolUse": [["matcher": "^ask_question$",
                 "hooks": [["type": "command", "command": .string(deny), "timeout": 5]]]]]]
             try PrivateFile.write(encoder.encode(question), to: agyPolicy.appendingPathComponent("hooks.json"))
+            let workerPlugin = agyPolicy.appendingPathComponent("plugins/aiterm-worker")
+            if let workerMcp {
+                try manager.createDirectory(at: workerPlugin, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: workerPlugin.path)
+                try PrivateFile.write(Data(#"{"name":"aiterm-worker"}"#.utf8), to: workerPlugin.appendingPathComponent("plugin.json"))
+                let mcpConfig: JSONValue = [
+                    "mcpServers": [
+                        "aiterm_worker": [
+                            "command": .string(workerMcp.runtime.python.path),
+                            "args": .array(workerMcp.arguments.map(JSONValue.string)),
+                        ],
+                    ],
+                ]
+                try PrivateFile.write(encoder.encode(mcpConfig), to: workerPlugin.appendingPathComponent("mcp_config.json"))
+            } else {
+                try? manager.removeItem(at: workerPlugin)
+            }
             return nil
         },
-        // Antigravity's commands inherit its PATH, so its own shim adds only the question policy.
-        workerGuardShimArguments: { folder in
+        // Antigravity's commands inherit its PATH, so its own shim adds only the policy/plugin dir.
+        workerGuardShimArguments: { folder, _ in
             ["--add-dir", folder.appendingPathComponent("agy-policy").path]
         },
         readOnlyHeadless: { prompt, folder, readable, _, model, reasoning in

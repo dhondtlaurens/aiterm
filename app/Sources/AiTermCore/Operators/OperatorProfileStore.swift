@@ -34,10 +34,12 @@ public enum OperatorProfileStore {
 
     /// The Operator agent's default as `load` takes it: the model Settings › Agents makes its default, or
     /// without one the first the catalogue lists, at that model's default reasoning; with no catalogue
-    /// at all, the fallback alias.
-    public static func operatorDefault(models: [AgentModel], defaults: UserDefaults = .standard) -> (model: String, reasoning: String?) {
-        let preference = ModelSettings.resolve(for: .operatorAgent, catalog: models, defaults: defaults)
-        return preference.model.isEmpty ? (fallbackModel, fallbackReasoning) : (preference.model, preference.reasoning)
+    /// at all, the default Operator agent's fallback alias.
+    public static func operatorDefault(for agent: AgentKind = AgentKind.operatorAgent, models: [AgentModel],
+                                       defaults: UserDefaults = .standard) -> (model: String, reasoning: String?) {
+        let preference = ModelSettings.resolve(for: agent, catalog: models, defaults: defaults)
+        if !preference.model.isEmpty { return (preference.model, preference.reasoning) }
+        return agent == AgentKind.operatorAgent ? (fallbackModel, fallbackReasoning) : ("", nil)
     }
 
     static let fallbackModel = "opus"

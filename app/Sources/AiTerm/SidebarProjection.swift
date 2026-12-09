@@ -464,7 +464,7 @@ struct ViewLayout: Equatable {
             return SidebarModel.usageTerminalRow(windowId: terminal.windowId, sessions: live.rowSessions, contexts: contexts, shown: shown)
         case .operatorChat:
             guard let session = workspace.state.operatorSession else { return nil }
-            return SidebarModel.usageTaskRow(taskId: session.id, agent: .operatorAgent, sessions: live.rowSessions, contexts: contexts, shown: shown)
+            return SidebarModel.usageTaskRow(taskId: session.id, agent: session.agent, sessions: live.rowSessions, contexts: contexts, shown: shown)
         case .project, .operatorProject, nil: return nil
         }
     }

@@ -10,6 +10,7 @@ public enum SignalTransitions {
             next.current = stage; next.stage += 1; next.ownership += 1; next.startedAt = at; next.thenApplied = nil
             next.phase = .launching; next.launch = nil; next.blockedReason = nil
             next.choice = nil; next.choosableRows = nil; next.waitingOn = nil; next.doneMatched = nil; next.merge = nil
+            next.workerReports = nil
         }
         func startPending() {
             guard !next.pendingStages.isEmpty else { return }
@@ -38,7 +39,7 @@ public enum SignalTransitions {
         case .finish:
             guard task.phase == .working || task.phase.canContinue else { throw SignalTransitionError.invalidEdge }
             guard !workerIsWorking else { throw SignalTransitionError.workerIsWorking }
-            next.phase = .done; startPending()
+            next.phase = .done; next.workerReports = nil; startPending()
         case .advancePending:
             guard !workerIsWorking else { throw SignalTransitionError.workerIsWorking }
             guard task.phase.canContinue else { throw SignalTransitionError.invalidEdge }
@@ -56,7 +57,7 @@ public enum SignalTransitions {
             next.phase = previous.phase == .watching ? .watching : .done
             next.doneMatched = previous.doneMatched; next.waitingOn = previous.waitingOn; next.merge = previous.merge
             next.launch = previous.launch; next.choice = previous.choice
-            next.choosableRows = nil; next.candidateProjects = nil
+            next.choosableRows = nil; next.candidateProjects = nil; next.workerReports = nil
             startPending()
         case .block(let reason):
             guard task.phase.isActive else { throw SignalTransitionError.invalidEdge }
@@ -78,9 +79,10 @@ public enum SignalTransitions {
         case .resume:
             guard task.phase == .blocked else { throw SignalTransitionError.invalidEdge }
             next.phase = .launching; next.ownership += 1; next.blockedReason = nil; next.pendingReplies = nil
+            next.workerReports = nil
         case .archive:
             guard task.canRunThen else { throw SignalTransitionError.invalidEdge }
-            next.phase = .archived
+            next.phase = .archived; next.workerReports = nil
         }
         return next
     }

@@ -124,4 +124,41 @@ import Synchronization
         #expect(workspace.state.operatorSession?.questions.contains { $0.task == task.id && $0.resolvedAt == nil } != true)
         #expect(try fixture.controller.savedWorkspace().archived(id: task.id) != nil)
     }
+
+    @Test func aWorkerReportDaemonEventWakesReadTaskAndAnswersThroughController() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let now = world.now
+        ports.clock.now = { now }
+        let controller = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                                  daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) },
+                                                  automatic: false)
+        controller.sourceRegistrations = { _ in [] }
+        defer { controller.stop() }
+        controller.start()
+        let worker = SessionInfo.make("worker-s", window: "worker-window", task: id, state: .done, conversation: "conv-j")
+        live.sessions = [worker]
+        controller.handle(.snapshot(DaemonSnapshot(protocolVersion: 1, connected: true, sessions: [worker], usage: .empty)))
+        await ports.work.settled()
+
+        // Daemon delivers a worker.report event for the task; controller records it and schedules a wake.
+        controller.handle(.workerReport(WorkerReport(
+            reportId: "wr-j-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+            conversationId: "conv-j", kind: .question, text: "Ship with default timeout?",
+            choices: ["Yes", "No"], fingerprint: "fp-journey-1"
+        )))
+        await ports.work.settled()
+
+        let readReq = OperatorRequest(
+            requestId: "r-read", operatorId: h.workspace.state.operatorSession!.id.uuidString,
+            tool: "read_task", arguments: ["task": .string(id.uuidString), "stage": 1, "ownership": 0],
+            generation: h.workspace.state.operatorSession!.generation
+        )
+        let readResult = await controller.tools.respond(readReq)
+        #expect(readResult.value?["untrusted"]?["workers"]?["workers"]?.arrayValue?.first?["lastMessage"] == "Question: Ship with default timeout?\n- Yes\n- No")
+        #expect(controller.native.question(id, tab: "main")?.fingerprint == "fp-journey-1")
+    }
 }

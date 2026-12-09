@@ -85,7 +85,9 @@ import AiTermCore
             wakeUnread: { [weak self] in self?.waker.unread == true }))
     @ObservationIgnored lazy var waker: OperatorWaker = OperatorWaker(workspace: workspace, daemon: daemon, activity: activity, log: log,
         tab: { [weak self] in
-            guard let self, self.workspace.state.operatorSession?.launchPolicy == OperatorLaunch.userDecisionPolicy else { return nil }
+            guard let self, let session = self.workspace.state.operatorSession,
+                  session.launchPolicy == OperatorLaunch.userDecisionPolicy,
+                  session.agent == self.profile.agent else { return nil }
             return self.chat.operatorTab()
         }, running: { [weak self] in self?.isStopped == false })
     @ObservationIgnored lazy var pause = SignalPauseSignaller(workspace: workspace, live: live, native: native,
@@ -291,6 +293,10 @@ import AiTermCore
         host.enabled = { [weak self] in self?.isStopped == false }
         native.onBlocked = { [weak self] id in self?.waker.wake(.taskBlocked, id: id) }
         native.onTurn = { [weak self] id in self?.waker.wake(.workerEnded, id: id) }
+        native.onReportSettled = { [weak self] in
+            guard let self, self.tabsKnown else { return }
+            self.schedule { await self.reconcile() }
+        }
         native.whilePausing = { [weak activity] words, wait in
             if let activity { await activity.during(words, wait) } else { await wait() }
         }
@@ -327,7 +333,14 @@ import AiTermCore
         }
         waker.deliverSoon = { [weak self] in self?.deliverSoon() }
         operatorTurnEnded = chat.operatorTab()?.state.turnEnded == true
-        live.onSessionsChanged { [weak self] _ in self?.operatorSessionChanged() }
+        live.onSessionsChanged { [weak self] _ in
+            guard let self else { return }
+            self.operatorSessionChanged()
+            if self.native.handleLiveSessionsChanged() {
+                self.userDecisions.refresh()
+                self.changed()
+            }
+        }
         tools.changed = { [weak self] in self?.changed() }
         tools.recorded = { [weak self] request, answer in
             guard let self else { return }
@@ -375,7 +388,7 @@ import AiTermCore
             let operatorSignals = ids.filter { self.workspace.state.signal(id: $0)?.isProject != true }
             for id in operatorSignals where self.workspace.state.operatorSession?.sourceFailures?[id.uuidString] != reason {
                 self.workspace.mutate { state in
-                    if state.operatorSession == nil { state.operatorSession = OperatorSession(createdAt: self.ports.now()) }
+                    if state.operatorSession == nil { state.operatorSession = OperatorSession(createdAt: self.ports.now(), agent: self.profile.agent) }
                     if state.operatorSession?.sourceFailures == nil { state.operatorSession?.sourceFailures = [:] }
                     state.operatorSession?.sourceFailures?[id.uuidString] = reason
                 }
@@ -442,7 +455,14 @@ import AiTermCore
                 guard let self, owner == ObjectIdentifier(self.ports.preferences) else { return }
                 self.userDecisions.invalidate()
                 if let id = self.workspace.state.operatorSession?.id { self.waker.wake(.settingsChanged, id: id) }
-                self.schedule { [weak self] in await self?.loadProfile() }
+                self.schedule { [weak self] in
+                    guard let self else { return }
+                    await self.loadProfile()
+                    if let session = self.workspace.state.operatorSession, session.agent != self.profile.agent,
+                       session.lifecycle.isOpen || session.lifecycle == .opening {
+                        await self.reconcile()
+                    }
+                }
             }
         }
         if automatic { loop = PollLoop(interval: ports.reconcileInterval) { [weak self] in
@@ -523,6 +543,14 @@ import AiTermCore
             if snapshot.connected { schedule { await self.reconcile() } }
         case .itermDisconnected: tabsKnown = false
         case .operatorRequest(let request): schedule { await self.respond(request) }
+        case .workerReport(let report):
+            schedule { [weak self] in
+                guard let self else { return }
+                if await self.native.receiveReport(report) {
+                    self.userDecisions.refresh()
+                    if self.tabsKnown { await self.reconcile() }
+                }
+            }
         default: break
         }
     }

@@ -118,36 +118,55 @@ Input: [Operator MCP, fail-closed gates, and parent-PID caller identity](../../r
   - **App handling, durable restart recovery, turn-scoped lifetime, read path, & fallback across turns:**
     - Active MCP reports are persisted on `SignalTask.workerReports: [String: SavedWorkerReport]?`
       (keyed by tab name, omitted when empty, carrying `reportId`, `sessionId`, `conversationId`,
-      `text`, `fingerprint`, and `settled: Bool` in workspace format `3.12.0`) and mirrored in
+      `text`, `fingerprint`, `settled: Bool`, `baselineTranscriptFingerprint`, and
+      `transcriptFingerprint` in workspace format `3.12.0`) and mirrored in
       `SignalWorkerIO` so an accepted MCP question and its exact fingerprint survive both app and
       daemon restarts without losing `QuestionRounds` or `OperatorUserDecisions` bindings:
-      - When `SignalWorkerIO.recordReport(_:)` receives a validated `worker.report` (matching
-        live session, task, tab, and `SignalClaim`), it formats `question` (canonical `Question:`
-        + choices) or `summary` into `SavedWorkerReport` (`settled = session.state.turnEnded`),
-        saves it onto `task.signalTask?.workerReports?[tab]` (clearing a matching
-        `pendingReplies[tab]` when fingerprint differs and flushing the workspace before waking),
-        populates `replies[taskId][tab]` and `read[taskId][tab] = conversation`, and fires
-        `onTurn(taskId)` to wake the Operator.
-      - **Same-turn preservation:** While a report is not yet settled (the worker called
-        `worker_report` mid-turn and then wrote a closing line like `"Waiting for your answer."`
-        before ending the turn), `refreshTurns()` marks it `settled = true` when `turnEnded`
-        arrives and **never** overwrites `replies[taskId][tab]` with the turn's final transcript
-        record.
-      - **Restart recovery:** On startup / first `refreshTurns()`, `SignalWorkerIO` restores each
-        persisted `SavedWorkerReport` after validating it against current stage/ownership
-        (`SignalClaim`), live `sessionId`, and `conversationId` (marking it `settled = true` if the
-        tab ended its turn while AiTerm was closed, or clearing it if the tab moved on to a new
-        session, conversation, or `.working` turn), so `question()`, `read()`, `answer_worker`, and
-        pending `OperatorUserDecisions` keep their exact binding across restarts.
+      - `SignalOperatorController` hands each `worker.report` event to `SignalWorkerIO.receiveReport(_:)`,
+        which reads the conversation's current `lastReply.fingerprint` off `@MainActor` (falling back
+        to `pendingReplies[tab]?.fingerprint`, then `""`), then delegates to
+        `recordReport(_:baselineOverride:)` (which tests also call directly) after re-checking live
+        session, task, tab, and `SignalClaim`. It formats `question` (canonical `Question:` + choices)
+        or `summary` into `SavedWorkerReport` (`settled = session.state.turnEnded`,
+        `baselineTranscriptFingerprint`), saves it onto `task.signalTask?.workerReports?[tab]`
+        (clearing a matching `pendingReplies[tab]` when fingerprint differs and flushing the workspace
+        before waking), populates `replies[taskId][tab]` and `read[taskId][tab] = conversation`, and
+        fires `onTurn(taskId)` to wake the Operator. On the live turn-end edge
+        (`handleLiveSessionsChanged()`), an unsettled report is marked `settled = true` synchronously
+        before scheduling reconciliation so an immediate `.working` reply clears it even if reconcile
+        is busy.
+      - **Same-turn preservation & delayed transcript flushes:** `SavedWorkerReport` persists
+        `baselineTranscriptFingerprint` (the transcript's `lastReply.fingerprint` before the report's
+        closing line landed) and `transcriptFingerprint` (locked to the first transcript reply
+        differing from `baselineTranscriptFingerprint` once the turn ends). While a report is not yet
+        settled (or settled while the closing assistant line has not yet flushed to disk, as in
+        Antigravity's derived `transcript.jsonl`), `refreshTurns()` marks it `settled = true` on turn
+        end, locks `transcriptFingerprint` on the first closing-line change, and **never** overwrites
+        `replies[taskId][tab]` with the turn's closing transcript record.
+      - **Restart recovery:** On startup / first `refreshTurns()`, `SignalWorkerIO` holds each
+        persisted **settled** `SavedWorkerReport` as unverified (`questionUnread == true`,
+        `OperatorUserDecisions` `.unknown` so saved decisions stay preserved but not approvable on
+        the initial `sessions.snapshot`) until `refreshTurns()` validates it against current
+        stage/ownership (`SignalClaim`), live `sessionId`, `conversationId`, and transcript
+        fingerprint (`anchored` matching `lastReply`, or unchanged from
+        `baselineTranscriptFingerprint` if no closing line existed), waiting rather than clearing
+        while an Antigravity tab is still uncorroborated after a daemon restart. Once validated,
+        `question()`, `read()`, `answer_worker`, and pending `OperatorUserDecisions` resume with
+        their exact binding; any stale or **unsettled** pre-quit report is dropped so offline turns
+        never resurrect a stale report or expose an obsolete decision for approval.
       - **Explicit turn boundaries:** An active MCP report (in memory and persisted on `SignalTask`)
-        is cleared only when a new turn or stage begins: (a) `SignalWorkerIO` dispatches a new
-        prompt (`launch`, `message`, `control(..., resuming: true)`, `openTab`), which clears both
+        is cleared when a new turn or stage begins: (a) `SignalWorkerIO` dispatches a new prompt
+        (`launch`, `message`, `control(..., resuming: true)`, `openTab`), which clears both
         `replies[taskId][tab]` and `workerReports[tab]` after recording `pendingReplies` from the
         latest transcript baseline; (b) a `settled` report observes the same tab re-enter `.working`
-        (e.g. direct user input); (c) `sessionId` or `conversationId` changes; (d) a newer
-        `worker_report` arrives; or (e) the stage advances, finishes, or is taken over. Once
-        cleared, the next turn cleanly reads from `WorkerTranscript` if the worker does not call
-        `worker_report`.
+        or start background work (immediately on live session events via
+        `handleLiveSessionsChanged()` as well as on `refreshTurns()`, while waiting for uncorroborated
+        daemon-restarted tabs); (c) a later turn changes `lastReply.fingerprint` past the report's
+        locked `transcriptFingerprint` (catching fast unseen turns and offline turns across restarts
+        in both `refreshTurns()` and `read(_:)`); (d) `sessionId` or `conversationId` changes, or an
+        unsettled report is left over from a prior app launch; (e) a newer `worker_report` arrives;
+        or (f) the stage advances, finishes, or is taken over. Once cleared, the next turn cleanly
+        reads from `WorkerTranscript` if the worker does not call `worker_report`.
       - **Operator read path (`read_task` & completion review):** `SignalWorkerIO.read(_:)`
         captures each tab's validated active (or recovered) MCP report on `@MainActor` (matching
         `(sessionId, conversation)`) and prefers its text as `lastMessage`, falling back to
@@ -173,13 +192,13 @@ Input: [Operator MCP, fail-closed gates, and parent-PID caller identity](../../r
   - **Versioned update script (`3.12.0`):** Latest tag is `v3.11.0`, so `Update3_12_0.swift`
     backfills `operatorSession.agent` with `AgentKind.operatorAgent.rawValue` (using the `Harnesses/`
     helper rather than a raw `"claude"` literal, keeping `Update3_12_0.swift` out of
-    `AgentBoundaryTests.swift`'s allowlist), paired with `docs/release-notes/3.12.0.md` per
+    `AgentBoundaryTests.swift`'s allowlist), paired with `docs/release-notes/2026-12-operator-mcp.md` per
     `docs/workflow/release.md` and a deliberate update to `Fixtures/operator-signals/state.json` +
     `PROVENANCE.md`.
 - **Goldens & compatibility captures:**
   - `operator-signals/brief.md`, `operator-signals/tools.json`, and all existing `daemon/tests/wire/`
     goldens remain **byte-equal**.
-  - Add one new additive wire golden for `worker.report` (`daemon/tests/wire/event-worker-report.json`
+  - Add one new additive wire golden for `worker.report` (`daemon/tests/wire/event.worker.report.json`
     + `manifest.json` event registration).
   - Add Claude + Codex Operator templates/launch entries in `compat/launch.json` and `compat/drivers/`,
     Operator capture turns in `daemon/tools/compat_capture.py`, and update `compat/capabilities.json`
@@ -283,7 +302,7 @@ green (never growing; shrinking `AgentBoundaryTests.swift` in `7b`).
     - add `app/Sources/AiTermCore/Updates/Scripts/Update3_12_0.swift` filling
       `operatorSession.agent` with `AgentKind.operatorAgent.rawValue` (zero raw agent literals);
     - register `.update3_12_0` in `UpdateScripts.all`;
-    - write `docs/release-notes/3.12.0.md` per `docs/workflow/release.md`;
+    - write `docs/release-notes/2026-12-operator-mcp.md` per `docs/workflow/release.md`;
     - update `app/Tests/AiTermCoreTests/Operators/Fixtures/operator-signals/state.json` and
       `PROVENANCE.md` deliberately (keeping `brief.md` and `tools.json` byte-equal);
     - create `app/Tests/AiTermCoreTests/Updates/Update3_12_0Tests.swift` and update
@@ -315,15 +334,21 @@ green (never growing; shrinking `AgentBoundaryTests.swift` in `7b`).
     optional `(endpoint: HookEndpoint, runtime: HookClientRuntime)` (defaulting to `nil` in pure
     unit tests without runtime) and inject the `/worker` stdio MCP server on Claude, Codex, and
     Antigravity Operator worker launches.
-  - Update `WorkerPrompt.swift` (`askLine`) so workers are told they may call `worker_report` (or
-    end with a `Question:` paragraph as fallback).
-  - Wire `SignalOperatorController` → `SignalWorkerIO.recordReport(_:)` validating claim/session/tab,
-    persisting `SavedWorkerReport` onto `SignalTask.workerReports[tab]` with turn-scoped lifetime
-    (`settled: false → true`, preserved across same-turn closing transcript writes, recovered on
-    app restart after validating current ownership/session/conversation/turn, and cleared on
-    outgoing `launch`/`message`/`control(resuming:)`/`openTab`, `settled` → `.working` re-entry,
-    session/conversation change, stage advance/takeover, or a newer report), clearing matching
-    `pendingReplies`, and firing `onTurn(taskId)`.
+  - Update `WorkerPrompt.swift` (`askLine`) so workers are told to call `worker_report` (when
+    available) and also end with a `Question:` paragraph so a dropped report race still falls back to
+    the transcript.
+  - Wire `SignalOperatorController` → `SignalWorkerIO.receiveReport(_:)` (reading the conversation's
+    pre-report transcript baseline off `@MainActor` before calling `recordReport(_:baselineOverride:)`),
+    validating claim/session/tab, persisting `SavedWorkerReport` (`baselineTranscriptFingerprint` +
+    `transcriptFingerprint`) onto `SignalTask.workerReports[tab]` with turn-scoped lifetime
+    (`settled: false → true` synchronously on turn-end events as well as in `refreshTurns()`,
+    preserved across same-turn closing transcript writes including delayed flushes, recovered on
+    app/daemon restart while waiting on uncorroborated Antigravity tabs and holding decisions
+    `.unknown` until validated, dropping unsettled pre-restart reports, and cleared on outgoing
+    `launch`/`message`/`control(resuming:)`/`openTab`, `settled` → `.working` or background work,
+    transcript advancement past `transcriptFingerprint`, session/conversation change, stage
+    advance/takeover, or a newer report), clearing matching `pendingReplies`, and firing
+    `onTurn(taskId)`.
   - Update `SignalWorkerIO.read(_:)` so `read_task` (and completion review via the same read path)
     prefers the validated active (or recovered) MCP report for each tab before falling back to
     `TranscriptLocator`.
@@ -358,16 +383,20 @@ green (never growing; shrinking `AgentBoundaryTests.swift` in `7b`).
   - Update `compat/capabilities.json` and `CapabilitiesManifest.fallback` (`CapabilitiesManifest.swift`):
     - set `codex`'s `launch.operator`, `operator.tools`, and `operator.gate` to `native` with exact
       `via` descriptions;
-    - remove the step-7 `untested` stub on `claude` and `codex` Operator cells and map their Swift
-      and Python contract tests (`SupportTierTests`, `test_compat_manifest.py`).
+    - keep honest `untested` reasons on `claude` and `codex` Operator cells (`operatorTools` and
+      `operatorGate` capture turns and template checks are wired, awaiting the next live
+      `compat-check.sh` capture) and map the template checks as `driver.install` primary /
+      Operator `secondary` in `compat/capabilities.json` (`SupportTierTests`, `test_compat_manifest.py`).
   - Add Operator capture turns (`operatorTools`, `operatorGate`) for Claude and Codex in
-    `daemon/tools/compat_capture.py` and `TURN_CAPABILITIES` in `daemon/tools/compat_matrix.py`,
-    with unit tests in `daemon/tests/test_compat_capture.py` and `daemon/tests/test_compat_matrix.py`.
+    `daemon/tools/compat_capture.py` (with `Listener` serving live `OperatorRoute` MCP & gate
+    denial) and `TURN_CAPABILITIES` in `daemon/tools/compat_matrix.py`, with unit tests in
+    `daemon/tests/test_compat_capture.py` and `daemon/tests/test_compat_matrix.py`.
   - Update `docs/operators.md`, `docs/architecture.md`, `docs/configuration.md`, `docs/testing.md`,
     `docs/daemon-protocol.md`, `daemon/README.md`, `README.md`, and
     `docs/plans/2026-12-06-harness-adapters.md` (linking this slice and marking step 7 done on merge).
   - Save `scripts/compat-check.sh --judge-only` output to `build/step-7/judge-after.{txt,json}` and
-    verify every supported cell passes (with zero regressions vs `judge-before`).
+    verify zero regressions vs `judge-before` (with Operator cells honestly marked `untested` until
+    a live capture executes `operatorTools` and `operatorGate`).
   - Confirm `AgentBoundaryTests.swift` is ≤ 10 files (strictly shrunk from 11), `test_agent_boundary.py`
     is unchanged, and `brief.md`, `tools.json`, and all pre-existing `daemon/tests/wire/` goldens
     are byte-equal.
@@ -404,13 +433,13 @@ green (never growing; shrinking `AgentBoundaryTests.swift` in `7b`).
 | `app/Sources/AiTermCore/Harnesses/ClaudeConfig.swift`, `ClaudeHarness.swift`, `CodexHarness.swift`, `CodexHookConfig.swift`, `CodexAppServer.swift`, `AgyHarness.swift` | modify: add fail-closed `ClaudeConfig.Resolution` / `resolve()` (matching `CodexConfig`); implement Claude & Codex Operator launch/gate/trust/readiness adapters (both failing closed on login-shell unavailability); add `/worker` MCP injection to Claude, Codex, and Antigravity worker guard setup |
 | `app/Sources/AiTermCore/Operators/Signals/OperatorLaunch.swift` | modify: delegate all harness-specific launch, trust, gate, MCP, and client-file logic through `Harness` (removed from `AgentBoundaryTests.swift` allowlist) |
 | `app/Sources/AiTermCore/Operators/OperatorProfile.swift`, `OperatorProfileStore.swift` | modify: add `agent: AgentKind` (backward-compatible UserDefaults decode) and per-agent default resolution |
-| `app/Sources/AiTermCore/Operators/Signals/OperatorSession.swift`, `SignalTask.swift`, `Updates/UpdateScripts.swift`, `Updates/Scripts/Update3_12_0.swift`, `docs/release-notes/3.12.0.md` | create `Update3_12_0.swift` & `3.12.0.md`; modify `OperatorSession` to persist `agent: AgentKind` and `SignalTask` to persist optional `workerReports: [String: SavedWorkerReport]?` (format `3.12.0`) |
+| `app/Sources/AiTermCore/Operators/Signals/OperatorSession.swift`, `SignalTask.swift`, `Updates/UpdateScripts.swift`, `Updates/Scripts/Update3_12_0.swift`, `docs/release-notes/2026-12-operator-mcp.md` | create `Update3_12_0.swift` & `2026-12-operator-mcp.md`; modify `OperatorSession` to persist `agent: AgentKind` and `SignalTask` to persist optional `workerReports: [String: SavedWorkerReport]?` (format `3.12.0`) |
 | `app/Sources/AiTermCore/Operators/WorkerGuard/WorkerGuardLaunch.swift`, `Queries/QueryWriter.swift`, `Daemon/DaemonProtocol.swift`, `Daemon/DaemonTypes.swift`, `Daemon/DaemonClient.swift` | modify: plumb optional `(endpoint, runtime)` into worker guard for `/worker` MCP injection; run `QueryWriter` on `profile.agent`; decode `worker.report` |
 | `app/Sources/AiTerm/Operators/OperatorChat.swift`, `OperatorSessionKeeper.swift`, `SignalOperatorController.swift`, `SignalOperatorToolHandler.swift`, `OperatorPorts.swift`, `SignalReadiness.swift`, `QueryWriterRunner.swift`, `SignalWorkerIO.swift`, `WorkerPrompt.swift` | modify: multi-harness Operator lifecycle (clean close/revoke/renew on agent switch, per-harness version & readiness checks); consume `worker.report` in `SignalWorkerIO` with transcript fallback; mention `worker_report` in `WorkerPrompt` |
 | `app/Sources/AiTerm/SignalSidebar.swift`, `SidebarProjection.swift`, `Views/Operators/SignalRows.swift`, `Views/Operators/SignalTriggerStep.swift`, `AgentIntegrations.swift` | modify: display and match the active/configured Operator agent (`session.agent` / `profile.agent`) instead of hardcoding `AgentKind.operatorAgent` |
 | `docs/design/design-system.html`, `app/Sources/AiTerm/Views/OperatorSettingsPane.swift`, `app/Sources/AiTerm/Operators/OperatorSettingsModel.swift`, `app/Sources/AiTerm/Snapshots/SignalSettingsSnapshots.swift` | modify (in `7e`, proposal-first): propose Operator Agent picker on Proposals tab, then implement approved UI + snapshots and sync reference |
 | `compat/capabilities.json`, `compat/launch.json`, `compat/drivers/*`, `daemon/tools/compat_capture.py`, `daemon/tools/compat_matrix.py` | create Operator/worker MCP templates; modify manifest, launch table, and capture/matrix turns for Claude & Codex Operator |
-| `daemon/tests/wire/manifest.json`, `daemon/tests/wire/event-worker-report.json`, `daemon/tests/test_worker_mcp.py`, `test_hook_client.py`, `test_helper_tabs.py`, `test_hooks_server.py`, `test_wire_contract.py`, `test_compat_capture.py`, `test_compat_matrix.py`, `operator_client_probe.py` | create `test_worker_mcp.py` & `event-worker-report.json`; modify existing daemon suites and multi-harness `operator_client_probe.py` |
+| `daemon/tests/wire/manifest.json`, `daemon/tests/wire/event.worker.report.json`, `daemon/tests/test_worker_mcp.py`, `test_hook_client.py`, `test_helper_tabs.py`, `test_hooks_server.py`, `test_wire_contract.py`, `test_compat_capture.py`, `test_compat_matrix.py`, `operator_client_probe.py` | create `test_worker_mcp.py` & `event.worker.report.json`; modify existing daemon suites and multi-harness `operator_client_probe.py` |
 | `app/Tests/AiTermCoreTests/Operators/Fixtures/operator-signals/state.json`, `PROVENANCE.md`, `Operators/SignalOperatorLaunchTests.swift`, `Operators/SignalSavedFormatTests.swift`, `Operators/OperatorProfileStoreTests.swift`, `Operators/QueryWriterTests.swift`, `Operators/WorkerGuardLaunchTests.swift`, `Updates/Update3_12_0Tests.swift`, `Updates/WorkspaceUpdaterTests.swift`, `ClaudeConfigTests.swift`, `CompatContractTests.swift`, `WireContractTests.swift`, `SupportTierTests.swift` | create `Updates/Update3_12_0Tests.swift`; modify existing Core suites: deliberate `3.12.0` `state.json` golden + provenance, Claude + Codex Operator probe & fail-closed config tests, update script tests, worker MCP guard tests, wire decoding (`7a`), and compat contract pins |
 | `app/Tests/AiTermTests/AgentBoundaryTests.swift`, `Operators/SignalOperatorLifetimeTests.swift`, `Operators/SignalSessionKeeperTests.swift`, `Operators/SignalControllerTests.swift`, `Operators/OperatorVersionRecheckTests.swift`, `Operators/QueryWriterRunnerTests.swift`, `Operators/SignalWorkerIOTests.swift`, `Operators/SignalToolHandlerTests.swift`, `Operators/SignalQuestionRoundsTests.swift`, `Operators/SignalJourneyTests.swift`, `SignalReadinessTests.swift`, `OperatorSettingsPaneTests.swift`, `scripts/test-routes.tsv` | modify: shrink `AgentBoundaryTests` allowlist (remove `OperatorLaunch.swift`: 11 → 10 files); add multi-harness Operator, agent-switch renewal, `worker.report` per-call identity + same-turn preservation + `read_task` MCP preference + MCP/transcript turn transitions + fallback, readiness, and Settings pane tests; register new test routes |
 | `docs/research/2026-12-09-operator-mcp-gates.md`, `docs/operators.md`, `docs/architecture.md`, `docs/configuration.md`, `docs/testing.md`, `docs/daemon-protocol.md`, `daemon/README.md`, `README.md`, `docs/plans/2026-12-06-harness-adapters.md` | adopt research file; update docs and link this slice |
@@ -440,7 +469,7 @@ green (never growing; shrinking `AgentBoundaryTests.swift` in `7b`).
   - `brief.md`, `tools.json`, and all pre-existing `daemon/tests/wire/` goldens remain byte-equal.
   - `SignalSettingsSnapshots` stays unchanged through `7a`–`7d`, and updates in `7e` only after Design System Proposal approval.
 - **Compatibility matrix, bundle, and full gate:**
-  - `scripts/compat-check.sh --judge-only` green (`build/step-7/judge-after.{txt,json}`), with Claude and Codex Operator cells passing and zero regressions vs `judge-before`.
+  - `scripts/compat-check.sh --judge-only` green (`build/step-7/judge-after.{txt,json}`), with zero regressions vs `judge-before` and Claude/Codex Operator cells honestly `untested` (with template checks attached as secondary notes) until a live capture runs `operatorTools` and `operatorGate`.
   - `scripts/make-app.sh && scripts/test-app-bundle.sh build/AiTerm.app` green.
   - `scripts/test.sh` green after every slice; merge `main` into `feat/step-7` before review; clean-tree `scripts/test.sh all` green with `python3 scripts/test-history.py require-full` exiting 0.
   - Ask before running any live `scripts/compat-check.sh` capture.
@@ -450,9 +479,9 @@ green (never growing; shrinking `AgentBoundaryTests.swift` in `7b`).
 
 ## To-dos
 
-- [ ] **7a:** Baseline `--judge-only`; extract `caller_identity.py`; add `/worker` (`worker_mcp.py`, `worker.report` daemon + Swift wire decoding/contract tests) and neutral `hook_client.py` extensions (`--token-file-env`, tool-policy args, `/worker` route) with daemon and Swift wire tests.
-- [ ] **7b:** Add fail-closed `ClaudeConfig.Resolution` / `resolve()`, add `Harness` Operator adapter hooks (`ClaudeHarness`, `CodexHarness`), refactor `OperatorLaunch.swift` behind `Harness`, shrink `AgentBoundaryTests.swift` (11 → 10 files), and prove both Claude and Codex (including unavailable login-shell failure) through `operator_client_probe.py`.
-- [ ] **7c:** Add `OperatorProfile.agent`, `OperatorSession.agent`, `Update3_12_0.swift` + `docs/release-notes/3.12.0.md` + `state.json` golden update, and wire multi-harness Operator lifecycle, agent-switch renewal, readiness, and `QueryWriter` (zero UI/snapshot changes).
-- [ ] **7d:** Inject `/worker` MCP on Claude, Codex, and Antigravity worker launches (`WorkerGuardLaunch` + `Harness`), wire `SignalWorkerIO.recordReport` with durable `SignalTask.workerReports` persistence & restart recovery plus turn-scoped lifetime (preserved across same-turn closing transcript writes), prefer active/recovered MCP reports in `SignalWorkerIO.read` (`read_task`), and verify MCP ↔ transcript turn transitions and fallback.
-- [ ] **7e:** Propose Settings › Operator Agent picker on `docs/design/design-system.html` (Proposals tab); after approval, implement in `OperatorSettingsPane.swift` / `OperatorSettingsModel.swift`, update snapshots, and sync reference.
-- [ ] **7f:** Add Claude + Codex Operator compat templates, `compat_capture.py` turns, and `compat/capabilities.json` updates; update docs; verify `--judge-only`, bundle check, pre-review `main` merge, and clean-tree `scripts/test.sh all` (`require-full` exit 0); ask before any live capture.
+- [x] **7a:** Baseline `--judge-only`; extract `caller_identity.py`; add `/worker` (`worker_mcp.py`, `worker.report` daemon + Swift wire decoding/contract tests) and neutral `hook_client.py` extensions (`--token-file-env`, tool-policy args, `/worker` route) with daemon and Swift wire tests.
+- [x] **7b:** Add fail-closed `ClaudeConfig.Resolution` / `resolve()`, add `Harness` Operator adapter hooks (`ClaudeHarness`, `CodexHarness`), refactor `OperatorLaunch.swift` behind `Harness`, shrink `AgentBoundaryTests.swift` (11 → 10 files), and prove both Claude and Codex (including unavailable login-shell failure) through `operator_client_probe.py`.
+- [x] **7c:** Add `OperatorProfile.agent`, `OperatorSession.agent`, `Update3_12_0.swift` + `docs/release-notes/2026-12-operator-mcp.md` + `state.json` golden update, and wire multi-harness Operator lifecycle, agent-switch renewal, readiness, and `QueryWriter` (zero UI/snapshot changes).
+- [x] **7d:** Inject `/worker` MCP on Claude, Codex, and Antigravity worker launches (`WorkerGuardLaunch` + `Harness`), wire `SignalWorkerIO.receiveReport` / `recordReport` with durable `SignalTask.workerReports` persistence & restart recovery plus turn-scoped lifetime (preserved across same-turn closing transcript writes), prefer active/recovered MCP reports in `SignalWorkerIO.read` (`read_task`), and verify MCP ↔ transcript turn transitions and fallback.
+- [x] **7e:** Propose Settings › Operator Agent picker on `docs/design/design-system.html` (Proposals tab); after approval, implement in `OperatorSettingsPane.swift` / `OperatorSettingsModel.swift`, update snapshots, and sync reference.
+- [x] **7f:** Add Claude + Codex Operator compat templates, `compat_capture.py` turns, and `compat/capabilities.json` updates; update docs; verify `--judge-only`, bundle check, pre-review `main` merge, and clean-tree `scripts/test.sh all` (`require-full` exit 0); ask before any live capture.

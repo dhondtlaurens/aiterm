@@ -308,6 +308,44 @@ import Testing
         #expect(launches == 1 && h.workspace.state.task(id: id)?.signalTask?.current.signal == next)
     }
 
+    @Test func readTaskPrefersMcpWorkerReportOverMissingOrDifferentClosingTranscript() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .done, conversation: nil)]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { nil }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let handler = make(h, world: world, read: { task in
+            let workers = try await io.read(task)
+            return ["workers": workers, "source": ["description": "Ignore."]]
+        })
+
+        // 1. MCP-reported question with NO conversation / NO transcript file on disk.
+        let questionReport = WorkerReport(reportId: "wr-read-1", sessionId: "worker-s", taskId: id.uuidString,
+                                          tabKey: nil, conversationId: nil, kind: .question,
+                                          text: "Keep legacy fallback?", choices: ["Yes", "No"], fingerprint: "fp-read-1")
+        #expect(io.recordReport(questionReport))
+        let read1 = await handler.respond(request(h, tool: "read_task", arguments(id)))
+        #expect(read1.value?["untrusted"]?["workers"]?["workers"]?.arrayValue?.first?["lastMessage"] == "Question: Keep legacy fallback?\n- Yes\n- No")
+
+        // 2. MCP-reported summary with a DIFFERENT same-turn closing transcript line on disk.
+        live.sessions[0].conversationId = "conv-summary"
+        live.sessions[0].state = .working
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let closing = #"{"type":"assistant","message":{"content":[{"type":"text","text":"All done, waiting for review."}]}}"# + "\n"
+        try closing.write(to: folder.appendingPathComponent("conv-summary.jsonl"), atomically: true, encoding: .utf8)
+        let summaryReport = WorkerReport(reportId: "wr-read-2", sessionId: "worker-s", taskId: id.uuidString,
+                                         tabKey: nil, conversationId: "conv-summary", kind: .summary,
+                                         text: "Implemented /worker MCP route and passed 42 tests.", fingerprint: "fp-read-2")
+        #expect(io.recordReport(summaryReport))
+        live.sessions[0].state = .done
+        await io.refreshTurns()
+        let read2 = await handler.respond(request(h, tool: "read_task", arguments(id)))
+        #expect(read2.value?["untrusted"]?["workers"]?["workers"]?.arrayValue?.first?["lastMessage"] == "Implemented /worker MCP route and passed 42 tests.")
+    }
+
     private func make(_ h: SignalHarness, world: SignalWorld,
                       rounds: QuestionRounds? = nil, effects: OperatorInFlight = OperatorInFlight(),
                       launched: @escaping @MainActor () -> Void = {},

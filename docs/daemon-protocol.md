@@ -91,6 +91,7 @@ lists them as `externalMethods`.
 | `session.closed` | drops one avatar from the group |
 | `usage.changed` | a status-line tick landed, Codex wrote a new rate-limit record, or a task's process reported a headless reviewer's reading (`helper.reportUsage`). Carries `{"readings": [{"vendor": "<agent>", "usage": {...}}, ...]}` (ordered in `agents.harnesses.HARNESSES` order, omitting vendors with no reading yet); `usage.get` and `workspace.snapshot.usage` use the same shape |
 | `operator.request` | the Operator's tool call, for the app to answer with `operator.reply` within 30 s; past that the operator is told "AiTerm isn't answering", and with no app attached the daemon answers "AiTerm isn't open" without sending it |
+| `worker.report` | a worker's structured `worker_report` (`question` or `summary`) accepted over the tokenless, kernel-peer-PID-authenticated `/worker` MCP route, carrying a unique daemon-assigned `reportId`, owning `sessionId`/`taskId`/`tabKey`/`conversationId`, `text`, optional `choices`, and SHA-256 `fingerprint` |
 
 Session payloads carry `work`, one ordered list of what runs beside the agent's turn, each item with
 `kind`, `text`, `holdsTurn` and `idle`, plus an optional `displayLabel` containing a verified native short
@@ -117,8 +118,8 @@ an absent app, malformed input or an invalid reply defers the command with a rea
 replies are dropped; recovery requires a fresh check under current authority. Only the person's
 saved explicit Oracle-off choice enables unchecked shell execution, after hard denials and
 pending user questions. Unavailability never counts as agreement to a worker answer or automatic
-merge. New Operator launches require Claude Code 2.1.295 or later and install a command hook with
-failure blocking. Pre-change chats must be relaunched to acquire it: close the Operator's iTerm
+merge. New Operator launches require Claude Code 2.1.295 or later, or Codex 0.174.0 or later, and install a command hook with
+failure blocking (`onFailure: "block"`). Pre-change chats must be relaunched to acquire it: close the Operator's iTerm
 window and choose its row to reopen it. Until then, an old hook can still bypass a daemon outage.
 
 An event the app does not know is a newer daemon's, and is ignored. One it knows but cannot read

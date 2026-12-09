@@ -7,12 +7,12 @@ import Darwin
 public enum WorkerGuardLaunch {
     public static func command(_ command: String, task: TaskItem, remote: String?, home: URL,
                                executable: URL, git: any GitRunning, slot: String = "main", publishes: Bool = false,
-                               environment: [String: String] = [:]) throws -> String {
+                               environment: [String: String] = [:], workerMcp: WorkerMcpConfig? = nil) throws -> String {
         var scope = WorkerGuard.Scope(task: task.id, worktree: task.worktreePath, branch: task.branch,
                                       remote: remote ?? ((try? git.run(["remote", "get-url", "origin"], in: task.worktreePath)) ?? ""), allowsPush: publishes)
         scope.ownership = task.signalTask?.ownership ?? 0
         scope.stage = task.signalTask?.stage
-        return try prepare(scope: scope, home: home, slot: slot, executable: executable)
+        return try prepare(scope: scope, home: home, slot: slot, executable: executable, workerMcp: workerMcp)
             .wrap(command, agent: task.agent, environment: environment)
     }
     /// A signal task's agent in its worktree, given `prompt` (empty for none) and resuming `conversation` when there is
@@ -20,7 +20,8 @@ public enum WorkerGuardLaunch {
     /// a worker; a review's may not push. Blocking: it writes the guard's and session bundle's files.
     public static func workerCommand(task: TaskItem, prompt: String, resuming conversation: String?, slot: String,
                                      remote: String?, home: URL, executable: URL, git: any GitRunning,
-                                     sessionBundles: SessionBundleProvider = .none) throws -> String {
+                                     sessionBundles: SessionBundleProvider = .none,
+                                     workerMcp: WorkerMcpConfig? = nil) throws -> String {
         let bundle = sessionBundles.prepare(for: task.agent)
         // `launch-<agent>.sh` is already a script file (never limited by MAX_CANON), so export the
         // bundle's env vars directly inside it and inline its CLI flags without double-wrapping.
@@ -33,7 +34,8 @@ public enum WorkerGuardLaunch {
             promptFile: "signal-" + UUID().uuidString + ".md", publishing: true, resuming: conversation,
             sessionBundle: inlineBundle)
         return try Self.command(command, task: task, remote: remote, home: home, executable: executable, git: git,
-                                slot: slot, publishes: task.kind != .review, environment: bundle?.environment ?? [:])
+                                slot: slot, publishes: task.kind != .review, environment: bundle?.environment ?? [:],
+                                workerMcp: workerMcp)
     }
     public struct Prepared: Sendable {
         public var folder: URL
@@ -58,7 +60,7 @@ public enum WorkerGuardLaunch {
         return AiTermPaths.supportDirectory(home: home).appendingPathComponent("workers/" + task.uuidString + "/" + key)
     }
     public static func prepare(scope: WorkerGuard.Scope, home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                               slot: String = "main", executable: URL) throws -> Prepared {
+                               slot: String = "main", executable: URL, workerMcp: WorkerMcpConfig? = nil) throws -> Prepared {
         let folder = folder(task: scope.task, home: home, slot: slot)
         let manager = FileManager.default
         let harnesses = AgentKind.allCases.map(\.harness)
@@ -79,7 +81,7 @@ public enum WorkerGuardLaunch {
         try PrivateFile.write(encoder.encode(scope), to: config)
         var settings = folder.appendingPathComponent("hooks/hooks.json")
         for harness in harnesses {
-            if let written = try harness.workerGuardSetup?(folder, config, executable) {
+            if let written = try harness.workerGuardSetup?(folder, config, executable, workerMcp) {
                 settings = written
             }
         }
@@ -90,7 +92,7 @@ public enum WorkerGuardLaunch {
         }
         for harness in harnesses {
             let path = folder.appendingPathComponent("bin/" + harness.executable)
-            try PrivateFile.write(Data(agentShim(harness, folder: folder).utf8), to: path)
+            try PrivateFile.write(Data(agentShim(harness, folder: folder, workerMcp: workerMcp).utf8), to: path)
             try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path.path)
         }
         let hook = folder.appendingPathComponent("hooks/pre-push")
@@ -98,9 +100,9 @@ public enum WorkerGuardLaunch {
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: hook.path)
         return Prepared(folder: folder, settings: settings, scopeFile: config, executable: executable)
     }
-    private static func agentShim(_ harness: Harness, folder: URL) -> String {
+    private static func agentShim(_ harness: Harness, folder: URL, workerMcp: WorkerMcpConfig?) -> String {
         let variable = "AITERM_REAL_" + harness.executable.uppercased()
-        let arguments = harness.workerGuardShimArguments?(folder) ?? []
+        let arguments = harness.workerGuardShimArguments?(folder, workerMcp) ?? []
         let options = arguments.isEmpty ? "" : arguments.map(AgentCommand.shellWord).joined(separator: " ") + " "
         return "#!/bin/sh\nset -eu\nexec \"$\(variable)\" " + options + "\"$@\"\n"
     }

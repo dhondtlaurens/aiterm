@@ -70,6 +70,8 @@ public enum DaemonEventName: String, CaseIterable, Sendable {
     case usageChanged = "usage.changed"
     /// An operator's tool call, forwarded by the daemon's `/operator` route for AiTerm to answer.
     case operatorRequest = "operator.request"
+    /// A worker's structured question or turn summary sent over the parent-PID `/worker` MCP route.
+    case workerReport = "worker.report"
 }
 
 extension DaemonError {
