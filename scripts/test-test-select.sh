@@ -126,6 +126,7 @@ check "the release script's syntax is checked" toolchain -- scripts/release.sh
 check "gate history can affect every suite and the daemon's queue fixture" everything toolchain -- scripts/test-history.py
 check "the history guard is part of the toolchain check" everything toolchain -- scripts/test-test-history.sh
 check "the saved workspace selects the core tests" target:AiTermCoreTests -- app/Tests/AiTermCoreTests/Operators/Fixtures/operator-signals/state.json
+check "Antigravity's headless answers select the Oracle runner across targets" target:AiTermCoreTests suite:AiTermTests.OracleRunnerTests -- app/Tests/AiTermCoreTests/Operators/Fixtures/agy-headless/denied.json
 check "the bundle verifier runs the toolchain guard" toolchain -- scripts/test-app-bundle.sh
 check "the bundle fixture reads the license" toolchain -- LICENSE
 check "the build scripts the fixtures run select the toolchain guard" toolchain -- scripts/make-app.sh scripts/snapshots.sh

@@ -21,8 +21,8 @@
 # `# opt-in, reads outside its target:` line; a daemon reader by `<test file>=<path it reads>` on the
 # `# daemon readers outside daemon/:` line, where a row above must route that path to daemon.
 # Add the name when a new test only reads its own target's files; add a row when it reads another's.
-# reads only its own target: PaletteDistinctionTests WorkerTurnTests SignalSavedFormatTests Update2_0_0Tests
-# opt-in, reads outside its target: OperatorEvalRunner SignalOperatorEvalRunner WorkerGuardCodexTests WorkerGuardAgyTests SSHLiveTests
+# reads only its own target: PaletteDistinctionTests WorkerTurnTests SignalSavedFormatTests Update2_0_0Tests AgyDriverTests
+# opt-in, reads outside its target: OperatorEvalRunner SignalOperatorEvalRunner WorkerGuardCodexTests WorkerGuardAgyTests SSHLiveTests OracleLiveTests
 # daemon readers outside daemon/: test_statusline_shim.py=hooks/claude-statusline-shim.sh test_pi_extension.py=hooks/pi-aiterm-status.ts test_test_activity.py=scripts/test-queue.py test_compat_preflight.py=scripts/compat-check.sh test_agy_statusline_shim.py=hooks/agy-statusline-shim.sh test_helper_receiver_trust.py=hooks/aiterm-hook.sh test_hooks_server.py=hooks/hook-transport.sh test_hook_client.py=compat/drivers/codex-hooks.toml test_hook_client.py=compat/drivers/codex-session-flags.json test_compat_manifest.py=compat/capabilities.json test_compat_manifest.py=app/Tests/AiTermCoreTests/CompatContractTests.swift test_compat_manifest.py=app/Tests/AiTermTests/CompatTranscriptTests.swift test_compat_manifest.py=docs/research/2026-12-05-harness-touchpoints.md
 
 # The daemon, and what the Swift suites read from it.
@@ -47,6 +47,9 @@ compat/capabilities.json	daemon suite:AiTermCoreTests.SupportTierTests
 app/Tests/AiTermCoreTests/CompatContractTests.swift	daemon
 app/Tests/AiTermTests/CompatTranscriptTests.swift	daemon
 docs/research/2026-12-05-harness-touchpoints.md	daemon
+
+# Antigravity's real headless answers: AgyDriverTests reads them in its own target, the Oracle runner's tests across targets.
+app/Tests/AiTermCoreTests/Operators/Fixtures/agy-headless/*	suite:AiTermTests.OracleRunnerTests
 
 # Swift sources: each target is built into the ones above it, and the test support is shared.
 # The manifest is the toolchain guard's too: it loads it with the pinned Swift and fails on a warning.

@@ -7,7 +7,7 @@
       "--output-format",
       "json",
       "--settings",
-      "{\"permissions\":{\"deny\":[\"command(*)\",\"write_file(*)\",\"mcp(*)\",\"url(*)\",\"unsandboxed(*)\"]},\"trustedWorkspaces\":[\"{folder}\",\"{project}\"]}",
+      "{\"permissions\":{\"allow\":[\"read_file(*)\"],\"deny\":[\"command(*)\",\"write_file(*)\",\"mcp(*)\",\"execute_url(*)\",\"unsandboxed(*)\"]},\"trustedWorkspaces\":[\"{folder}\",\"{project}\"]}",
       "--add-dir",
       "{project}",
       "--model",

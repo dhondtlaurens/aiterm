@@ -33,11 +33,15 @@ Building without launching is fine: `scripts/make-app.sh` writes `build/AiTerm.a
 - **Packaging** (bundle, daemon vendoring, signing): `scripts/make-app.sh` then
   `scripts/test-app-bundle.sh build/AiTerm.app`.
 - **Live boundaries** stay opt-in and out of the gate, run only when asked: `AITERMD_LIVE=1`
-  (iTerm2 integration, needs iTerm2's Python API enabled), `AITERM_LIVE_OPERATOR=1` (spends quota), and `scripts/compat-check.sh`
+  (iTerm2 integration, needs iTerm2's Python API enabled), `AITERM_LIVE_OPERATOR=1` (spends quota),
+  `AITERM_LIVE_ORACLE=1` (one Antigravity Oracle check through `OracleRunner`, signed in, spends quota), and `scripts/compat-check.sh`
   (updates the agent CLIs, opens iTerm2 windows, spends quota).
 
 ## Pitfalls
 
+- agy's print mode cannot ask: a read it gates (a repository's `.git` files under the home folder,
+  not under the temporary folder) is denied and the whole run cancelled, still exit 0 and status
+  SUCCESS with `denied_actions`. A live agy test needs its repo outside the temporary folder.
 - A visible test window is a bug: test windows are transparent and click-through. A new AiTerm
   preference domain fails the run; tests use `ScratchDefaults`.
 - Wall-clock tests flake under load. Check `uptime` and rerun the test alone before blaming the

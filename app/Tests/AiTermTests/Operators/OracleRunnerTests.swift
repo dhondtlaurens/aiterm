@@ -35,6 +35,29 @@ import Synchronization
         #expect(silent == .unanswered("The Oracle gave no critique (exit 2)."))
     }
 
+    /// agy 1.5.27's real stdouts (`AiTermCoreTests/Operators/Fixtures/agy-headless`): one that answered, and one whose
+    /// read print mode denied, which cancelled the run while it still said SUCCESS.
+    private func agyStdout(_ name: String) throws -> String {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("AiTermCoreTests/Operators/Fixtures/agy-headless/\(name).json")
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    @Test func anAntigravityOracleMayReadAndItsCancelledRunIsUnanswered() async throws {
+        let agy = OracleSetting(isOn: true, agent: .agy, model: "gemini-4-neon", reasoning: "high")
+        let seen = Seen()
+        let answered = await runner(ProcessOutput(status: 0, stdout: try agyStdout("answered"), stderr: "", timedOut: false), seen: seen)
+            .ask(agy, prompt: "P", folder: folder, projects: ["/repo"])
+        #expect(answered == .critique("agreed"))
+        let words = seen.words.withLock { $0 }
+        let settings = try #require(words.firstIndex(of: "--settings").map { words[$0 + 1] })
+        #expect(settings.contains(#""allow":["read_file(*)"]"#))
+
+        let denied = await runner(ProcessOutput(status: 0, stdout: try agyStdout("denied"), stderr: "", timedOut: false))
+            .ask(agy, prompt: "P", folder: folder, projects: ["/repo"])
+        #expect(denied == .unanswered("The Oracle gave no critique (exit 0)."))
+    }
+
     @Test func aMissingCLIIsUnanswered() async {
         let missing = OracleRunner(locate: { _ in nil }, run: { _, _, _, _, _ in Issue.record("nothing runs"); throw CancellationError() })
         #expect(await missing.ask(opinion, prompt: "P", folder: folder, projects: []) == .unanswered("claude isn’t installed."))
