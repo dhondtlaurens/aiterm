@@ -285,4 +285,50 @@ import Testing
         h.workspace.mutate { $0.operatorSession?.generation += 1 }
         #expect(try decisions.check(candidate).allowed == false)
     }
+
+    /// Only the person's side wakes the Operator: Approve Once, Decline, and a decision AiTerm itself withdraws or
+    /// invalidates. The Operator's own referral, retry, reported answer and withdrawal were answered by their tool call.
+    @Test func onlyThePersonsSideOfADecisionWakesTheOperator() throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        var settings = "original"
+        let decisions = OperatorUserDecisions(workspace: h.workspace, now: { world.now }, context: { settings })
+        var decided = 0, changed = 0
+        decisions.decided = { decided += 1 }; decisions.changed = { changed += 1 }
+        let candidate = OperatorUserDecisions.Candidate.shell(command: "./inspect", directory: h.folder.path, reason: "Review.")
+        let pending = try decisions.check(candidate)
+        try decisions.recordAnswer(key: pending.decision.id, answer: "The user said yes.")
+        #expect(decided == 0 && changed > 0, "the Operator's own referral and reported answer redraw without a wake")
+        try #require(decisions.presentation(for: pending.decision.id)).respond(.dismiss)
+        #expect(decided == 0, "Not Now sends no wake")
+        try #require(decisions.presentation(for: pending.decision.id)).respond(.approve)
+        #expect(decided == 1)
+        #expect(try decisions.check(candidate).allowed)
+        #expect(decided == 1, "the Operator's retry consuming the approval sends no wake")
+        let other = OperatorUserDecisions.Candidate.shell(command: "./inspect --other", directory: h.folder.path, reason: "Review.")
+        let second = try decisions.check(other)
+        try #require(decisions.presentation(for: second.decision.id)).respond(.decline)
+        #expect(decided == 2)
+        let third = try decisions.check(.shell(command: "./inspect --third", directory: h.folder.path, reason: "Review."))
+        try decisions.withdraw(key: third.decision.id, reason: "Dropped by the Operator.")
+        #expect(decided == 2, "the Operator's own withdrawal sends no wake")
+        _ = try decisions.check(.shell(command: "./inspect --fourth", directory: h.folder.path, reason: "Review."))
+        settings = "changed"; decisions.refresh()
+        #expect(decided == 3, "AiTerm invalidating a pending decision wakes the Operator")
+    }
+
+    /// A settings save invalidates every pending decision and wakes with settings_changed alone: its own writes must not
+    /// run a refresh that invalidates the rest and wakes with question_waiting first.
+    @Test func invalidatingOnASettingsSaveSendsNoDecisionWake() throws {
+        var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        var settings = "original"
+        let decisions = OperatorUserDecisions(workspace: h.workspace, now: { world.now }, context: { settings })
+        var decided = 0; decisions.decided = { decided += 1 }
+        _ = try decisions.check(.shell(command: "./first", directory: h.folder.path, reason: "Review."))
+        _ = try decisions.check(.shell(command: "./second", directory: h.folder.path, reason: "Review."))
+        settings = "changed"; decisions.invalidate()
+        #expect(decisions.decisions.allSatisfy { $0.state == .invalidated })
+        #expect(decided == 0)
+    }
 }

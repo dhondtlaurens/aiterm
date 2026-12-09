@@ -3,9 +3,9 @@
 ## Goal
 
 Clicking **Approve Once** (or **Decline**) in **Review Decisions…** should reach the Operator straight
-away. Today the click saves the receipt and queues a `question_waiting` wake, but `OperatorWaker`
-types a wake into the Operator's chat only inside `SignalOperatorController.reconcile()`, which the
-`PollLoop` runs every `OperatorTiming.reconcileInterval` (60 s). The person can wait up to a minute
+away. Before this change the click saved the receipt and queued a `question_waiting` wake, but `OperatorWaker`
+typed a wake into the Operator's chat only inside `SignalOperatorController.reconcile()`, which the
+`PollLoop` runs every `OperatorTiming.reconcileInterval` (60 s). The person could wait up to a minute
 before the Operator even sees the approval, and another minute when the Operator was mid-turn at the
 time of the click.
 
@@ -48,13 +48,13 @@ The hook is **one delivery attempt, and only where the tick would make one**:
 The tick stays the fallback for everything else: a closed chat that `chat.ensure()` must reopen, a
 paused Operator, a refused or failed delivery, and a wake restored after restart.
 
-**Only the person's side wakes the Operator about decisions and questions.** Today
-`questions.changed` and `userDecisions.changed` are one closure that both redraws and wakes. That
-closure fires on the Operator's own calls: `ask_you`, `resolve_question`, withdrawing a question, a
+**Only the person's side wakes the Operator about decisions and questions.** Before this change,
+`questions.changed` and `userDecisions.changed` were one closure that both redrew and woke, and it
+fired on the Operator's own calls: `ask_you`, `resolve_question`, withdrawing a question, a
 referral saved by `answer_worker`, `finish_stage` or the shell gate, its consumption by the retry,
 `recordAnswer` and decision `withdraw`. The tool's reply already told the Operator all of it, so the
 wake only costs an extra Operator turn. With the turn-end trigger, that turn would land right when
-the person goes to click Approve Once. The plan splits the two jobs:
+the person goes to click Approve Once. The change splits the two jobs:
 
 - `changed` redraws and notifies, as now, but no longer wakes.
 - A new `OperatorUserDecisions.decided` hook wakes with `question_waiting`. It fires only on the
@@ -65,16 +65,19 @@ the person goes to click Approve Once. The plan splits the two jobs:
   `replace` would run `refresh()` through `workspace.onChange` mid-loop, invalidate the other
   decisions there and wake with `question_waiting` ahead of `settings_changed`.
 - `QuestionRounds.changed` no longer wakes: all three of its callers are Operator tool calls.
+- The Operator's own decision `withdraw` saves the record as reported. Its reply tells the
+  Operator, and an unreported record would keep `operatorHasWork` true with no wake left to read it.
+- A wake raised inside a tick before that tick's delivery step is left to that step. Only one
+  raised after it gets an attempt when the tick ends.
 
-Decided while grilling and in the review:
+Decided with the maintainer:
 
 - **Wake immediately, not act on approve.** The native callback still performs no action. The
   Operator retries, and that matching request consumes the approval. The security model in
   `docs/operators.md` is unchanged. The remaining wait is one Operator turn.
 - **Deliver on the Operator's turn end too.** This speeds up every pending wake. Together with the
   trigger on a wake, the rule is "a wake is typed as soon as the chat can take it".
-- **Stop self-wakes** (asked after the review): the Operator's own question and decision calls no
-  longer wake it.
+- **Stop self-wakes**: the Operator's own question and decision calls no longer wake it.
 - Dismissal (**Not Now**) still sends no wake.
 - The saved workspace does not change, and neither does any Signal contract or golden: the wake
   events and line, `run_status` and the brief all stay as they are. The brief already tells the
@@ -99,31 +102,33 @@ Decided while grilling and in the review:
 - **modify** `app/Sources/AiTerm/Operators/OperatorUserDecisions.swift`: add `decided`, called by
   `respond` on approve or decline and by `refresh()` when it withdraws or invalidates. `check`,
   `recordAnswer`, `withdraw`, `invalidate` and `acknowledge` keep calling `changed` only.
-  `invalidate` holds `refreshing` across its loop.
+  `invalidate` holds `refreshing` across its loop. `withdraw` saves the record as reported.
 - **modify** `app/Tests/AiTermTests/Operators/OperatorUserDecisionJourneyTests.swift`:
   - `nativeDecisionsReachAnIdleOperatorAndAuthorizeOneMatchingEffect`: the busy Operator's turn end
     delivers the wake with `ports.work.settled()` and no `reconcile()`. Assert that the proposal and
     the claim-only retry queue no wake (`!root.waker.unread`) before the person decides.
-  - Add an idle case: Approve Once → `settled()` → exactly one `question_waiting` delivery, with no
-    `reconcile()`.
-  - Add the stuck-pending case: a wake refused with `typing` while the tab is idle, then Approve Once
-    gets a delivery attempt with no `reconcile()`.
   - `retryingOrDismissingAReferralDoesNotPretendThePersonDecided`: its first `deliveries > 0`
     leaned on the self-wakes from `check` and `resolve_question`. Rework it to keep its intent:
     dismissing or reopening the panel sends no wake, and the person's later approve or decline
     sends exactly one.
-- **modify** `app/Tests/AiTermTests/Operators/OperatorActivityTests.swift` (or a new focused
-  `OperatorWakerTests.swift` beside it): `deliverSoon` fires on every wake that leaves it pending,
-  including one that finds a wake already pending.
+- **create** `app/Tests/AiTermTests/Operators/OperatorWakeDeliveryTests.swift`: the controller-level
+  cases from Proof (idle, busy, stuck-pending, no hot loop, tabs unknown, uncounted, no self-wake,
+  own withdrawal, a wake raised inside a tick) in
+  one suite with its own rig, rather than more arguments on the journey test.
+- **modify** `app/Tests/AiTermTests/Operators/OperatorActivityTests.swift`: `deliverSoon` fires on
+  every wake that leaves it pending, including one that finds a wake already pending.
+- **modify** `app/Tests/AiTermTests/Operators/OperatorUserDecisionsTests.swift`: `decided` fires
+  only on the person's side and on AiTerm's own invalidation, and not from `invalidate()`.
 - **check, unchanged in intent** `app/Tests/AiTermTests/Operators/SignalOperatorIssueTests.swift`:
   `aWakeThatKeepsFailingNeedsYou…` must still see two failures over two passes, and **needs you**
   only on the third. That proves the hook's extra attempt counts nothing.
 - **modify** `docs/operators.md`: in the native decision paragraph, say that Approve Once and
   Decline wake the Operator at once, or as soon as its turn ends. Where wakes are described, say
   that the Operator's own question and decision calls do not wake it.
-- **modify** `docs/architecture.md`: in the `SignalOperatorController` row, add that wake delivery
-  also runs at once on a wake and on the Operator's turn end, with the reconcile tick as retry, and
-  that `OperatorUserDecisions.decided` is the decision wake.
+- **modify** `docs/architecture.md`: in the `OperatorChat`, `OperatorWaker`, `ActivityWriter` row, add
+  that wake delivery also runs at once on a wake and on the Operator's turn end, uncounted, with the
+  reconcile tick as the counted retry. In the `OperatorUserDecisions` row, add that `decided` is the
+  decision wake.
 
 ## Proof
 
@@ -140,7 +145,10 @@ Decided while grilling and in the review:
   - Not while disconnected: with `tabsKnown == false`, a wake attempts no delivery.
   - Uncounted: a hook attempt that times out leaves the wake pending and records no `.wake`
     failure. A later successful hook attempt clears an existing issue.
-  - Settings save with two pending decisions: the waker's pending event is `settings_changed`.
+  - `invalidate()` with two pending decisions calls no `decided`, so the controller's
+    `settings_changed` stays the wake (unit level, `OperatorUserDecisionsTests`).
+  - The Operator withdrawing its own referral leaves no work (`operatorHasWork` false).
+  - A wake raised inside a tick before its delivery step gets that step's attempt only.
   - No self-wake: `ask_you`, `resolve_question` and a referral from `answer_worker`, `finish_stage`
     or the gate leave `waker.unread` false.
   - Waker unit test for `deliverSoon`.
@@ -158,12 +166,12 @@ Decided while grilling and in the review:
 
 ## To-dos
 
-- [ ] `OperatorUserDecisions.decided` and the split of redraw from wake in the controller; no
+- [x] `OperatorUserDecisions.decided` and the split of redraw from wake in the controller; no
       self-wake on the Operator's own calls, with tests
-- [ ] `OperatorWaker.deliverSoon` on every wake left pending, with a unit test
-- [ ] Controller delivers through the guarded hook (stopped, `tabsKnown`, reconcile in progress);
+- [x] `OperatorWaker.deliverSoon` on every wake left pending, with a unit test
+- [x] Controller delivers through the guarded hook (stopped, `tabsKnown`, reconcile in progress);
       journey tests for idle, stuck-pending and disconnected; `SignalOperatorIssueTests` green
-- [ ] Turn-end edge from `live.onSessionsChanged`, seeded in `init`; journey tests for the busy
+- [x] Turn-end edge from `live.onSessionsChanged`, seeded in `init`; journey tests for the busy
       case and no hot loop
-- [ ] Update `docs/operators.md` and `docs/architecture.md`
-- [ ] Gate `scripts/test.sh` green
+- [x] Update `docs/operators.md` and `docs/architecture.md`
+- [x] Gate `scripts/test.sh` green

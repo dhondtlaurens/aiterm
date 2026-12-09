@@ -52,6 +52,10 @@ import AiTermCore
     @ObservationIgnored private var registrationKeys: [String] = []
     @ObservationIgnored private var jobs: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var reconciling = false
+    /// A wake raised while a reconcile ran: one more attempt when it ends, in case it came after that pass's delivery.
+    @ObservationIgnored private var deliverAfterReconcile = false
+    /// Whether the Operator's chat tab had ended its turn at the last session event: a pending wake goes out on the edge.
+    @ObservationIgnored private var operatorTurnEnded = false
     @ObservationIgnored private var hostDue = Date.distantPast
     /// The host watch's pass still running; the next starts only once it ended.
     @ObservationIgnored private var hostPass: Task<Void, Never>?
@@ -314,10 +318,16 @@ import AiTermCore
             self.changed()
         }
         watch.changed = { [weak self] _, _ in self?.activity.pulse() }
-        questions.changed = { [weak self] in
+        // The Operator's own question and decision calls redraw: their reply told it already. Only the person's side of
+        // a decision wakes it.
+        questions.changed = { [weak self] in self?.changed() }
+        userDecisions.changed = { [weak self] in self?.changed() }
+        userDecisions.decided = { [weak self] in
             guard let self else { return }; self.waker.wake(.questionWaiting, id: self.workspace.state.operatorSession?.id ?? UUID()); self.changed()
         }
-        userDecisions.changed = questions.changed
+        waker.deliverSoon = { [weak self] in self?.deliverSoon() }
+        operatorTurnEnded = chat.operatorTab()?.state.turnEnded == true
+        live.onSessionsChanged { [weak self] _ in self?.operatorSessionChanged() }
         tools.changed = { [weak self] in self?.changed() }
         tools.recorded = { [weak self] request, answer in
             guard let self else { return }
@@ -382,6 +392,24 @@ import AiTermCore
         }
     }
     func onChange(_ hook: @escaping () -> Void) { hooks.append(hook) }
+    /// One uncounted delivery attempt for a pending wake, where the tick would make one: running, with iTerm2's tabs
+    /// known. A running reconcile delivers itself, and one more attempt follows it.
+    private func deliverSoon() {
+        guard !isStopped, tabsKnown, case .pending = waker.state else { return }
+        if reconciling { deliverAfterReconcile = true; return }
+        schedule { [weak self] in
+            guard let self, !self.isStopped, self.tabsKnown else { return }
+            if self.reconciling { self.deliverAfterReconcile = true; return }
+            await self.waker.deliver(counting: false)
+        }
+    }
+    /// The Operator's tab ending its turn delivers a pending wake. Only the edge: session events come several a second,
+    /// and a wake refused while the tab stays idle waits for the tick.
+    private func operatorSessionChanged() {
+        let ended = chat.operatorTab()?.state.turnEnded == true
+        defer { operatorTurnEnded = ended }
+        if ended && !operatorTurnEnded { deliverSoon() }
+    }
     /// The banner for `id`'s failing source: its name, the source, the latest error and when the poller reads it again.
     func readBanner(_ id: UUID) -> OperationIssue? {
         guard let issue = readIssues.issue(for: id), let signal = workspace.state.signal(id: id) else { return nil }
@@ -538,7 +566,11 @@ import AiTermCore
     }
     func reconcile() async {
         guard !isStopped, !reconciling, workspace.canChangeWorkspace else { return }
-        reconciling = true; defer { reconciling = false; changed() }
+        reconciling = true
+        defer {
+            reconciling = false; changed()
+            if deliverAfterReconcile { deliverAfterReconcile = false; deliverSoon() }
+        }
         let now = ports.now()
         if now >= settingsDue {
             settingsDue = now.addingTimeInterval(OperatorTiming.reconcileInterval)
@@ -592,6 +624,8 @@ import AiTermCore
             hostPass = ports.work.start { [weak self] in await self?.watch.pass(); self?.hostPass = nil }
         }
         waker.dropWhenNoWork()
+        // A wake raised before this step is this step's; only one raised after it gets another attempt when the tick ends.
+        deliverAfterReconcile = false
         await waker.deliver()
         await finishChatWhenNoWork()
         if workspace.state.operatorHasWork { await chat.freshIfDue() }
