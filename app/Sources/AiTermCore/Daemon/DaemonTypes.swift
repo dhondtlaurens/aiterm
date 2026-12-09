@@ -351,6 +351,12 @@ public struct OperatorRequest: Decodable, Equatable, Sendable {
     }
 }
 
+/// An Operator chat's tools connected: its generation listed them on `/operator`.
+public struct OperatorConnected: Decodable, Equatable, Sendable {
+    public var operatorId: String, generation: Int
+    public init(operatorId: String, generation: Int) { self.operatorId = operatorId; self.generation = generation }
+}
+
 /// A worker's structured question or turn summary sent over the parent-PID-authenticated `/worker` MCP route.
 public struct WorkerReport: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Equatable, Sendable {
@@ -379,7 +385,7 @@ public enum DaemonEvent: Equatable, Sendable {
     case itermConnected(String?), itermDisconnected, itermAuthFailed(String), itermCookieRequested(Int)
     case windowActivated(String), windowClosed(String)
     case sessionOpened(SessionInfo), sessionClosed(String), sessionChanged(SessionInfo)
-    case usageChanged(UsageSnapshot), operatorRequest(OperatorRequest), workerReport(WorkerReport), unknown(String)
+    case usageChanged(UsageSnapshot), operatorRequest(OperatorRequest), operatorConnected(OperatorConnected), workerReport(WorkerReport), unknown(String)
 }
 
 /// What routes a line from the daemon: a reply's `id` and `error`, or an event's name. The rest of

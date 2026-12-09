@@ -302,6 +302,7 @@ public final class DaemonClient: Sendable {
         case .sessionClosed: return .sessionClosed(try payload(SessionId.self).sessionId)
         case .usageChanged: return .usageChanged(try payload(UsageSnapshot.self))
         case .operatorRequest: return .operatorRequest(try payload(OperatorRequest.self))
+        case .operatorConnected: return .operatorConnected(try payload(OperatorConnected.self))
         case .workerReport: return .workerReport(try payload(WorkerReport.self))
         }
     }

@@ -73,15 +73,15 @@ import Darwin
                 == ["agy", "--dangerously-skip-permissions", "--model", "gemini-4-neon-high"])
     }
 
-    /// The Oracle's Antigravity run: one answer as JSON, its folders trusted and every write, command,
-    /// MCP call and fetch denied for this run only.
+    /// The Oracle's Antigravity run: one answer as JSON, its folders trusted, any file read unasked, and every
+    /// write, command, MCP call and fetch denied for this run only.
     @Test func agyOracleRunsReadOnlyThroughItsDenyRules() throws {
         let run = Harness.agy.readOnlyHeadless(prompt: "-why?", folder: "/repo", readable: ["/notes"], answerFile: "/tmp/a",
                                                model: "gemini-4-neon-high", reasoning: "high")
         #expect(run.executable == "agy")
         #expect(run.answerFile == nil)
         #expect(run.arguments == ["-p", "-why?", "--output-format", "json", "--settings",
-                                  #"{"permissions":{"deny":["command(*)","write_file(*)","mcp(*)","url(*)","unsandboxed(*)"]},"trustedWorkspaces":["/repo","/notes"]}"#,
+                                  #"{"permissions":{"allow":["read_file(*)"],"deny":["command(*)","write_file(*)","mcp(*)","execute_url(*)","unsandboxed(*)"]},"trustedWorkspaces":["/repo","/notes"]}"#,
                                   "--add-dir", "/notes", "--model", "gemini-4-neon-high"])
         #expect(Harness.agy.headlessAnswer(#"{"conversation_id":"c","status":"SUCCESS","response":"PONG"}"#, nil) == "PONG")
         #expect(Harness.agy.headlessAnswer(#"{"status":"ERROR","response":"half an answer"}"#, nil) == nil)

@@ -13,7 +13,9 @@ public enum OperatorLaunch {
         agent.harness.supportsOperatorVersion(version)
     }
     public static let briefFile = "brief.md", mcpFile = "mcp.json", gateFile = "gate.json", tokenFile = "token",
-        firstMessageFile = "first-message.md", launchFile = "launch.sh"
+        launchFile = "launch.sh"
+    /// Where an earlier build left a fresh chat's first message, read by its command line; `prepare` removes it.
+    static let staleFirstMessageFile = "first-message.md"
 
     /// The default Operator harness's shell denials (backstop mirroring `ShellGate.hardDenial`).
     public static var shellDenials: [String] { AgentKind.operatorAgent.harness.operatorShellDenials }
@@ -25,13 +27,10 @@ public enum OperatorLaunch {
                                           clientFolder: clientFolder) ?? []
     }
 
-    /// The line the operator's window runs, every word shell-safe; a first message is read from
-    /// `first-message.md` in the Operator's folder, the window's working directory, as a big first prompt
-    /// is read from `.aiterm/first-prompt.md` today. The line is typed into the person's own shell, so
-    /// it reads the file with `command cat`: an alias or function of theirs named `cat` (one that pages,
-    /// colours or numbers) would hand the CLI its output instead of the message.
-    public static func command(words: [String], firstMessage: Bool) -> String {
-        (words.map(AgentCommand.shellWord) + (firstMessage ? ["\"$(command cat \(firstMessageFile))\""] : [])).joined(separator: " ")
+    /// The line the operator's window runs, every word shell-safe. It carries no first message: an Operator chat
+    /// launches without a CLI prompt and receives the `chat_opened` wake once its `/operator` tools connected.
+    public static func command(words: [String]) -> String {
+        words.map(AgentCommand.shellWord).joined(separator: " ")
     }
 
     /// One local stdio server with this launch generation's immutable credential reference.
@@ -226,9 +225,6 @@ public enum OperatorLaunch {
         guard let instructions = Optional(instructions).said else { return brief }
         return brief + "\n## House instructions\n" + instructions + "\n"
     }
-    /// A fresh chat's first message: one line. run_status returns the state, so the chat reads it once
-    /// and its window opens on a line, not the status as JSON.
-    public static let firstMessage = "AiTerm opened this chat. Call run_status to read the current signals, tasks and questions."
 
 
     public struct Authority: Codable, Equatable, Sendable {
@@ -296,9 +292,8 @@ public enum OperatorLaunch {
             try PrivateFile.write(Data(token.utf8), to: credential)
         }
         try PrivateFile.write(Data(configuredBrief(instructions: profile.instructions).utf8), to: folder.appendingPathComponent(OperatorLaunch.briefFile))
-        if conversation == nil {
-            try PrivateFile.write(Data(firstMessage.utf8), to: folder.appendingPathComponent(OperatorLaunch.firstMessageFile))
-        }
+        let stale = folder.appendingPathComponent(staleFirstMessageFile)
+        if manager.fileExists(atPath: stale.path) { try manager.removeItem(at: stale) }
         let context = OperatorLaunchContext(
             model: profile.model, reasoning: profile.reasoning, instructions: profile.instructions,
             folder: folder, clientFolder: clientFolder, credentialFile: credential,

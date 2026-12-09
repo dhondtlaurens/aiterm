@@ -36,6 +36,14 @@ the newly chosen harness. When the workload finishes, the chat closes
 and its row disappears. Configured signals keep polling without a chat; the next match starts a
 fresh one. Project signals never open the chat.
 
+A new chat opens with no message. Claude Code answers a message given at launch before the chat's
+AiTerm tools have connected, and its reply then says they are still connecting. Instead, AiTerm types
+`[AiTerm] chat_opened …; call run_status` once the chat has listed its tools, as it types every wake.
+Any wake waits for this in a chat it has just opened or reopened, for 30 seconds at most, and is then
+typed anyway. A chat you open while the Operator is paused takes no wake, so it reads its status when
+you resume, or when you ask it. If AiTerm quits before that first wake goes out, the chat waits for
+its next wake.
+
 A window a signal opens on its own, the Operator's chat, a stage's worker window or a project
 signal's task, waits until you have
 paused: five seconds without a key or a click while iTerm2 or AiTerm is in front. iTerm2 makes a new

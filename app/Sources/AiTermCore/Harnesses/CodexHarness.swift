@@ -215,7 +215,6 @@ extension Harness {
             let script = CodexHookConfig.operatorLaunchScript(
                 words: head + flags,
                 credentialFile: context.credentialFile,
-                firstMessage: context.resuming == nil,
                 includeSessionBundleEnv: !isGlobalCurrent
             )
             let launchFile = context.clientFolder.appendingPathComponent(OperatorLaunch.launchFile)

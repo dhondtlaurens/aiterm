@@ -23,7 +23,8 @@ import SwiftUI
 /// `IconSource` draws, such as a project heading's SSH connection's ring or disc.
 ///
 /// `hoverChip` raises a `HoverChip` of those words above the badge the moment the pointer is on it,
-/// as the footer's usage reading raises when it resets: no tooltip delay, and nothing else in it.
+/// as the footer's usage reading raises when it resets: no tooltip delay, and nothing else in it. A mark-led
+/// badge can lay it on its own line instead (`HoverChipPlacement.onLine`), where its row clips what rises past it.
 ///
 /// A `.faint` badge is a quiet one whose text rests in the tertiary ink.
 ///
@@ -60,9 +61,9 @@ public struct Badge: View {
     /// The mark the icon wears on its corner, if any. Without an icon there is nothing to wear it.
     private let corner: SettledMark.Kind?
     private let suffix: Suffix?
-    /// The words raised above the badge under the pointer, if any.
+    /// The words raised above the badge, or laid on its line, under the pointer, if any.
     private let hoverChip: String?
-    private let hoverChipAlignment: HorizontalAlignment
+    private let hoverChipPlacement: HoverChipPlacement
     /// The widest the hover chip may stand, its words cut at the tail past it; `nil` for its own width.
     private let hoverChipMaxWidth: CGFloat?
     private let style: Style
@@ -80,6 +81,16 @@ public struct Badge: View {
 
         /// No box at rest and no padding of its own: `.quiet` and `.faint`.
         var isQuiet: Bool { self != .boxed }
+    }
+
+    /// Where the badge's hover chip stands.
+    public enum HoverChipPlacement {
+        /// Above the badge (`raisingHoverChip`): centred on it, or with `.trailing` ending at its trailing edge, or with
+        /// `.leading` starting at its leading edge. The default, centred.
+        case raised(HorizontalAlignment)
+        /// On the badge's line (`layingHoverChip`), over its wash: a quiet badge's chip starts `Space.tight` before it,
+        /// where its wash does. It shows only inside a `drawingLaidHoverChips()` container.
+        case onLine
     }
 
     /// What inks the badge's mark off the accent.
@@ -121,6 +132,18 @@ public struct Badge: View {
     @Environment(\.interfaceScale) private var scale
 
     @State private var hovered: Bool = false
+    #if DEBUG
+    @Environment(\.badgeHoverSeeded) private var hoverSeeded
+    #endif
+
+    /// Under the pointer, or, in a debug build, seeded so (`badgeHoverSeeded`).
+    private var isHovered: Bool {
+        #if DEBUG
+        hovered || hoverSeeded
+        #else
+        hovered
+        #endif
+    }
 
     public init(_ label: String? = nil,
                 icon: IconSource? = nil,
@@ -139,20 +162,19 @@ public struct Badge: View {
                   action: action, menu: nil)
     }
 
-    /// A badge led by `mark` in place of an icon, drawn in the icon's square. `hoverChipAlignment: .trailing` ends
-    /// its hover chip at the badge's trailing edge, for a badge near a row's end; `.leading` starts it at the
-    /// badge's leading edge, for one near a row's start. `hoverChipMaxWidth` caps the chip, its words cut at the tail.
+    /// A badge led by `mark` in place of an icon, drawn in the icon's square. `hoverChipPlacement` says where its hover
+    /// chip stands (`HoverChipPlacement`). `hoverChipMaxWidth` caps the chip, its words cut at the tail.
     public init<Mark: View>(_ label: String,
                             help: String? = nil,
                             hoverChip: String? = nil,
-                            hoverChipAlignment: HorizontalAlignment = .center,
+                            hoverChipPlacement: HoverChipPlacement = .raised(.center),
                             hoverChipMaxWidth: CGFloat? = nil,
                             style: Style = .boxed,
                             accessibilityLabel: String? = nil,
                             action: @escaping () -> Void,
                             @ViewBuilder mark: () -> Mark) {
         self.init(label, icon: nil, mark: AnyView(mark()), help: help, iconTint: nil, diff: nil, suffix: nil, corner: nil,
-                  hoverChip: hoverChip, hoverChipAlignment: hoverChipAlignment, hoverChipMaxWidth: hoverChipMaxWidth,
+                  hoverChip: hoverChip, hoverChipPlacement: hoverChipPlacement, hoverChipMaxWidth: hoverChipMaxWidth,
                   style: style, markInk: .own, accessibilityLabel: accessibilityLabel,
                   action: action, menu: nil)
     }
@@ -170,7 +192,7 @@ public struct Badge: View {
     }
 
     private init(_ label: String?, icon: IconSource?, mark: AnyView?, help: String?, iconTint: Color?, diff: Diff?, suffix: Suffix?,
-                 corner: SettledMark.Kind?, hoverChip: String?, hoverChipAlignment: HorizontalAlignment = .center,
+                 corner: SettledMark.Kind?, hoverChip: String?, hoverChipPlacement: HoverChipPlacement = .raised(.center),
                  hoverChipMaxWidth: CGFloat? = nil, style: Style, markInk: MarkInk, accessibilityLabel: String?,
                  action: (() -> Void)?, menu: AnyView?) {
         self.label = label
@@ -182,7 +204,7 @@ public struct Badge: View {
         self.suffix = suffix
         self.corner = corner
         self.hoverChip = hoverChip.flatMap { $0.isEmpty ? nil : $0 }
-        self.hoverChipAlignment = hoverChipAlignment
+        self.hoverChipPlacement = hoverChipPlacement
         self.hoverChipMaxWidth = hoverChipMaxWidth
         self.style = style
         self.markInk = markInk
@@ -228,14 +250,16 @@ public struct Badge: View {
                 .buttonStyle(.plain)
                 .fixedSize()
                 .onHover { hovered = $0 }
-                .raisingHoverChip(raised, shown: hovered, alignment: hoverChipAlignment)
+                .modifier(BadgeHoverChip(chip: raised, shown: isHovered, placement: hoverChipPlacement,
+                                          leadingOutset: style.isQuiet ? scale(Space.tight) : 0))
                 .ifHelp(help)
                 .ifAccessibilityLabel(accessibilityText ?? label ?? help)
         } else if hoverChip != nil {
             // Not a button, but it still answers the pointer with its chip, and its wash with it.
             shape.fixedSize()
                 .onHover { hovered = $0 }
-                .raisingHoverChip(raised, shown: hovered, alignment: hoverChipAlignment)
+                .modifier(BadgeHoverChip(chip: raised, shown: isHovered, placement: hoverChipPlacement,
+                                          leadingOutset: style.isQuiet ? scale(Space.tight) : 0))
                 .ifHelp(help)
                 .ifAccessibilityLabel(accessibilityText ?? label ?? help)
         } else {
@@ -252,7 +276,7 @@ public struct Badge: View {
         content
             .contentShape(Rectangle())
             .background {
-                Color.clear.chipChrome(fill: Self.fill(surface: surface, hovered: hovered, style: style))
+                Color.clear.chipChrome(fill: Self.fill(surface: surface, hovered: isHovered, style: style))
                     .padding(.horizontal, style.isQuiet ? -scale(Space.tight) : 0)
             }
     }
@@ -387,3 +411,31 @@ private extension View {
         }
     }
 }
+
+/// A badge's hover chip, where its placement puts it.
+private struct BadgeHoverChip: ViewModifier {
+    let chip: HoverChip?
+    let shown: Bool
+    let placement: Badge.HoverChipPlacement
+    let leadingOutset: CGFloat
+
+    func body(content: Content) -> some View {
+        switch placement {
+        case .raised(let alignment): content.raisingHoverChip(chip, shown: shown, alignment: alignment)
+        case .onLine: content.layingHoverChip(chip, shown: shown, leadingOutset: leadingOutset)
+        }
+    }
+}
+
+#if DEBUG
+private struct BadgeHoverSeededKey: EnvironmentKey { static let defaultValue = false }
+
+public extension EnvironmentValues {
+    /// Draws a badge as if the pointer were on it, its wash and its hover chip up: a snapshot's or a test's seeded
+    /// hover, which no pointer can give a capture.
+    var badgeHoverSeeded: Bool {
+        get { self[BadgeHoverSeededKey.self] }
+        set { self[BadgeHoverSeededKey.self] = newValue }
+    }
+}
+#endif

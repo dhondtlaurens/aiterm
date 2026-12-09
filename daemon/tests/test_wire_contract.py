@@ -215,6 +215,10 @@ async def emitted(make_service, monkeypatch, tmp_path) -> dict[str, str]:
         # The operator asks for run_status over /operator; the app answers the request it is sent.
         replies["operator.register"] = await app.call("operator.register", {
             "operatorId": OPERATOR_ID, "generation": 1, "token": OPERATOR_TOKEN})
+        # Its chat lists the tools once its MCP server connects: the app may type its first wake now.
+        mark = app.mark()
+        await operator_post(svc.hooks.socket_path, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, token=OPERATOR_TOKEN)
+        events[protocol.OPERATOR_CONNECTED] = await app.event(protocol.OPERATOR_CONNECTED, mark)
         mark = app.mark()
         calling = asyncio.ensure_future(operator_post(svc.hooks.socket_path, {
             "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "run_status", "arguments": {}}}, token=OPERATOR_TOKEN))

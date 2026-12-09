@@ -76,3 +76,10 @@ ordered in `HARNESSES` order (`claude`, `codex`, `agy`). Re-recorded with
 no live account or iTerm2 used. Only the four usage-bearing frames changed (`event.usage.changed.json`,
 `reply.usage.get.json`, `reply.workspace.snapshot.json`, `reply.workspace.snapshot.refused.json`); `manifest.json` and
 every other wire, compat, and Operator contract golden stayed byte-for-byte unchanged.
+
+On 9 Dec 2026, `docs/plans/2026-12-09-operator-first-message-waits-for-tools.md` deliberately added the
+`operator.connected` event, broadcast when an Operator chat lists its tools on `/operator`, and the
+`chat_opened` wake event. The capture lists the tools right after `operator.register`. Re-recorded with
+`AITERM_UPDATE_WIRE_FIXTURES=1 .venv/bin/pytest tests/test_wire_contract.py` through the synthetic Service
+and FakeIterm; no live account or iTerm2 used. Only `event.operator.connected.json` is new and `manifest.json`
+gained the two names; every other frame stayed byte-for-byte unchanged.

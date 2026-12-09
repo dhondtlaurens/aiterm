@@ -132,13 +132,13 @@ enum CodexHookConfig {
     /// Per-generation Codex Operator launch script (`credentials/<id>/<gen>/launch.sh`), sourced via
     /// `. '<relative-launch.sh>'` so interactive shell aliases/functions for `codex` are preserved,
     /// `AITERM_OPERATOR_TOKEN_FILE` stays scoped only to the launch, and the typed line stays short.
-    static func operatorLaunchScript(words: [String], credentialFile: URL, firstMessage: Bool,
+    static func operatorLaunchScript(words: [String], credentialFile: URL,
                                      includeSessionBundleEnv: Bool) -> String {
         var envAssignments = ["\(operatorTokenEnvVar)=\(AgentCommand.shellWord(credentialFile.path))"]
         if includeSessionBundleEnv {
             envAssignments.append("AITERM_SESSION_BUNDLE=1")
         }
-        let commandLine = OperatorLaunch.command(words: words, firstMessage: firstMessage)
+        let commandLine = OperatorLaunch.command(words: words)
         return envAssignments.joined(separator: " ") + " " + commandLine + "\n"
     }
 

@@ -61,21 +61,48 @@ import Testing
         let header = try JSONDecoder().decode(Header.self, from: line)
         #expect(header.event == name.rawValue && header.id == nil && header.error == nil)
         let payload = try #require(Self.tree(line)["payload"] as? [String: Any])
-        switch (name, try DaemonClient.decodeEvent(name.rawValue, from: line)) {
-        case (.itermConnected, .itermConnected(let version)): #expect(version == payload["version"] as? String)
-        case (.itermDisconnected, .itermDisconnected): break
-        case (.itermAuthFailed, .itermAuthFailed(let reason)): #expect(reason == payload["reason"] as? String)
-        case (.itermCookieRequested, .itermCookieRequested(let id)): #expect(id == payload["requestId"] as? Int)
-        case (.windowActivated, .windowActivated(let id)), (.windowClosed, .windowClosed(let id)): #expect(id == payload["windowId"] as? String)
-        case (.sessionClosed, .sessionClosed(let id)): #expect(id == payload["sessionId"] as? String)
-        case (.sessionOpened, .sessionOpened(let session)), (.sessionChanged, .sessionChanged(let session)):
+        let event = try DaemonClient.decodeEvent(name.rawValue, from: line)
+        switch name {
+        case .itermConnected:
+            guard case .itermConnected(let version) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
+            #expect(version == payload["version"] as? String)
+        case .itermDisconnected:
+            guard case .itermDisconnected = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
+        case .itermAuthFailed:
+            guard case .itermAuthFailed(let reason) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
+            #expect(reason == payload["reason"] as? String)
+        case .itermCookieRequested:
+            guard case .itermCookieRequested(let id) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
+            #expect(id == payload["requestId"] as? Int)
+        case .windowActivated:
+            guard case .windowActivated(let id) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
+            #expect(id == payload["windowId"] as? String)
+        case .windowClosed:
+            guard case .windowClosed(let id) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
+            #expect(id == payload["windowId"] as? String)
+        case .sessionClosed:
+            guard case .sessionClosed(let id) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
+            #expect(id == payload["sessionId"] as? String)
+        case .sessionOpened:
+            guard case .sessionOpened(let session) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
             try Self.expectSame(session, payload)
-        case (.usageChanged, .usageChanged(let usage)): try Self.expectSame(usage, payload)
-        case (.operatorRequest, .operatorRequest(let request)):
+        case .sessionChanged:
+            guard case .sessionChanged(let session) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
+            try Self.expectSame(session, payload)
+        case .usageChanged:
+            guard case .usageChanged(let usage) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
+            try Self.expectSame(usage, payload)
+        case .operatorRequest:
+            guard case .operatorRequest(let request) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
             #expect(request.requestId == payload["requestId"] as? String)
             #expect(request.operatorId == payload["operatorId"] as? String)
             #expect(request.tool == payload["tool"] as? String)
-        case (.workerReport, .workerReport(let report)):
+        case .operatorConnected:
+            guard case .operatorConnected(let connected) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
+            #expect(connected.operatorId == payload["operatorId"] as? String)
+            #expect(connected.generation == payload["generation"] as? Int)
+        case .workerReport:
+            guard case .workerReport(let report) = event else { Issue.record("\(name.rawValue) read as \(event)"); return }
             #expect(report.reportId == payload["reportId"] as? String)
             #expect(report.sessionId == payload["sessionId"] as? String)
             #expect(report.taskId == payload["taskId"] as? String)
@@ -85,7 +112,6 @@ import Testing
             #expect(report.text == payload["text"] as? String)
             #expect(report.choices == payload["choices"] as? [String])
             #expect(report.fingerprint == payload["fingerprint"] as? String)
-        case (_, let event): Issue.record("\(name.rawValue) read as \(event)")
         }
     }
 

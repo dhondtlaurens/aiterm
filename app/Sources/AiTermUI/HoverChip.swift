@@ -7,7 +7,11 @@ import SwiftUI
 /// (`Palette.menu`) inside its firm edge (`Palette.borderStrong`), so the row it rises over does not show
 /// through. Its words default to `Palette.text`; a caller can recede some of them by styling its own `Text`.
 /// It sits at its own width, whatever raised it, unless `maxWidth` caps it: past the cap its words are cut at the
-/// tail (a failed SSH tunnel's reason, raised beside a project's name with only the heading's width to rise into).
+/// tail (a failed SSH tunnel's reason, laid beside a project's name with only the heading's width to run into).
+///
+/// Raised (`raisingHoverChip`), it stands above what the pointer is over. Laid (`layingHoverChip`), it sits on that
+/// view's own line instead, for a view whose row draws nothing past it: a project heading, whose list row clips
+/// 4 pt past its pill, where a raised chip lost its upper half.
 public struct HoverChip: View {
     private let text: Text
     private let maxWidth: CGFloat?
@@ -57,4 +61,47 @@ private struct RaisesHoverChip: ViewModifier {
             }
         }
     }
+}
+
+extension View {
+    /// Lays `chip` on this view's line while `shown`: centred on this view's height, its leading edge `leadingOutset`
+    /// before this view's (a quiet badge's wash, which runs `Space.tight` out), running on over whatever follows. It is
+    /// not drawn here but handed up to the nearest `drawingLaidHoverChips()`, which draws it over all its content, so
+    /// the parts after this view (a heading's other badges, its +) cannot paint over it; with none, nothing shows.
+    /// It takes no clicks.
+    public func layingHoverChip(_ chip: HoverChip?, shown: Bool, leadingOutset: CGFloat = 0) -> some View {
+        anchorPreference(key: LaidHoverChipKey.self, value: .bounds) { bounds in
+            guard shown, let chip else { return nil }
+            return LaidHoverChip(chip: chip, bounds: bounds, leadingOutset: leadingOutset)
+        }
+    }
+
+    /// Draws the hover chip laid by a view inside this one (`layingHoverChip`) over all of this view's content.
+    public func drawingLaidHoverChips() -> some View {
+        overlayPreferenceValue(LaidHoverChipKey.self, alignment: .topLeading) { laid in
+            GeometryReader { proxy in
+                if let laid {
+                    let bounds = proxy[laid.bounds]
+                    // A frame the target's height centres the chip on it; the frame keeps the chip's own width.
+                    laid.chip
+                        .frame(height: bounds.height)
+                        .offset(x: bounds.minX - laid.leadingOutset, y: bounds.minY)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// A chip laid on its target's line, with where the target stands.
+private struct LaidHoverChip {
+    let chip: HoverChip
+    let bounds: Anchor<CGRect>
+    let leadingOutset: CGFloat
+}
+
+/// The one hover chip laid inside a view: only the view under the pointer lays one.
+private struct LaidHoverChipKey: PreferenceKey {
+    static let defaultValue: LaidHoverChip? = nil
+    static func reduce(value: inout LaidHoverChip?, nextValue: () -> LaidHoverChip?) { value = value ?? nextValue() }
 }

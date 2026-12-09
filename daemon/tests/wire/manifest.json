@@ -33,6 +33,7 @@
     "iterm.connected",
     "iterm.cookieRequested",
     "iterm.disconnected",
+    "operator.connected",
     "operator.request",
     "session.changed",
     "session.closed",
@@ -63,6 +64,7 @@
       "iterm.connected": "event.iterm.connected.json",
       "iterm.cookieRequested": "event.iterm.cookieRequested.json",
       "iterm.disconnected": "event.iterm.disconnected.json",
+      "operator.connected": "event.operator.connected.json",
       "operator.request": "event.operator.request.json",
       "session.changed": "event.session.changed.json",
       "session.closed": "event.session.closed.json",
@@ -207,6 +209,7 @@
   ],
   "wakeEvents": [
     "agent_choice",
+    "chat_opened",
     "question_waiting",
     "reconnected",
     "session_recovered",

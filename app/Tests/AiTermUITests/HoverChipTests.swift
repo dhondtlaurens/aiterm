@@ -94,4 +94,55 @@ struct HoverChipTests {
         let short = NSHostingView(rootView: HoverChip("dev", maxWidth: 120).interfaceScale(scale)).fittingSize.width
         #expect(short == NSHostingView(rootView: HoverChip("dev").interfaceScale(scale)).fittingSize.width)
     }
+
+    /// Laying the chip lays nothing out either: the view and the container drawing it keep their size.
+    @Test func layingTheChipDoesNotMoveItsView() {
+        func size(shown: Bool) -> CGSize {
+            NSHostingView(rootView: Color.clear.frame(width: 30, height: 16)
+                .layingHoverChip(HoverChip("Prd · Permission denied"), shown: shown, leadingOutset: 4)
+                .drawingLaidHoverChips()).fittingSize
+        }
+        #expect(size(shown: true) == CGSize(width: 30, height: 16))
+        #expect(size(shown: false) == CGSize(width: 30, height: 16))
+    }
+
+    /// Laid, the chip sits on its target's line: `Size.chip` tall, centred on the target's height, its leading edge the
+    /// outset before the target's, and drawn over what follows the target in the container that draws it (a heading's
+    /// later badges), not under it.
+    @Test(arguments: InterfaceScale.all)
+    func aLaidChipSitsOnItsTargetsLineOverWhatFollows(scale: InterfaceScale) throws {
+        let top: CGFloat = 20, leading: CGFloat = 40, outset = scale(Space.tight), width: CGFloat = 30
+        let height = scale(Size.chip) + 6
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 60)
+        func capture(shown: Bool) throws -> NSBitmapImageRep {
+            let host = NSHostingView(rootView: HStack(spacing: 0) {
+                Color.clear.frame(width: width, height: height)
+                    .layingHoverChip(HoverChip("Prd · Permission denied (publickey)."), shown: shown, leadingOutset: outset)
+                Color(red: 1, green: 0, blue: 0).frame(width: 120, height: height)
+            }
+            .drawingLaidHoverChips()
+            .padding(.leading, leading).padding(.top, top)
+            .frame(width: bounds.width, height: bounds.height, alignment: .topLeading)
+            .background(Palette.sidebar).interfaceScale(scale))
+            host.appearance = NSAppearance(named: .darkAqua)
+            host.frame = bounds
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: bounds))
+            host.cacheDisplay(in: bounds, to: bitmap)
+            return bitmap
+        }
+        let bitmap = try capture(shown: true), hidden = try capture(shown: false)
+        let factor = CGFloat(bitmap.pixelsWide) / bounds.width
+        func differs(_ x: Int, _ y: Int) -> Bool { bitmap.colorAt(x: x, y: y) != hidden.colorAt(x: x, y: y) }
+        let middle = Int((top + height / 2) * factor)
+        let left = try #require((0..<bitmap.pixelsWide).first { differs($0, middle) })
+        #expect(abs(CGFloat(left) / factor - (leading - outset)) <= 1, "the chip starts at \(CGFloat(left) / factor)")
+        let column = Int((leading + width / 2) * factor)
+        let painted = (0..<bitmap.pixelsHigh).filter { differs(column, $0) }
+        let chipTop = CGFloat(try #require(painted.first)) / factor, chipBottom = CGFloat(try #require(painted.last) + 1) / factor
+        #expect(abs((chipBottom - chipTop) - scale(Size.chip)) <= 1, "the chip is \(chipBottom - chipTop) pt tall")
+        #expect(abs((chipTop + chipBottom) / 2 - (top + height / 2)) <= 1, "the chip centres on \((chipTop + chipBottom) / 2)")
+        let over = try #require(bitmap.colorAt(x: Int((leading + width + 2) * factor), y: middle)?.usingColorSpace(.sRGB))
+        #expect(!(over.redComponent > 0.9 && over.greenComponent < 0.1), "what follows the target paints over the chip")
+    }
 }

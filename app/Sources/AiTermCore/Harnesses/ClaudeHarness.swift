@@ -390,7 +390,7 @@ extension Harness {
                 let words = claudeOperatorLaunchWords(model: context.model, reasoning: context.reasoning, folder: context.folder,
                                                       resuming: context.resuming, clientFolder: context.clientFolder, pluginDir: pluginDir)
                 let envPrefix = environment.keys.sorted().map { "\($0)=\(AgentCommand.shellWord(environment[$0]!))" }.joined(separator: " ")
-                let commandLine = OperatorLaunch.command(words: words, firstMessage: context.resuming == nil)
+                let commandLine = OperatorLaunch.command(words: words)
                 let fullLine = envPrefix.isEmpty ? commandLine : "\(envPrefix) \(commandLine)"
                 let relativeLaunch = String(context.clientFolder.appendingPathComponent(OperatorLaunch.launchFile).path.dropFirst(context.folder.path.count + 1))
                 return OperatorLaunchAdapterResult(command: try OperatorLaunch.typed(fullLine, in: context.folder, fileName: relativeLaunch))
