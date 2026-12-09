@@ -262,8 +262,11 @@ import Testing
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         let text = try files.filter { $0.pathExtension == "json" || $0.pathExtension == "md" }.map { try String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
         #expect(!text.contains("old-conversation"))
-        // The fresh chat opens on one line; its first run_status reads the question and round the renewal kept.
-        #expect(try String(contentsOf: folder.appendingPathComponent(OperatorLaunch.firstMessageFile), encoding: .utf8) == OperatorLaunch.firstMessage)
+        // The fresh chat is launched with no message; its first is the chat_opened wake, typed once its tools connect,
+        // and its first run_status reads the question and round the renewal kept.
+        let launch = try #require(daemon.requests("window.createTask").last?.params["agentCommand"] as? String)
+        #expect(!launch.contains("first-message") && !FileManager.default.fileExists(atPath: folder.appendingPathComponent("first-message.md").path))
+        #expect(root.waker.state == .pending(.chatOpened, session.id) && root.waker.waitsForTools)
         let status = OperatorDigest(state: h.workspace.state, at: now, oracleOn: true)
         #expect(status.questions.map(\.id) == ["scope"] && status.oracleRounds.map(\.id) == ["waiting-round"])
         root.stop()

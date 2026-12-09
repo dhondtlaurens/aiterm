@@ -26,12 +26,12 @@ Goal: the Operator's first `run_status` works without the person's help.
   that it waits for that generation's tools. While it waits, it types no wake; the event ends the wait
   and delivers at once. Resumed chats need this too: a wake that reopens a closed chat is typed into a
   just-launched Claude and hits the same race.
-- **Fallback (decided in grilling).** After 30 s without the event (Claude Code's own MCP startup
+- **Fallback.** After 30 s without the event (Claude Code's own MCP startup
   timeout), the wait ends and the wake is typed anyway, so a lost event (a helper restart in those
   seconds) never strands the chat; at worst the Operator says "still connecting" as today. A one-shot
   delivery is scheduled for the deadline rather than waiting for the 60 s tick.
-- **First line (decided in grilling).** The wake format, not today's sentence: one code path and the
-  waker's read-once bookkeeping.
+- **First line.** The fixed wake format, `[AiTerm] chat_opened <session id>; call run_status`, typed and
+  read once like every other wake.
 - **Behaviour notes.** A chat you open while the Operator is paused no longer starts a turn by itself:
   wakes are not typed while paused, so its first `run_status` comes when you resume, or when you type.
   If AiTerm quits between the launch and the first wake, that chat waits for its next wake; covering it
@@ -50,6 +50,8 @@ Goal: the Operator's first `run_status` works without the person's help.
   `chat_opened`, a deliberate additive contract change.
 - Modify `daemon/aitermd/protocol.py` and `daemon/aitermd/operator_mcp.py`: the `operator.connected`
   event, broadcast after a `tools/list` from a registered token.
+- Modify `daemon/aitermd/mcp.py`: `serve` takes an optional `listed` callback, run once a tools/list is
+  answered, so the route needs no second parse of the message.
 - Create `daemon/tests/wire/event.operator.connected.json` and list it in the manifest.
 - Modify `app/Sources/AiTermCore/Daemon/DaemonProtocol.swift`, `DaemonTypes.swift`,
   `DaemonClient.swift`: decode `operatorConnected`.
@@ -83,9 +85,9 @@ Goal: the Operator's first `run_status` works without the person's help.
 
 ## To-dos
 
-- [ ] Contract, both sides in one step so wire parity stays green: helper's `operator.connected` event,
+- [x] Contract, both sides in one step so wire parity stays green: helper's `operator.connected` event,
   wire fixture and manifest, `chat_opened` in `WAKE_EVENTS`; the app decoding the event, `chatOpened`
   and the timing; daemon and wire parity tests.
-- [ ] Waker tools wait, wiring in the chat and controller, waker tests.
-- [ ] Launch without the command-line message, fresh-launch `chat_opened` wake, launch and fresh-session tests.
-- [ ] `docs/operators.md`; gate; live probe; live check handed to the maintainer.
+- [x] Waker tools wait, wiring in the chat and controller, waker tests.
+- [x] Launch without the command-line message, fresh-launch `chat_opened` wake, launch and fresh-session tests.
+- [x] `docs/operators.md`; gate; live probe; live check handed to the maintainer.

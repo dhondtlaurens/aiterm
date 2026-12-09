@@ -151,23 +151,31 @@ import Testing
         }
     }
 
-    /// A fresh chat opens on one line asking for run_status, never the status as JSON: run_status returns
-    /// the state, so the chat reads it once. A resumed chat is given no first message.
-    @Test(.blocking) func aFreshChatsFirstMessageIsOneLineAskingForRunStatus() async throws {
+    /// Claude takes a command-line prompt's turn before its MCP servers connect, and takes none when they do: the
+    /// first message would find no run_status. No chat, fresh or resumed, is launched with one; a fresh chat's first
+    /// message is the `chat_opened` wake (`OperatorWaker`). An earlier build's `first-message.md` is removed.
+    @Test(.blocking) func noChatIsLaunchedWithAFirstMessage() async throws {
         try await BackgroundWork.run {
             let home = try ScratchFolder.make("aiterm-signal-launch-")
             defer { try? FileManager.default.removeItem(at: home) }
             let session = OperatorSession(createdAt: Date(timeIntervalSince1970: 1_800_000_000))
             let profile = OperatorProfile(model: "sonnet", reasoning: "high", instructions: "")
-            let fresh = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home)
-            let file = fresh.folder.appendingPathComponent(OperatorLaunch.firstMessageFile)
-            let message = try String(contentsOf: file, encoding: .utf8)
-            #expect(message == "AiTerm opened this chat. Call run_status to read the current signals, tasks and questions.")
-            #expect(!message.contains("{") && !message.contains("\n"))
-            try FileManager.default.removeItem(at: file)
-            _ = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home, resuming: "c0nv")
-            #expect(!FileManager.default.fileExists(atPath: file.path))
-            let gate = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: OperatorLaunch.clientFolder(for: session, in: fresh.folder).appendingPathComponent(OperatorLaunch.gateFile)))
+            let folder = OperatorLaunch.folder(home: home)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let stale = folder.appendingPathComponent("first-message.md")
+            try Data("AiTerm opened this chat.".utf8).write(to: stale)
+            func launched(resuming conversation: String?) throws -> String {
+                let prepared = try OperatorLaunch.prepare(session: session, profile: profile, runtime: .fixture, home: home, resuming: conversation)
+                let launch = OperatorLaunch.clientFolder(for: session, in: prepared.folder).appendingPathComponent(OperatorLaunch.launchFile)
+                return (try? String(contentsOf: launch, encoding: .utf8)) ?? prepared.command
+            }
+            let fresh = try launched(resuming: nil)
+            #expect(!FileManager.default.fileExists(atPath: stale.path))
+            for line in [fresh, try launched(resuming: "c0nv")] {
+                #expect(line.hasSuffix(AgentCommand.shellWord("--strict-mcp-config")), "nothing follows the last option: \(line)")
+                #expect(!line.contains("first-message"))
+            }
+            let gate = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: OperatorLaunch.clientFolder(for: session, in: folder).appendingPathComponent(OperatorLaunch.gateFile)))
             let matchers = try #require(gate["hooks"]?["PreToolUse"]?.arrayValue)
             let hooks = try #require(matchers.first?["hooks"]?.arrayValue)
             #expect(hooks.first?["onFailure"] == "block")

@@ -351,12 +351,18 @@ public struct OperatorRequest: Decodable, Equatable, Sendable {
     }
 }
 
+/// An Operator chat's tools connected: its generation listed them on `/operator`.
+public struct OperatorConnected: Decodable, Equatable, Sendable {
+    public var operatorId: String, generation: Int
+    public init(operatorId: String, generation: Int) { self.operatorId = operatorId; self.generation = generation }
+}
+
 public enum DaemonEvent: Equatable, Sendable {
     case snapshot(DaemonSnapshot)
     case itermConnected(String?), itermDisconnected, itermAuthFailed(String), itermCookieRequested(Int)
     case windowActivated(String), windowClosed(String)
     case sessionOpened(SessionInfo), sessionClosed(String), sessionChanged(SessionInfo)
-    case usageChanged(UsageSnapshot), operatorRequest(OperatorRequest), unknown(String)
+    case usageChanged(UsageSnapshot), operatorRequest(OperatorRequest), operatorConnected(OperatorConnected), unknown(String)
 }
 
 /// What routes a line from the daemon: a reply's `id` and `error`, or an event's name. The rest of

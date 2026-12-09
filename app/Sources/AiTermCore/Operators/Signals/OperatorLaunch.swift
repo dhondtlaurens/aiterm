@@ -24,7 +24,9 @@ public enum OperatorLaunch {
         return parsed >= ReleaseVersion(major: 2, minor: 1, patch: 295)
     }
     public static let briefFile = "brief.md", mcpFile = "mcp.json", gateFile = "gate.json", tokenFile = "token",
-        firstMessageFile = "first-message.md", launchFile = "launch.sh"
+        launchFile = "launch.sh"
+    /// Where an earlier build left a fresh chat's first message, read by its command line; `prepare` removes it.
+    static let staleFirstMessageFile = "first-message.md"
 
     /// What the Operator's shell is refused whatever the Oracle says: a worker's denials (push, merge, MR
     /// changes; `AskUserQuestion` is not a Bash tool and is left out, as the Operator has `ask_you`),
@@ -45,7 +47,7 @@ public enum OperatorLaunch {
     /// The command's words, unquoted. Model and effort go as the Claude harness passes them
     /// (`--model`, `--effort`); `resuming` is the conversation `claude --resume` continues.
     /// Every option that takes several values (`--disallowedTools`, `--allowedTools`) is
-    /// followed by another option, and `--strict-mcp-config`, which takes none, is last: a first message after it is never read
+    /// followed by another option, and `--strict-mcp-config`, which takes none, is last: no word a later change appends is read
     /// as one more config or tool.
     public static func launchWords(model: String, effort: String?, folder: URL, resuming conversation: String? = nil,
                                    clientFolder: URL? = nil) -> [String] {
@@ -62,13 +64,11 @@ public enum OperatorLaunch {
                "Read", "Grep", "Glob", "--strict-mcp-config"]
     }
 
-    /// The line the operator's window runs, every word shell-safe; a first message is read from
-    /// `first-message.md` in the Operator's folder, the window's working directory, as a big first prompt
-    /// is read from `.aiterm/first-prompt.md` today. The line is typed into the person's own shell, so
-    /// it reads the file with `command cat`: an alias or function of theirs named `cat` (one that pages,
-    /// colours or numbers) would hand Claude its output instead of the message.
-    public static func command(words: [String], firstMessage: Bool) -> String {
-        (words.map(AgentCommand.shellWord) + (firstMessage ? ["\"$(command cat \(firstMessageFile))\""] : [])).joined(separator: " ")
+    /// The line the operator's window runs, every word shell-safe. It carries no first message: Claude takes a
+    /// command-line prompt's turn before its MCP servers connect, and takes none when they do, so the prompt would find
+    /// no run_status. A fresh chat's first message is the `chat_opened` wake, typed once its tools connected.
+    public static func command(words: [String]) -> String {
+        words.map(AgentCommand.shellWord).joined(separator: " ")
     }
 
     /// One local stdio server with this launch generation's immutable credential reference.
@@ -315,9 +315,6 @@ public enum OperatorLaunch {
         guard let instructions = Optional(instructions).said else { return brief }
         return brief + "\n## House instructions\n" + instructions + "\n"
     }
-    /// A fresh chat's first message: one line. run_status returns the state, so the chat reads it once
-    /// and its window opens on a line, not the status as JSON.
-    public static let firstMessage = "AiTerm opened this chat. Call run_status to read the current signals, tasks and questions."
 
 
     public struct Authority: Codable, Equatable, Sendable {
@@ -387,14 +384,13 @@ public enum OperatorLaunch {
         try PrivateFile.write(Data(token.utf8), to: folder.appendingPathComponent(OperatorLaunch.tokenFile))
         try PrivateFile.write(encoder.encode(Authority(id: session.id, generation: session.generation, tokenHash: hash(token))),
                                          to: folder.appendingPathComponent("session.json"))
-        if conversation == nil {
-            try PrivateFile.write(Data(firstMessage.utf8), to: folder.appendingPathComponent(OperatorLaunch.firstMessageFile))
-        }
+        let stale = folder.appendingPathComponent(staleFirstMessageFile)
+        if manager.fileExists(atPath: stale.path) { try manager.removeItem(at: stale) }
         let words = OperatorLaunch.launchWords(model: profile.model, effort: profile.reasoning, folder: folder,
                                                resuming: conversation, clientFolder: clientFolder)
         let launch = String(clientFolder.appendingPathComponent(launchFile).path.dropFirst(folder.path.count + 1))
         return OperatorLaunch.Prepared(folder: folder,
-            command: try OperatorLaunch.typed(OperatorLaunch.command(words: words, firstMessage: conversation == nil),
+            command: try OperatorLaunch.typed(OperatorLaunch.command(words: words),
                                                in: folder, fileName: launch), token: token)
     }
     private static func hash(_ token: String) -> String { SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined() }

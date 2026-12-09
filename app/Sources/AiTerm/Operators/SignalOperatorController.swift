@@ -82,12 +82,15 @@ import AiTermCore
         activity: activity, log: log, context: .init(running: { [weak self] in self?.isStopped == false },
             tabsKnown: { [weak self] in self?.tabsKnown == true },
             profile: { [weak self] in self?.profile ?? OperatorProfile(model: "", reasoning: nil) },
-            wakeUnread: { [weak self] in self?.waker.unread == true }))
+            wakeUnread: { [weak self] in self?.waker.unread == true },
+            launching: { [weak self] generation, fresh in self?.launching(generation: generation, fresh: fresh) }))
     @ObservationIgnored lazy var waker: OperatorWaker = OperatorWaker(workspace: workspace, daemon: daemon, activity: activity, log: log,
         tab: { [weak self] in
             guard let self, self.workspace.state.operatorSession?.launchPolicy == OperatorLaunch.userDecisionPolicy else { return nil }
             return self.chat.operatorTab()
-        }, running: { [weak self] in self?.isStopped == false })
+        }, running: { [weak self] in self?.isStopped == false }, now: ports.now)
+    /// Delivers a just-launched chat's pending wake once its tools had `OperatorTiming.toolsConnectWait` to connect.
+    @ObservationIgnored private var toolsDeadline: Task<Void, Never>?
     @ObservationIgnored lazy var pause = SignalPauseSignaller(workspace: workspace, live: live, native: native,
         enabled: { [weak self] in self?.isStopped == false }, now: ports.now)
     @ObservationIgnored lazy var router = ItemRouter(workspace: workspace, now: ports.now,
@@ -403,6 +406,17 @@ import AiTermCore
             await self.waker.deliver(counting: false)
         }
     }
+    /// The chat's window is about to open: its wakes wait for its tools, or for the deadline. Not tracked as work: a test
+    /// that settles its work does not wait out the deadline.
+    private func launching(generation: Int, fresh: Bool) {
+        waker.launching(generation: generation, fresh: fresh)
+        toolsDeadline?.cancel()
+        toolsDeadline = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(OperatorTiming.toolsConnectWait))
+            guard !Task.isCancelled else { return }
+            self?.deliverSoon()
+        }
+    }
     /// The Operator's tab ending its turn delivers a pending wake. Only the edge: session events come several a second,
     /// and a wake refused while the tab stays idle waits for the tick.
     private func operatorSessionChanged() {
@@ -462,6 +476,7 @@ import AiTermCore
     func stop() {
         userDecisions.stop(); decisionPanel.close()
         isStopped = true; configuration = UUID(); loop?.cancel(); loop = nil; poller.stop(); stages.stop(); chat.stop(); hostPass?.cancel()
+        toolsDeadline?.cancel(); toolsDeadline = nil
         projectWatchPass?.cancel()
         projectSignals.stop()
         for job in jobs.values { job.cancel() }; jobs.removeAll()
@@ -523,6 +538,9 @@ import AiTermCore
             if snapshot.connected { schedule { await self.reconcile() } }
         case .itermDisconnected: tabsKnown = false
         case .operatorRequest(let request): schedule { await self.respond(request) }
+        case .operatorConnected(let connected):
+            guard connected.operatorId == workspace.state.operatorSession?.id.uuidString else { return }
+            waker.toolsConnected(generation: connected.generation)
         default: break
         }
     }

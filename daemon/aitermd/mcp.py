@@ -32,8 +32,11 @@ def respond(request_id: Any, method: Any, tools: Sequence[dict[str, Any]], serve
 
 async def serve(body: bytes | dict[str, Any], tools: Sequence[dict[str, Any]], server: str,
                 call: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]], *, compact: bool = True,
-                parse_errors: tuple[type[Exception], ...] = (ValueError, RecursionError)) -> tuple[int, str]:
-    """Serve one MCP message; a hook route may supply its already validated JSON object."""
+                parse_errors: tuple[type[Exception], ...] = (ValueError, RecursionError),
+                listed: Callable[[], Awaitable[None]] | None = None) -> tuple[int, str]:
+    """Serve one MCP message; a hook route may supply its already validated JSON object. `listed` runs
+    when a tools/list request has its answer, just before the answer is sent: the client asked for the tools and
+    has them a moment later."""
     separators = (",", ":") if compact else None
     try:
         request = json.loads(body or b"{}") if isinstance(body, bytes) else body
@@ -46,6 +49,8 @@ async def serve(body: bytes | dict[str, Any], tools: Sequence[dict[str, Any]], s
     response = respond(request.get("id"), request.get("method"), tools, server)
     if response is None:
         response = await call(request)
+    elif listed is not None and request.get("method") == "tools/list":
+        await listed()
     return 200, json.dumps(response, separators=separators)
 
 
