@@ -8,11 +8,16 @@ import Testing
 /// The minute tick only retries. No `PollLoop` runs here (`automatic: false`), and no test calls `reconcile()` before
 /// it expects a wake.
 @MainActor @Suite struct OperatorWakeDeliveryTests {
+    /// The rig's clock, moved by a test.
+    final class Now: @unchecked Sendable { var date = Date(timeIntervalSince1970: 1_790_000_000) }
+
     @MainActor final class Rig {
         let h: SignalHarness, session: OperatorSession
         let live: LiveSessions, daemon = RecordingDaemon(), ports: OperatorPorts, root: SignalOperatorController
+        let now = Now()
         init(state: SessionState = .done) async throws {
             var world = SignalWorld()
+            now.date = world.now
             var session = OperatorSession.open(createdAt: world.now, window: "operator-window", conversation: "operator-conversation")
             session.session = "operator"
             // An unanswered question about the workload keeps the Operator's work open.
@@ -21,7 +26,9 @@ import Testing
             self.session = session
             h = try SignalHarness(world)
             live = LiveSessions(workspace: h.workspace)
-            ports = OperatorPorts.scratch()
+            var ports = OperatorPorts.scratch()
+            ports.clock = OperatorClock(now: { [now] in now.date })
+            self.ports = ports
             live.sessions = [OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: state,
                                                              conversation: "operator-conversation")]
             root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
@@ -41,6 +48,65 @@ import Testing
             try #require(root.userDecisions.presentation(for: pending.decision.id)).respond(.approve)
         }
         func setOperatorState(_ state: SessionState) { live.sessions[0].state = state }
+        func toolsConnected(generation: Int? = nil, operatorId: UUID? = nil) {
+            root.handle(.operatorConnected(.init(operatorId: (operatorId ?? session.id).uuidString, generation: generation ?? session.generation)))
+        }
+    }
+
+    /// Claude takes its first turn before its MCP servers connect: a wake typed into a just-launched chat, fresh or resumed,
+    /// would find no run_status. It goes out when the helper says the chat listed its tools.
+    @Test func aJustLaunchedChatTakesNoWakeUntilItsToolsConnect() async throws {
+        let r = try await Rig(); defer { r.cleanUp() }
+        r.root.waker.launching(generation: r.session.generation, fresh: false)
+        r.root.waker.wake(.settingsChanged, id: r.session.id)
+        await r.ports.work.settled()
+        #expect(r.wakes.isEmpty && r.root.waker.state == .pending(.settingsChanged, r.session.id))
+        r.toolsConnected()
+        await r.ports.work.settled()
+        #expect(r.wakes.count == 1 && r.root.waker.state == .none)
+    }
+
+    @Test func anotherChatsToolsConnectingReleasesNothing() async throws {
+        let r = try await Rig(); defer { r.cleanUp() }
+        r.root.waker.launching(generation: r.session.generation, fresh: false)
+        r.root.waker.wake(.settingsChanged, id: r.session.id)
+        r.toolsConnected(generation: r.session.generation - 1)
+        r.toolsConnected(operatorId: UUID())
+        await r.ports.work.settled()
+        #expect(r.wakes.isEmpty && r.root.waker.waitsForTools)
+    }
+
+    /// A lost event (the helper restarted in those seconds) never strands the chat: after the wait the wake is typed anyway.
+    @Test func afterTheWaitTheWakeIsTypedWithoutTheEvent() async throws {
+        let r = try await Rig(); defer { r.cleanUp() }
+        r.root.waker.launching(generation: r.session.generation, fresh: false)
+        r.root.waker.wake(.settingsChanged, id: r.session.id)
+        r.now.date += OperatorTiming.toolsConnectWait - 1
+        await r.root.reconcile(); await r.ports.work.settled()
+        #expect(r.wakes.isEmpty)
+        r.now.date += 1
+        await r.root.reconcile(); await r.ports.work.settled()
+        #expect(r.wakes.count == 1)
+    }
+
+    /// A fresh chat's first message is the chat_opened wake, typed once its tools connected.
+    @Test func aFreshChatsFirstMessageIsTheChatOpenedWake() async throws {
+        let r = try await Rig(); defer { r.cleanUp() }
+        r.root.waker.launching(generation: r.session.generation, fresh: true)
+        await r.ports.work.settled()
+        #expect(r.wakes.isEmpty && r.root.waker.state == .pending(.chatOpened, r.session.id))
+        r.toolsConnected()
+        await r.ports.work.settled()
+        let wake = try #require(r.wakes.last)
+        #expect(r.wakes.count == 1 && wake.params["text"] as? String == "[AiTerm] chat_opened \(r.session.id.uuidString); call run_status")
+    }
+
+    /// A wake already pending asks for run_status too: it is the fresh chat's first message.
+    @Test func aWakeAlreadyPendingIsAFreshChatsFirstMessage() async throws {
+        let r = try await Rig(state: .working); defer { r.cleanUp() }
+        r.root.waker.wake(.workerEnded, id: r.session.id)
+        r.root.waker.launching(generation: r.session.generation, fresh: true)
+        #expect(r.root.waker.state == .pending(.workerEnded, r.session.id))
     }
 
     @Test func approvingWithTheOperatorIdleWakesItAtOnce() async throws {

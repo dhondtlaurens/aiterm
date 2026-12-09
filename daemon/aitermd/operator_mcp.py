@@ -67,7 +67,14 @@ class OperatorRoute:
         async def call(request: dict[str, Any]) -> dict[str, Any]:
             return await self._call(operator_id, request.get("id"), request.get("params"), generation=generation)
 
-        return await mcp.serve(body, SIGNAL_TOOLS, "aiterm", call)
+        async def listed() -> None:
+            # Best effort: the app waits at most OperatorTiming.toolsConnectWait without it, and the list is answered anyway.
+            try:
+                await self.broadcast(protocol.OPERATOR_CONNECTED, {"operatorId": operator_id, "generation": generation})
+            except Exception:
+                log.exception("could not tell the app the Operator's tools connected")
+
+        return await mcp.serve(body, SIGNAL_TOOLS, "aiterm", call, listed=listed)
 
     async def _call(self, operator_id: str, request_id: Any, params: Any, generation: int) -> dict[str, Any]:
         tool = params.get("name") if isinstance(params, dict) else None

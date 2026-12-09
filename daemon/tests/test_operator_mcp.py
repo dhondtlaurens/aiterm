@@ -147,6 +147,39 @@ async def test_tools_list_serves_the_catalogue():
     assert status == 200 and json.loads(text)["result"] == {"tools": json.loads(json.dumps(list(TOOLS)))}
 
 
+async def test_listing_the_tools_tells_the_app_this_generations_tools_connected():
+    """Claude takes a turn before its MCP servers connect: the app waits for this before typing a wake."""
+    app = App()
+    route = route_for(app)
+    route.session_tokens.register(ID, 2, OTHER)
+    status, _ = await route.serve("POST", {"authorization": "Bearer " + OTHER}, message("tools/list", 2))
+    assert status == 200
+    assert app.events == [("operator.connected", {"operatorId": ID, "generation": 2})]
+
+
+@pytest.mark.parametrize("method", ["initialize", "ping", "notifications/initialized"])
+async def test_other_messages_do_not_say_the_tools_connected(method):
+    app = App()
+    request_id = None if method.startswith("notifications/") else 1
+    await route_for(app).serve("POST", AUTH, message(method, request_id))
+    assert app.events == []
+
+
+async def test_an_unregistered_token_listing_tools_tells_the_app_nothing():
+    app = App()
+    assert (await route_for(app).serve("POST", {"authorization": f"Bearer {UNKNOWN}"}, message("tools/list")))[0] == 401
+    assert app.events == []
+
+
+async def test_a_failed_broadcast_still_answers_the_tool_list():
+    async def broken(_event, _payload):
+        raise ConnectionResetError("the app went away")
+    route = OperatorRoute(broken, lambda: 1)
+    route.session_tokens.register(ID, 1, TOKEN)
+    status, text = await route.serve("POST", AUTH, message("tools/list", 2))
+    assert status == 200 and json.loads(text)["result"]["tools"]
+
+
 async def test_ping_is_answered():
     assert json.loads((await route_for().serve("POST", AUTH, message("ping", 3)))[1])["result"] == {}
 
@@ -191,8 +224,13 @@ async def test_an_unknown_method_is_a_json_rpc_error():
 
 
 async def answer_with(app, route, **reply):
-    """Waits for the route's operator.request and answers it as the app does; returns the request."""
-    await asyncio.wait_for(app.arrived.wait(), 2)
+    """Waits for the route's operator.request and answers it as the app does; returns the request. A listing of the
+    tools broadcasts operator.connected, which is not one."""
+    async def requested():
+        while not app.events or app.events[-1][0] != "operator.request":
+            app.arrived.clear()
+            await app.arrived.wait()
+    await asyncio.wait_for(requested(), 2)
     _name, payload = app.events[-1]
     assert await route.reply({"requestId": payload["requestId"], **reply}) == {}
     return payload

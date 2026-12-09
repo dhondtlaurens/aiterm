@@ -75,6 +75,9 @@ import Testing
             #expect(request.requestId == payload["requestId"] as? String)
             #expect(request.operatorId == payload["operatorId"] as? String)
             #expect(request.tool == payload["tool"] as? String)
+        case (.operatorConnected, .operatorConnected(let connected)):
+            #expect(connected.operatorId == payload["operatorId"] as? String)
+            #expect(connected.generation == payload["generation"] as? Int)
         case (_, let event): Issue.record("\(name.rawValue) read as \(event)")
         }
     }

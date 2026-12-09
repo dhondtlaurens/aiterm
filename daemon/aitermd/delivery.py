@@ -233,7 +233,7 @@ def _partial(why: Refusal) -> DeliveryResult:
 # text. The wire manifest carries them, so app and daemon cannot drift apart again.
 WAKE_EVENTS: tuple[str, ...] = (
     "worker_ended", "task_blocked", "agent_choice", "question_waiting", "reconnected", "signal_failed",
-    "settings_changed", "session_recovered",
+    "settings_changed", "session_recovered", "chat_opened",
 )
 
 

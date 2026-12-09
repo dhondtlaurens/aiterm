@@ -5,6 +5,10 @@ import AiTermCore
 /// saved on the open chat (`OperatorSession.Lifecycle.Wake`) until a global `run_status` reads it.
 /// A wake goes out as soon as the chat can take it (`deliverSoon`, uncounted); the reconcile tick retries it and
 /// counts its failures toward the Operator's issue.
+///
+/// A chat AiTerm just launched takes no wake until its tools connected (`operator.connected`): Claude takes a turn
+/// before its MCP servers connect, and takes none when they do, so a wake typed earlier finds no `run_status`. After
+/// `OperatorTiming.toolsConnectWait` without that event the wake is typed anyway.
 @MainActor final class OperatorWaker {
     /// The wake under way. The first event wins while one is pending or being typed.
     enum State: Equatable { case none, pending(OperatorWakeEvent, UUID), delivering(OperatorWakeEvent, UUID) }
@@ -15,13 +19,37 @@ import AiTermCore
     private let tab: @MainActor () -> SessionInfo?
     /// Whether the Operator runs.
     private let running: @MainActor () -> Bool
+    private let now: () -> Date
     private(set) var state = State.none
+    /// The generation whose just-launched chat has not listed its tools yet, and when it was launched. In memory only:
+    /// a chat that outlived a restart of the app connected long ago.
+    private(set) var awaitingTools: (generation: Int, since: Date)?
     /// Asked on every wake left pending: one delivery attempt now, if the chat can take it.
     var deliverSoon: @MainActor () -> Void = {}
 
     init(workspace: WorkspaceStore, daemon: @escaping @MainActor () -> (any DaemonCommands)?, activity: OperatorActivityTracker,
-         log: ActivityWriter, tab: @escaping @MainActor () -> SessionInfo?, running: @escaping @MainActor () -> Bool) {
+         log: ActivityWriter, tab: @escaping @MainActor () -> SessionInfo?, running: @escaping @MainActor () -> Bool,
+         now: @escaping () -> Date = Date.init) {
         self.workspace = workspace; self.daemon = daemon; self.activity = activity; self.log = log; self.tab = tab; self.running = running
+        self.now = now
+    }
+
+    /// The chat's window is about to open for `generation`, fresh or resumed: its wakes wait for its tools. A fresh chat's
+    /// first message is the `chat_opened` wake, unless a wake already pending says to call run_status first.
+    func launching(generation: Int, fresh: Bool) {
+        awaitingTools = (generation, now())
+        if fresh, let id = workspace.state.operatorSession?.id { wake(.chatOpened, id: id) }
+    }
+    /// The helper saw `generation`'s chat list its tools: a wake typed now can call them.
+    func toolsConnected(generation: Int) {
+        guard awaitingTools?.generation == generation else { return }
+        awaitingTools = nil
+        if case .pending = state { deliverSoon() }
+    }
+    /// Whether the open chat was just launched and its tools have not connected, within `OperatorTiming.toolsConnectWait`.
+    var waitsForTools: Bool {
+        guard let awaiting = awaitingTools, awaiting.generation == workspace.state.operatorSession?.generation else { return false }
+        return now().timeIntervalSince(awaiting.since) < OperatorTiming.toolsConnectWait
     }
 
     /// A wake is pending or being typed, or the open chat holds one not yet read.
@@ -71,7 +99,7 @@ import AiTermCore
     /// but is not counted toward the Operator's issue; only the tick's attempts are.
     func deliver(counting: Bool = true) async {
         guard case .pending(let event, let id) = state, let session = workspace.state.operatorSession,
-              session.lifecycle.isOpen, !session.paused, let tab = tab(), tab.state.turnEnded, let daemon = daemon() else { return }
+              session.lifecycle.isOpen, !session.paused, !waitsForTools, let tab = tab(), tab.state.turnEnded, let daemon = daemon() else { return }
         state = .delivering(event, id)
         let delivered = await activity.during("waking its session") {
             await send(event, id: id, session: session, tab: tab, daemon: daemon, counting: counting)

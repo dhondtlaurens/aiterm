@@ -13,6 +13,8 @@ import AiTermCore
         /// Whether a wake is pending, being typed or unread (`OperatorWaker.unread`): it reopens a chat you
         /// closed, and keeps the chat from retiring or renewing.
         var wakeUnread: @MainActor () -> Bool
+        /// The chat's window is about to open for this generation, fresh (no conversation to resume) or resumed.
+        var launching: @MainActor (_ generation: Int, _ fresh: Bool) -> Void = { _, _ in }
     }
     private let workspace: WorkspaceStore, live: LiveSessions, ports: OperatorPorts
     private let daemon: @MainActor () -> (any DaemonCommands)?
@@ -231,6 +233,7 @@ import AiTermCore
             window = try await pause.turn.take {
                 // Read in the turn: you may have chosen the chat while this open waited for it (`chosenMeanwhile`).
                 guard self.chosen || self.keeper.chosenMeanwhile || pause.isQuiet else { throw OperatorOpenDeferred() }
+                self.context.launching(session.generation, session.conversation == nil)
                 let opening = try await daemon.createTaskWindow(taskId: session.id.uuidString, cwd: prepared.folder.path, title: "Operator", agentCommand: prepared.command, frame: frame(), background: true)
                 guard opening.commandError == nil else { throw ActionUnavailable(opening.commandError!) }
                 guard self.workspace.state.operatorSession?.id == session.id, self.workspace.state.operatorSession?.generation == session.generation else {

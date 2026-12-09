@@ -25,8 +25,12 @@ SESSION_CLOSED = "session.closed"
 USAGE_CHANGED = "usage.changed"
 # An operator's tool call, forwarded to the app, which answers it with operator.reply (operator_mcp).
 OPERATOR_REQUEST = "operator.request"
+# An Operator chat asked for its tools on /operator, sent just before they are: Claude takes its first turn
+# before its MCP servers connect, and the app holds its wakes until this (operator_mcp). Typing a wake takes far
+# longer than the tool list's way back to Claude.
+OPERATOR_CONNECTED = "operator.connected"
 EVENTS = (ITERM_CONNECTED, ITERM_DISCONNECTED, ITERM_AUTH_FAILED, ITERM_COOKIE_REQUESTED, WINDOW_ACTIVATED, WINDOW_CLOSED,
-          SESSION_OPENED, SESSION_CHANGED, SESSION_CLOSED, USAGE_CHANGED, OPERATOR_REQUEST)
+          SESSION_OPENED, SESSION_CHANGED, SESSION_CLOSED, USAGE_CHANGED, OPERATOR_REQUEST, OPERATOR_CONNECTED)
 
 # The codes of an error reply.
 BAD_PARAMS = "bad_params"
