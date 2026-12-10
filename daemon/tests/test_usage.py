@@ -110,6 +110,67 @@ def test_failed_retrieval_keeps_last_known_measurement_and_clears_on_success():
     assert cleared is not None and cleared["retrievalFailure"] is None
 
 
+# -- Claude's readings are per-process copies ---------------------------------------------------------------------
+# Every Claude Code process keeps the rate limits of its own last API reply and posts them with each status-line
+# redraw, dated by the daemon on arrival: an idle tab's copy can come from a window that has since reset.
+NOW = 1_796_854_000
+FIVE_HOUR_RESET, WEEK_RESET = 1_796_864_400, 1_797_177_600
+
+
+def test_a_claude_copy_from_a_reset_window_keeps_the_open_one():
+    store = UsageStore()
+    store.set("claude", Usage(UsageWindow(33, FIVE_HOUR_RESET), UsageWindow(62, WEEK_RESET), None, NOW))
+    assert store.set("claude", Usage(UsageWindow(47, NOW - 7_600), UsageWindow(64, WEEK_RESET), None, NOW + 30))
+    assert _reading(store.snapshot(), "claude") == Usage(
+        UsageWindow(33, FIVE_HOUR_RESET), UsageWindow(64, WEEK_RESET), None, NOW + 30).to_json()
+
+
+def test_an_older_claude_copy_of_the_same_window_keeps_the_higher_percentage():
+    store = UsageStore()
+    fresh = Usage(UsageWindow(33, FIVE_HOUR_RESET), UsageWindow(62, WEEK_RESET), None, NOW)
+    store.set("claude", fresh)
+    assert store.set("claude", Usage(UsageWindow(25, FIVE_HOUR_RESET), UsageWindow(58, WEEK_RESET), None, NOW + 5)) is False
+    assert _reading(store.snapshot(), "claude") == fresh.to_json() | {"updatedAt": NOW + 5}
+    assert store.set("claude", Usage(UsageWindow(35, FIVE_HOUR_RESET), UsageWindow(62, WEEK_RESET), None, NOW + 10))
+    assert _reading(store.snapshot(), "claude")["fiveHour"] == {"usedPercent": 35, "resetsAt": FIVE_HOUR_RESET}
+
+
+def test_a_claude_reading_from_a_newer_window_replaces_the_stored_one():
+    store = UsageStore()
+    store.set("claude", Usage(UsageWindow(90, NOW + 60), None, None, NOW))
+    assert store.set("claude", Usage(UsageWindow(2, NOW + 60 + 18_000), None, None, NOW + 120))
+    assert _reading(store.snapshot(), "claude")["fiveHour"] == {"usedPercent": 2, "resetsAt": NOW + 60 + 18_000}
+
+
+def test_a_first_claude_reading_is_taken_even_when_its_window_has_reset():
+    store = UsageStore()
+    stale = Usage(UsageWindow(47, NOW - 7_600), None, None, NOW)
+    assert store.set("claude", stale)
+    assert _reading(store.snapshot(), "claude") == stale.to_json()
+
+
+def test_a_claude_window_without_a_reset_time_is_taken_as_reported():
+    store = UsageStore()
+    store.set("claude", Usage(None, None, UsageWindow(40, None), NOW))
+    assert store.set("claude", Usage(None, None, UsageWindow(5, None), NOW + 5))
+    assert _reading(store.snapshot(), "claude")["spend"] == {"usedPercent": 5, "resetsAt": None}
+
+
+def test_a_reviewers_claude_report_from_a_reset_window_keeps_the_open_one():
+    store = UsageStore()
+    store.set("claude", Usage(UsageWindow(33, FIVE_HOUR_RESET), None, UsageWindow(5, None), NOW))
+    store.fill("claude", Usage(UsageWindow(47, NOW - 7_600), None, None, NOW + 30))
+    assert _reading(store.snapshot(), "claude")["fiveHour"] == {"usedPercent": 33, "resetsAt": FIVE_HOUR_RESET}
+
+
+def test_codex_takes_a_lower_percentage_in_the_same_window():
+    # A Codex usage reset lowers a window's percentage, and its readings are dated by their rollout record.
+    store = UsageStore()
+    store.set("codex", Usage(None, UsageWindow(80, WEEK_RESET), None, NOW))
+    assert store.set("codex", Usage(None, UsageWindow(0, WEEK_RESET), None, NOW + 5))
+    assert _reading(store.snapshot(), "codex")["sevenDay"] == {"usedPercent": 0, "resetsAt": WEEK_RESET}
+
+
 # -- a `rate_limit_event` of Claude Code's `--output-format stream-json`, which the psg review script reports ------
 from aitermd.agents.claude import parse_claude_rate_limit_event  # noqa: E402
 

@@ -134,7 +134,7 @@ extension Harness {
     static func claude(config: ClaudeConfig) -> Harness {
         Harness(
             agent: .claude, executable: "claude", displayName: "Claude Code",
-            shortName: "Claude", reportsOwnUsage: true, participatesInWeeklySwitch: true,
+            shortName: "Claude", reportsOwnUsage: true, usageFromProcessCopies: true, participatesInWeeklySwitch: true,
             usagePageURL: URL(string: "https://claude.ai/settings/usage"),
             hasStatusLineFeed: true,
             statusLineOriginalFilename: "statusline-original.cmd",
