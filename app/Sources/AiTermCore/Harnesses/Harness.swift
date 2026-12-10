@@ -15,6 +15,10 @@ public struct Harness: Sendable {
     public let shortName: String
     /// Whether this harness has its own vendor row in the usage footer (PI relays Codex's limits rather than having its own).
     public let reportsOwnUsage: Bool
+    /// Whether each of its processes reports its own copy of the account's limits, from its last API reply, dated
+    /// only on arrival (Claude): a reading is then merged window by window (`Usage.mergingProcessCopy`), as the
+    /// daemon's `UsageStore` merges it, so an idle tab's copy cannot move a window back.
+    public var usageFromProcessCopies: Bool = false
     /// Whether this harness participates in Operator weekly-usage auto-switching.
     public let participatesInWeeklySwitch: Bool
     /// Where the vendor lets the person manage usage resets, if applicable.

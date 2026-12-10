@@ -30,6 +30,10 @@ class Harness:
     # Whether it reports the account's rate limits, which the usage footer shows: Claude in its
     # status line, Codex in its rollout.
     reports_usage: bool = False
+    # Whether each of its processes reports its own copy of those limits, from its last API reply, dated only on
+    # arrival: an idle Claude tab's redraw can carry a window that has since reset, or an older, lower percentage
+    # of the open one. `usage.UsageStore` then merges a reading window by window instead of taking it whole.
+    usage_from_process_copies: bool = False
     # The route its status-line shim posts to, if it has one (`agents.registry.STATUSLINE_PARSERS`).
     statusline_route: str | None = None
     # Text that marks the CLI's folder-trust dialog on its screen, any one of them enough: it opens

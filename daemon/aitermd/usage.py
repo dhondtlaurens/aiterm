@@ -3,7 +3,7 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any
 
-from .agents.harnesses import USAGE_VENDORS
+from .agents.harnesses import PROCESS_COPY_USAGE_VENDORS, USAGE_VENDORS
 from .models import Usage, UsageWindow
 
 # How far `updatedAt` may advance before an otherwise unchanged `Usage` is news again. The
@@ -29,13 +29,17 @@ class UsageStore:
 
     def set(self, vendor: str, usage: Usage) -> bool:
         """Stores `usage` and says whether clients should hear about it: new content, or the same
-        content a heartbeat older than the last announcement."""
+        content a heartbeat older than the last announcement. A vendor whose processes each report their own
+        copy (Claude) is merged window by window (`merge_process_copy`), so an idle tab's copy cannot move a
+        window back."""
         # Feed gaps are not measurements. A newly touched older rollout can also be returned when
         # a newer file is unavailable; neither should erase or rejuvenate the last known account data.
         previous = self._usage.get(vendor)
         if not (usage.five_hour or usage.seven_day or usage.spend) or (
                 previous is not None and usage.updated_at < previous.updated_at):
             return False
+        if previous is not None and vendor in PROCESS_COPY_USAGE_VENDORS:
+            usage = merge_process_copy(previous, usage)
         failure = self._failures.pop(vendor, None)
         told = self._announced.get(vendor)
         changed = (failure is not None or told is None or replace(told, updated_at=usage.updated_at) != usage
@@ -70,6 +74,21 @@ class UsageStore:
                 body = body | {"retrievalFailure": {"message": failure.message, "at": failure.at}}
             readings.append({"vendor": vendor, "usage": body})
         return {"readings": readings}
+
+
+def merge_process_copy(stored: Usage, copy: Usage) -> Usage:
+    """`copy`, one process's own copy of the account's limits, over the `stored` reading, window by window. Windows
+    of one kind never overlap, so a copied window whose reset time has passed is from an earlier window than any
+    stored one; and within one window usage only rises, so a lower percentage with the same reset time is an older
+    copy. Either keeps the stored window. A window without a reset time is taken as reported."""
+    def window(kept: UsageWindow | None, new: UsageWindow | None) -> UsageWindow | None:
+        if kept is None or new is None or new.resets_at is None:
+            return new
+        if new.resets_at <= copy.updated_at or new.resets_at == kept.resets_at and new.used_percent < kept.used_percent:
+            return kept
+        return new
+    return replace(copy, five_hour=window(stored.five_hour, copy.five_hour),
+                   seven_day=window(stored.seven_day, copy.seven_day), spend=window(stored.spend, copy.spend))
 
 
 def finite_number(value: Any) -> float | None:

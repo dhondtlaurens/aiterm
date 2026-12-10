@@ -82,6 +82,9 @@ Decided while planning:
 - modify `docs/architecture.md`: the "Claude usage" row (line 289) says a stale session's copy
   can't move a window back, and the "last usage readings across a restart" row (line 292) says the
   kept reading follows the same rules.
+- modify `docs/workflow/verify.md` (added during implementation, on the maintainer's yes): a
+  pitfall. Running the gate from a tab AiTerm launched inherits `AITERM_SESSION_BUNDLE=1`, which
+  fails 17 daemon tests.
 
 ## Proof
 
@@ -92,8 +95,8 @@ Decided while planning:
   - a reading from a newer window (later `resets_at`) replaces the stored one;
   - an expired window with nothing stored is still taken (keeps today's first-reading behaviour);
   - Codex is untouched: a lower percentage in the same window still replaces (usage resets).
-- `test_hook_router.py`: a fresh `/statusline` post, then a stale one from another session 30 s
-  later (expired 5h), leaves the snapshot's 5h at the fresh reading.
+- `test_hook_router.py`: a fresh `/statusline` post, then a stale one from another session whose
+  5h reset time is before the router's clock, leaves the snapshot's 5h at the fresh reading.
 - App: a `Usage` merge test per rule in AiTermCoreTests, and in `LiveSessionsUsageTests` the
   restart case: a kept reading with an open 5h window, then a helper snapshot whose only Claude
   reading is newer but has an expired 5h. The 5h gauge stays, and `usage.json` still holds the

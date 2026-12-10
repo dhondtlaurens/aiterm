@@ -178,6 +178,26 @@ public struct Usage: Codable, Equatable, Sendable {
     public var updatedAt: Int
     public var retrievalFailure: UsageRetrievalFailure? = nil
 }
+extension Usage {
+    /// `copy`, one process's own copy of the account's limits, over this kept reading, window by window, as the
+    /// daemon's `merge_process_copy` does. Windows of one kind never overlap, so a copied window whose reset time has
+    /// passed is from an earlier window than any kept one; and within one window usage only rises, so a lower
+    /// percentage with the same reset time is an older copy. Either keeps the kept window. A window without a reset
+    /// time is taken as reported.
+    public func mergingProcessCopy(_ copy: Usage) -> Usage {
+        func window(_ kept: UsageWindow?, _ new: UsageWindow?) -> UsageWindow? {
+            guard let kept, let new, let resets = new.resetsAt else { return new }
+            if resets <= copy.updatedAt || resets == kept.resetsAt && new.usedPercent < kept.usedPercent { return kept }
+            return new
+        }
+        var merged = copy
+        merged.fiveHour = window(fiveHour, copy.fiveHour)
+        merged.sevenDay = window(sevenDay, copy.sevenDay)
+        merged.spend = window(spend, copy.spend)
+        return merged
+    }
+}
+
 public struct VendorUsage: Codable, Equatable, Sendable {
     /// Raw vendor identifier on the wire; unknown vendors from a newer helper decode cleanly and are ignored.
     public var vendor: String

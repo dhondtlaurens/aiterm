@@ -59,6 +59,30 @@ struct LiveSessionsUsageTests {
         #expect(kept.snapshot[.agy] == reading(20, at: 300))
     }
 
+    /// A restarted helper starts with no reading, so an idle Claude tab's copy from a 5h window that has since reset
+    /// is its first, dated on arrival. It cannot replace the open window the app kept, in memory or in `usage.json`.
+    @Test func aRestartedHelpersStaleClaudeCopyKeepsTheOpenWindow() {
+        let kept = Kept()
+        let open = UsageWindow(usedPercent: 33, resetsAt: 10_000)
+        kept.snapshot = UsageSnapshot([.claude: Usage(fiveHour: open, sevenDay: UsageWindow(usedPercent: 62, resetsAt: 90_000),
+                                                      spend: nil, updatedAt: 1_000)])
+        let live = LiveSessions(workspace: WorkspaceStore.holding(.empty), usageCache: kept.cache)
+        live.handle(.usageChanged(UsageSnapshot([.claude: Usage(fiveHour: UsageWindow(usedPercent: 47, resetsAt: 900),
+                                                                sevenDay: UsageWindow(usedPercent: 58, resetsAt: 90_000),
+                                                                spend: nil, updatedAt: 1_200)])))
+        #expect(live.usage[.claude]?.fiveHour == open)
+        #expect(live.usage[.claude]?.sevenDay == UsageWindow(usedPercent: 62, resetsAt: 90_000))
+        #expect(kept.snapshot[.claude]?.fiveHour == open)
+    }
+
+    /// Codex's readings are not process copies: a usage reset lowers its window's percentage, and that is taken.
+    @Test func aLowerCodexPercentageInTheSameWindowIsTaken() {
+        let live = LiveSessions(workspace: WorkspaceStore.holding(.empty))
+        live.handle(.usageChanged(UsageSnapshot([.codex: reading(80, at: 100)])))
+        live.handle(.usageChanged(UsageSnapshot([.codex: reading(0, at: 200)])))
+        #expect(live.usage[.codex] == reading(0, at: 200))
+    }
+
     /// Only the helper's readings are kept: a snapshot that sets `usage` itself writes nothing, and a reading that
     /// changes nothing is not written again.
     @Test func onlyANewReadingIsSaved() {

@@ -81,6 +81,19 @@ async def test_statusline_updates_usage_and_publishes_it(hooks):
     assert _usage_of(hooks.usage.snapshot(), "claude")["fiveHour"]["usedPercent"] == 23
 
 
+async def test_an_idle_claude_tabs_copy_from_a_reset_window_leaves_the_open_5h_window(hooks):
+    # Each Claude Code process posts the limits of its own last API reply; an idle tab's are from a window that
+    # has reset by the clock's 1000.
+    await hooks.post("/statusline", {"session_id": "fresh", "model": {"id": "claude-opus-5"},
+                                     "rate_limits": {"five_hour": {"used_percentage": 33, "resets_at": 5000},
+                                                     "seven_day": {"used_percentage": 62, "resets_at": 90000}}})
+    await hooks.post("/statusline", {"session_id": "idle", "model": {"id": "claude-opus-5"},
+                                     "rate_limits": {"five_hour": {"used_percentage": 47, "resets_at": 900},
+                                                     "seven_day": {"used_percentage": 58, "resets_at": 90000}}})
+    assert _usage_of(hooks.usage.snapshot(), "claude")["fiveHour"] == {"usedPercent": 33, "resetsAt": 5000}
+    assert _usage_of(hooks.usage.snapshot(), "claude")["sevenDay"] == {"usedPercent": 62, "resetsAt": 90000}
+
+
 async def test_a_pi_relay_of_codex_limits_fills_codexs_footer_and_touches_no_row(hooks):
     [sid] = hooks.tabs(("s1", "pi", 100))
     limits = {"primary": {"used_percent": 12, "window_minutes": 10080, "reset_at": 99}, "secondary": None}

@@ -22,7 +22,7 @@ AGY_TRUST_PROMPT = ("Do you trust the contents of this project?",
 HARNESSES: tuple[Harness, ...] = (
     # HTTP hooks and a session file.
     Harness("claude", "/hook/claude", placement="pid_file", support="full",
-            statusline_route="/statusline", reports_usage=True,
+            statusline_route="/statusline", reports_usage=True, usage_from_process_copies=True,
             # 2.1.299's option, and the dialog's question before it.
             trust_prompt=CLAUDE_TRUST_PROMPT,
             permission_prompt=("Do you want to proceed?",), menu_prompt=("Enter to select", "Esc to cancel"),
@@ -57,6 +57,8 @@ HARNESSES: tuple[Harness, ...] = (
 HARNESS_BY_AGENT: dict[AgentKind, Harness] = {h.agent: h for h in HARNESSES}
 AGENT_BINARIES: frozenset[AgentKind] = frozenset(HARNESS_BY_AGENT)
 USAGE_VENDORS: tuple[AgentKind, ...] = tuple(h.agent for h in HARNESSES if h.reports_usage)
+# The vendors whose processes each report their own copy of the account's limits (`Harness.usage_from_process_copies`).
+PROCESS_COPY_USAGE_VENDORS: frozenset[AgentKind] = frozenset(h.agent for h in HARNESSES if h.usage_from_process_copies)
 # The agents with full support: AiTerm types into them and the Operator gives them tasks.
 FULL_SUPPORT: tuple[AgentKind, ...] = tuple(h.agent for h in HARNESSES if h.support == "full")
 # The CLIs whose screen AiTerm can read (an input-box marker): the delivery check drives these, the

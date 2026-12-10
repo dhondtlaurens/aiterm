@@ -88,8 +88,10 @@ final class LiveSessions {
                 return previous
             }
             usageUnavailable.remove(agent)
-            if let previous, previous.updatedAt > next.updatedAt { return previous }
-            return next
+            guard let previous else { return next }
+            if previous.updatedAt > next.updatedAt { return previous }
+            // A restarted helper's first Claude reading can be an idle tab's copy from a window that has since reset.
+            return agent.harness.usageFromProcessCopies ? previous.mergingProcessCopy(next) : next
         }
         var merged = usage
         for vendor in AgentKind.usageVendors {
