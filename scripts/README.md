@@ -132,6 +132,21 @@ WindowServer capture requires screen-recording permission; view capture is the f
 render native selection material differently. Neither mode proves VoiceOver or multi-display
 behavior. The app is always dark.
 
+## Promotional video
+
+```sh
+scripts/render-video.sh                     # 1080p @ 60 fps -> build/video/aiterm-showcase.mp4
+scripts/render-video.sh --4k                # 4K @ 60 fps -> build/video/aiterm-showcase-4k.mp4
+scripts/render-video.sh --stills            # key frames per act -> build/video/stills/
+scripts/render-video.sh --act 0             # fast single-act clip -> build/video/act-0.mp4
+scripts/render-video.sh --music track.wav   # replace the synthesized score with your own track
+```
+
+Syncs design tokens and vendor marks from `AiTermUI` and `VendorMark.swift`, synthesizes and masters
+the 112 BPM score and UI SFX into `video/public/audio/` (gitignored), and renders the Remotion project
+under `video/` into `build/video/`. See `video/README.md` for local Remotion Studio preview and
+Remotion's licensing terms.
+
 ## Release
 
 ```sh

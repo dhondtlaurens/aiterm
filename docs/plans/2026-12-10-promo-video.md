@@ -23,7 +23,7 @@ Grilling settled five decisions:
   badges carry the explanation, paired with an original 112 BPM dark minimal electronic score and
   frame-accurate tactile UI sound effects synthesized deterministically in Python and mastered with
   FFmpeg to `-14 LUFS`, plus a `--music <file>` drop-in slot to swap in a custom track anytime.
-- **Length & format**: ~2:18 (138 s = 8,280 frames @ 60 fps), 16:9 1920×1080 default with a `--4k`
+- **Length & format**: ~2:18 (258 beats at 112 BPM ≈ 138.2 s = 8,293 frames @ 60 fps), 16:9 1920×1080 default with a `--4k`
   export flag.
 - **Repo placement**: Source and audio scripts committed under `video/` in the `feat/promo-video`
   worktree; rendered `.mp4` masters and preview stills written to gitignored `build/video/`.
@@ -136,7 +136,7 @@ Grilling settled five decisions:
   `RingGeometry.swift`; both 24×24 path strings and full multi-element SVGs (`piBadgeSVG`,
   `antigravitySVG`, `gitlabFourColourSVG`) from `Logos.swift`; and `LogoFit` / `ShellPrompt` placement
   rules from `app/Sources/AiTerm/Views/VendorMark.swift`, failing loudly if any expected token drifts.
-- `video/scripts/verify-timeline.mjs` (create): Validates act continuity (`0..8279`), beat alignment,
+- `video/scripts/verify-timeline.mjs` (create): Validates act continuity (`0..8292`), beat alignment,
   SFX cue bounds, minimum readable on-screen dwell duration per kinetic title/callout, synced token
   completeness, and public-repo fixture hygiene (no forbidden strings).
 - `video/src/timeline.ts` & `video/scripts/export-timeline.mjs` (create): Shared 112 BPM beat grid,
@@ -144,11 +144,13 @@ Grilling settled five decisions:
   audio engine.
 - `video/src/design/tokens.ts` & `video/src/design/logos.ts` (create, generated): Exact AiTerm design
   tokens, optical `LogoFit` placement rules, and complete vendor SVG artwork synced from Swift.
-- `video/src/components/CameraStage.tsx`, `MacWindow.tsx`, `Sidebar.tsx`, `SidebarRows.tsx`,
+- `video/src/components/CameraStage.tsx`, `Cursor.tsx`, `MacWindow.tsx`, `Sidebar.tsx`, `SidebarRows.tsx`,
   `SidebarFooter.tsx`, `StatusMark.tsx`, `StatusLine.tsx`, `ITermWindow.tsx`, `SteppedSheet.tsx`,
   `DecisionPanel.tsx`, `FloatingCards.tsx`, `TitleOverlay.tsx`, `Kbd.tsx` (create): Reusable,
-  pixel-accurate animated AiTerm and iTerm2 UI primitives, camera rig, and kinetic title system (built
-  incrementally as each act introduces them).
+  pixel-accurate animated AiTerm and iTerm2 UI primitives, macOS cursor choreography, camera rig, and
+  masked word-by-word kinetic title system (built incrementally as each act introduces them).
+- `video/scripts/probe-targets.mjs` (create): Headless DOM bounding-box probe used to measure exact
+  clickable button coordinates so cursor clicks align pixel-accurately.
 - `video/src/scenes/Act0ChaosToCalm.tsx` … `Act7Outro.tsx`, `video/src/AiTermShowcase.tsx`,
   `video/src/Root.tsx` (create): The 8 choreographed E2E acts and master Remotion composition.
 - `video/audio/generate.py` (create): Deterministic Python + FFmpeg synthesizer generating the 112 BPM
@@ -171,7 +173,7 @@ Grilling settled five decisions:
   per `docs/workflow/project.md`.
 - **Token sync, TypeScript & timeline verification**: Running `npm run sync-tokens`, `npm run typecheck`,
   and `npm run verify` in `video/` exits 0, confirming generated tokens/SVGs/LogoFit rules match Swift,
-  all act spans cover frames `0..8279` with zero gaps or overlaps, every SFX cue lands within the
+  all act spans cover frames `0..8292` (258 beats at 112 BPM) with zero gaps or overlaps, every SFX cue lands within the
   composition, and every kinetic title/callout meets its minimum readable dwell duration.
 - **Audio verification**: `ffprobe` on the generated audio track confirms stereo 48 kHz output matching
   the exact 138 s duration (±0.05 s), non-silent signal, and `-14 LUFS` target loudness (both default
@@ -188,31 +190,31 @@ Grilling settled five decisions:
 
 ## To-dos
 
-- [ ] **Slice 1 — Repo hygiene**: update `.gitignore`, `scripts/test-routes.tsv`,
+- [x] **Slice 1 — Repo hygiene**: update `.gitignore`, `scripts/test-routes.tsv`,
   `scripts/test-test-select.sh`, and `scripts/README.md`; verify `scripts/test.sh` is green.
-- [ ] **Slice 2 — Vertical steel thread (Act 0 playable MP4)**: scaffold `video/`, `sync-tokens.mjs`
+- [x] **Slice 2 — Vertical steel thread (Act 0 playable MP4)**: scaffold `video/`, `sync-tokens.mjs`
   (Palette + AppKit semantics + Metrics + full Logos + `VendorMark` LogoFit), `timeline.ts`,
   `verify-timeline.mjs`, baseline `video/audio/generate.py`, `scripts/render-video.sh`, and the minimal
   components for Act 0 (`CameraStage`, `MacWindow`, `Sidebar`, `ITermWindow`, `TitleOverlay`, `Kbd`);
   render and inspect a playable Act 0 clip with audio through `scripts/render-video.sh --act 0`.
-- [ ] **Slice 3 — Act 1 & Act 2 (Workspace, SSH, Tasks, Multi-Agent & Helpers)**: add `SidebarRows`,
+- [x] **Slice 3 — Act 1 & Act 2 (Workspace, SSH, Tasks, Multi-Agent & Helpers)**: add `SidebarRows`,
   SSH tunnel chips, `SteppedSheet` (New Task with `/` and `@` completions), multi-agent avatar stacks,
   and helper-tab avatars; choreograph Acts 1–2 and render/inspect stills and act clips.
-- [ ] **Slice 4 — Act 3 & Act 4 (Status Marks, Focus View, Reviews & Archive)**: add `StatusMark`
+- [x] **Slice 4 — Act 3 & Act 4 (Status Marks, Focus View, Reviews & Archive)**: add `StatusMark`
   (idle, arc, 8-dash rotation, glowing beckon rings, settled check), keyboard peek/Focus View, New
   Review sheet + review badges, and task-menu Archive + `⌘A` Archive sheet + `⌘↩` Restore; choreograph
   Acts 3–4 and render/inspect stills and act clips.
-- [ ] **Slice 5 — Act 5 (Signals, Operator, Oracle, Status Line, Human Controls & Review Decisions)**: add
+- [x] **Slice 5 — Act 5 (Signals, Operator, Oracle, Status Line, Human Controls & Review Decisions)**: add
   `StatusLine` (marching exchange dots, wake pulse, amber question stretch), `FloatingCards` (Signal
   Card), New Signal sheet (Project vs Operator signals, Describe → Write query, Match preview, opt-in
   "Merge it when it's ready"), Operator chat steering, Operator heading **Pause/Resume Operator**,
   task-menu **Take Over** back to Projects, and `DecisionPanel` (`⇧⌘D` Approve Once / Decline / Not
   Now), showing host readiness + Oracle approval → AiTerm merge → worker carry-on → Done completion;
   render/inspect stills and clip.
-- [ ] **Slice 6 — Act 6 & Act 7 (Telemetry, Resets, Backpack Mode, Safe Quit & Outro)**: add
+- [x] **Slice 6 — Act 6 & Act 7 (Telemetry, Resets, Backpack Mode, Safe Quit & Outro)**: add
   `SidebarFooter` (System & Usage gauges, Backpack Mode) and `UsageResetsCard`; choreograph Acts 6–7
   and render/inspect stills and clips.
-- [ ] **Slice 7 — Full audio mastering, E2E render & playback polish**: complete the full 8-act 112 BPM
+- [x] **Slice 7 — Full audio mastering, E2E render & playback polish**: complete the full 8-act 112 BPM
   score and frame-locked SFX in `video/audio/generate.py` (verifying both default and `--music`
   override), render full 1080p @ 60 fps `build/video/aiterm-showcase.mp4` and all-act stills, review
   full-duration playback both muted and with sound (plus user sign-off on pacing/comprehension), apply
