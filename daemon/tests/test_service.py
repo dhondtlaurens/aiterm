@@ -9,6 +9,7 @@ import sys
 import textwrap
 import threading
 import time
+from dataclasses import replace as dc_replace
 from datetime import datetime
 from pathlib import Path
 
@@ -1244,6 +1245,68 @@ async def test_tab_create_race_with_notification_during_create_is_not_redirected
     sent_for_sid = [text for (s, text) in it.sent if s == sid]
     assert " claude\n" in sent_for_sid
     assert not any(text.startswith(" cd ") for text in sent_for_sid)
+
+
+@pytest.mark.parametrize("kind", ["helper", "tab"])
+async def test_notification_resuming_after_create_tab_returns_is_not_redirected(stack, kind):
+    # I1 concurrent race: on_new_session starts before create_tab returns (passing the initial
+    # _self_created check), reads the still-untagged session_info, and resumes after create_tab
+    # has cleared _creating_in[wid] and _set_up_created has recorded sid in _self_created.
+    # Without re-checking _self_created after awaiting session_info, on_new_session types a
+    # `cd <anchor_cwd> && clear` redirect into the newly created tab before its own command runs.
+    svc, it, files, r, w = stack
+    wid = (await call(r, w, "window.createTask", {"taskId": "t1", "cwd": "/wt", "title": "x", "frame": FRAME}))["result"]["windowId"]
+    main_sid = it.windows[wid]["sessions"][0]
+    svc.registry.set_agent_cwd(main_sid, "/other/non-git-dir")
+
+    read_before_tag = asyncio.Event()
+    resume_after_create = asyncio.Event()
+    real_session_info = it.session_info
+
+    async def slow_session_info(sid):
+        info = await real_session_info(sid)
+        assert info is not None
+        # Real ItermBridge builds a fresh user_vars dict per read; snapshot it before _tag runs.
+        info = dc_replace(info, user_vars=dict(info.user_vars))
+        read_before_tag.set()
+        await resume_after_create.wait()
+        return info
+
+    it.session_info = slow_session_info
+
+    notification_tasks: list[asyncio.Task[None]] = []
+
+    async def racing_create_tab(window_id, tags, cwd=None, background=False):
+        cwd = cwd or it.sessions[it.windows[window_id]["sessions"][0]].cwd
+        sid = await it._add_session(window_id, cwd, {}, command_line="-zsh", title="zsh")
+        notification_tasks.extend(asyncio.create_task(cb(sid)) for cb in it._new_cbs)
+        await read_before_tag.wait()
+        it.sessions[sid].user_vars.update(tags)
+        return sid
+
+    it.create_tab = racing_create_tab
+
+    # Resume on_new_session once _create_tab has cleared _creating_in and entered _set_up_created's tick.
+    real_tick = svc.windows.tick
+
+    async def release_on_tick():
+        resume_after_create.set()
+        await asyncio.sleep(0)
+        return await real_tick()
+
+    svc.windows.tick = release_on_tick
+
+    if kind == "helper":
+        reply = await svc.windows.create_helper_tab(wid, "t1", "/wt", "psg-review-123", "node review.mjs --here; exit")
+        sid, expected = reply["sessionId"], " node review.mjs --here; exit\n"
+    else:
+        res = await call(r, w, "tab.create", {"windowId": wid, "cwd": "/wt", "agentCommand": "claude"}, id_=2)
+        sid, expected = res["result"]["sessionId"], " claude\n"
+
+    await asyncio.gather(*notification_tasks)
+    sent_for_sid = [text for (s, text) in it.sent if s == sid]
+    assert sent_for_sid == [expected]
+    assert sid not in svc.windows._self_created
 
 
 async def test_daemon_created_tab_is_not_redirected_when_iterm_announces_it_by_default(stack):

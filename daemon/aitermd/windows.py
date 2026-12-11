@@ -366,6 +366,13 @@ class WindowManager:
                 await self.tick()
                 return
             new = await self.iterm.session_info(session_id)
+            # The daemon's own create call may have returned while `session_info`
+            # was awaiting, clearing `_creating_in` and recording `session_id` in
+            # `_self_created` after the check above already passed.
+            if session_id in self._self_created:
+                self._self_created.discard(session_id)
+                await self.tick()
+                return
             if new is None:
                 # Not in iTerm2's answer yet, or closed already: nothing to tag, but whatever
                 # else changed still reaches the registry.
