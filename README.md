@@ -5,11 +5,17 @@ Keep your coding agents organised across projects. AiTerm is a native macOS side
 agents need your attention, and coordinate changes across repositories.
 
 [Download the latest release](https://github.com/dhondtlaurens/aiterm/releases/latest)
-· [Install](#install) · [Try your first task](#try-your-first-task) · [Configuration](docs/configuration.md)
+· [Watch the tour](#watch-the-tour) · [Install](#install) · [Try your first task](#try-your-first-task) · [Configuration](docs/configuration.md)
 
 <img src="docs/desktop.png" alt="AiTerm beside iTerm2, with the Operator, projects, tasks and reviews in the sidebar and the selected agent working in its own terminal window.">
 
 *Projects and tasks stay in the sidebar; the selected task opens in its own iTerm2 window.*
+
+## Watch the tour
+
+https://github.com/user-attachments/assets/95239806-b20a-476e-ad01-229b7773cd38
+
+*Two-minute end-to-end tour: projects, SSH tunnels, isolated worktrees, multi-agent tabs, Focus View, reviews, Signals, Operator + Oracle, Backpack Mode and safe quit.*
 
 ## What you can do
 
