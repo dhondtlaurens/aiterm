@@ -106,6 +106,7 @@ unaccounted_readers() {
 }
 
 check "docs only runs nothing" -- docs/architecture.md README.md
+check "video workspace and render script run nothing" -- video/src/Root.tsx scripts/render-video.sh
 check "daemon code runs the daemon" daemon -- daemon/aitermd/service.py
 check "wire fixtures add the wire contract" daemon suite:AiTermCoreTests.WireContractTests -- daemon/tests/wire/manifest.json
 check "Operator tools select both language contracts" daemon suite:AiTermCoreTests.SignalOperatorContractTests suite:AiTermTests.SignalControllerTests -- daemon/aitermd/operator_mcp.py

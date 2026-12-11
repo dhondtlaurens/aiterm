@@ -103,7 +103,10 @@ docs/*	none
 scripts/make-dmg.sh	none
 scripts/dmg-settings.py	none
 scripts/readme-picture.sh	none
+scripts/render-video.sh	none
 scripts/run-dev.sh	none
+# The promotional video workspace; rendered outputs live in build/video/.
+video/*	none
 # The compatibility check runs only by hand; daemon tests prove its preflight with fake CLIs.
 scripts/compat-check.sh	daemon
 # The agents' skills (.claude/skills is a link to .agents/skills).

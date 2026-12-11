@@ -15,3 +15,7 @@ daemon/.pytest_cache/
 
 # AI working documents (specs, plans, reviews) stay local.
 docs/research/
+
+# Promo video dependencies and generated audio intermediates.
+video/node_modules/
+video/public/audio/
