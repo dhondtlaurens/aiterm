@@ -299,6 +299,61 @@ async def test_an_app_that_does_not_answer_in_time_is_not_answering(monkeypatch)
     assert await route.reply({"requestId": app.events[0][1]["requestId"], "result": {}}) == {}
 
 
+async def test_ask_oracle_outlasts_an_ordinary_call_and_still_allows_status(monkeypatch):
+    monkeypatch.setattr(delivery, "OPERATOR_REQUEST_TIMEOUT", 0.03)
+    app = App()
+    route = route_for(app)
+    args = {"key": "review", "question": "Safe?", "context": "A proposal."}
+    asking = asyncio.create_task(route.serve("POST", AUTH, call("ask_oracle", args)))
+    await asyncio.wait_for(app.arrived.wait(), 2)
+    oracle_id = app.events[0][1]["requestId"]
+
+    _, expired = await asyncio.wait_for(route.serve("POST", AUTH, call("run_status", {}, 2)), 2)
+    assert json.loads(expired)["result"]["isError"]
+    assert not asking.done() and oracle_id in route._pending
+
+    monkeypatch.setattr(delivery, "OPERATOR_REQUEST_TIMEOUT", 2)
+    app.arrived.clear()
+    status = asyncio.create_task(route.serve("POST", AUTH, call("run_status", {}, 3)))
+    await asyncio.wait_for(app.arrived.wait(), 2)
+    await route.reply({"requestId": app.events[-1][1]["requestId"], "result": {"oracleOn": True}})
+    assert json.loads((await status)[1])["result"]["structuredContent"] == {"oracleOn": True}
+    opinion = {"status": "opinion", "answer": "It is sound."}
+    await route.reply({"requestId": oracle_id, "result": opinion})
+    assert json.loads((await asyncio.wait_for(asking, 2))[1])["result"]["structuredContent"] == opinion
+    assert [payload["tool"] for _, payload in app.events] == ["ask_oracle", "run_status", "run_status"]
+    assert not route._pending
+
+
+@pytest.mark.parametrize("revoked", [False, True])
+async def test_late_opinion_cannot_answer_a_retry_and_revocation_still_applies(monkeypatch, revoked):
+    app = App()
+    route = route_for(app)
+    args = {"key": "review", "question": "Safe?", "context": "A proposal."}
+    monkeypatch.setattr(delivery, "ASK_ORACLE_TIMEOUT", 0.03)
+    _, text = await asyncio.wait_for(route.serve("POST", AUTH, call("ask_oracle", args)), 2)
+    assert json.loads(text)["result"] == {"content": [{"type": "text", "text": "AiTerm isn't answering"}], "isError": True}
+    old_id = app.events[-1][1]["requestId"]
+    assert not route._pending
+
+    monkeypatch.setattr(delivery, "ASK_ORACLE_TIMEOUT", 2)
+    app.arrived.clear()
+    retry = asyncio.create_task(route.serve("POST", AUTH, call("ask_oracle", args, 2)))
+    await asyncio.wait_for(app.arrived.wait(), 2)
+    new_id = app.events[-1][1]["requestId"]
+    assert old_id != new_id
+    await route.reply({"requestId": old_id, "result": {"status": "opinion", "answer": "Late"}})
+    if revoked:
+        route.session_tokens.revoke(ID, generation=1)
+    await route.reply({"requestId": new_id, "result": {"status": "pending"}})
+    result = json.loads((await retry)[1])["result"]
+    if revoked:
+        assert result["isError"] and "revoked" in result["content"][0]["text"]
+    else:
+        assert result["structuredContent"] == {"status": "pending"}
+    assert not route._pending
+
+
 async def test_each_call_gets_its_own_request_id():
     app = App()
     route = route_for(app)

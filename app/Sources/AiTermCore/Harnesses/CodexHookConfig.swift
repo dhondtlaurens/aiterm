@@ -108,7 +108,8 @@ enum CodexHookConfig {
     static func operatorFlags(endpoint: HookEndpoint, runtime: HookClientRuntime, credentialFile: URL,
                               physicalFolder: String, brief: String?, includeSessionTelemetry: Bool) -> [String] {
         let mcpArgs = runtime.arguments(mode: "mcp", endpoint: endpoint, route: "/operator", tokenFile: credentialFile)
-        let mcpValue = "{command=\(json(runtime.python.path)),args=\(json(mcpArgs)),enabled=true,required=true}"
+        // Let the private bridge report its own timeout (230 s) even on a long Oracle check.
+        let mcpValue = "{command=\(json(runtime.python.path)),args=\(json(mcpArgs)),enabled=true,required=true,tool_timeout_sec=240}"
         var flags: [String] = [
             "-c", "features.hooks=true",
             "-c", #"approval_policy="never""#,

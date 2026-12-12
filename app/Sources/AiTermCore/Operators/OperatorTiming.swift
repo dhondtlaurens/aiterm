@@ -10,7 +10,9 @@ public enum OperatorTiming {
     public static let oracleTimeout: TimeInterval = 180
     /// The gate's deadline, including forwarding: an unanswered shell check denies this invocation.
     public static let gateTimeout: TimeInterval = 200
-    /// How long the daemon waits for the app's reply to a forwarded tool call.
+    /// A second opinion includes the Oracle run, forwarding and saving the result.
+    public static let askOracleTimeout: TimeInterval = 200
+    /// How long the daemon waits for the app's reply to other forwarded tool calls.
     public static let operatorRequestTimeout: TimeInterval = 30
     /// App only: seconds `jira_search` waits for Jira before it answers that Jira didn't, inside `operatorRequestTimeout`. The
     /// app's Jira client ends each request by then too (`JiraClient.resourceDeadline`).

@@ -324,6 +324,32 @@ async def test_stdio_eof_cancels_pending_http_work(endpoint):
         await server.stop()
 
 
+def test_operator_bridge_outwaits_a_second_opinion_without_retrying_on_timeout(endpoint, monkeypatch):
+    import threading
+    from unittest.mock import Mock
+
+    from aitermd import delivery, hook_client
+
+    # Keep stdin open until the bridge reports the failure. EOF cancels outstanding requests.
+    reported = threading.Event()
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ask_oracle"}}
+    def lines():
+        yield json.dumps(request).encode() + b"\n"
+        assert reported.wait(2)
+        yield b""
+
+    stdin = Mock()
+    stdin.buffer.readline.side_effect = lines()
+    monkeypatch.setattr(sys, "stdin", stdin)
+    monkeypatch.setattr(hook_client, "read_token", lambda _: "ab" * 32)
+    monkeypatch.setattr(hook_client, "_write", lambda _: reported.set())
+    post = Mock(side_effect=TimeoutError)
+    monkeypatch.setattr(hook_client, "post", post)
+    assert hook_client.main(["mcp", "--socket", str(endpoint), "--route", "/operator"]) == 0
+    post.assert_called_once()
+    assert delivery.ASK_ORACLE_TIMEOUT < post.call_args.kwargs["timeout"] == 230
+
+
 async def test_an_uncertain_tool_call_is_not_replayed_after_restart(endpoint):
     arrived = asyncio.Event()
     ids = []
@@ -756,9 +782,11 @@ def test_codex_operator_and_worker_mcp_templates_parse_as_valid_toml():
     assert "--allow-tool-prefix mcp__aiterm__" in hook["command"]
     mcp = parsed["mcp_servers"]["aiterm"]
     assert mcp["enabled"] is True and mcp["required"] is True and "/operator" in mcp["args"]
+    assert mcp["tool_timeout_sec"] == 240
 
     worker_flags = json.loads((repo / "compat/drivers/codex-worker-mcp.json").read_text(encoding="utf-8"))
     assert worker_flags[0] == "-c"
     worker_mcp = tomllib.loads(worker_flags[1])["mcp_servers"]["aiterm_worker"]
     assert worker_mcp["enabled"] is True and worker_mcp["required"] is False
     assert "/worker" in worker_mcp["args"] and "--token-file" not in worker_mcp["args"]
+    assert "tool_timeout_sec" not in worker_mcp

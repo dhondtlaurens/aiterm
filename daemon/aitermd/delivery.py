@@ -37,7 +37,9 @@ TYPING_QUIET = 10.0
 MESSAGE_FILE_THRESHOLD = 2000
 # The gate's deadline, including forwarding: an unanswered shell check denies this invocation.
 GATE_TIMEOUT = 200.0
-# How long /operator waits for the app to answer a forwarded tool call (operator_mcp).
+# A second opinion waits for the Oracle (180 s), plus time to forward and save the result.
+ASK_ORACLE_TIMEOUT = 200.0
+# How long /operator waits for the app to answer other forwarded tool calls.
 OPERATOR_REQUEST_TIMEOUT = 30.0
 
 # How AiTerm may type into one CLI, from the delivery check it last passed (tools/delivery_check.py):

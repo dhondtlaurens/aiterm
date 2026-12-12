@@ -8,6 +8,8 @@ import Foundation
         #expect(OperatorTiming.reconcileInterval == 60)
         #expect(OperatorTiming.oracleTimeout == 180)
         #expect(OperatorTiming.gateTimeout == 200)
+        #expect(OperatorTiming.askOracleTimeout == 200)
+        #expect(OperatorTiming.oracleTimeout < OperatorTiming.askOracleTimeout)
         #expect(OperatorTiming.operatorRequestTimeout == 30)
         #expect(OperatorTiming.openingGrace == 180)
         #expect(OperatorTiming.pauseBeforeOpening == 5)
@@ -23,6 +25,7 @@ import Foundation
         guard let python = try? String(contentsOf: file, encoding: .utf8) else { return }
         let shared: [(String, Double)] = [
             ("GATE_TIMEOUT", OperatorTiming.gateTimeout),
+            ("ASK_ORACLE_TIMEOUT", OperatorTiming.askOracleTimeout),
             ("OPERATOR_REQUEST_TIMEOUT", OperatorTiming.operatorRequestTimeout),
         ]
         for (name, value) in shared {

@@ -173,23 +173,51 @@ import Testing
         #expect(await handler.respond(request(h, tool: "resolve_question", ["key": "late", "question": "q", "answer": "All."])).message != nil)
     }
 
-    /// A second opinion saves nothing while the Oracle reads, so a crash cannot strand a record in run_status.
-    @Test func aSecondOpinionLeavesNoRoundWhileItsCheckIsHeld() async throws {
+    enum SecondOpinion { case answered, timedOut, ownershipChanged }
+
+    /// The caller can lose its connection while the app still awaits the Oracle. Only the ledger
+    /// holds a second opinion, and only a consultation that still has authority can replace uncertainty.
+    @Test(arguments: [SecondOpinion.answered, .timedOut, .ownershipChanged])
+    func aSecondOpinionReplaysByKeyWithoutAnotherConsultation(_ outcome: SecondOpinion) async throws {
         var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
         let h = try SignalHarness(world); defer { h.cleanUp() }
         let entered = TestLatch(), release = TestLatch()
-        let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }) { _ in entered.signal(); await release.wait(); return .critique("It is sound.") }
+        let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }) { _ in
+            entered.signal()
+            await release.wait()
+            return outcome == .timedOut ? .unanswered("Timed out.") : .critique("It is sound.")
+        }
         let handler = make(h, world: world, consult: { task, question in
             await oracle.consult.consult(question, binding: .init(claim: task.flatMap(SignalClaim.init)))
         })
-        let call = Task { await handler.respond(request(h, tool: "ask_oracle", arguments(id, key: "opinion", extra: ["question": "Safe?", "context": "A review thread."]))) }
+        let args = arguments(id, key: "opinion", extra: ["question": "Safe?", "context": "A review thread."])
+        let call = Task { await handler.respond(request(h, tool: "ask_oracle", args)) }
         await entered.wait()
         #expect(h.workspace.state.operatorSession?.oracleRounds.isEmpty == true && oracle.activity.isRunning)
-        let status = try #require(await handler.respond(request(h, tool: "run_status", [:])).value)
-        #expect(status["oracleRounds"] == [])
+        let status = await handler.respond(request(h, tool: "run_status", [:]))
+        #expect(status.value?["oracleRounds"] == [])
+        let pending = await handler.respond(request(h, tool: "ask_oracle", args))
+        #expect(pending.value?["status"] == "pending")
+        if outcome == .ownershipChanged { h.workspace.mutate { $0.updateSignalTask(id) { $0.ownership += 1 } } }
         release.signal()
         let answer = await call.value
-        #expect(answer.value?["status"] == "opinion" && answer.value?["answer"] == "It is sound.")
+        try h.workspace.load()
+        let replay = await handler.respond(request(h, tool: "ask_oracle", args))
+        switch outcome {
+        case .answered:
+            #expect(replay == answer)
+            #expect(replay.value?["status"] == "opinion" && replay.value?["answer"] == "It is sound.")
+        case .timedOut:
+            #expect(replay == answer)
+            #expect(replay.value?["status"] == "ask_you" && replay.value?["reason"] == "The Oracle could not answer: Timed out.")
+        case .ownershipChanged:
+            #expect(answer.message == "The task or Operator changed while the Oracle read it.")
+            #expect(replay.value?["status"] == "uncertain" && replay.value?["answer"] == nil)
+        }
+        let changed = arguments(id, key: "opinion", extra: ["question": "Safe?", "context": "Another thread."])
+        let refused = await handler.respond(request(h, tool: "ask_oracle", changed))
+        #expect(refused.message == "This key already names a different call. Use the original arguments to retry.")
+        #expect(oracle.prompts.count == 1)
         #expect(h.workspace.state.operatorSession?.oracleRounds.isEmpty == true && !oracle.activity.isRunning)
     }
 
