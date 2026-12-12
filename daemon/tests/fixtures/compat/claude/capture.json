@@ -1,6 +1,6 @@
 {
   "agent": "claude",
-  "capturedAt": "2026-12-07",
+  "capturedAt": "2026-12-12",
   "launch": [
     "claude",
     "--model",
@@ -9,7 +9,7 @@
     "low"
   ],
   "model": "haiku",
-  "modelCatalogue": "the person's, fetched 2026-12-07",
+  "modelCatalogue": "the session's own",
   "reasoning": "low",
   "turns": [
     "plain",
@@ -19,7 +19,9 @@
     "clear",
     "interrupt",
     "approval",
+    "operatorTools",
+    "operatorGate",
     "programStatus"
   ],
-  "version": "2.1.337"
+  "version": "2.1.346"
 }

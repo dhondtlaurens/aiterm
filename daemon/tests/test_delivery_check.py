@@ -176,7 +176,7 @@ command = "curl"
 
 def test_the_scratch_claude_config_gets_only_what_its_screens_have_shown_you(tmp_path):
     # Its model, effort, hooks and status line stay out: the check's flags choose the model, and a
-    # /model the menu scenario opens can only save into the copy.
+    # The menu scenario can only save into the copy.
     real = tmp_path / "real"
     (real / "projects").mkdir(parents=True)
     (real / "settings.json").write_text(json.dumps({
@@ -570,7 +570,7 @@ async def test_menu_paste_checks_screen_and_rules(agent, failure, tmp_path, monk
     result = await check.menu_paste(Menu(bridge), agent, sid, tmp_path)
     assert result.passed == (failure is None)
     sent = [text for _, text in bridge.sent]
-    assert PASTE_START + "/model" + PASTE_END in sent
+    assert PASTE_START + ("/theme" if agent == "claude" else "/model") + PASTE_END in sent
     assert sent[-1] == ESC
     assert (PASTE_START + check.HAZARD + PASTE_END in sent) == (failure != "missing")
     if failure:
@@ -988,6 +988,20 @@ def test_the_limits_are_fifteen_seconds_a_step_and_thirty_to_start():
 def test_codex_is_asked_to_escalate_so_it_must_ask_for_approval(tmp_path):
     assert "require_escalated" in check.permission_request("codex", tmp_path / "x")
     assert "require_escalated" not in check.permission_request("claude", tmp_path / "x")
+
+
+async def test_scratch_cleanup_retries_a_late_write_but_propagates_other_errors(monkeypatch):
+    import errno
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(check.asyncio, "sleep", no_sleep)
+    cleanup = Mock(side_effect=[OSError(errno.ENOTEMPTY, "late write"), None])
+    await check.clean_scratch(cleanup)
+    assert cleanup.call_count == 2
+    denied = Mock(side_effect=PermissionError(errno.EACCES, "denied"))
+    with pytest.raises(PermissionError):
+        await check.clean_scratch(denied)
+    assert denied.call_count == 1
 
 
 async def test_no_iterm2_is_written_as_each_agents_failure(tmp_path, monkeypatch):

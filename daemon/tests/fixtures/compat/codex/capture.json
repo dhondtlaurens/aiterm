@@ -11,7 +11,7 @@
     "-c",
     "model_reasoning_effort=low"
   ],
-  "capturedAt": "2026-12-07",
+  "capturedAt": "2026-12-12",
   "launch": [
     "codex",
     "--dangerously-bypass-approvals-and-sandbox",
@@ -29,7 +29,9 @@
     "backgroundTerminal",
     "interrupt",
     "approval",
+    "operatorTools",
+    "operatorGate",
     "programStatus"
   ],
-  "version": "0.174.0"
+  "version": "0.177.3"
 }

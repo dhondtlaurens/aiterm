@@ -25,7 +25,9 @@ HARNESSES: tuple[Harness, ...] = (
             statusline_route="/statusline", reports_usage=True, usage_from_process_copies=True,
             # 2.1.299's option, and the dialog's question before it.
             trust_prompt=CLAUDE_TRUST_PROMPT,
-            permission_prompt=("Do you want to proceed?",), menu_prompt=("Enter to select", "Esc to cancel"),
+            permission_prompt=("Do you want to proceed?",),
+            menu_prompt=("Enter to select", "Esc to cancel", "enter to select · esc to cancel"),
+            pending_answer=("Send or clear your message to answer",),
             # The trust dialog, by the same words as `trust_prompt`.
             startup_prompt=CLAUDE_TRUST_PROMPT,
             input_box=("❯",), numbered_menus=True,

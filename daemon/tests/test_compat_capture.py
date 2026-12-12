@@ -626,6 +626,42 @@ def test_a_cli_that_never_reports_fails_the_turn_and_is_stopped(tmp_path):
         os.kill(int(marker.read_text()), 0)
 
 
+async def test_codex_scratch_hook_list_trusts_the_extra_operator_hook_before_closing(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, call
+
+    from tools.compat_capture import ESC, Session
+
+    monkeypatch.setattr("tools.compat_capture.asyncio.sleep", AsyncMock())
+    send = AsyncMock()
+    live = SimpleNamespace(bridge=SimpleNamespace(send_text=send))
+    session = Session(live, None, "codex", "scratch", "window", "owner")
+    # The list has its own footer. The startup dialog's title need not be present.
+    assert await session.answer_hook_review("PreToolUse\n t trust all · esc back")
+    assert send.await_args_list == [call("scratch", "t"), call("scratch", ESC)]
+
+
+def test_long_operator_launch_fits_the_terminal_and_preserves_every_argument(tmp_path):
+    import shlex
+    import stat
+    import subprocess
+
+    from tools.compat_capture import launches, typed_launch
+
+    folder = tmp_path / "Operator's scratch folder"
+    folder.mkdir()
+    args = [*launches()["claude"]["operator"], "last 'quoted' $argument"]
+    command = shlex.join(["env", sys.executable, "-c", "import json,sys; print(json.dumps(sys.argv[1:]))", *args])
+    assert len(command.encode()) > 1024
+    typed = typed_launch(folder, command)
+    assert len(f" {typed}\n".encode()) <= 1024
+    script, = folder.iterdir()
+    assert stat.S_IMODE(script.stat().st_mode) == 0o600
+    assert json.loads(subprocess.check_output(["/bin/sh", "-c", typed], cwd=folder)) == args
+    assert typed_launch(folder, "env short") == "env short"
+    assert typed_launch(folder, "env " + "é" * 510) != "env " + "é" * 510
+
+
 def test_session_bundle_helpers_materialize_per_session_configs_for_all_four_harnesses(tmp_path):
     import stat
     import tomllib
@@ -779,6 +815,7 @@ def test_capture_listener_serves_operator_mcp_and_fail_closed_gate(tmp_path):
                 replies: list[dict[str, object]] = []
                 for req in (
                     {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                    {"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}},
                     {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "run_status", "arguments": {}}},
                 ):
                     proc.stdin.write(json.dumps(req) + "\n")
@@ -793,6 +830,8 @@ def test_capture_listener_serves_operator_mcp_and_fail_closed_gate(tmp_path):
 
             mcp_replies = {r["id"]: r for r in await asyncio.to_thread(run_mcp_session)}
             assert 1 in mcp_replies and 2 in mcp_replies
+            assert any(tool["name"] == "run_status" for tool in mcp_replies[3]["result"]["tools"])
+            assert [call["tool"] for call in listener.operator_calls] == ["run_status"]
             assert mcp_replies[2]["result"].get("isError") is not True
 
             # Call gate via real hook_client.py gate -> Listener.operator_route.gate denies the command.

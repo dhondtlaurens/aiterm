@@ -256,13 +256,21 @@ def main(argv: list[str] | None = None) -> int:
             raw_body = sys.stdin.buffer.read(MAX_BYTES + 1)
             if len(raw_body) > MAX_BYTES:
                 raise ValueError("payload too large")
+            tool_input = None
             if args.shell_tool is not None or args.allow_tool_prefix:
                 hook = json.loads(raw_body)
                 tool_name = hook.get("tool_name") if isinstance(hook, dict) else None
                 if not isinstance(tool_name, str) or not tool_name:
                     raise ValueError("missing tool_name")
+                # Codex 0.177.3 rejects an explicit allow without updatedInput.
+                # Echo the arguments only for tools the policy has already allowed.
+                tool_input = hook.get("tool_input")
+                if not isinstance(tool_input, dict):
+                    raise ValueError("missing tool_input")
                 if any(tool_name.startswith(prefix) for prefix in args.allow_tool_prefix if prefix):
-                    _write(gate_decision("allow", "Allowed by tool policy."))
+                    allowed = gate_decision("allow", "Allowed by tool policy.")
+                    allowed["hookSpecificOutput"]["updatedInput"] = tool_input
+                    _write(allowed)
                     return 0
                 if args.shell_tool is None or tool_name != args.shell_tool:
                     _write(gate_decision("deny", f"Tool '{tool_name}' is not permitted in this Operator session."))
@@ -275,6 +283,9 @@ def main(argv: list[str] | None = None) -> int:
                     or not isinstance(output.get("permissionDecisionReason", ""), str)
                     or ("updatedInput" in output and not isinstance(output["updatedInput"], dict))):
                 raise ValueError("invalid decision")
+            if tool_input is not None and output["permissionDecision"] == "allow":
+                # A rewrite from the app always wins over the original shell input.
+                output.setdefault("updatedInput", tool_input)
             _write(result)
         except (OSError, ValueError, http.client.HTTPException):
             _write(gate_decision("deny", "The helper is unavailable or its answer unreadable. Retry the command after it recovers."))

@@ -63,13 +63,13 @@ def open_prompt(agent: AgentKind, screen: str, *, needs_input: bool = True) -> P
     must select an option next to its neighbour, outside the input frame. A later input arrow
     rules that out; sent numbered messages use the same arrow. An unsupported harness shows
     none, which proves nothing: delivery stays off. Without a needs-input hook, markers above
-    a later input arrow are transcript text."""
+    a later input arrow are transcript text unless a pending answer is flagged above the draft."""
     if (harness := HARNESS_BY_AGENT.get(agent)) is None:
         return None
     if _shows_transcript(harness, screen):
         return None
     markers = screen if needs_input else _below_input(harness, screen)
-    if shows(markers, harness.permission_prompt):
+    if shows(markers, harness.permission_prompt + harness.pending_answer):
         return "permission"
     if shows(markers, harness.startup_prompt):
         return "startup"
@@ -85,8 +85,7 @@ def open_prompt(agent: AgentKind, screen: str, *, needs_input: bool = True) -> P
 
 
 def _session_prompt(session: SessionInfo, screen: str) -> PromptKind | None:
-    """The prompt open on `session`'s screen, read as its state stands now: only a needs-input hook
-    makes markers above a later input arrow count. Used to refuse delivery while a prompt is open."""
+    """A needs-input hook makes even markers above a later input arrow count."""
     return open_prompt(session.agent, screen, needs_input=session.state == "needsInput")
 
 
@@ -169,10 +168,22 @@ def input_text(agent: AgentKind, screen: str, typed: str) -> str | None:
 
 
 def _below_input(harness: Harness, screen: str) -> str:
-    """Markers above the last input arrow belong to the transcript, not an unannounced dialog."""
+    """Ignore transcript markers above the input. Claude can move the selection
+    into a draft while an approval stays open just above the input frame."""
     lines = screen.splitlines()
     for index, text in reversed(_arrow_lines(harness, screen)):
-        if not _OPTION.match(text) or _in_input_frame(harness, lines, index):
+        framed = _in_input_frame(harness, lines, index)
+        if framed and harness.pending_answer:
+            # The footer may wrap. Stop at the preceding paragraph or frame.
+            end = index - 1
+            while end and not lines[end - 1].strip():
+                end -= 1
+            start = end
+            while start and lines[start - 1].strip() and not _RULE.fullmatch(lines[start - 1].strip()):
+                start -= 1
+            if shows("\n".join(lines[start:end]), harness.pending_answer):
+                return "\n".join(lines[start:])
+        if not _OPTION.match(text) or framed:
             return "\n".join(lines[index:])
     return screen
 

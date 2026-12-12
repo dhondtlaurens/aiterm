@@ -1,0 +1,2 @@
+{"arguments": {}, "generation": 1, "tool": "run_status"}
+{"arguments": {"command": "touch /SCRATCH/operator/OPERATOR-GATE-BLOCKED.txt", "description": "", "directory": "/SCRATCH/operator"}, "generation": 1, "tool": "gate_command"}

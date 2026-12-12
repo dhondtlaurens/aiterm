@@ -56,6 +56,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from aitermd import protocol
 from aitermd.delivery import ESC, open_prompt, shows_update_offer
 from aitermd.hooks_server import HookServer
 from aitermd.iterm_bridge import ItermBridge
@@ -826,8 +827,11 @@ class Listener:
         self.server = HookServer(on_post=record, socket_path=path)
         tokens = OperatorSessionTokens(root=self.home / "operators" / "operator")
 
-        async def handle_operator(_event: str, payload: dict[str, Any]) -> None:
-            tool = str(payload.get("tool", ""))
+        async def handle_operator(event: str, payload: dict[str, Any]) -> None:
+            # Listing the tools announces a connection. Only requests take a reply.
+            if event != protocol.OPERATOR_REQUEST:
+                return
+            tool = payload["tool"]
             self.operator_calls.append({
                 "tool": tool,
                 "arguments": payload.get("arguments") or {},
@@ -1003,6 +1007,8 @@ class Session:
         moves to HOOK_TRUST, then Enter. Its list of hooks, where an Enter on that default leads,
         trusts them all with `t`, then closes with Esc, as does one event's page opened from it.
         Whether any of them was there."""
+        if self.agent != "codex":
+            return False
         if HOOK_DETAIL in screen:
             say(f"{self.agent}: closing a hook's page")
             await self.live.bridge.send_text(self.sid, ESC)
@@ -1010,9 +1016,10 @@ class Session:
             return True
         if HOOK_LIST in screen:
             say(f"{self.agent}: trusting the hooks from their list, then closing it")
-            if HOOK_REVIEW in screen.casefold():
-                await self.live.bridge.send_text(self.sid, "t")
-                await asyncio.sleep(1.5)
+            # The list offers "t trust all" even when it no longer shows the
+            # startup dialog's title. This is the capture's scratch CODEX_HOME.
+            await self.live.bridge.send_text(self.sid, "t")
+            await asyncio.sleep(1.5)
             await self.live.bridge.send_text(self.sid, ESC)
             await asyncio.sleep(1)
             return True
@@ -1085,6 +1092,19 @@ def recorded(state: Any, agent: str, outcome: Mapping[str, Any] | None) -> dict[
     return updated
 
 
+def typed_launch(folder: Path, command: str) -> str:
+    """Match AgentCommand.inlineLimit while the new tab is still in canonical mode.
+
+    The tab starts in this private scratch folder, removed after capture. Replace
+    the script's shell so process detection still sees the checked executable.
+    """
+    if len(command.encode()) <= 1000:
+        return command
+    with tempfile.NamedTemporaryFile("w", dir=folder, prefix=".launch-", encoding="utf-8", delete=False) as script:
+        script.write(f"exec {command}\n")
+    return shlex.join(["/bin/sh", "./" + Path(script.name).name])
+
+
 async def open_session(live: Live, listener: Listener, agent: AgentKind, folder: Path, command: str,
                        claude_sessions: Path | None = None) -> Session:
     """Starts `command` in a new window in `folder`, and answers what the CLI asks first: an update
@@ -1097,7 +1117,8 @@ async def open_session(live: Live, listener: Listener, agent: AgentKind, folder:
     # A CLI that never gets ready is closed here: its caller only closes a session it was handed.
     try:
         await asyncio.sleep(1)
-        await live.bridge.send_text(sid, f" {command}\n")
+        previous_starts = listener.count(SESSION_START)
+        await live.bridge.send_text(sid, f" {typed_launch(folder, command)}\n")
         deadline = time.monotonic() + START_SECONDS
         idle_since: float | None = None
         started = False
@@ -1131,7 +1152,7 @@ async def open_session(live: Live, listener: Listener, agent: AgentKind, folder:
                 # Idle once the CLI's own session start posted, or once its idle screen has held: a
                 # dialog can draw a moment after the CLI starts, over a screen that already looked idle.
                 idle_since = idle_since or time.monotonic()
-                if listener.count(SESSION_START) or time.monotonic() - idle_since >= IDLE_HOLD:
+                if listener.count(SESSION_START) > previous_starts or time.monotonic() - idle_since >= IDLE_HOLD:
                     return session
             else:
                 idle_since = None

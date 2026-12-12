@@ -665,6 +665,13 @@ async def test_gate_supports_token_file_env_and_neutral_tool_policy(endpoint):
             b'{"tool_name":"mcp__aiterm__run_status","tool_input":{},"cwd":"/tmp"}', env_extra=good_env
         )
         assert allowed_mcp["permissionDecision"] == "allow"
+        assert allowed_mcp["updatedInput"] == {}
+        scoped = await run_gate(
+            b'{"tool_name":"mcp__aiterm__run_status","tool_input":{"task":"example"}}', env_extra=good_env
+        )
+        assert scoped["updatedInput"] == {"task": "example"}
+        malformed_mcp = await run_gate(b'{"tool_name":"mcp__aiterm__run_status","tool_input":null}', env_extra=good_env)
+        assert malformed_mcp["permissionDecision"] == "deny"
         assert forwarded_commands == []
 
         # Non-shell write / foreign tools are denied locally without calling /operator/gate.
@@ -685,6 +692,13 @@ async def test_gate_supports_token_file_env_and_neutral_tool_policy(endpoint):
         assert allowed_bash["permissionDecision"] == "allow"
         assert allowed_bash["updatedInput"]["command"] == "echo safe"
         assert forwarded_commands == ["echo rewrite"]
+
+        unchanged = await run_gate(
+            b'{"tool_name":"Bash","tool_input":{"command":"echo hello","description":"check"},"cwd":"/tmp"}',
+            env_extra=good_env,
+        )
+        assert unchanged["updatedInput"] == {"command": "echo hello", "description": "check"}
+        assert forwarded_commands == ["echo rewrite", "echo hello"]
 
         # Missing env var fails closed EVEN for allowed prefixes.
         missing_env = await run_gate(
