@@ -323,10 +323,17 @@ final class TaskTeardown: CheckoutRemovals {
         do {
             try requireIdle(task, consent)
             _ = try await prepare(task, in: project, verb: .remove, consent: consent)
-            guard let current = workspace.state.task(id: task.id), current.projectId == task.projectId,
-                  current.worktreePath == task.worktreePath, current.branch == task.branch, current.baseBranch == task.baseBranch,
-                  current.windowId == task.windowId, current.kind == task.kind,
-                  current.signalTask?.stage == task.signalTask?.stage, current.signalTask?.ownership == task.signalTask?.ownership else {
+            func checkedRow() throws -> TaskItem {
+                guard workspace.canChangeWorkspace, !Task.isCancelled,
+                      let row = workspace.state.task(id: task.id), row.projectId == task.projectId,
+                      row.worktreePath == task.worktreePath, row.branch == task.branch, row.baseBranch == task.baseBranch,
+                      row.kind == task.kind, row.signalTask?.stage == task.signalTask?.stage,
+                      row.signalTask?.ownership == task.signalTask?.ownership else {
+                    throw ActionUnavailable("The task changed while its worktree was checked.")
+                }
+                return row
+            }
+            guard try checkedRow().windowId == task.windowId else {
                 throw ActionUnavailable("The task changed while its worktree was checked.")
             }
             guard stillAllowed() else { throw ActionUnavailable("Its finished record couldn’t be saved, so nothing was removed.") }
@@ -334,7 +341,13 @@ final class TaskTeardown: CheckoutRemovals {
                 throw ActionUnavailable("One of its tabs is outside its task window. Close it yourself, then retry Remove.")
             }
             try requireIdle(task, consent)
+            let targets = windows(of: task)
             try await closeWindow(of: task, requireIdle: true)
+            // Closing suspends. A pause, new stage or new window can preempt this removal.
+            let row = try checkedRow()
+            guard stillAllowed() else { throw ActionUnavailable("The task changed while its window closed.") }
+            guard windows(of: row).allSatisfy(targets.contains) else { throw ClosingWait.agentTurn }
+            try requireIdle(row, consent)
             let removed = try await run(.init(task: task, force: false, allowUnlisted: false, head: .missing),
                                         verb: .remove, consent: consent) { task, force in
                 try await workflow.remove(task: task, project: project, deleteBranch: false, force: force,

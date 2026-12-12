@@ -5,6 +5,53 @@ import Testing
 @testable import AiTermTestSupport
 
 @MainActor struct OperatorActivityTests {
+    @Test(arguments: [false, true])
+    func pauseOrAcknowledgementDuringOwnershipStopsTheWake(paused: Bool) async throws {
+        var world = SignalWorld(); let signal = world.signal(); let id = world.workingTask(signal: signal)
+        world.state.operatorSession = .open(createdAt: world.now)
+        let h = try SignalHarness(world), daemon = RecordingDaemon(holding: "session.setOwnership")
+        defer { daemon.release(); h.cleanUp() }
+        let activity = OperatorActivityTracker()
+        let log = ActivityWriter(folder: h.folder.appendingPathComponent("log"), work: OperatorWork(), now: { world.now }, activity: activity)
+        let waker = OperatorWaker(workspace: h.workspace, daemon: { daemon }, activity: activity, log: log,
+                                  tab: { .stub("chat", window: "operator-window") }, running: { true })
+        waker.wake(.workerEnded, id: id)
+        let job = Task { await waker.deliver() }
+        try await daemon.received("session.setOwnership")
+        if paused { h.workspace.mutate { $0.operatorSession?.paused = true } }
+        else { waker.acknowledge() }
+        daemon.release()
+        await job.value
+        #expect(daemon.requests("session.deliver").isEmpty)
+        #expect(h.workspace.state.operatorSession?.lifecycle.wake == nil)
+        #expect(waker.state == (paused ? .pending(.workerEnded, id) : .none))
+        if paused {
+            h.workspace.mutate { $0.operatorSession?.paused = false }
+            await waker.deliver()
+            #expect(daemon.requests("session.deliver").count == 1)
+        }
+    }
+
+    @Test func latePartialReplyCannotReviveAnAcknowledgedWake() async throws {
+        var world = SignalWorld(); let signal = world.signal(); let id = world.workingTask(signal: signal)
+        world.state.operatorSession = .open(createdAt: world.now)
+        let h = try SignalHarness(world), daemon = RecordingDaemon(holding: "session.deliver")
+        defer { daemon.release(); h.cleanUp() }
+        daemon.deliveries = [Delivery(result: .partial, reason: "Interrupted")]
+        let activity = OperatorActivityTracker()
+        let log = ActivityWriter(folder: h.folder.appendingPathComponent("log"), work: OperatorWork(), now: { world.now }, activity: activity)
+        let waker = OperatorWaker(workspace: h.workspace, daemon: { daemon }, activity: activity, log: log,
+                                  tab: { .stub("chat", window: "operator-window") }, running: { true })
+        waker.wake(.workerEnded, id: id)
+        let job = Task { await waker.deliver() }
+        try await daemon.received("session.deliver")
+        waker.acknowledge()
+        daemon.release()
+        await job.value
+        #expect(!waker.unread)
+        #expect(h.workspace.state.operatorSession?.lifecycle.wake == nil)
+    }
+
     @Test func repeatedActionsAndTheirResultsEachHaveAnIdentity() async {
         let tracker = OperatorActivityTracker()
         var events: [OperatorActivity] = []

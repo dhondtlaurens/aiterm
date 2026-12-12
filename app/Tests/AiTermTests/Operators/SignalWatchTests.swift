@@ -17,6 +17,28 @@ import Testing
         return .init(reference: SignalRequestRef(remote: "git@git.example:shop/web.git", number: 7), facts: facts,
                      head: "aabbcc", localHead: "aabbcc", approvals: true, greenChecks: true)
     }
+    @Test func aClaimTakenDuringTheReadCannotConsumeTheDoneEdge() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        world.state.updateSignalTask(id) { $0.doneMatched = false }
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let effects = OperatorInFlight(), runner = stages(h, at: world.now, effects: effects)
+        let then = ThenRunner(workspace: h.workspace, journal: h.journal, stages: runner, now: { world.now }, ports: .init(
+            workerIsWorking: { _ in false }, archive: { _, _ in }, remove: { _, _ in }), effects: effects)
+        let entered = TestLatch(), release = TestLatch(), snapshot = done(true)
+        let watch = RequestWatch(workspace: h.workspace, stages: runner, then: then, ports: .init(
+            workerIsWorking: { _ in false }, read: { _ in entered.signal(); await release.wait(); return snapshot },
+            oracleMerge: { _, _ in false }, merge: { _, _, _ in .blocked("unused") }), effects: effects)
+        let pass = Task { await watch.pass() }
+        await entered.wait()
+        #expect(effects.claim(id))
+        release.signal()
+        await pass.value
+        #expect(h.workspace.state.task(id: id)?.signalTask?.doneMatched == false)
+        effects.release(id)
+        await watch.pass()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .done)
+    }
+
     @Test func aDiscoveredRequestAddsTheOrdinaryClickableBadge() async throws {
         var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
         let h = try SignalHarness(world); defer { h.cleanUp() }; let runner = stages(h, at: world.now)
@@ -396,6 +418,57 @@ import Testing
         rig.read.signal(); await pass.value
         #expect(!rig.merged)
         #expect(h.workspace.state.task(id: task)?.signalTask?.phase == .blocked)
+    }
+
+    @Test func pauseDuringArchiveCannotStrandACompletedStage() async throws {
+        var world = SignalWorld()
+        let signal = world.signal(then: .archive), id = world.workingTask(signal: signal)
+        world.state.operatorSession = .open(createdAt: world.now)
+        world.state.updateSignalTask(id) { $0.phase = .done }
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let entered = TestLatch(), release = TestLatch()
+        let then = ThenRunner(workspace: h.workspace, journal: h.journal, stages: stages(h, at: world.now),
+            now: { world.now }, ports: .init(workerIsWorking: { _ in false }, archive: { task, allowed in
+                #expect(allowed())
+                h.workspace.mutate { $0.moveToArchive(taskId: id, branch: task.branch, at: world.now) }
+                #expect(h.workspace.flush())
+                entered.signal()
+                await release.wait()
+            }, remove: { _, _ in Issue.record("Expected archive") }))
+        let closing = Task { await then.apply(id) }
+        await entered.wait()
+        h.workspace.mutate { $0.operatorSession?.paused = true }
+        release.signal()
+        await closing.value
+        let saved = try h.file.load()
+        #expect(saved.archived(id: id)?.task.signalTask?.phase == .archived)
+        #expect(saved.archived(id: id)?.task.signalTask?.thenApplied == true)
+        #expect(!h.workspace.state.operatorHasWork)
+    }
+
+    @Test func startupSettlesAnArchiveSavedBeforeTheGitReply() async throws {
+        var world = SignalWorld()
+        let signal = world.signal(then: .archive), id = world.workingTask(signal: signal)
+        world.state.updateSignalTask(id) { $0.phase = .done }
+        world.state.moveToArchive(taskId: id, branch: "topic", at: world.now)
+        let projectSignal = world.projectSignal(then: .archive)
+        let ordinary = world.markedTask(signal: projectSignal, item: world.ticket("PAY-2").item)
+        let doneAt = world.now
+        world.state.updateSignalItem(ordinary) { $0.signalOrigin?.doneAt = doneAt }
+        world.state.moveToArchive(taskId: ordinary, branch: "another-topic", at: world.now)
+        let h = try SignalHarness(world), ports = OperatorPorts.scratch()
+        defer { h.cleanUp(); try? FileManager.default.removeItem(at: ports.home) }
+        let root = SignalOperatorController(workspace: h.workspace, live: LiveSessions(workspace: h.workspace),
+            work: WorkInFlight(), ports: ports, daemon: { nil }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }
+        root.tabsKnown = true
+        root.start(); defer { root.stop() }
+        await ports.work.settled()
+        let saved = try h.file.load()
+        #expect(saved.archived(id: ordinary)?.task.signalOrigin?.thenApplied == true)
+        #expect(saved.archived(id: id)?.task.signalTask?.phase == .archived)
+        #expect(saved.archived(id: id)?.task.signalTask?.thenApplied == true)
+        #expect(!h.workspace.state.operatorHasWork)
     }
 
     /// Then holds its task: a stage queued meanwhile waits for it, and starts once Then lets go.

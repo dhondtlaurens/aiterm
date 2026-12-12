@@ -461,8 +461,38 @@ import AiTermCore
     }
     func connections() async -> SignalConnections { let read = readConnections; return await BackgroundWork.run(read) }
     private func normalized(_ signals: [Signal]) -> [Signal] { signals.map { var value = $0; value.collapsed = false; return value } }
+    /// TaskTeardown saves the archive before Git runs. If the app quit there, the row is
+    /// already archived and neither sidebar watch will ever settle its Then. Record that
+    /// outcome before scheduling or opening a chat, without replaying any checkout work.
+    private func recoverArchives() {
+        guard workspace.canChangeWorkspace, !workspace.state.archive.isEmpty else { return }
+        let at = ports.now()
+        let changed = workspace.mutate { state in
+            var changed = false
+            for index in state.archive.indices {
+                let task = state.archive[index].task
+                guard !effects.holds(task.id) else { continue }
+                if let record = task.signalTask {
+                    guard record.current.configuration.finish.then == .archive, record.thenApplied != true,
+                          var next = try? SignalTransitions.apply(.archive, to: record, at: at) else { continue }
+                    next.thenApplied = true
+                    state.archive[index].task.signalTask = next
+                } else {
+                    guard let origin = task.signalOrigin, origin.doneAt != nil, origin.thenApplied != true,
+                          origin.owed == nil, let signal = state.signal(id: origin.signal),
+                          signal.isProject, signal.finish.then == .archive else { continue }
+                    state.archive[index].task.signalOrigin?.thenApplied = true
+                }
+                changed = true
+            }
+            return changed
+        }
+        if changed { workspace.flush() }
+    }
+
     func start() {
         guard isStopped else { return }; isStopped = false; stages.start()
+        recoverArchives()
         savedObserver = NotificationCenter.default.addObserver(forName: OperatorProfileStore.didSave, object: nil, queue: .main) { [weak self] notification in
             let owner = (notification.object as? UserDefaults).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {

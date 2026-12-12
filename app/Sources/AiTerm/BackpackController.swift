@@ -49,6 +49,8 @@ final class BackpackController {
     /// A thread of its own, not a Dispatch queue: a join blocks for up to a minute (see `SerialThread`).
     @ObservationIgnored private let worker = SerialThread(name: "com.laurensdhondt.aiterm.backpack")
     @ObservationIgnored private var ticking: PollLoop?
+    /// A cutoff with the lid shut still needs its sleep request after a failed restore.
+    @ObservationIgnored private var sleepAfterRestore = false
     @ObservationIgnored private let retryDelays: [Duration]
     /// Whether any session in the workspace is `.working`: the 5 s check's reason to stay on.
     @ObservationIgnored private let agentsWorking: @MainActor () -> Bool
@@ -140,6 +142,7 @@ final class BackpackController {
                 if cancelled { break attempts }
                 setup = BackpackSetup(sleepRule: true, location: true, network: status.network)
                 currentNetwork = status.network
+                sleepAfterRestore = false
                 phase = .safe
                 startTicking()
                 return
@@ -277,17 +280,25 @@ final class BackpackController {
         let outcome: BackpackTick? = await worker.run { mode.tick(agentsWorking: working) }
         state = mode.state
         if case .on(let status) = state { power = status.power }
-        guard case .ended? = outcome else { return }
         let restored = !mode.settings.engaged
-        if !restored { toast(Self.restoreFailed) }
-        phase = nil
-        joinedHotspot = false
+        if case .ended? = outcome {
+            if !restored { toast(Self.restoreFailed) }
+            phase = nil
+            joinedHotspot = false
+            sleepAfterRestore = ports.lidSensor.isClosed() == true
+        } else {
+            guard sleepAfterRestore, restored, !isOn else { return }
+        }
         // Sleep is back, but macOS sleeps on the lid's close, not its state: with the lid already
         // shut — the Mac in a bag — it would stay awake. Ask for sleep; the Wi-Fi rejoins on wake.
         let lidSleep = ports.lidSleep
-        if restored, ports.lidSensor.isClosed() == true {
-            _ = await worker.run { lidSleep.sleepNow() }
-            return
+        if sleepAfterRestore {
+            guard restored else { return }
+            sleepAfterRestore = false
+            if ports.lidSensor.isClosed() == true {
+                _ = await worker.run { lidSleep.sleepNow() }
+                return
+            }
         }
         transition = .turningOff
         let wifi = ports.wifi, hotspot = network ?? ""
@@ -322,7 +333,14 @@ final class BackpackController {
     /// Launch: put sleep back if a crash left it off, then read setup, so the header's menu knows.
     func launch() async {
         let mode = self.mode
-        await worker.run { mode.recoverAtLaunch() }
+        let pending = await worker.run {
+            mode.recoverAtLaunch()
+            return mode.settings.engaged
+        }
+        if pending {
+            toast(Self.restoreFailed)
+            startTicking()
+        }
         await refreshSetup()
     }
 

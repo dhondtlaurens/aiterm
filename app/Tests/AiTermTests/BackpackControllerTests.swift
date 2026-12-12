@@ -37,6 +37,54 @@ import Testing
 
     final class Recorder { var lines: [String] = [] }
 
+    @Test func aFailedCrashRestoreRetriesWithoutAConnect() async throws {
+        let fake = FakeBackpack(), toasts = Recorder()
+        fake.settings.engaged = true
+        fake.lid.onSet = { [lid = fake.lid] _ in lid.succeeds = !lid.calls.isEmpty }
+        defer { fake.lid.onSet = { _ in } }
+        let backpack = BackpackController(ports: fake.ports, settings: fake.settings, tickInterval: .milliseconds(10),
+                                           toast: { toasts.lines.append($0) })
+        defer { backpack.shutdown() }
+        await backpack.launch()
+        try #require(toasts.lines == [BackpackController.restoreFailed])
+        await eventually(describing: "retry after launch") { !fake.settings.engaged }
+        #expect(fake.lid.calls == [false, false])
+    }
+
+    @Test func failedReconnectCannotForgetAnOutstandingSleepRestore() async {
+        let fake = FakeBackpack(), backpack = controller(fake)
+        await backpack.connect(network: "Phone", password: nil)
+        fake.lid.succeeds = false
+        await backpack.turnOff()
+        await backpack.connect(network: "Phone", password: nil)
+        #expect(!backpack.isOn && fake.settings.engaged)
+        await backpack.removeSetup()
+        #expect(fake.installer.removes == 0)
+        fake.lid.succeeds = true
+        await backpack.tick()
+        #expect(!fake.settings.engaged && fake.lid.calls.last == false)
+        backpack.shutdown()
+    }
+
+    @Test(arguments: [false, true])
+    func automaticEndChecksTheLidAgainWhenRestoreFinallySucceeds(stillClosed: Bool) async {
+        let fake = FakeBackpack(), backpack = controller(fake)
+        await backpack.connect(network: "Phone", password: nil)
+        fake.lidSensor.closed = true
+        fake.power.value = PowerReading(level: BackpackSettings.cutoff, onBattery: true)
+        fake.lid.succeeds = false
+        await backpack.tick()
+        await backpack.tick()
+        #expect(fake.lid.sleeps == 0 && fake.settings.engaged)
+        fake.lidSensor.closed = stillClosed
+        fake.lid.succeeds = true
+        await backpack.tick()
+        await backpack.tick()
+        #expect(!fake.settings.engaged)
+        #expect(fake.lid.sleeps == (stillClosed ? 1 : 0))
+        backpack.shutdown()
+    }
+
     @Test func aConnectEndsSafeAndOnWithoutAToast() async {
         let fake = FakeBackpack(), toasts = Recorder()
         let backpack = controller(fake, toasts: toasts)

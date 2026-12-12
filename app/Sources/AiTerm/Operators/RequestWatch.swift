@@ -80,7 +80,9 @@ import AiTermCore
             do {
                 if let saved = cache[key] { snapshot = saved }
                 else { let value = try await ports.read(task); cache[key] = value; snapshot = value }
-                guard still(claim, in: phase) else { continue }
+                // A message or choice can claim the task during the host read. Do not
+                // consume a Done edge that StageRunner would refuse while it is held.
+                guard still(claim, in: phase), !effects.holds(id) else { continue }
                 try await check(snapshot, task: task, claim: claim, phase: phase, signal: signal)
             } catch {
                 // A failed host read is unknown. Existing work and its phase stay as they are.

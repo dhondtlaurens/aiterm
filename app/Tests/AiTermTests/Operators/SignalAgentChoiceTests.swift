@@ -84,6 +84,23 @@ import Testing
         return (try Rig(world), signal)
     }
 
+    @Test func anotherMatchDuringLaunchQueuesWithoutReopeningTheChoice() async throws {
+        var world = SignalWorld()
+        let first = world.signal(agents: [SignalWorld.agent, Self.codex]), later = world.signal()
+        world.state.operatorSession = .open(createdAt: world.now)
+        let r = try Rig(world); defer { r.h.cleanUp() }
+        let id = try #require(r.route(first).first)
+        r.stages.launchSoon = { _ in }
+        _ = await r.choose(id, key: "chosen", row: Self.codex)
+        try #require(r.record(id)?.phase == .launching)
+        #expect(r.route(later).isEmpty)
+        #expect(r.record(id)?.phase == .launching)
+        await r.stages.run(id)
+        #expect(r.launched.map(\.1) == [.codex])
+        #expect(r.record(id)?.phase == .working)
+        #expect(r.record(id)?.pendingStages.map(\.signal) == [later])
+    }
+
     @Test func theOracleAgreesAndTheWorkerLaunchesOnTheProposedRowWithItsReasonJournaled() async throws {
         let (r, signal) = try rig(); defer { r.h.cleanUp() }
         let id = try #require(r.route(signal).first)
