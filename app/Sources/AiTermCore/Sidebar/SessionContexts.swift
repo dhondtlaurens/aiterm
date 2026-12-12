@@ -31,12 +31,38 @@ public struct SessionContexts: Equatable, Sendable {
     /// Derives each row's shown tab and its value. Runs on every change to the tabs and to the
     /// workspace: a row can gain its window, and so its tabs, after the snapshot that listed them.
     public mutating func update(from sessions: [SessionInfo], in state: AppState) {
-        let tabsByRow = Dictionary(grouping: sessions, by: { Self.row(for: $0, in: state) })
-        let windowsInFront = Set(sessions.filter(\.active).map(\.windowId))
-        for case let (rowId?, tabs) in tabsByRow {
+        guard !sessions.isEmpty else { return }
+        let tasks = Set(state.tasks.lazy.map(\.id))
+        let terminals = Dictionary(state.terminals.compactMap { terminal in
+            terminal.windowId.map { ($0, terminal.id) }
+        }, uniquingKeysWith: { first, _ in first })
+        var tabsByRow: [UUID: [SessionInfo]] = [:]
+        var windowsInFront: Set<String> = []
+        for session in sessions {
+            // Even a helper in front can make the first ordinary tab the one to show.
+            if session.active { windowsInFront.insert(session.windowId) }
+            let row: UUID
+            if session.taskId != nil {
+                guard let id = session.taskUUID else { continue }
+                if id == state.operatorSession?.id {
+                    row = OperatorSession.rowID
+                } else {
+                    guard tasks.contains(id), !TaskItem.isHelper(session) else { continue }
+                    row = id
+                }
+            } else {
+                guard let id = terminals[session.windowId] else { continue }
+                row = id
+            }
+            tabsByRow[row, default: []].append(session)
+        }
+        for (rowId, tabs) in tabsByRow {
             let previous = shownByRow[rowId]
-            let first = tabs.contains { windowsInFront.contains($0.windowId) } ? tabs.min { $0.tabIndex < $1.tabIndex } : nil
-            guard let shown = tabs.first(where: \.active) ?? tabs.first(where: { $0.sessionId == previous }) ?? first
+            func fallback() -> SessionInfo? {
+                guard tabs.contains(where: { windowsInFront.contains($0.windowId) }) else { return nil }
+                return tabs.min { $0.tabIndex < $1.tabIndex }
+            }
+            guard let shown = tabs.first(where: \.active) ?? tabs.first(where: { $0.sessionId == previous }) ?? fallback()
             else { continue }
             if previous != shown.sessionId { shownByRow[rowId] = shown.sessionId }
             if let provider = shown.agent.agentKind { set(shown.contextPercent, row: rowId, provider: provider) }
@@ -48,17 +74,5 @@ public struct SessionContexts: Equatable, Sendable {
         guard byRow[row]?[provider] != context else { return }
         byRow[row, default: [:]][provider] = context
         if byRow[row]?.isEmpty == true { byRow[row] = nil }
-    }
-
-    /// The sidebar row a tab is drawn under: its task, the Operator's stable row, or its terminal.
-    /// A terminal's tabs carry no task tag, so the window ties an agent back to its row and avatars. A task's helper
-    /// (`TaskItem.isHelper`) is drawn under none.
-    static func row(for session: SessionInfo, in state: AppState) -> UUID? {
-        if session.taskId != nil {
-            if session.taskUUID == state.operatorSession?.id { return OperatorSession.rowID }
-            guard let task = session.taskUUID.flatMap(state.task(id:)), !task.isHelper(session) else { return nil }
-            return task.id
-        }
-        return state.terminals.first { $0.windowId != nil && $0.windowId == session.windowId }?.id
     }
 }

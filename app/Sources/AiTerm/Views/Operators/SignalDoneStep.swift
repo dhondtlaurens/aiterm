@@ -50,9 +50,10 @@ struct SignalDoneSummary: View {
         }
         let opening: Text
         if model.isScheduled {
-            opening = Text("On schedule ") + Text(start.query.trimmingCharacters(in: .whitespacesAndNewlines)).fontWeight(.semibold)
-                + Text(" a task starts in ") + Text(model.scheduleProject?.name ?? "its project").fontWeight(.semibold)
-                + Text(model.isProject ? " with your prompt" : "") + Text("; a run is skipped while the last one is unfinished. ")
+            let schedule = Text(start.query.trimmingCharacters(in: .whitespacesAndNewlines)).fontWeight(.semibold)
+            let project = Text(model.scheduleProject?.name ?? "its project").fontWeight(.semibold)
+            let prompt = model.isProject ? " with your prompt" : ""
+            opening = Text("On schedule \(schedule) a task starts in \(project)\(prompt); a run is skipped while the last one is unfinished. ")
         } else if model.isProject {
             let what = switch (start.source, start.startRole) {
             case (.jira, _): "Each ticket that matches starts a task"
@@ -71,18 +72,18 @@ struct SignalDoneSummary: View {
         let byOperator = model.doneKind == .operatorDecides
         let condition = byOperator ? Text("the Operator and the Oracle agree it is").fontWeight(.semibold)
             : query.isEmpty ? Text("its Done query matches")
-            : Text("it matches ") + Text(query).fontWeight(.semibold)
+            : Text("it matches \(Text(query).fontWeight(.semibold))")
         let ending = switch model.then {
         case .keep: "its task is kept"
         case .archive: "its task is archived"
         case .remove: model.deleteMergedBranch ? "its task is removed, and its branch deleted only if it’s merged and unchanged" : "its task is removed"
         }
         let finish = model.doneKind == .youDecide
-            ? Text("You decide when it’s done").fontWeight(.semibold) + Text("; a merged or closed merge request still ends it. ")
+            ? Text("\(Text("You decide when it’s done").fontWeight(.semibold)); a merged or closed merge request still ends it. ")
             : model.finish.mergesWhenReady
-            ? (byOperator ? Text("AiTerm merges it once it’s ready, and it’s done when ") + condition + Text(", or its merge request is closed. ")
+            ? (byOperator ? Text("AiTerm merges it once it’s ready, and it’s done when \(condition), or its merge request is closed. ")
                : Text("AiTerm merges it once it’s ready, and it’s done when merged or closed. "))
-            : Text("It’s done when ") + condition + Text(", or its merge request is merged or closed. ")
+            : Text("It’s done when \(condition), or its merge request is merged or closed. ")
         let count: String
         if model.isScheduled {
             count = model.nextRuns.first.map { "The first run is " + Self.firstRun($0, calendar: model.calendar) + "." } ?? "It has no run to come."
@@ -90,7 +91,7 @@ struct SignalDoneSummary: View {
             count = model.startCount.map { "\($0) \($0 == 1 ? "item matches" : "items match") now and \($0 == 1 ? "starts" : "start") at once." }
                 ?? "AiTerm checks for matches when you save."
         }
-        return opening + agent + finish + Text("Then ") + Text(ending).fontWeight(.semibold) + Text(". " + count)
+        return Text("\(opening)\(agent)\(finish)Then \(Text(ending).fontWeight(.semibold)). \(count)")
     }
     /// `Mon 30 Nov at 09:00`.
     static func firstRun(_ date: Date, calendar: Calendar) -> String {

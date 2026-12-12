@@ -110,6 +110,31 @@ def test_agent_cwd_survives_a_snapshot_and_is_published():
     assert reg.get("s1").to_json()["agentCwd"] == "/repo/.worktrees/feat"
 
 
+def test_a_moved_or_closed_tab_cannot_supply_the_old_windows_directory():
+    reg = SessionRegistry()
+    stay = raw(sid="stay", win="one")
+    moved = raw(sid="move", win="two", active=True)
+    reg.apply_snapshot([stay, raw(sid="move", win="one", tab=1, active=True)])
+    reg.apply_snapshot([stay, moved])
+    assert reg.active_for_window("one") is None
+    assert reg.active_for_window("two") == "move"
+    reg.apply_snapshot([stay, raw(sid="new", win="two")])
+    assert reg.active_for_window("two") is None
+
+
+def test_ordered_reads_keep_pane_ties_and_resolve_current_objects():
+    reg = SessionRegistry()
+    b = raw(sid="b", win="one", pid=1, aiterm_task="t")
+    a = raw(sid="a", win="one", pid=2, aiterm_task="t")
+    reg.apply_snapshot([b, a])
+    reg.apply_snapshot([a, raw(sid="b", win="one", pid=3, aiterm_task="t")])
+    assert [s.session_id for s in reg.all()] == ["b", "a"]
+    assert reg.all()[0] is reg.get("b") is reg.for_task("t")[0]
+    assert reg.all()[0].job_pid == 3
+    reg.all().clear()
+    assert len(reg.all()) == 2
+
+
 def test_active_session_is_remembered_per_window():
     reg = SessionRegistry()
     reg.apply_snapshot([raw(sid="s1", tab=0, cmd="claude"), raw(sid="s2", tab=1, active=True)])

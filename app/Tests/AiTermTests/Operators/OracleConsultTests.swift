@@ -73,7 +73,8 @@ import Testing
             var previous: OracleRound?
             if use.tool != nil {
                 _ = await oracle.consult.consult(use, binding: Self.binding(claim))
-                previous = try #require(rounds(h).first)
+                let round = try #require(rounds(h).first)
+                previous = round
             }
             oracle.answer = { [unowned oracle] _ in
                 switch change {

@@ -139,6 +139,7 @@ UNRECOGNISED = "zsh: command not found: claude\nlaurens@mac ~/wt % "
     ("claude", CLAUDE_EFFORT, "menu"),
     ("claude", CLAUDE_MODEL, "menu"),
     ("claude", CLAUDE_EFFORT_LAST, "menu"),
+    ("claude", "❯ ✔ Dark mode\n  ↑/↓ to navigate · enter to select · esc to cancel", "menu"),
     ("claude", CLAUDE_NUMBERED_DRAFT, None),
     ("claude", CLAUDE_NUMBERED_PASTE, None),
     ("claude", "Unknown dialog\n  ❯ 12. Choose this\n  13. Cancel", "menu"),
@@ -212,7 +213,7 @@ def test_a_numbered_draft_needs_no_footer_to_be_an_input_frame(footer):
 def test_the_markers_are_the_spikes():
     claude, codex = HARNESS_BY_AGENT["claude"], HARNESS_BY_AGENT["codex"]
     assert claude.permission_prompt == ("Do you want to proceed?",)
-    assert claude.menu_prompt == ("Enter to select", "Esc to cancel")
+    assert claude.menu_prompt == ("Enter to select", "Esc to cancel", "enter to select · esc to cancel")
     assert "Yes, I trust this folder" in claude.startup_prompt
     assert codex.permission_prompt == ("Would you like to run the following command?",)
     assert codex.menu_prompt == ("Press enter to confirm or esc to cancel", "enter confirm ·", "enter select ·")
@@ -371,6 +372,21 @@ async def test_a_prompt_that_opens_between_paste_and_enter_gets_no_enter(rig):
     result = await rig.deliverer.deliver(rig.sid, "hello", 1)
     assert result == DeliveryResult("partial", "before Enter, a permission prompt is open; the text waits unsent in the input")
     assert rig.iterm.sent == [(rig.sid, pasted("hello"))]
+
+
+@pytest.mark.parametrize("footer", ["Send or clear your message to answer", "Send or clear your\nmessage to answer"])
+async def test_a_paste_below_a_pending_claude_approval_does_not_get_enter(rig, footer):
+    # Claude 2.1.346 moves the arrow from the options into the pasted draft.
+    screen = ("Do you want to proceed?\n  1. Yes\n  2. No\n\n"
+              f"  {footer} · ctrl+s to stash\n\n"
+              "────────\n❯ hello\n────────\n")
+    rig.registry.set_state(rig.sid, "working")
+    rig.pauses.during.append(lambda: rig.iterm.screens.__setitem__(rig.sid, screen))
+    result = await rig.deliverer.deliver(rig.sid, "hello", 1)
+    assert result.result == "partial"
+    assert current_prompt(rig) == "permission"
+    assert rig.iterm.sent == [(rig.sid, pasted("hello"))]
+    assert open_prompt("claude", screen + "⏺ Done\n────────\n❯ new\n────────", needs_input=False) is None
 
 
 async def test_another_process_in_the_tab_between_paste_and_enter_gets_no_enter(rig):

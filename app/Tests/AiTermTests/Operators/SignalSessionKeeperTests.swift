@@ -25,15 +25,16 @@ import Testing
     @Test func aLostOpeningOpensTheSameGenerationAfterARestart() async throws {
         var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
         let h = try SignalHarness(world); defer { h.cleanUp() }
-        var lost = true, opened: [Int] = []
+        let lost = FixtureValue(true)
+        var opened: [Int] = []
         let ports = OperatorSessionKeeper.Ports(canOpen: { true }, close: { _ in Issue.record("Nothing to close") },
             revoke: { _ in Issue.record("Nothing to revoke") }, open: { session in
                 opened.append(session.generation)
-                if lost { throw ActionUnavailable("The opening reply was lost") }
+                if lost.value { throw ActionUnavailable("The opening reply was lost") }
                 return "chat-window"
             })
         await OperatorSessionKeeper(workspace: h.workspace, now: { world.now }, ports: ports).ensure()
-        lost = false; try h.workspace.load()
+        lost.value = false; try h.workspace.load()
         #expect(h.workspace.state.operatorSession?.lifecycle == .opening)
         await OperatorSessionKeeper(workspace: h.workspace, now: { world.now }, ports: ports).ensure()
         #expect(opened == [1, 1])
@@ -87,17 +88,18 @@ import Testing
         world.state.updateSignalTask(task) { $0.phase = .done; $0.thenApplied = true }
         world.state.operatorSession = .open(createdAt: world.now, window: "old-window")
         let h = try SignalHarness(world); defer { h.cleanUp() }
-        var events: [String] = [], fail = true
+        let fail = FixtureValue(true)
+        var events: [String] = []
         let ports = OperatorSessionKeeper.Ports(canOpen: { true },
             close: { _ in events.append("close") }, revoke: { _ in
                 #expect(try h.file.load().operatorSession?.lifecycle == .revoking(then: .retire))
-                if fail { throw ActionUnavailable("Revoke failed") }; events.append("revoke")
+                if fail.value { throw ActionUnavailable("Revoke failed") }; events.append("revoke")
             }, open: { _ in Issue.record("A finished workload must not open a chat"); return "unexpected" })
         let first = OperatorSessionKeeper(workspace: h.workspace, now: { world.now }, ports: ports)
         await first.finishIfIdle(idle: true)
         #expect(h.workspace.state.operatorSession?.lifecycle == .revoking(then: .retire))
         #expect(h.workspace.state.operatorSession?.window == nil)
-        fail = false; try h.workspace.load()
+        fail.value = false; try h.workspace.load()
         let restarted = OperatorSessionKeeper(workspace: h.workspace, now: { world.now }, ports: ports)
         await restarted.finishIfIdle(idle: false)
         #expect(events == ["close", "revoke"])
@@ -181,14 +183,15 @@ import Testing
         var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
         world.state.operatorSession = .open(createdAt: world.now, window: "old-window")
         let h = try SignalHarness(world); defer { h.cleanUp() }
-        var fail = true, revoked = 0, opened = 0
+        let fail = FixtureValue(true)
+        var revoked = 0, opened = 0
         let ports = OperatorSessionKeeper.Ports(canOpen: { true },
-            close: { _ in if fail { throw ActionUnavailable("Couldn’t close") } }, revoke: { _ in revoked += 1 },
+            close: { _ in if fail.value { throw ActionUnavailable("Couldn’t close") } }, revoke: { _ in revoked += 1 },
             open: { _ in opened += 1; return "new-window" })
         let first = OperatorSessionKeeper(workspace: h.workspace, now: { world.now }, ports: ports)
         await first.freshIfDue(contextTokens: 150_000, idle: true)
         #expect(revoked == 0 && opened == 0)
-        fail = false
+        fail.value = false
         try h.workspace.load()
         #expect(h.workspace.state.operatorSession?.window == "old-window" && h.workspace.state.operatorSession?.lifecycle == .closing(then: .renew))
         let restarted = OperatorSessionKeeper(workspace: h.workspace, now: { world.now }, ports: ports)

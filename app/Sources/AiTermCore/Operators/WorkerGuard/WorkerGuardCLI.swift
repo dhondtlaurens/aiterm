@@ -29,7 +29,7 @@ public enum WorkerGuardCLI {
                     throw WorkerGuard.GuardFailure("The worker guard could not read this Bash call.")
                 }
                 let cwd = json["cwd"]?.stringValue ?? scope.worktree
-                reason = try await BackgroundWork.run {
+                reason = await BackgroundWork.run {
                     ShellGate.publishingDenial(command) { program, args in
                         if let why = WorkerGuard.argvDenial(program: program, arguments: args, branch: scope.branch, allowsPush: scope.allowsPush) { return why }
                         return configuredAliasDenial(program, args: args, cwd: cwd, scope: scope, git: dependencies.git)
@@ -38,7 +38,7 @@ public enum WorkerGuardCLI {
             case "argv":
                 guard arguments.count >= 3 else { throw WorkerGuard.GuardFailure("The worker guard needs the program's arguments.") }
                 let program = arguments[2], args = Array(arguments.dropFirst(3)), cwd = FileManager.default.currentDirectoryPath
-                reason = try await BackgroundWork.run {
+                reason = await BackgroundWork.run {
                     WorkerGuard.argvDenial(program: program, arguments: args, branch: scope.branch, allowsPush: scope.allowsPush)
                         ?? configuredAliasDenial(program, args: args, cwd: cwd, scope: scope, git: dependencies.git)
                 }

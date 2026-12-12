@@ -229,10 +229,13 @@ os.unlink(release)
         let out = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("aiterm-env-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: out) }
         let box = StateBox()
-        // A "python" that dumps the two variables we care about and then stays alive. (BSD
+        let config = HarnessConfig(codex: CodexConfig("~/Selected Profile"))
+        let profile = try await config.helperProfile(home: URL(fileURLWithPath: "/tmp"))
+        // A "python" that dumps the variables we care about and then stays alive. (BSD
         // `printenv` takes a single name, hence the shell expansion.)
         let sup = DaemonSupervisor(python: URL(fileURLWithPath: "/bin/sh"), daemonDir: URL(fileURLWithPath: "/tmp"), socketPath: "/tmp/env.sock",
-                                   arguments: ["-c", "echo \"nobytecode=$PYTHONDONTWRITEBYTECODE pythonpath=$PYTHONPATH\" > '\(out.path)'; sleep 30"],
+                                   profile: profile,
+                                   arguments: ["-c", "echo \"nobytecode=$PYTHONDONTWRITEBYTECODE pythonpath=$PYTHONPATH sessions=$AITERM_CODEX_SESSIONS\" > '\(out.path)'; sleep 30"],
                                    logURL: logURL, bindDeadline: neverAbandoned) { state in
             box.append(state)
         }
@@ -244,7 +247,7 @@ os.unlink(release)
         await eventually { dumped().contains("pythonpath=") }
         sup.stop()
 
-        #expect(dumped() == "nobytecode=1 pythonpath=/tmp",
+        #expect(dumped() == "nobytecode=1 pythonpath=/tmp sessions=/tmp/Selected Profile/sessions",
                 "the daemon environment must disable bytecode writing, got \(dumped())")
     }
 

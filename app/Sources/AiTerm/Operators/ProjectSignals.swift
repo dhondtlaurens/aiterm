@@ -471,10 +471,15 @@ import AiTermCore
         chosenLaunches[id] != nil || (queues.values.flatMap { $0 } + Array(underWay.values)).contains(.launch(id))
     }
 
+    /// Helpers can block delivery, but only the task's own agents prove a launch or turn.
+    private static func isOwnAgent(_ session: SessionInfo, of task: UUID) -> Bool {
+        session.taskUUID == task && session.agent.agentKind != nil && !TaskItem.isHelper(session)
+    }
+
     /// A task's launch already happened: an agent of its own is listed, or it has a saved conversation.
     private func launched(_ task: TaskItem) -> Bool {
         !task.conversations.isEmpty
-            || (context.ready() && live.sessions.contains { $0.taskUUID == task.id && $0.agent.agentKind != nil })
+            || (context.ready() && live.sessions.contains { Self.isOwnAgent($0, of: task.id) })
     }
 
     /// Its signal exists and is switched off: the launch waits until it is on.
@@ -689,15 +694,20 @@ extension ProjectSignals {
             guard task.signalTask == nil, !task.takenOver, let origin = task.signalOrigin, origin.owed == nil, origin.notifiedAt == nil,
                   let turn = origin.turn, turn.sentAt != nil || turn.pastedAt != nil,
                   state.signal(id: origin.signal)?.isProject != false else { continue }
-            let agents = live.sessions.filter { $0.taskUUID == task.id && $0.agent.agentKind != nil }
+            // A helper can ask its own question without the task's turn ever starting.
+            let agents = live.sessions.filter { Self.isOwnAgent($0, of: task.id) }
             if turn.seenWorking != true {
                 guard agents.contains(where: { $0.state == .working }) else { continue }
                 workspace.mutate { $0.updateSignalItem(task.id) { $0.signalOrigin?.turn?.seenWorking = true } }
-                workspace.flush()
+                guard workspace.flush() else { return }
             }
             guard let reason = Self.turnEnd(agents) else { continue }
             workspace.mutate { $0.updateSignalItem(task.id) { $0.signalOrigin?.notifiedAt = now() } }
-            workspace.flush()
+            guard workspace.flush() else {
+                // Nothing was posted. Leave this turn eligible when saving recovers.
+                workspace.mutate { $0.updateSignalItem(task.id) { $0.signalOrigin?.notifiedAt = nil } }
+                return
+            }
             guard let current = workspace.state.task(id: task.id),
                   let note = SignalTurnNotification.make(task: current, reason: reason, state: workspace.state) else { continue }
             noted.insert(task.id)

@@ -80,15 +80,16 @@ import Testing
     @Test func aPendingQuestionBlocksThroughReviewerLossOffAndRecovery() async throws {
         var world = SignalWorld(); world.state.operatorSession = OperatorSession(createdAt: world.now)
         let h = try SignalHarness(world); defer { h.cleanUp() }
-        var outcome = OracleConsult.Outcome.person("The person decides."), consulted = 0
+        let outcome = FixtureValue(OracleConsult.Outcome.person("The person decides."))
+        var consulted = 0
         let gate = SignalShellGate(workspace: h.workspace, folder: h.folder, now: { world.now }, validate: { _ in },
-                                   consult: { _ in consulted += 1; return outcome })
+                                   consult: { _ in consulted += 1; return outcome.value })
         let request = request(h, command: "./inspect")
         #expect(await gate.respond(request)["decision"] == "deny")
         let pending = try #require(h.workspace.state.operatorSession?.userDecisions.first)
         for unavailable in [OracleConsult.Outcome.unavailable(.failed("Offline")), .unavailable(.unclear("No verdict")),
                             .unavailable(.off), .agreed("YES", round: 1)] {
-            outcome = unavailable
+            outcome.value = unavailable
             #expect(await gate.respond(request)["decision"] == "deny")
             #expect(h.workspace.state.operatorSession?.userDecisions == [pending] && consulted == 1)
         }
@@ -96,7 +97,7 @@ import Testing
         let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult,
                                     ports: .init(question: { _, _ in nil }, deliver: { _, _, _ in }))
         try rounds.resolveQuestion(key: pending.id, answer: "allow")
-        outcome = .unavailable(.failed("Offline"))
+        outcome.value = .unavailable(.failed("Offline"))
         #expect(await gate.respond(self.request(h, command: "./inspect", directory: h.folder.path + "/other"))["decision"] == "deny")
         #expect(h.workspace.state.operatorSession?.userDecisions.first?.state == .pending)
         #expect(await gate.respond(request)["decision"] == "deny", "Reported answers cannot bypass a native referral during reviewer loss.")

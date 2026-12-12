@@ -38,6 +38,7 @@ public final class DaemonSupervisor: Sendable {
     public static let bindDeadline: TimeInterval = 15
 
     private let python: URL, daemonDir: URL, socketPath: String, hookEndpoint: HookEndpoint, arguments: [String]?
+    private let harnessEnvironment: [String: String]
     private let logURL: URL
     private let bindDeadline: TimeInterval
     private let backoff: @Sendable (_ attempt: Int) -> TimeInterval
@@ -74,8 +75,21 @@ public final class DaemonSupervisor: Sendable {
         }
     }
 
-    public init(python: URL, daemonDir: URL, socketPath: String, hookEndpoint: HookEndpoint = HookEndpoint(), arguments: [String]? = nil, logURL: URL = AiTermPaths.daemonLogURL, bindDeadline: TimeInterval = DaemonSupervisor.bindDeadline, backoff: @escaping @Sendable (_ attempt: Int) -> TimeInterval = { Backoff.delay(attempt: $0) }, onStateChange: @escaping @Sendable (State) -> Void) {
-        self.python = python; self.daemonDir = daemonDir; self.socketPath = socketPath; self.hookEndpoint = hookEndpoint; self.arguments = arguments; self.logURL = logURL; self.bindDeadline = bindDeadline; self.backoff = backoff; self.onStateChange = onStateChange
+    public init(python: URL, daemonDir: URL, socketPath: String, hookEndpoint: HookEndpoint = HookEndpoint(),
+                profile: HarnessConfig.HelperProfile? = nil, arguments: [String]? = nil,
+                logURL: URL = AiTermPaths.daemonLogURL, bindDeadline: TimeInterval = DaemonSupervisor.bindDeadline,
+                backoff: @escaping @Sendable (_ attempt: Int) -> TimeInterval = { Backoff.delay(attempt: $0) },
+                onStateChange: @escaping @Sendable (State) -> Void) {
+        harnessEnvironment = profile?.environment ?? [:]
+        self.python = python
+        self.daemonDir = daemonDir
+        self.socketPath = socketPath
+        self.hookEndpoint = hookEndpoint
+        self.arguments = arguments
+        self.logURL = logURL
+        self.bindDeadline = bindDeadline
+        self.backoff = backoff
+        self.onStateChange = onStateChange
     }
 
     public func start() {
@@ -200,7 +214,8 @@ public final class DaemonSupervisor: Sendable {
         p.executableURL = python
         p.arguments = arguments ?? Self.arguments(socketPath: socketPath, hookEndpoint: hookEndpoint)
         p.currentDirectoryURL = daemonDir
-        p.environment = Self.daemonEnvironment(inheriting: ProcessInfo.processInfo.environment, daemonDir: daemonDir)
+        let environment = ProcessInfo.processInfo.environment.merging(harnessEnvironment) { _, resolved in resolved }
+        p.environment = Self.daemonEnvironment(inheriting: environment, daemonDir: daemonDir)
         if let log = openLog() { p.standardOutput = log; p.standardError = log }
         p.terminationHandler = { [weak self] proc in self?.queue.async { [weak self] in self?.exited(proc) } }
         onStateChange(.starting)

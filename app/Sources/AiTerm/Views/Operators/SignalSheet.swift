@@ -48,11 +48,11 @@ struct SignalSheet: View {
         switch step {
         case SignalModel.nameStep:
             if model.isProject {
-                HelpText(Text("A project signal starts tasks for you. ").fontWeight(.semibold)
-                         + Text("It starts on an item a query finds in Jira, GitLab or GitHub, or on a schedule, and its agent takes your prompt in the item’s project. It is done when a query matches, or when you decide."))
+                let heading = Text("A project signal starts tasks for you. ").fontWeight(.semibold)
+                HelpText(Text("\(heading)It starts on an item a query finds in Jira, GitLab or GitHub, or on a schedule, and its agent takes your prompt in the item’s project. It is done when a query matches, or when you decide."))
             } else {
-                HelpText(Text("A signal starts tasks for you. ").fontWeight(.semibold)
-                         + Text("It starts on an item a query finds in Jira, GitLab or GitHub, or on a schedule. It is done when a query matches, or when the Operator decides."))
+                let heading = Text("A signal starts tasks for you. ").fontWeight(.semibold)
+                HelpText(Text("\(heading)It starts on an item a query finds in Jira, GitLab or GitHub, or on a schedule. It is done when a query matches, or when the Operator decides."))
             }
             FormField("Name") {
                 Input(placeholder: "Name the signal", text: $model.name)

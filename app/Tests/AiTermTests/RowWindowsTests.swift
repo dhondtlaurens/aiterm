@@ -7,6 +7,24 @@ import Testing
 /// One owner opens every kind of row's window when it is chosen without one (`RowWindows.open`), and
 /// keeps each row's window, the Operator's chat's included, as iTerm2 reports it.
 @MainActor @Suite(.blocking) struct RowWindowsControllerTests {
+    @Test(arguments: [false, true])
+    func aNewlyAdoptedWindowRemembersTheConversationInTheSameEvent(snapshot: Bool) throws {
+        let controller = AppController(preferences: .scratch(), scan: Budget.noScan)
+        defer { controller.shutdown() }
+        try controller.workspace.load()
+        let project = Project.make(path: "/repo")
+        let first = TaskItem.make(project: project.id, worktreePath: "/repo/a", windowId: "shared")
+        let moved = TaskItem.make(project: project.id, worktreePath: "/repo/b", windowId: "gone")
+        controller.workspace.mutate { $0.append(project: project); $0.tasks = [first, moved] }
+        let a = SessionInfo.make("a", window: "shared", task: first.id, conversation: "first")
+        let b = SessionInfo.make("b", window: "shared", task: moved.id, conversation: "second")
+        controller.helper.handle(.snapshot(DaemonSnapshot(protocolVersion: 1, connected: true,
+                                                          sessions: snapshot ? [a, b] : [a], usage: .empty)))
+        if !snapshot { controller.helper.handle(.sessionOpened(b)) }
+        #expect(controller.state.task(id: moved.id)?.windowId == "shared")
+        #expect(controller.state.tasks.map { $0.conversations.map(\.id) } == [["first"], ["second"]])
+    }
+
     /// A signal permitting the fixture's task's agent row, and that task driven by it, its worker's
     /// conversation saved and no window.
     func driven(_ fixture: RaceFixture, phase: TaskPhase = .working, checkout: Bool = true) async throws -> TaskItem {

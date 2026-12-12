@@ -142,7 +142,7 @@ struct ListRowState: Equatable {
     var detail: String? = nil
 
     /// A source fails or an item is skipped: `Notice`'s mark.
-    static func issue(_ words: String, detail: String? = nil) -> Self {
+    @MainActor static func issue(_ words: String, detail: String? = nil) -> Self {
         Self(symbol: Notice<EmptyView>.symbol, tint: Palette.amber, words: words, detail: detail)
     }
     static func schedule(_ words: String) -> Self { Self(symbol: "clock", tint: Palette.tertiary, words: words) }

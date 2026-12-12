@@ -2,35 +2,35 @@
  {
   "app": "codex",
   "state": "idle",
-  "t": 1.6
+  "t": 1.7
  },
  {
   "sent": "prompt",
-  "t": 5.5
+  "t": 5.7
  },
  {
   "app": "codex",
   "state": "working",
-  "t": 5.5
+  "t": 5.7
  },
  {
   "app": "codex",
   "kind": "permission",
   "state": "blocked",
-  "t": 8.9
+  "t": 8.2
  },
  {
   "sent": "approve",
-  "t": 10.9
+  "t": 10.2
  },
  {
   "app": "codex",
   "state": "working",
-  "t": 10.9
+  "t": 10.2
  },
  {
   "app": "codex",
   "state": "done",
-  "t": 12.2
+  "t": 11.6
  }
 ]

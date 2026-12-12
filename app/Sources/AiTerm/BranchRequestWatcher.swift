@@ -69,7 +69,12 @@ final class BranchRequestWatcher {
     @discardableResult
     func refresh() -> Task<Void, Never> {
         pass?.cancel()
-        let task = read(workspace.state.tasks.filter(Self.isAsked).map(\.id))
+        let state = workspace.state
+        let remotes = Dictionary(state.projects.map { ($0.id, $0.remoteUrl) }, uniquingKeysWith: { first, _ in first })
+        let task = read(state.tasks.compactMap { row -> Request? in
+            guard Self.isAsked(row) else { return nil }
+            return (row.id, row.branch, remotes[row.projectId] ?? nil)
+        })
         pass = task
         return task
     }
@@ -79,15 +84,12 @@ final class BranchRequestWatcher {
     private func selected(_ id: UUID) {
         guard polling != nil, let task = workspace.state.task(id: id), Self.isAsked(task) else { return }
         selectionRead?.cancel()
-        selectionRead = read([id])
+        selectionRead = read([(id, task.branch, workspace.state.project(id: task.projectId)?.remoteUrl)])
     }
 
-    private func read(_ ids: [UUID]) -> Task<Void, Never> {
-        let state = workspace.state
-        let asks = ids.compactMap { id -> (id: UUID, branch: String, remote: String?)? in
-            guard let task = state.task(id: id) else { return nil }
-            return (id, task.branch, state.project(id: task.projectId)?.remoteUrl)
-        }
+    private typealias Request = (id: UUID, branch: String, remote: String?)
+
+    private func read(_ asks: [Request]) -> Task<Void, Never> {
         let connect = self.connect
         return Task { [weak self] in
             guard !asks.isEmpty else { return }

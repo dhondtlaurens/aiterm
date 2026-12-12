@@ -5,6 +5,48 @@ import Testing
 @testable import AiTermTestSupport
 
 @Suite(.blocking) struct ClaudeConfigTests {
+    @Test func aTransientShellFailureCannotFreezeTheHelpersProfiles() async throws {
+        let calls = Mutex(0)
+        let locator = LoginShellLocator(names: [], environmentVariables: ["CODEX_HOME"], shell: { _ in
+            calls.withLock { count in
+                count += 1
+                return count == 1 ? nil : "--aiterm-claude-config-dir--\n~/First Profile\n--aiterm-env--CODEX_HOME\n~/Second Profile\n--aiterm-python-candidates--\n"
+            }
+        })
+        let config = HarnessConfig(claude: .loginShell(locator), codex: .loginShell(locator))
+        let home = ScratchHome.bare
+        let profile = try await config.helperProfile(home: home)
+        #expect(profile.claudeDirectory == home.appendingPathComponent("First Profile").path)
+        #expect(profile.environment["AITERM_CODEX_SESSIONS"] == home.appendingPathComponent("Second Profile/sessions").path)
+        #expect(calls.withLock { $0 } == 2)
+    }
+
+    @Test func stoppingTheHelperCancelsAProfileRetry() async {
+        let asked = TestLatch()
+        let locator = LoginShellLocator(names: [], shell: { _ in asked.signal(); return nil })
+        let config = HarnessConfig(codex: .loginShell(locator))
+        let startup = Task { try await config.helperProfile(home: ScratchHome.bare) }
+        await asked.wait()
+        startup.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await startup.value }
+    }
+
+    @Test func aFailedProfileLookupCannotInstallIntoTheDefaultDirectory() throws {
+        let home = try ScratchFolder.make("unavailable-profile-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let locator = LoginShellLocator(names: [], shell: { _ in nil })
+        let drivers: [any HarnessDriver] = [
+            ClaudeDriver(home: home, endpoint: .fixture, shimPath: "/bin/sh", runtime: .fixture, claudeConfig: .loginShell(locator)),
+            CodexDriver(home: home, endpoint: .fixture, runtime: .fixture, codexConfig: .loginShell(locator)),
+        ]
+        for driver in drivers {
+            #expect(driver.probe().state == .resourceUnavailable)
+            #expect(throws: HarnessServiceError.self) { try driver.install() }
+        }
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/settings.json").path))
+        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".codex/config.toml").path))
+    }
+
     @Test func resolvesUnsetEmptyAbsoluteAndTilde() {
         let home = ScratchHome.bare
         for value in [nil, ""] as [String?] {
@@ -15,6 +57,24 @@ import Testing
         #expect(ClaudeConfig("~").directory(home: home) == home)
         #expect(ClaudeConfig("/tmp/Claude Profile").directory(home: home).path == "/tmp/Claude Profile")
         #expect(ClaudeConfig("~/.claude").globalJSON(home: home) == home.appendingPathComponent(".claude/.claude.json"))
+    }
+
+    @Test func theTwoHarnessesKeepIndependentOverridesIncludingAnAnsweredDefault() {
+        let calls = Mutex(0)
+        let locator = LoginShellLocator(names: [], environmentVariables: ["CODEX_HOME"], shell: { _ in
+            calls.withLock { count in
+                count += 1
+                return count == 1 ? nil : "--aiterm-claude-config-dir--\n\n--aiterm-env--CODEX_HOME\n~/Code Profile\n--aiterm-python-candidates--\n"
+            }
+        })
+        let first = ClaudeConfig.loginShell(locator), second = CodexConfig.loginShell(locator)
+        #expect(second.resolve() == .unavailable)
+        #expect(first.resolve() == .resolved(nil))
+        #expect(second.directory(home: ScratchHome.bare) == ScratchHome.bare.appendingPathComponent("Code Profile"))
+        locator.forget()
+        #expect(first.resolve() == .resolved(nil))
+        #expect(second.resolve() == .resolved("~/Code Profile"))
+        #expect(calls.withLock { $0 } == 2)
     }
 
     @Test func loginShellValueIsReadAlongsideExecutableLocations() throws {

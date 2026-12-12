@@ -111,7 +111,7 @@ import AiTermUI
     /// A narrow heading keeps enough of its name to tell it by before a tunnel goes behind `+n`: a short name whole, a
     /// long one down to `Size.headingNameMinimum`, at every size.
     @Test(arguments: InterfaceScale.all)
-    func theNameKeepsAFloorBeforeTheTunnelsFold(scale: InterfaceScale) {
+    @MainActor func theNameKeepsAFloorBeforeTheTunnelsFold(scale: InterfaceScale) {
         let floor = scale(Size.headingNameMinimum)
         #expect(HeaderTitle.minimumWidth(of: "acme-storefront", scale: scale) == floor)
         let short = HeaderTitle.minimumWidth(of: "ui", scale: scale)

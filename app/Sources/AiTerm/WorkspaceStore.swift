@@ -110,7 +110,27 @@ final class WorkspaceStore {
         if changed { self.changed() }
     }
 
-    private func changed() { hooks() }
+    // Every PerRow observes the same change. Build the membership set at most
+    // once, only when an owner has cells, and invalidate before any hook runs.
+    @ObservationIgnored private var cachedRowIDs: Set<UUID>?
+    var rowIDs: Set<UUID> {
+        if let cachedRowIDs { return cachedRowIDs }
+        WorkMeter.note(.rowMembership)
+        var rows = Set(state.items.lazy.map(\.id))
+        rows.formUnion(state.terminals.lazy.map(\.id))
+        rows.insert(OperatorSession.rowID)
+        for task in state.tasks {
+            rows.insert(task.id)
+            if task.isUnderOperator { rows.insert(OperatorSession.projectRowID(task.projectId)) }
+        }
+        cachedRowIDs = rows
+        return rows
+    }
+
+    private func changed() {
+        cachedRowIDs = nil
+        hooks()
+    }
 
     /// A save's result, unless it is old news: a newer revision's result has been heard, or this
     /// revision has been saved already — by a flush, say, that overtook the save now failing late.

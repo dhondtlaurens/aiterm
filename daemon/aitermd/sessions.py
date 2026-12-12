@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from bisect import insort
 from dataclasses import dataclass, field, fields
 
 from .agents.harnesses import classify_agent
 from .models import (PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG, AgentKind, BackgroundJob, RawSession,
                      SessionInfo, State, StoppedOn, TranscriptWork)
+
+
+_PROCESS_FIELDS = tuple(f.name for f in fields(SessionInfo) if f.metadata.get("process"))
 
 
 @dataclass(slots=True)
@@ -21,6 +23,7 @@ class SnapshotDiff:
 class SessionRegistry:
     def __init__(self) -> None:
         self._sessions: dict[str, SessionInfo] = {}
+        self._ordered_ids: list[str] = []
         self._task_index: dict[str | None, list[str]] = {}
         self._window_task: dict[str, str] = {}
         self._window_project: dict[str, str] = {}
@@ -44,6 +47,7 @@ class SessionRegistry:
                 self._window_terminal[r.window_id] = term
             if r.active:
                 self._window_active[r.window_id] = r.session_id
+        reindex = False
         seen: set[str] = set()
         for r in raw:
             seen.add(r.session_id)
@@ -61,10 +65,11 @@ class SessionRegistry:
             # A tab reused for another agent or another process must not keep the old one's model
             # or context, nor send Cmd+T into the worktree an exited Claude had entered.
             if info.agent == old.agent and info.job_pid == old.job_pid:
-                for process_field in fields(SessionInfo):
-                    if process_field.metadata.get("process"):
-                        setattr(info, process_field.name, getattr(old, process_field.name))
+                for name in _PROCESS_FIELDS:
+                    setattr(info, name, getattr(old, name))
             if info != old:
+                if info.window_id != old.window_id or info.tab_index != old.tab_index or info.task_id != old.task_id:
+                    reindex = True
                 self._sessions[r.session_id] = info
                 diff.changed.append(r.session_id)
             else:
@@ -75,22 +80,22 @@ class SessionRegistry:
             if sid not in seen:
                 del self._sessions[sid]
                 diff.closed.append(sid)
-        live_windows = {r.window_id for r in raw}
-        for wid in set(self._window_task) | set(self._window_project) | set(self._window_terminal) | set(self._window_active):
-            if wid not in live_windows:
-                self._window_task.pop(wid, None)
-                self._window_project.pop(wid, None)
-                self._window_terminal.pop(wid, None)
-                self._window_active.pop(wid, None)
-        self._index_tasks()
+        # A window can survive the departure of its active tab. Remember it only
+        # while it still belongs to this window, even if nobody is marked active.
+        self._window_active = {wid: sid for wid, sid in self._window_active.items()
+                               if sid in self._sessions and self._sessions[sid].window_id == wid}
+        if reindex or diff.opened or diff.closed:
+            self._index_sessions()
         return diff
 
-    def _index_tasks(self) -> None:
-        buckets: dict[str | None, list[tuple[str, int, int, str]]] = {}
-        for ordinal, session in enumerate(self._sessions.values()):
-            insort(buckets.setdefault(session.task_id, []),
-                   (session.window_id, session.tab_index, ordinal, session.session_id))
-        self._task_index = {task: [sid for _, _, _, sid in entries] for task, entries in buckets.items()}
+    def _index_sessions(self) -> None:
+        # Stable sorting preserves first-seen order for panes in the same tab.
+        # Keep IDs so process changes can replace objects without reordering.
+        ordered = sorted(self._sessions.values(), key=lambda s: (s.window_id, s.tab_index))
+        self._ordered_ids = [s.session_id for s in ordered]
+        self._task_index.clear()
+        for session in ordered:
+            self._task_index.setdefault(session.task_id, []).append(session.session_id)
 
     def _to_info(self, r: RawSession) -> SessionInfo:
         return SessionInfo(
@@ -185,7 +190,7 @@ class SessionRegistry:
         return self._sessions.get(session_id)
 
     def all(self) -> list[SessionInfo]:
-        return sorted(self._sessions.values(), key=lambda s: (s.window_id, s.tab_index))
+        return [self._sessions[sid] for sid in self._ordered_ids]
 
     def session_ids(self) -> set[str]:
         return set(self._sessions)

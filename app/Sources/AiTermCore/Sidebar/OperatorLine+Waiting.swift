@@ -20,7 +20,7 @@ public extension OperatorLine {
 
     /// How a line waiting on its Done trigger's own words starts its tooltip: those words are the person's, or a query,
     /// so whoever shows them never recases them.
-    public static let doneTriggerTooltip = "Waiting for its Done trigger: "
+    static let doneTriggerTooltip = "Waiting for its Done trigger: "
 
     /// Merge when ready holds the task: `waiting to merge · checks`, naming what the merge still lacks.
     private static func merging(_ request: String, _ blockers: [SignalWaitFacts.MergeBlocker]) -> OperatorLine {

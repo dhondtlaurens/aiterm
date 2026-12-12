@@ -69,36 +69,42 @@ final class TicketDoneWatcher {
     @discardableResult
     func refresh() -> Task<Void, Never> {
         pass?.cancel()
-        let tickets = workspace.state.tasks.compactMap { task -> (id: UUID, key: String)? in
-            guard let ticket = task.jira, !ticket.isGitLabIssue else { return nil }
-            return (task.id, ticket.key)
-        }
+        let tickets = workspace.state.tasks.compactMap(Self.ticket)
+        var seen: Set<String> = []
+        let keys = tickets.compactMap { seen.insert($0.key).inserted ? $0.key : nil }
         let connect = self.connect
         let task = Task { [weak self] in
             guard !tickets.isEmpty else { return }
-            let keys = tickets.map(\.key).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
             // `nil` for no connection, and for a read that failed (logged): every row stays as it is.
             let done = await Log.network.attempt("Reading which tickets are done", level: .info) { () -> Set<String>? in
                 guard let reader = await BackgroundWork.run({ connect() }) else { return nil }
                 return try await reader.doneKeys(among: keys)
             } ?? nil
             guard !Task.isCancelled, let self, let done else { return }
-            for ticket in tickets { apply(done.contains(ticket.key), to: ticket.id, readFor: ticket.key) }
+            let current = currentKeys()
+            for ticket in tickets where current[ticket.id] == ticket.key {
+                readFor[ticket.id] = ticket.key
+                rows[ticket.id] = done.contains(ticket.key)
+            }
         }
         pass = task
         return task
     }
 
-    /// Writes an answer only for a row that still carries the ticket it was read for.
-    private func apply(_ done: Bool, to id: UUID, readFor key: String) {
-        guard let ticket = workspace.state.task(id: id)?.jira, !ticket.isGitLabIssue, ticket.key == key else { return }
-        readFor[id] = key
-        rows[id] = done
+    private nonisolated static func ticket(_ task: TaskItem) -> (id: UUID, key: String)? {
+        guard let ticket = task.jira, !ticket.isGitLabIssue else { return nil }
+        return (task.id, ticket.key)
+    }
+
+    private func currentKeys() -> [UUID: String] {
+        Dictionary(workspace.state.tasks.lazy.compactMap(Self.ticket).map { ($0.id, $0.key) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// An answer whose row went, or whose row's ticket changed, goes in the same change.
     private func dropStale() {
-        for (id, key) in readFor where workspace.state.task(id: id)?.jira?.key != key {
+        guard !readFor.isEmpty else { return }
+        let current = currentKeys()
+        for (id, key) in readFor where current[id] != key {
             readFor[id] = nil
             rows[id] = false
         }

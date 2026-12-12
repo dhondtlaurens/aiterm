@@ -48,11 +48,13 @@ public enum SkillCatalog {
     private static let discoveries = KeyedStates<Discovery?>(nil)
 
     public static func discover(agent: AgentKind, projectPath: String?, home: URL = FileManager.default.homeDirectoryForCurrentUser, config: HarnessConfig = HarnessConfig()) -> [AgentCompletion] {
-        let key = [agent.rawValue, home.path, projectPath ?? "", agent.harness(config: config).configDirectory(home: home)?.path ?? ""].joined(separator: "\u{0}")
+        // Key and walk the very same roots, even if a failed shell lookup succeeds on retry.
+        let roots = agent.harness(config: config).skillRoots(home, projectPath.map(URL.init(fileURLWithPath:)))
+        let key = ([agent.rawValue, home.path, projectPath ?? ""] + roots.map(\.url.path)).joined(separator: "\u{0}")
         return discoveries.withState(for: key) { known in
             if let known, known.stamps.areCurrent { return known.found }
             let walk = Walk()
-            let found = discover(agent: agent, projectPath: projectPath, home: home, config: config, walk: walk)
+            let found = discover(roots: roots, walk: walk)
             known = Discovery(stamps: walk.stamps, found: found)
             return found
         }
@@ -73,9 +75,9 @@ public enum SkillCatalog {
         var stamps: FileStamps { FileStamps(files: paths, stamps: taken, followingSymlinks: true) }
     }
 
-    private static func discover(agent: AgentKind, projectPath: String?, home: URL, config: HarnessConfig, walk: Walk) -> [AgentCompletion] {
+    private static func discover(roots: [SkillRoot], walk: Walk) -> [AgentCompletion] {
         var found: [AgentCompletion] = []
-        for root in agent.harness(config: config).skillRoots(home, projectPath.map(URL.init(fileURLWithPath:))) {
+        for root in roots {
             switch root.kind {
             case .skills(let namespace, let hidingNonInvocable):
                 found += skills(in: root.url, namespace: namespace, source: root.source, hidingNonInvocable: hidingNonInvocable, walk: walk)

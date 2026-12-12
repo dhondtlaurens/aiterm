@@ -19,6 +19,8 @@ public enum HarnessServiceError: Error, Equatable, LocalizedError {
 /// script — runs through `BackgroundWork`, never on the actor: a blocked cooperative thread would
 /// queue every other card's probe behind it. So the actor is reentrant across those launches.
 public actor HarnessService {
+    // Preserve the actor's serialization of driver writes across the suspension.
+    private let installs = DispatchQueue(label: "aiterm.harness-installs")
     private let runner: HarnessCommandRunner
     private let resources: HarnessResources
     private var testClient: HarnessTestClient
@@ -148,7 +150,7 @@ public actor HarnessService {
             throw HarnessServiceError.resourceUnavailable(
                 resources.unavailableReason ?? "The bundled \(agent.displayName) driver is unavailable.")
         }
-        try driver.install()
+        try await BackgroundWork.run(on: installs) { try driver.install() }
         return await probe(agent, reusingCatalogueOf: before)
     }
 

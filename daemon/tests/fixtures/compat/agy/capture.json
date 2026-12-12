@@ -2,19 +2,23 @@
   "agent": "agy",
   "approvalLaunch": [
     "agy",
-    "--model",
-    "gemini-4-hydrogen-low",
+    "--add-dir",
+    "/SCRATCH/bundle/agy",
     "--settings",
-    "{\"permissions\": {\"ask\": [\"command(*)\"]}, \"statusLine\": {\"command\": \"env HOME=/LISTENER_HOME /__AITERM_RESOURCE__/hooks/agy-statusline-shim.sh\", \"type\": \"command\"}, \"trustedWorkspaces\": [\"/SCRATCH/work\"]}"
+    "/SCRATCH/bundle/agy-asking-settings.json",
+    "--model",
+    "gemini-4-hydrogen-low"
   ],
-  "capturedAt": "2026-12-07",
+  "capturedAt": "2026-12-12",
   "launch": [
     "agy",
+    "--add-dir",
+    "/SCRATCH/bundle/agy",
+    "--settings",
+    "/SCRATCH/bundle/agy-settings.json",
     "--dangerously-skip-permissions",
     "--model",
-    "gemini-4-hydrogen-low",
-    "--settings",
-    "{\"statusLine\": {\"command\": \"env HOME=/LISTENER_HOME /__AITERM_RESOURCE__/hooks/agy-statusline-shim.sh\", \"type\": \"command\"}, \"trustedWorkspaces\": [\"/SCRATCH/work\"]}"
+    "gemini-4-hydrogen-low"
   ],
   "model": "gemini-4-hydrogen",
   "reasoning": "low",
@@ -27,5 +31,5 @@
     "approval",
     "programStatus"
   ],
-  "version": "1.5.25"
+  "version": "1.5.30"
 }

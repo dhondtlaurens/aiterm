@@ -171,13 +171,16 @@ import Testing
         let h = try SignalHarness(world); defer { h.cleanUp() }; let runner = stages(h, at: world.now)
         let then = ThenRunner(workspace: h.workspace, journal: h.journal, stages: runner, now: { world.now }, ports: .init(
             workerIsWorking: { _ in false }, archive: { _, _ in }, remove: { _, _ in }))
-        var snapshot = ready(); snapshot.greenChecks = false
+        let snapshot = FixtureValue(ready())
+        snapshot.value.greenChecks = false
         let watch = RequestWatch(workspace: h.workspace, stages: runner, then: then, ports: .init(
-            workerIsWorking: { _ in false }, read: { _ in snapshot },
+            workerIsWorking: { _ in false }, read: { _ in snapshot.value },
             oracleMerge: { _, _ in Issue.record("Checks are not green"); return false }, merge: { _, _, _ in .blocked("unused") }))
         await watch.pass()
         #expect(h.workspace.state.task(id: id)?.signalTask?.waitingOn?.mergeBlockers == [.checks])
-        snapshot.greenChecks = true; snapshot.facts.threadsResolved = false; snapshot.localHead = "local"
+        snapshot.value.greenChecks = true
+        snapshot.value.facts.threadsResolved = false
+        snapshot.value.localHead = "local"
         await watch.pass()
         #expect(h.workspace.state.task(id: id)?.signalTask?.waitingOn?.mergeBlockers == [.threads, .push])
     }

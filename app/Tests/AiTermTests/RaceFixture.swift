@@ -49,7 +49,7 @@ struct RaceFixture {
     func addTask(windowId: String?) async throws -> TaskItem {
         let checkout = repo.appendingPathComponent(".worktrees/work").path
         let git = git, path = repo.path
-        try await BackgroundWork.run { try git.run(["worktree", "add", "-q", "-b", "feat/work", checkout], in: path) }
+        _ = try await BackgroundWork.run { try git.run(["worktree", "add", "-q", "-b", "feat/work", checkout], in: path) }
         let task = TaskItem.make(project: project.id, worktreePath: checkout, agent: .codex, model: "model", windowId: windowId)
         controller.workspace.mutate { $0.tasks.append(task) }
         #expect(controller.workspace.flush())

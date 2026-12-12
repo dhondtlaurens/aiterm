@@ -41,6 +41,17 @@ struct TicketDoneWatcherTests {
         return (TicketDoneWatcher(workspace: workspace, interval: .seconds(3600), connect: { reader }), workspace)
     }
 
+    @Test func aLargePassBatchesUniqueKeysInFirstSeenOrder() async {
+        let keys = (1...128).map { "DEMO-\($0)" }
+        let tasks = (keys + keys.reversed()).map { task($0) }
+        let reader = DoneReader()
+        reader.done(Set(keys))
+        let (watcher, _) = make(tasks, reader: reader)
+        await watcher.refresh().value
+        #expect(reader.asked == [keys])
+        #expect(tasks.allSatisfy { watcher.isDone($0.id) })
+    }
+
     /// One read for every Jira ticket on a row, each key once; a GitLab issue and a row without a
     /// ticket are not asked.
     @Test func aPassAsksOnceForEveryJiraTicketAndNoOther() async {

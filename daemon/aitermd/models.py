@@ -44,6 +44,8 @@ class Harness:
     # any other menu. Any one enough, compared without whitespace. Markers from the spike against
     # Claude Code 2.1.301 and Codex 0.160.0; a harness without them gets no automated delivery.
     permission_prompt: tuple[str, ...] = ()
+    # An approval still awaiting an answer immediately above a draft input.
+    pending_answer: tuple[str, ...] = ()
     startup_prompt: tuple[str, ...] = ()
     menu_prompt: tuple[str, ...] = ()
     # Menus without a known footer select consecutive numbered options outside the ruled input frame.

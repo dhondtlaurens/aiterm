@@ -82,7 +82,7 @@ final class ReviewThreadsWatcher {
     @discardableResult
     func refresh() -> Task<Void, Never> {
         pass?.cancel()
-        let task = read(workspace.state.tasks.filter { $0.mr != nil }.map(\.id))
+        let task = read(workspace.state.tasks.compactMap { task in task.mr.map { (task.id, $0) } })
         pass = task
         return task
     }
@@ -90,13 +90,12 @@ final class ReviewThreadsWatcher {
     /// A row with a merge request was selected: read it now rather than at the next pass. Only
     /// while started, so a process that only renders — the snapshots — asks nothing of either host.
     private func selected(_ id: UUID) {
-        guard polling != nil, workspace.state.task(id: id)?.mr != nil else { return }
+        guard polling != nil, let mr = workspace.state.task(id: id)?.mr else { return }
         selectionRead?.cancel()
-        selectionRead = read([id])
+        selectionRead = read([(id, mr)])
     }
 
-    private func read(_ ids: [UUID]) -> Task<Void, Never> {
-        let requests = ids.compactMap { id in workspace.state.task(id: id)?.mr.map { (id: id, mr: $0) } }
+    private func read(_ requests: [(id: UUID, mr: MergeRequestRef)]) -> Task<Void, Never> {
         let generation = UUID()
         for request in requests { latestReads[request.id] = generation }
         let connect = self.connect
@@ -128,9 +127,11 @@ final class ReviewThreadsWatcher {
     /// A count whose row went, or whose row's merge request changed, goes in the same change; its
     /// cell then holds the default, which `PerRow` drops at the next.
     private func dropStale() {
-        let live = Set(workspace.state.tasks.map(\.id))
-        latestReads = latestReads.filter { live.contains($0.key) }
-        for (id, url) in readFor where workspace.state.task(id: id)?.mr?.url != url {
+        guard !readFor.isEmpty || !latestReads.isEmpty else { return }
+        let urls = Dictionary(workspace.state.tasks.compactMap { task in task.mr.map { (task.id, $0.url) } },
+                              uniquingKeysWith: { first, _ in first })
+        latestReads = latestReads.filter { urls[$0.key] != nil }
+        for (id, url) in readFor where urls[id] != url {
             readFor[id] = nil
             rows[id] = nil
         }

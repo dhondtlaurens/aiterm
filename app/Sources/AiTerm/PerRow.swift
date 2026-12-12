@@ -34,7 +34,7 @@ final class PerRow<Value: Equatable> {
         // Its own hook rather than one of the controller's ordered ones: it drops only cells no row
         // reads, so where it runs among them changes nothing.
         hook = workspace.onChange { [weak self, weak workspace] in
-            if let self, let workspace { dropGone(from: workspace.state) }
+            if let self, let workspace { dropGone(from: workspace) }
         }
     }
 
@@ -61,11 +61,9 @@ final class PerRow<Value: Equatable> {
         return cell
     }
 
-    /// A project whose task the Operator runs keeps a cell for its heading in the Operator's section too.
-    private func dropGone(from state: AppState) {
+    private func dropGone(from workspace: WorkspaceStore) {
         guard !cells.isEmpty else { return }
-        let rows = Set(state.items.map(\.id) + state.tasks.map(\.id) + state.terminals.map(\.id)
-            + state.tasks.filter(\.isUnderOperator).map { OperatorSession.projectRowID($0.projectId) } + [OperatorSession.rowID])
+        let rows = workspace.rowIDs
         for (id, cell) in cells where !rows.contains(id) && cell.value == defaultValue {
             cells[id] = nil
         }

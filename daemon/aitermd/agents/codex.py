@@ -472,10 +472,20 @@ class _RolloutCursor(JsonlCursor):
                             del self.child_labels[next(iter(self.child_labels))]
 
 
+def _session_root() -> Path | None:
+    # The supervisor resolves the login shell once. An empty value means
+    # unknown, while a standalone daemon retains its usual default.
+    configured = os.environ.get("AITERM_CODEX_SESSIONS")
+    if configured is None:
+        return Path.home() / ".codex" / "sessions"
+    path = Path(configured)
+    return path if path.is_absolute() else None
+
+
 class CodexSessionFiles:
     def __init__(self, root: Path | None = None, clock: Callable[[], float] = time.monotonic,
                  process_start: Callable[[int], float | None] = read_process_start):
-        self.root = root or Path.home() / ".codex" / "sessions"
+        self.root = root or _session_root()
         self._clock = clock
         # How the start of a tab's Codex process is read (`read_process_start`), and what it said, by pid.
         self.process_start = process_start
@@ -615,6 +625,8 @@ class CodexSessionFiles:
         return path
 
     def _list_all(self) -> list[Path]:
+        if self.root is None:
+            return []
         if self._tree is not None:
             return self._tree
         try:
@@ -626,6 +638,8 @@ class CodexSessionFiles:
             return []
 
     def _list_today(self) -> list[Path]:
+        if self.root is None:
+            return []
         days = {datetime.now().strftime("%Y/%m/%d"), datetime.now(UTC).strftime("%Y/%m/%d")}
         found: list[Path] = []
         for day in days:

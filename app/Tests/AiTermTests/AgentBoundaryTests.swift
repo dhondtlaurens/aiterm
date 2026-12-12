@@ -323,11 +323,8 @@ import Testing
             "str:openai-codex/gpt-5.6-sol": 1,
         ],
         "AiTerm/HelperLink.swift": [
-            "enum:.claude": 1,
-            "name:ClaudeConfig": 1,
-            "name:claudeConfig": 3,
             "name:claudeConfigDirectory": 1,
-            "name:claudeDirectory": 3,
+            "name:claudeDirectory": 1,
         ],
         "AiTerm/Views/VendorMark.swift": [
             "enum:.agy": 2,

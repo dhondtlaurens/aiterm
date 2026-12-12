@@ -26,7 +26,7 @@ let package = Package(
         .executableTarget(name: "AiTermWorkerGuardProbe", dependencies: ["AiTermCore"], path: "Tests/AiTermWorkerGuardProbe"),
         // The Operator evals' fixtures are read by path from the checkout, not as a resource bundle.
         .testTarget(name: "AiTermCoreTests", dependencies: ["AiTermCore", "AiTermTestSupport", "AiTermWorkerGuardProbe"], path: "Tests/AiTermCoreTests",
-                    exclude: ["Operators/Fixtures"]),
+                    exclude: ["Operators/Fixtures", "Updates/Fixtures"]),
         .testTarget(name: "AiTermUITests", dependencies: ["AiTermUI", "AiTermTestSupport"], path: "Tests/AiTermUITests"),
         .testTarget(name: "AiTermTests", dependencies: ["AiTerm", "AiTermTestSupport"], path: "Tests/AiTermTests"),
     ],

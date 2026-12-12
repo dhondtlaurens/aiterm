@@ -1,22 +1,22 @@
 {
   "agy": {
     "verified": "1.5",
-    "version": "1.5.25",
-    "checkedAt": "2026-12-07"
+    "version": "1.5.30",
+    "checkedAt": "2026-12-12"
   },
   "claude": {
     "verified": "2.1",
-    "version": "2.1.337",
-    "checkedAt": "2026-12-07"
+    "version": "2.1.346",
+    "checkedAt": "2026-12-12"
   },
   "codex": {
-    "verified": "0.174",
-    "version": "0.174.0",
-    "checkedAt": "2026-12-07"
+    "verified": "0.177",
+    "version": "0.177.3",
+    "checkedAt": "2026-12-12"
   },
   "pi": {
-    "verified": "1.8",
-    "version": "1.8.0",
-    "checkedAt": "2026-12-07"
+    "verified": "1.10",
+    "version": "1.10.0",
+    "checkedAt": "2026-12-12"
   }
 }

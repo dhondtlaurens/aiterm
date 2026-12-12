@@ -256,7 +256,9 @@ final class ProjectActions {
     private func forgetPasswords(of connections: [SSHConnection]) {
         guard !connections.isEmpty else { return }
         let secrets = tunnels.secrets, keys = connections.map(\.secretKey)
-        Task.detached(priority: .utility) { for key in keys { secrets.set(key, nil) } }
+        Task {
+            await ThreadWork.run { for key in keys { secrets.set(key, nil) } }
+        }
     }
 
     // -- the default branch -----------------------------------------------------------------

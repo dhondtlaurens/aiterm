@@ -44,6 +44,21 @@ def turn_state(files: CodexSessionFiles, thread: str):
     return files.reading(thread).turn
 
 
+def test_only_the_supervised_profile_supplies_rollouts(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    default = tmp_path / ".codex" / "sessions"
+    selected = tmp_path / "My Profile" / "sessions"
+    write_rollout(default, "same", [versioned("same", "0.160.0")])
+    write_rollout(selected, "same", [versioned("same", "0.170.0")])
+    monkeypatch.setenv("AITERM_CODEX_SESSIONS", str(selected))
+    assert cli_version(CodexSessionFiles(), "same") == "0.170.0"
+    assert cli_version(CodexSessionFiles(default), "same") == "0.160.0"
+    monkeypatch.setenv("AITERM_CODEX_SESSIONS", "")  # unresolved login shell
+    assert cli_version(CodexSessionFiles(), "same") is None
+    monkeypatch.delenv("AITERM_CODEX_SESSIONS")  # standalone
+    assert cli_version(CodexSessionFiles(), "same") == "0.160.0"
+
+
 def test_native_child_path_is_available_incrementally_before_completion(tmp_path):
     path = write_rollout(tmp_path, "parent", [versioned("parent", "0.169.0")])
     files = CodexSessionFiles(tmp_path)

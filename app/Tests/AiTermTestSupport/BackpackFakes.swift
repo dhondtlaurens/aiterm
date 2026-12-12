@@ -9,7 +9,7 @@ final class FakeLidSleep: LidSleepControl, @unchecked Sendable {
     /// Every `setDisabled` call, in order.
     private(set) var calls: [Bool] = []
     /// Called inside `setDisabled`, before it returns: lets a test hold a call in flight.
-    var onSet: (Bool) -> Void = { _ in }
+    var onSet: @Sendable (Bool) -> Void = { _ in }
     func isAllowed() -> Bool { allowed }
     func setDisabled(_ disabled: Bool) -> Bool { onSet(disabled); calls.append(disabled); return succeeds }
     /// How many times `sleepNow` was asked.
@@ -26,7 +26,7 @@ final class FakeWiFi: WiFiControl, @unchecked Sendable {
     /// The password each join was given, in order.
     private(set) var passwords: [String?] = []
     /// Called inside `join`, before it answers: lets a test hold a join in flight or make it slow.
-    var onJoin: () -> Void = {}
+    var onJoin: @Sendable () -> Void = {}
     func knownNetworks() -> [String] { known }
     func currentNetwork() -> String? { current }
     func isInRange(_ network: String) -> Bool { inRange.contains(network) }

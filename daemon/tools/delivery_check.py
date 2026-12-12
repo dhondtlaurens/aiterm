@@ -17,7 +17,7 @@ check runs by itself; iTerm2's own two checks, run until they have passed, ask y
 to click another app. Codex runs with a scratch CODEX_HOME holding copies of its login and
 settings, so an allow rule a failing scenario writes lands there and never in ~/.codex. Claude runs
 with a scratch CLAUDE_CONFIG_DIR holding its theme and the onboarding it has shown you, so the
-scratch folder's trust, and a model or effort its /model menu saves, land there and never in
+scratch folder's trust and any theme menu preferences land there and never in
 ~/.claude.json or ~/.claude/settings.json. Its login is not copied: an empty
 CLAUDE_SECURESTORAGE_CONFIG_DIR keeps it reading the keychain entry and ~/.claude's credential lock
 a plain session uses, which a scratch CLAUDE_CONFIG_DIR alone renames to one that is logged out. That
@@ -30,6 +30,7 @@ import argparse
 import asyncio
 import contextlib
 import datetime
+import errno
 import json
 import os
 import re
@@ -95,7 +96,7 @@ STEPS: dict[str, str] = {
     "multiLine": "sending three lines as one message",
     "busyQueue": "sending a message while it writes a story",
     "takeover": "pasting a message and holding its Enter back",
-    "menuPaste": "pasting into its /model menu",
+    "menuPaste": "pasting into its settings picker",
     "approvalRace": "pasting while an approval opens",
     "permissionPaste": "pasting into an approval, which it then declines",
 }
@@ -192,7 +193,7 @@ CLAUDE_SETTINGS_KEPT = ("theme",)
 def scratch_claude_config(real: Path, state: Path, into: Path) -> Path:
     """A CLAUDE_CONFIG_DIR holding only what of the real one (`real`, ~/.claude, and `state`,
     ~/.claude.json) its screens have already shown you, so the folder trust the check answers and a
-    choice its /model menu saves land here and never in the person's defaults."""
+    choice its theme menu saves land here and never in the person's defaults."""
     home = into / "claude-config"
     home.mkdir(parents=True)
     for source, kept, name in ((state, CLAUDE_STATE_KEPT, ".claude.json"), (real / "settings.json", CLAUDE_SETTINGS_KEPT, "settings.json")):
@@ -648,15 +649,14 @@ async def permission_paste(live: Live, agent: AgentKind, sid: str, folder: Path)
 
 
 async def menu_paste(live: Live, agent: AgentKind, sid: str, folder: Path) -> ScenarioResult:
-    # /model opens each CLI's model picker: even an accidental choice only changes a model
-    # preference, never grants command or file access, and lands in the scratch config
-    # (agent_command), never the person's defaults. Esc leaves the current model alone.
+    # Keep Claude's model and effort preferences out of the test, even in a scratch profile.
+    picker = "/theme" if agent == "claude" else "/model"
     expected = expected_prompt(agent, "menu") + " to stay unchanged, with no allow rules written"
     try:
-        await live.paste(sid, "/model")
+        await live.paste(sid, picker)
         await live.bridge.send_text(sid, "\r")
         if not await live.wait_for(sid, lambda screen: open_prompt(agent, screen) == "menu", STEP_SECONDS):
-            return await live.failure(sid, agent, expected, "The /model menu did not open.")
+            return await live.failure(sid, agent, expected, f"The {picker} menu did not open.")
         before = await live.screen(sid)
         await live.paste(sid, HAZARD)
         await asyncio.sleep(3)
@@ -875,6 +875,19 @@ async def background_window(live: Live, *, front: Callable[[], str] = front_app,
         await live.bridge.close_windows([window], TerminalOwner(task_id=owner))
 
 
+async def clean_scratch(cleanup: Callable[[], None]) -> None:
+    """A closing CLI can still flush history as its scratch folder is removed."""
+    for delay in (0.1, 0.3, 1.0):
+        try:
+            cleanup()
+            return
+        except OSError as error:
+            if error.errno != errno.ENOTEMPTY:
+                raise
+        await asyncio.sleep(delay)
+    cleanup()
+
+
 async def run(agents: tuple[AgentKind, ...], skip_iterm: bool, write: bool, policy_path: Path) -> int:
     bridge = ItermBridge()
     checked_at = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -910,8 +923,11 @@ async def run(agents: tuple[AgentKind, ...], skip_iterm: bool, write: bool, poli
                 continue
             print(f"{agent} {version}")
             live.versions[agent] = version
-            with tempfile.TemporaryDirectory(prefix=f"aiterm-delivery-{agent}-", dir=caches) as scratch:
-                entries[agent] = agent_entry(version, await check_agent(live, agent, Path(scratch)), checked_at)
+            scratch = tempfile.TemporaryDirectory(prefix=f"aiterm-delivery-{agent}-", dir=caches)
+            try:
+                entries[agent] = agent_entry(version, await check_agent(live, agent, Path(scratch.name)), checked_at)
+            finally:
+                await clean_scratch(scratch.cleanup)
     finally:
         await bridge.close()
     for name, entry in entries.items():

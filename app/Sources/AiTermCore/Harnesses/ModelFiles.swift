@@ -99,7 +99,7 @@ public enum ModelFiles {
 
     // -- codex ----------------------------------------------------------------------
 
-    /// Codex keeps its real catalogue in `~/.codex/models_cache.json`: the display names, the
+    /// Codex keeps its catalogue in `models_cache.json` under its configured home: the display names, the
     /// reasoning levels each model supports and its default level. Models marked `hide` are the
     /// CLI's internal ones (auto-review, reserve) and are not offered. When the cache is missing or
     /// empty (a fresh install, or a network the CLI could not reach), `gpt-5.6` alone is offered.
@@ -117,15 +117,5 @@ public enum ModelFiles {
             if !models.isEmpty { return models }
         }
         return [AgentModel(id: "gpt-5.6", label: "gpt-5.6", detail: nil, efforts: Harness.codex.fallbackEfforts, defaultEffort: Harness.codex.defaultEffort)]
-    }
-
-    /// Codex's models as `home` keeps them, read now.
-    static func codexModels(home: URL) -> [AgentModel] {
-        codexModels(modelsCacheJSON: try? Data(contentsOf: home.appendingPathComponent(".codex/models_cache.json")))
-    }
-
-    /// The file `codexModels(home:)` reads.
-    static func codexSources(home: URL) -> [String] {
-        [home.appendingPathComponent(".codex/models_cache.json").path]
     }
 }

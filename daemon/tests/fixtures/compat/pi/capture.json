@@ -1,6 +1,6 @@
 {
   "agent": "pi",
-  "capturedAt": "2026-12-07",
+  "capturedAt": "2026-12-12",
   "headlessLoaded": true,
   "headlessPosts": 0,
   "launch": [
@@ -18,5 +18,5 @@
     "uiPrompt",
     "programStatus"
   ],
-  "version": "1.8.0"
+  "version": "1.10.0"
 }

@@ -325,7 +325,7 @@ import Testing
         let questionReport = WorkerReport(reportId: "wr-read-1", sessionId: "worker-s", taskId: id.uuidString,
                                           tabKey: nil, conversationId: nil, kind: .question,
                                           text: "Keep legacy fallback?", choices: ["Yes", "No"], fingerprint: "fp-read-1")
-        #expect(io.recordReport(questionReport))
+        #expect(await io.receiveReport(questionReport))
         let read1 = await handler.respond(request(h, tool: "read_task", arguments(id)))
         #expect(read1.value?["untrusted"]?["workers"]?["workers"]?.arrayValue?.first?["lastMessage"] == "Question: Keep legacy fallback?\n- Yes\n- No")
 
@@ -339,7 +339,7 @@ import Testing
         let summaryReport = WorkerReport(reportId: "wr-read-2", sessionId: "worker-s", taskId: id.uuidString,
                                          tabKey: nil, conversationId: "conv-summary", kind: .summary,
                                          text: "Implemented /worker MCP route and passed 42 tests.", fingerprint: "fp-read-2")
-        #expect(io.recordReport(summaryReport))
+        #expect(await io.receiveReport(summaryReport))
         live.sessions[0].state = .done
         await io.refreshTurns()
         let read2 = await handler.respond(request(h, tool: "read_task", arguments(id)))

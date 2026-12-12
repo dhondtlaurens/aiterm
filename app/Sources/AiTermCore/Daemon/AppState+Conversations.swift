@@ -1,8 +1,8 @@
 import Foundation
 
 public extension AppState {
-    /// The workspace with each task's conversations as its window's tabs show them now: every tab in the
-    /// task's window whose agent has named its conversation (`SessionInfo.conversationId`), in tab order
+    /// The workspace with each task's conversations as its window's tabs show them now: every tab of the
+    /// task in its window whose agent has named its conversation (`SessionInfo.conversationId`), in tab order
     /// — panes of one tab by session id — which is what reopening the window resumes. `only` limits it to
     /// those tasks; nil reads every one.
     ///
@@ -14,13 +14,23 @@ public extension AppState {
     /// An id no resume could use — empty, or read as a flag (`TaskConversation.isResumable`) — names none.
     /// A helper of the task (`TaskItem.isHelper`) is none of its tabs here.
     func rememberingConversations(from sessions: [SessionInfo], only: Set<UUID>? = nil) -> AppState {
+        // A snapshot reads many windows. One session event reads just its
+        // task, so scan the list directly and avoid indexing every window.
+        let byWindow = only?.count == 1 ? nil : Dictionary(grouping: sessions, by: \.windowId)
+        lazy var ownerCounts = windowOwnerCounts()
         var next = self
-        for index in next.tasks.indices {
-            let task = next.tasks[index]
+        for index in tasks.indices {
+            let task = tasks[index]
             guard let window = task.windowId, only?.contains(task.id) ?? true else { continue }
-            let agentTabs = sessions
-                .filter { $0.windowId == window && $0.agent.agentKind != nil && !task.isHelper($0) }
-                .sorted { ($0.tabIndex, $0.sessionId) < ($1.tabIndex, $1.sessionId) }
+            let candidates = byWindow.map { $0[window] ?? [] } ?? sessions
+            let agentTabs = candidates.filter { tab in
+                guard tab.windowId == window, tab.agent.agentKind != nil, !TaskItem.isHelper(tab) else { return false }
+                // A terminal can also carry a task ID inherited from the window.
+                // Neither a dual tag nor an unowned tab proves a task conversation.
+                guard tab.terminalId == nil else { return false }
+                if tab.taskId != nil { return tab.taskUUID == task.id }
+                return ownerCounts[window] == 1
+            }.sorted { ($0.tabIndex, $0.sessionId) < ($1.tabIndex, $1.sessionId) }
             let shown = agentTabs.compactMap { tab -> TaskConversation? in
                 guard let agent = tab.agent.agentKind, let id = tab.conversationId, TaskConversation.isResumable(id) else { return nil }
                 return TaskConversation(agent: agent, id: id)
@@ -30,6 +40,20 @@ public extension AppState {
             }
         }
         return next
+    }
+
+    private func windowOwnerCounts() -> [String: Int] {
+        // A merged window can belong to multiple rows. Only an unambiguous
+        // window can stand in for a missing task tag, even on a single-row update.
+        var ownerCounts: [String: Int] = [:]
+        for task in tasks {
+            if let window = task.windowId { ownerCounts[window, default: 0] += 1 }
+        }
+        for terminal in terminals {
+            if let window = terminal.windowId { ownerCounts[window, default: 0] += 1 }
+        }
+        if let window = operatorSession?.window { ownerCounts[window, default: 0] += 1 }
+        return ownerCounts
     }
 }
 

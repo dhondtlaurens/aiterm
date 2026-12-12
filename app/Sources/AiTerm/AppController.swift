@@ -50,6 +50,7 @@ final class AppController {
     let windows: RowWindows
     /// The tabs, usage and context fills the helper reports.
     let live: LiveSessions
+    private let usageWriter: UsageWriter
     /// The branches, missing checkouts and diffs on disk, read by a pass every two seconds.
     let checkouts: CheckoutMonitor
     /// The sidebar's rows, derived from the three above once per change to what they draw: the
@@ -131,7 +132,9 @@ final class AppController {
         let helper = HelperLink(bundledResourcesURL: bundledResourcesURL, preferences: preferences, findPython: { clientRuntime.resolve()?.python ?? findPython() }, harnessConfig: harnessConfig, harnessHome: harnessHome,
                                 notices: notices, connectionGrace: timings.connectionGrace)
         let daemon: @MainActor () -> (any DaemonCommands)? = { helper.daemon }
-        let live = LiveSessions(workspace: workspace, usageCache: ports.usageCache)
+        let writer = UsageWriter(ports.usageCache)
+        self.usageWriter = writer
+        let live = LiveSessions(workspace: workspace, usageCache: UsageCache(load: ports.usageCache.load, save: writer.submit))
         let tiling = SidebarTiling(preferences: preferences, workspace: workspace, daemon: daemon,
                                    sizeChanged: { helper.interfaceSizeChanged() })
         let checkouts = CheckoutMonitor(live: live, scan: scan, pollInterval: checkoutPollInterval, git: git, workspace: workspace,
@@ -366,6 +369,7 @@ final class AppController {
         windows.stop()
         signalController.stop()
         helper.shutdown()
+        usageWriter.flush()
     }
 
     /// The Mac's rows' click and ⌘B. Backpack Mode goes off at once; desk mode opens the sheet, unless

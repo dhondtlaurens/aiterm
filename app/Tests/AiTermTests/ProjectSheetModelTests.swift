@@ -70,13 +70,13 @@ import Testing
 
     @Test func aFailedSaveCanBeRetriedWithoutChangingTheFolder() async {
         let prepared = ProjectPreparation(project: .make(path: "/projects/a"))
-        var failing = true
+        let failing = FixtureValue(true)
         let model = ProjectSheetModel(preparation: prepared, editing: false, git: .hermetic(), canChange: { true }, inspect: { _ in prepared },
                                       chooseFolder: { nil }, loadProjects: { [] }, commit: { _, _ in
-                                          if failing { throw ActionUnavailable("Save failed") }
+                                          if failing.value { throw ActionUnavailable("Save failed") }
                                       })
         #expect(!(await model.save()))
-        failing = false
+        failing.value = false
         #expect(await model.save())
     }
 

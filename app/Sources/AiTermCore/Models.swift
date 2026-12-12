@@ -396,16 +396,22 @@ public struct AppState: Codable, Equatable, Sendable {
     /// lifecycle changes (opening, closing, revoking): the keeper writes it then. True if a row had it.
     @discardableResult
     public mutating func closeWindow(_ windowId: String) -> Bool {
+        closeWindows { $0 == windowId }
+    }
+
+    /// A snapshot can lose many windows at once. Visit each row only once.
+    @discardableResult
+    mutating func closeWindows(where gone: (String) -> Bool) -> Bool {
         var changed = false
-        for index in tasks.indices where tasks[index].windowId == windowId {
+        for index in tasks.indices where tasks[index].windowId.map(gone) == true {
             tasks[index].windowId = nil
             changed = true
         }
-        for index in terminals.indices where terminals[index].windowId == windowId {
+        for index in terminals.indices where terminals[index].windowId.map(gone) == true {
             terminals[index].windowId = nil
             changed = true
         }
-        if operatorSession?.window == windowId, operatorSession?.lifecycle.isChanging == false {
+        if operatorSession?.window.map(gone) == true, operatorSession?.lifecycle.isChanging == false {
             operatorSession?.window = nil
             changed = true
         }

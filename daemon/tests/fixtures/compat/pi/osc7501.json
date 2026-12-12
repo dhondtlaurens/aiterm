@@ -2,7 +2,7 @@
  {
   "app": "pi",
   "state": "idle",
-  "t": 0.7
+  "t": 0.8
  },
  {
   "sent": "prompt",
@@ -16,6 +16,6 @@
  {
   "app": "pi",
   "state": "done",
-  "t": 6.2
+  "t": 5.9
  }
 ]

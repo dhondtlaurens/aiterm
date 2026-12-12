@@ -407,6 +407,18 @@ import Testing
         #expect(rig.state.task(id: id)?.signalOrigin?.owed == nil && rig.state.task(id: id)?.signalOrigin?.turn?.sentAt == world.now)
     }
 
+    @Test func aHelperAloneCannotSatisfyAnOwedLaunch() async throws {
+        var world = SignalWorld(); let signal = world.projectSignal()
+        let id = world.owing(signal: signal, .launch, window: "w1")
+        let rig = try PickupRig(world); defer { rig.cleanUp() }
+        var tab = Self.idle(id, .done)
+        tab.tabKey = "background"
+        rig.live.sessions = [tab]
+        await rig.start()
+        #expect(rig.opens.map(\.id) == [id])
+        #expect(rig.opens.first?.prompt == "Owed prompt")
+    }
+
     /// A launch whose answer was lost: a task owing its launch with a live agent of its own is taken as launched, with no
     /// second prompt. A delivery owed to a task with a conversation is never cleared by recovery: it waits while its worker
     /// works and is typed into that conversation once the worker is idle.
@@ -865,6 +877,44 @@ import Testing
         }
         await rig.root.reconcile(); await rig.settled()
         #expect(Self.notes(rig).posted.isEmpty && Self.origin(rig, id)?.turn?.seenWorking == nil)
+    }
+
+    @Test func aHelperCannotStartOrAnswerForTheProjectSignalsTurn() async throws {
+        var world = SignalWorld(); let signal = world.projectSignal()
+        let id = world.sent(signal: signal)
+        let rig = try PickupRig(world); defer { rig.cleanUp() }
+        var helper = Self.worker(id, .working, session: "helper")
+        helper.tabKey = "background"
+        rig.live.sessions = [Self.worker(id, .idle), helper]
+        await rig.start()
+        #expect(Self.origin(rig, id)?.turn?.seenWorking != true)
+        helper.state = .needsInput
+        rig.live.sessions = [Self.worker(id, .working), helper]
+        #expect(Self.notes(rig).posted.isEmpty)
+        rig.live.sessions = [Self.worker(id, .done), helper]
+        #expect(Self.said(Self.notes(rig).posted) == [Self.ready])
+    }
+
+    @Test func aTurnNoteWaitsUntilItsMarkerCanBeSaved() async throws {
+        var world = SignalWorld(); let signal = world.projectSignal()
+        let id = world.sent(signal: signal, seenWorking: true)
+        let rig = try PickupRig(world); defer { rig.cleanUp() }
+        await rig.start()
+        let backup = rig.workspace.file.backupURL
+        let files = FileManager.default
+        if files.fileExists(atPath: backup.path) { try files.removeItem(at: backup) }
+        try files.createDirectory(at: backup, withIntermediateDirectories: false)
+        rig.live.sessions = [Self.worker(id, .done)]
+        #expect(rig.workspace.persistenceError != nil)
+        #expect(Self.notes(rig).posted.isEmpty)
+        #expect(Self.origin(rig, id)?.notifiedAt == nil)
+
+        try files.removeItem(at: backup)
+        try #require(rig.workspace.flush())
+        for state in [SessionState.idle, .done] { rig.live.sessions = [Self.worker(id, state)] }
+        #expect(Self.notes(rig).posted.map(\.id) == [SignalTurnNotification.id(id)])
+        let saved = try rig.workspace.file.load()
+        #expect(saved.task(id: id)?.signalOrigin?.notifiedAt != nil)
     }
 
     /// Posted once across repeated session events and across a restart; a restart after the turn ended (its working seen

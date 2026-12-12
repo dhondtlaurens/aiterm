@@ -48,9 +48,9 @@ final class HelperLink {
     /// Where a request that failed with no caller waiting to say so is reported.
     private let notices: Notices
     private let findPython: @Sendable () -> URL?
-    private let claudeConfig: ClaudeConfig
+    private let harnessConfig: HarnessConfig
     private let harnessHome: URL
-    @ObservationIgnored private var claudeDirectory: String?
+    @ObservationIgnored private var profile: HarnessConfig.HelperProfile?
 
     init(socketPath: String = AiTermPaths.socketPath, bundledResourcesURL: URL?, preferences: InterfacePreferences,
          findPython: @escaping @Sendable () -> URL? = { PythonLocator.find() },
@@ -58,7 +58,7 @@ final class HelperLink {
          notices: Notices, connectionGrace: Duration = .seconds(10)) {
         self.socketPath = socketPath
         self.findPython = findPython
-        self.claudeConfig = harnessConfig.claude
+        self.harnessConfig = harnessConfig
         self.harnessHome = harnessHome
         self.bundledResourcesURL = bundledResourcesURL
         self.preferences = preferences
@@ -89,18 +89,21 @@ final class HelperLink {
             itermConnection = .helperMissing
             return
         }
-        let findPython = self.findPython, config = claudeConfig, home = harnessHome
-        startup = Task {
-            let (found, directory) = await BackgroundWork.run { (findPython(), config.directory(home: home).path) }
-            claudeDirectory = directory
-            guard !Task.isCancelled, running else { return }
+        let findPython = self.findPython, config = harnessConfig, home = harnessHome
+        startup = Task { [weak self] in
+            let found = await BackgroundWork.run { findPython() }
+            guard !Task.isCancelled else { return }
             guard let python = found else {
-                itermConnection = .pythonMissing
+                self?.itermConnection = .pythonMissing
                 return
             }
+            guard let profile = try? await config.helperProfile(home: home),
+                  !Task.isCancelled, let self, running else { return }
+            self.profile = profile
             let daemonDir = resources.appendingPathComponent("daemon"), link = self
             runtime = Runtime(python: python, daemonDir: daemonDir)
-            supervisor = DaemonSupervisor(python: python, daemonDir: daemonDir, socketPath: socketPath, hookEndpoint: HookEndpoint(home: home)) { [weak link] status in
+            supervisor = DaemonSupervisor(python: python, daemonDir: daemonDir, socketPath: socketPath, hookEndpoint: HookEndpoint(home: home),
+                                          profile: profile) { [weak link] status in
                 Task { @MainActor in link?.supervisorChanged(status) }
             }
             supervisor?.start()
@@ -158,7 +161,7 @@ final class HelperLink {
                 connection?.stop()
                 let supervisor = self.supervisor
                 connection = DaemonConnection(socketPath: socketPath, authority: authority,
-                    isCurrent: { supervisor?.isCurrent(authority) == true }, claudeConfigDirectory: claudeDirectory,
+                    isCurrent: { supervisor?.isCurrent(authority) == true }, claudeConfigDirectory: profile?.claudeDirectory,
                     onClient: { [weak self] in self?.setDaemonClient($0) },
                     onStatus: { [weak self] in self?.itermConnection = $0 },
                     onEvent: { [weak self] in self?.handle($0) })

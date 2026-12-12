@@ -9,14 +9,16 @@ import Synchronization
 
     @Test func turningOnJoinsTheNetworkWritesTheMarkerThenDisablesSleep() throws {
         let fake = FakeBackpack()
-        var markerWhenSleepDisabled: Bool?
-        fake.lid.onSet = { if $0 { markerWhenSleepDisabled = fake.settings.engaged } }
+        let markerWhenSleepDisabled = Mutex<Bool?>(nil)
+        fake.lid.onSet = { [settings = fake.settings] disabled in
+            if disabled { markerWhenSleepDisabled.withLock { $0 = settings.engaged } }
+        }
         let mode = mode(fake)
         let status = try mode.turnOn().get()
         #expect(status == BackpackStatus(network: "Phone", joined: true, power: .mains))
         #expect(fake.wifi.joins == ["Phone"])
         #expect(fake.lid.calls == [true])
-        #expect(markerWhenSleepDisabled == true, "the marker is written before disablesleep 1")
+        #expect(markerWhenSleepDisabled.withLock { $0 } == true, "the marker is written before disablesleep 1")
         #expect(fake.settings.engaged)
         #expect(mode.state == .on(status))
     }

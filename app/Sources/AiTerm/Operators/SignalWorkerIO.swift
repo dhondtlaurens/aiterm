@@ -21,20 +21,32 @@ import AiTermCore
     /// (AiTerm quit before turn end) are never resurrected across restart because no decision could bind them
     /// and offline turns may have completed since.
     private var liveReportIds: Set<String> = []
-    /// Report IDs verified during this running launch (either accepted live via `recordReport` or validated
+    /// Report IDs verified during this running launch (either accepted live via `receiveReport` or validated
     /// against the on-disk transcript by `refreshTurns()`). Persisted settled reports stay unverified (`.unknown`)
     /// after restart until `refreshTurns()` checks their transcript anchor, so an obsolete decision can never
     /// become approvable on the initial `sessions.snapshot`.
     private var verifiedReportIds: Set<String> = []
-    /// Monotonic per-session turn-boundary counter incremented on every observed `turnEnded -> working`
-    /// edge in `handleLiveSessionsChanged()`, preventing an in-flight async `receiveReport` from attaching
-    /// a prior turn's report to a new turn.
-    private var sessionTurnEpoch: [String: Int] = [:]
-    private var sessionWasTurnEnded: [String: Bool] = [:]
-    /// Monotonic arrival/invalidation sequence per `(taskId, tabName)` incremented synchronously before
-    /// awaiting background reads in `receiveReport(_:)` and whenever a report is cleared or superseded,
-    /// so an older out-of-order completion can never overwrite a newer report or cleared turn.
-    private var reportArrivalSequence: [UUID: [String: Int]] = [:]
+    /// A clean delivery refusal restores the pre-send report. Its verification
+    /// must survive any refresh while the daemon is considering the message.
+    private var restorableReportIds: Set<String> = []
+    /// One identity per suspended read. Replacing or removing it invalidates
+    /// that read for good, even if the same session ID returns after a gap.
+    private struct ReportSlot: Hashable {
+        let task: UUID
+        let tab: String
+    }
+    private final class ReportRead {
+        let session: String
+        let conversation: String?
+        var sawTurnEnd: Bool
+
+        init(session: String, target: ReportTarget) {
+            self.session = session
+            conversation = target.conversation
+            sawTurnEnd = target.worker.status?.turnEnded == true && !target.worker.isStillAtWork
+        }
+    }
+    private var pendingReads: [ReportSlot: ReportRead] = [:]
     /// The tasks the last `refreshTurns` saw with live work; one that has none at the next gets a `worker_ended` wake.
     private var awaitingLiveWork: Set<UUID> = []
     /// First time this launch observed each uncorroborated `agy` session, so restart grace does not exempt a worker
@@ -136,80 +148,72 @@ import AiTermCore
         }
         return self.question(id, tab: question.tab) == question
     }
+    /// Re-evaluate the live binding after the transcript read. A task may have
+    /// changed stage, lost its session or been taken over in the meantime.
+    private struct ReportTarget {
+        let claim: SignalClaim
+        let tab: String
+        let worker: WorkerTab
+        let conversation: String?
+        let pendingFingerprint: String?
+    }
+
+    private func target(for report: WorkerReport) -> ReportTarget? {
+        guard enabled(), workspace.canChangeWorkspace,
+              let taskId = UUID(uuidString: report.taskId),
+              let task = workspace.state.task(id: taskId),
+              let record = task.signalTask, record.needsWorkerReads, let claim = SignalClaim(task) else { return nil }
+        let tabName: String
+        if let tabKey = report.tabKey {
+            guard let extra = WorkerTab.key(fromDaemonKey: tabKey), !extra.isEmpty else { return nil }
+            tabName = extra
+        } else {
+            tabName = WorkerTab.firstKey
+        }
+        guard let worker = task.workerTab(tabName, in: live.sessions),
+              let session = worker.session, session.sessionId == report.sessionId,
+              session.stoppedOn == nil else { return nil }
+        if let reported = report.conversationId, let liveConversation = session.conversationId, reported != liveConversation {
+            return nil
+        }
+        return ReportTarget(claim: claim, tab: tabName, worker: worker,
+                            conversation: report.conversationId ?? worker.conversation,
+                            pendingFingerprint: record.pendingReplies?[tabName]?.fingerprint)
+    }
+
     /// Reads the worker conversation's current transcript fingerprint off `@MainActor`, then records
     /// the validated `/worker` MCP report onto `SignalTask.workerReports` after re-checking live authority
     /// and verifying no turn boundary (`turnEnded -> working`) occurred while the read was in flight.
     @discardableResult
-    func receiveReport(_ report: WorkerReport, afterBaselineRead: (@MainActor () -> Void)? = nil) async -> Bool {
-        guard enabled(), workspace.canChangeWorkspace,
-              let taskId = UUID(uuidString: report.taskId),
-              let task = workspace.state.task(id: taskId),
-              let record = task.signalTask, record.needsWorkerReads, let claim = SignalClaim(task) else { return false }
-        let tabName: String
-        if let tabKey = report.tabKey {
-            guard let extra = WorkerTab.key(fromDaemonKey: tabKey), !extra.isEmpty else { return false }
-            tabName = extra
-        } else {
-            tabName = WorkerTab.firstKey
-        }
-        guard let worker = task.workerTab(tabName, in: live.sessions),
-              let session = worker.session, session.sessionId == report.sessionId,
-              session.stoppedOn == nil else { return false }
-        if let reported = report.conversationId, let liveConversation = session.conversationId, reported != liveConversation {
-            return false
-        }
-        let sessionId = session.sessionId
-        let startedTurnEnded = worker.status?.turnEnded == true && !worker.isStillAtWork
-        if startedTurnEnded { sessionWasTurnEnded[sessionId] = true }
-        let startEpoch = sessionTurnEpoch[sessionId] ?? 0
-        let arrivalSeq = (reportArrivalSequence[taskId]?[tabName] ?? 0) + 1
-        reportArrivalSequence[taskId, default: [:]][tabName] = arrivalSeq
-        let conversation = report.conversationId ?? worker.conversation
+    func receiveReport(_ report: WorkerReport, afterBaselineRead: (@MainActor () async -> Void)? = nil) async -> Bool {
+        guard let target = target(for: report) else { return false }
+        let taskId = target.claim.task, tabName = target.tab, worker = target.worker
+        let slot = ReportSlot(task: taskId, tab: tabName)
+        let reading = ReportRead(session: report.sessionId, target: target)
+        pendingReads[slot] = reading
+        defer { if pendingReads[slot] === reading { pendingReads[slot] = nil } }
         let baseline: String
-        if let conversation {
+        if let conversation = reading.conversation {
             let locator = transcripts, agent = worker.agent
             let disk = await BackgroundWork.run { locator.lastReply(agent: agent, conversation: conversation)?.fingerprint }
-            baseline = disk ?? record.pendingReplies?[tabName]?.fingerprint ?? ""
+            baseline = disk ?? target.pendingFingerprint ?? ""
         } else {
-            baseline = record.pendingReplies?[tabName]?.fingerprint ?? ""
+            baseline = target.pendingFingerprint ?? ""
         }
-        afterBaselineRead?()
-        guard reportArrivalSequence[taskId]?[tabName] == arrivalSeq,
-              claim.holds(in: workspace.state),
-              (sessionTurnEpoch[sessionId] ?? 0) == startEpoch,
-              let latestTask = workspace.state.task(id: taskId),
-              let latestWorker = latestTask.workerTab(tabName, in: live.sessions),
-              !(startedTurnEnded && hasRestartedWork(latestWorker)) else { return false }
-        return recordReport(report, baselineOverride: baseline)
+        await afterBaselineRead?()
+        guard pendingReads[slot] === reading,
+              let latest = self.target(for: report), latest.claim == target.claim,
+              reading.conversation == nil || reading.conversation == latest.conversation,
+              !(reading.sawTurnEnd && hasRestartedWork(latest.worker)) else { return false }
+        return saveReport(report, to: latest, baseline: baseline)
     }
-    /// Records a validated `/worker` MCP report onto `SignalTask.workerReports` and mirrors it in memory.
-    /// Persisted before waking the Operator so exact fingerprints survive app and daemon restarts.
-    @discardableResult
-    func recordReport(_ report: WorkerReport, baselineOverride: String? = nil) -> Bool {
-        guard enabled(), workspace.canChangeWorkspace,
-              let taskId = UUID(uuidString: report.taskId),
-              let task = workspace.state.task(id: taskId),
-              let record = task.signalTask, record.needsWorkerReads, SignalClaim(task) != nil else { return false }
-        let tabName: String
-        if let tabKey = report.tabKey {
-            guard let extra = WorkerTab.key(fromDaemonKey: tabKey), !extra.isEmpty else { return false }
-            tabName = extra
-        } else {
-            tabName = WorkerTab.firstKey
-        }
-        guard let worker = task.workerTab(tabName, in: live.sessions),
-              let session = worker.session, session.sessionId == report.sessionId,
-              session.stoppedOn == nil else { return false }
-        if let reported = report.conversationId, let liveConversation = session.conversationId, reported != liveConversation {
-            return false
-        }
+
+    /// Persist before waking the Operator so exact fingerprints survive restarts.
+    private func saveReport(_ report: WorkerReport, to target: ReportTarget, baseline: String) -> Bool {
+        let taskId = target.claim.task, tabName = target.tab, worker = target.worker
         guard let text = Self.formattedReportText(report) else { return false }
-        let conversation = report.conversationId ?? worker.conversation
+        let conversation = target.conversation
         let settled = worker.status?.turnEnded == true && !worker.isStillAtWork
-        let baseline = baselineOverride
-            ?? conversation.flatMap { transcripts.lastReply(agent: worker.agent, conversation: $0)?.fingerprint }
-            ?? record.pendingReplies?[tabName]?.fingerprint
-            ?? ""
         let saved = SavedWorkerReport(
             reportId: report.reportId,
             sessionId: report.sessionId,
@@ -230,9 +234,6 @@ import AiTermCore
             }
         }
         guard workspace.flush() else { return false }
-        if baselineOverride == nil {
-            reportArrivalSequence[taskId, default: [:]][tabName, default: 0] += 1
-        }
         liveReportIds.insert(saved.reportId)
         verifiedReportIds.insert(saved.reportId)
         replies[taskId, default: [:]][tabName] = Self.transcriptReply(saved)
@@ -297,19 +298,19 @@ import AiTermCore
     /// turn ends so we anchor its closing transcript right away.
     @discardableResult
     func handleLiveSessionsChanged() -> Bool {
-        let liveIds = Set(live.sessions.map(\.sessionId))
-        sessionTurnEpoch = sessionTurnEpoch.filter { liveIds.contains($0.key) }
-        sessionWasTurnEnded = sessionWasTurnEnded.filter { liveIds.contains($0.key) }
-        for session in live.sessions {
-            let ended = session.state.turnEnded && !session.holdsTurn && !session.isUncorroborated
-            let restarted = session.state == .working || session.holdsTurn
-            if sessionWasTurnEnded[session.sessionId] == true && restarted {
-                sessionTurnEpoch[session.sessionId, default: 0] += 1
+        // A turn or conversation change invalidates an outstanding transcript read.
+        // On the ordinary session-event path there is nothing to track.
+        for (slot, reading) in pendingReads {
+            guard let session = live.sessions.first(where: { $0.sessionId == reading.session }) else {
+                pendingReads[slot] = nil
+                continue
             }
-            if ended {
-                sessionWasTurnEnded[session.sessionId] = true
-            } else if restarted {
-                sessionWasTurnEnded[session.sessionId] = false
+            if let original = reading.conversation, let current = session.conversationId, original != current {
+                pendingReads[slot] = nil
+            } else if reading.sawTurnEnd && (session.state == .working || session.holdsTurn) {
+                pendingReads[slot] = nil
+            } else if session.state.turnEnded && !session.holdsTurn && !session.isUncorroborated {
+                reading.sawTurnEnd = true
             }
         }
         guard enabled(), workspace.canChangeWorkspace else { return false }
@@ -344,7 +345,7 @@ import AiTermCore
         return clearedAny
     }
     private func clearWorkerReport(taskId: UUID, tab: String) {
-        reportArrivalSequence[taskId, default: [:]][tab, default: 0] += 1
+        pendingReads[ReportSlot(task: taskId, tab: tab)] = nil
         let hadSaved = workspace.state.task(id: taskId)?.signalTask?.workerReports?[tab] != nil
         if hadSaved {
             workspace.mutate { $0.updateSignalTask(taskId) { record in
@@ -396,6 +397,17 @@ import AiTermCore
     /// The tick's worker reads. Unkeyed companion tabs have no transcript the Operator owns, but a task whose live work
     /// the last tick saw and this one does not is woken, so a stage that waited on that work moves on.
     func refreshTurns() async {
+        // Only reports still in the workspace can need verification evidence.
+        if !verifiedReportIds.isEmpty {
+            var retained = restorableReportIds
+            for task in workspace.state.tasks {
+                if let reports = task.signalTask?.workerReports {
+                    retained.formUnion(reports.values.lazy.map(\.reportId))
+                }
+            }
+            liveReportIds.formIntersection(retained)
+            verifiedReportIds.formIntersection(retained)
+        }
         let tasks = workspace.state.tasks.filter { $0.signalTask?.needsWorkerReads == true }
         let ids = Set(tasks.map(\.id))
         let liveWork = Set(tasks.filter { hasLiveWork($0) }.map(\.id))
@@ -460,7 +472,10 @@ import AiTermCore
                     let currentTranscript: WorkerTranscript.Reply?
                     if let conversation = worker.conversation {
                         let locator = transcripts, agent = worker.agent
-                        currentTranscript = await BackgroundWork.run { locator.lastReply(agent: agent, conversation: conversation) }
+                        guard let reading = await BackgroundWork.run({
+                            locator.verificationRead(agent: agent, conversation: conversation)
+                        }) else { continue }
+                        currentTranscript = reading.reply
                         guard claim.holds(in: workspace.state),
                               let refreshed = workspace.state.task(id: task.id)?.signalTask?.workerReports?[key],
                               refreshed.reportId == saved.reportId,
@@ -474,17 +489,7 @@ import AiTermCore
                     let observedFingerprint = currentTranscript?.fingerprint ?? ""
                     let inLiveLaunch = liveReportIds.contains(saved.reportId)
                     let baseline = saved.baselineTranscriptFingerprint ?? ""
-                    let isStale: Bool
-                    if !saved.settled && !inLiveLaunch {
-                        isStale = true
-                    } else if saved.settled, let anchored = saved.transcriptFingerprint {
-                        isStale = anchored != observedFingerprint
-                    } else if saved.settled, !inLiveLaunch {
-                        isStale = observedFingerprint != baseline
-                    } else {
-                        isStale = false
-                    }
-                    if isStale {
+                    if saved.isStale(observed: observedFingerprint, acceptedLive: inLiveLaunch) {
                         // Another turn completed (between reconcile ticks or while AiTerm was closed)
                         // without MCP reporting: drop the stale report and fall through to the transcript.
                         clearWorkerReport(taskId: task.id, tab: key)
@@ -720,7 +725,7 @@ import AiTermCore
             saving(&record)
         } }
         guard workspace.flush() else { throw ActionUnavailable("The worker message intent could not be saved.") }
-        reportArrivalSequence[task.id, default: [:]][tab, default: 0] += 1
+        pendingReads[ReportSlot(task: task.id, tab: tab)] = nil
     }
     /// The worker tab `tab` when it is idle, not holding its turn, and owes no reply yet.
     private func readyWorker(_ taskId: UUID, tab: String) -> (worker: WorkerTab, session: SessionInfo)? {
@@ -751,6 +756,9 @@ import AiTermCore
         }
         let previousRecord = workspace.state.task(id: task.id)?.signalTask
         try savePending(task, tab: tab, baseline: baseline, workRequested: true, saving: saving)
+        let restorable = previousRecord?.workerReports?[tab]?.reportId
+        if let restorable { restorableReportIds.insert(restorable) }
+        defer { if let restorable { restorableReportIds.remove(restorable) } }
         let savedPending = workspace.state.task(id: task.id)?.signalTask?.pendingReplies?[tab]
         let sent = try await daemon.deliver(sessionId: session.sessionId, text: text, ownership: task.signalTask?.ownership ?? 0,
                                             wake: false, requireIdle: true, worktree: task.worktreePath)
@@ -815,16 +823,7 @@ import AiTermCore
                 let text: String?
                 if let report = reportedEntries[tab.reference.name] {
                     let observed = transcript?.fingerprint ?? ""
-                    let stale: Bool
-                    if !report.settled && !liveIds.contains(report.reportId) {
-                        stale = true
-                    } else if report.settled, let anchored = report.transcriptFingerprint {
-                        stale = anchored != observed
-                    } else if report.settled, !liveIds.contains(report.reportId) {
-                        stale = observed != (report.baselineTranscriptFingerprint ?? "")
-                    } else {
-                        stale = false
-                    }
+                    let stale = report.isStale(observed: observed, acceptedLive: liveIds.contains(report.reportId))
                     text = stale ? transcript?.text : report.text
                 } else {
                     text = transcript?.text
@@ -873,5 +872,15 @@ import AiTermCore
         } }
         guard workspace.flush() else { throw ActionUnavailable("The work tab opened but its result could not be saved. Inspect its window.") }
         return ["status": "opened", "session": .string(session), "tab": .string(key)]
+    }
+}
+
+private extension SavedWorkerReport {
+    /// A live report can arrive before the closing line. After a restart
+    /// only the recorded transcript anchor or original baseline can verify it.
+    func isStale(observed: String, acceptedLive: Bool) -> Bool {
+        guard settled else { return !acceptedLive }
+        if let transcriptFingerprint { return transcriptFingerprint != observed }
+        return !acceptedLive && observed != (baselineTranscriptFingerprint ?? "")
     }
 }

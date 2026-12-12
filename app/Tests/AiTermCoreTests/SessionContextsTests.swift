@@ -15,6 +15,29 @@ import Testing
         return session
     }
 
+    @Test func aMalformedTaskTagBelongsToNoRow() {
+        var invalid = tab("foreign", window: "w", agent: .claude, active: true, context: 75)
+        invalid.taskId = "unknown"
+        var contexts = SessionContexts()
+        contexts.update(from: [invalid], in: .empty)
+        #expect(contexts == SessionContexts())
+    }
+
+    @Test func manyTasksKeepTheirOwnActiveTabRegardlessOfOrder() {
+        var state = AppState.empty
+        state.append(project: project)
+        state.tasks = (0..<200).map { TaskItem.make(project: project.id, windowId: "w\($0)") }
+        let tabs = state.tasks.enumerated().map { index, task in
+            tab("s\(index)", window: "w\(index)", task: task, agent: .claude, active: true, context: index % 100)
+        }
+        var contexts = SessionContexts()
+        contexts.update(from: Array(tabs.reversed()), in: state)
+        for (index, task) in state.tasks.enumerated() {
+            #expect(contexts.shownTab(forRow: task.id) == "s\(index)")
+            #expect(contexts.percents(forRow: task.id) == [.claude: index % 100])
+        }
+    }
+
     /// The row follows its shown tab: a tab change switches the value, a tab behind it changes
     /// nothing, a shown tab without a reading clears it, and a row left without tabs keeps its last
     /// values until it leaves the workspace.
