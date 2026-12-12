@@ -199,6 +199,8 @@ def prove_codex(config):
 
     first_mcp = first_ov["mcp_servers"]["aiterm"]
     second_mcp = second_ov["mcp_servers"]["aiterm"]
+    for server in (first_mcp, second_mcp):
+        assert isinstance(server["tool_timeout_sec"], int) and server["tool_timeout_sec"] == 240
     assert first_mcp["enabled"] is True and first_mcp["required"] is True
 
     first_cred = Path(first_env["AITERM_OPERATOR_TOKEN_FILE"])

@@ -85,7 +85,8 @@ class OperatorRoute:
         if not isinstance(tool, str) or tool not in names or not isinstance(arguments, dict):
             return mcp.error(request_id, -32602, f"no such tool, or arguments that are not an object: {tool}")
         try:
-            result = await self.ask_app(operator_id, tool, arguments, generation=generation)
+            timeout = delivery.ASK_ORACLE_TIMEOUT if tool == "ask_oracle" else None
+            result = await self.ask_app(operator_id, tool, arguments, generation=generation, timeout=timeout)
         except ToolError as exc:
             return mcp.answer(request_id, mcp.tool_result(str(exc), is_error=True))
         return mcp.answer(request_id, mcp.tool_result(result))

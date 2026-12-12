@@ -87,9 +87,9 @@ request keys, app launches, compatibility captures, worker intervention or works
 
 ## To-dos
 
-- [ ] Reproduce the 30-second failure at reduced deadlines, add the dedicated route budget
+- [x] Reproduce the 30-second failure at reduced deadlines, add the dedicated route budget
       and prove normal tools, gate checks and request cleanup retain their behavior.
-- [ ] Protect the outer client wait on fresh and resumed Codex launches and prove the
+- [x] Protect the outer client wait on fresh and resumed Codex launches and prove the
       private client settings and compatibility driver agree.
-- [ ] Lock down exact-key replay, timeout referrals and stale ownership in handler tests,
+- [x] Lock down exact-key replay, timeout referrals and stale ownership in handler tests,
       document recovery, and run the affected suites and gate.

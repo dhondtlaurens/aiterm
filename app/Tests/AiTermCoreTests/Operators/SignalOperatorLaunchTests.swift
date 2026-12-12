@@ -297,6 +297,7 @@ import Darwin
             #expect(freshScript.contains("features.hooks=true"))
             #expect(freshScript.contains("AITERM_SESSION_BUNDLE=1"))
             #expect(freshScript.contains("mcp_servers.aiterm_hooks="))
+            #expect(freshScript.components(separatedBy: "tool_timeout_sec=240").count == 2)
             #expect(freshScript.contains("developer_instructions="))
             #expect(!freshScript.contains("first-message.md"))
 
@@ -309,6 +310,7 @@ import Darwin
                 .appendingPathComponent(OperatorLaunch.launchFile), encoding: .utf8)
             #expect(!resumedScript.contains("AITERM_SESSION_BUNDLE=1"))
             #expect(!resumedScript.contains("mcp_servers.aiterm_hooks="))
+            #expect(resumedScript.contains("tool_timeout_sec=240"))
             #expect(!resumedScript.contains("developer_instructions="))
             #expect(!resumedScript.contains("first-message.md"))
             #expect(resumedScript.contains("codex resume thread-1"))

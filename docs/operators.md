@@ -391,6 +391,18 @@ Settings › Operator explains both roles. Choose the Operator's model/reasoning
 agent/model/reasoning, and standing instructions under **Steer the Operator**. Saved instructions
 reach the current chat and subsequent Oracle checks. You can also steer the Operator in its chat.
 
+For an on-demand second opinion (`ask_oracle`), the Oracle has three minutes to answer.
+The helper waits up to 200 seconds so AiTerm has time to save the result. A second opinion
+doesn't add a round to `run_status` or write a task journal entry.
+
+If the connection drops, the Operator can retry with the **same key and exact original
+arguments**, including the task's stage and ownership. While the call runs, that retry returns
+`pending`. Afterward it can recover the saved opinion or `ask_you` without another consultation.
+This works while the session retains the key (up to seven days and 500 recent calls).
+If ownership changed during the check, AiTerm discards the result. On `uncertain`, inspect
+the task before taking further action. A new key can start another consultation. Neither a
+timeout nor an uncertain result satisfies a required review.
+
 The Oracle gives read-only second opinions, critiques answers and review threads, judges shell
 commands and vetoes automatic merges. Its settings are read for each check. A check whose Oracle
 settings or standing instructions changed while it ran is discarded and asked again. Switching it off
