@@ -929,7 +929,6 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         let repo = dir.appendingPathComponent("repo")
         try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
-        let git = GitRunner.hermetic()
         try await BackgroundWork.run { try GitFixture.initRepo(at: repo.path) }
         let controller = AppController(store: StateStore(url: dir.appendingPathComponent("state.json")), preferences: .scratch())
         try controller.workspace.load()

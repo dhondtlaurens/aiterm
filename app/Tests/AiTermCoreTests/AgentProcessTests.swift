@@ -13,7 +13,9 @@ import Darwin
         let dir = try GitFixture.folder("agentprocess-")
         let pidFile = dir + "/grandchild.pid"
         let script = dir + "/agent.sh"
-        try "#!/bin/sh\n/bin/sleep 600 &\necho $! > '\(pidFile)'\necho started\n/bin/sleep 600\n"
+        // Replace the shell so it cannot print a foreground job's termination
+        // to the stderr stream under test. The background child stays in the group.
+        try "#!/bin/sh\n/bin/sleep 600 &\necho $! > '\(pidFile)'\necho started\nexec /bin/sleep 600\n"
             .write(toFile: script, atomically: true, encoding: .utf8)
         chmod(script, 0o755)
         return (script, pidFile)

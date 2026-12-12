@@ -9,10 +9,15 @@ struct CodexDriver: HarnessDriver {
     let runtime: HookClientRuntime
     var codexConfig = CodexConfig()
 
-    var config: UserConfigFile { UserConfigFile(home: home, url: codexConfig.configURL(home: home)) }
+    private static let unavailable = "Could not resolve Codex’s configuration directory from the login shell."
+
+    private var config: UserConfigFile? {
+        guard let directory = codexConfig.resolvedDirectory(home: home) else { return nil }
+        return UserConfigFile(home: home, url: directory.appendingPathComponent("config.toml"))
+    }
 
     func probe() -> DriverProbe {
-        let file = config
+        guard let file = config else { return DriverProbe(state: .resourceUnavailable, explanation: Self.unavailable) }
         return file.readText().probe(file) { text in
             let parsed = TOMLStatements.parsed(text)
             if let reason = Self.unmergeable(text, parsed) { return .refused(file, reason) }
@@ -23,7 +28,7 @@ struct CodexDriver: HarnessDriver {
 
     func install() throws {
         guard runtime.isUsable else { throw HarnessServiceError.resourceUnavailable("AiTerm’s Python client is unavailable.") }
-        let file = config
+        guard let file = config else { throw HarnessServiceError.resourceUnavailable(Self.unavailable) }
         let text = try file.readText().requiringReadable(file)
         if let text, let reason = Self.unmergeable(text, TOMLStatements.parsed(text)) { throw file.refusal(reason) }
         let merged = CodexHookConfig.merge(text, endpoint: endpoint, runtime: runtime)

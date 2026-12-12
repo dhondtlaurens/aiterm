@@ -161,7 +161,6 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
                 switch $0.text {
                 case .ours: true
                 case .quoted(let quote): quote.source == "operator instruction"
-                default: false
                 }
             }
             var line = TaskLine(id: value.id, project: value.projectId, ownership: record.ownership,

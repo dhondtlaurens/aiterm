@@ -174,7 +174,7 @@ import Testing
         let controller = fixture.controller
         let otherCheckout = fixture.repo.appendingPathComponent(".worktrees/other").path
         let git = fixture.git, repo = fixture.repo.path
-        try await BackgroundWork.run { try git.run(["worktree", "add", "-q", "-b", "feat/other", otherCheckout], in: repo) }
+        _ = try await BackgroundWork.run { try git.run(["worktree", "add", "-q", "-b", "feat/other", otherCheckout], in: repo) }
         let other = TaskItem.make(project: fixture.project.id, title: "Other", branch: "feat/other", worktreePath: otherCheckout,
                                   windowId: "b-window")
         controller.workspace.mutate { $0.tasks.append(other) }

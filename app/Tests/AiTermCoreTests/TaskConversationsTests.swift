@@ -98,6 +98,29 @@ import Testing
         #expect(next.tasks[0].conversations == [TaskConversation(agent: .claude, id: "conv-2")])
     }
 
+    @Test func mergedWindowsKeepConversationsWithTheirOwners() {
+        let a = task(window: "w1"), b = task(window: "w1")
+        let tabs = [SessionInfo.make("a", task: a.id, conversation: "first"),
+                    SessionInfo.make("b", tabIndex: 1, task: b.id, conversation: "second"),
+                    SessionInfo.make("unknown", tabIndex: 2, conversation: "ambiguous")]
+        let before = state(a, b)
+        let next = before.rememberingConversations(from: tabs)
+        #expect(next.tasks.map { $0.conversations.map(\.id) } == [["first"], ["second"]])
+        let partial = before.rememberingConversations(from: tabs, only: [b.id])
+        #expect(partial.tasks.map { $0.conversations.map(\.id) } == [[], ["second"]])
+    }
+
+    @Test func aForeignAgentCannotReplaceOrBlockTheOwnersConversation() {
+        let a = task(window: "w1")
+        var terminal = SessionInfo.make("terminal", task: a.id, conversation: "other")
+        terminal.terminalId = UUID().uuidString
+        let tabs = [SessionInfo.make("mine", task: a.id, conversation: "first"),
+                    SessionInfo.make("foreign", task: UUID()),
+                    terminal]
+        let next = state(a).rememberingConversations(from: tabs)
+        #expect(next.tasks[0].conversations.map(\.id) == ["first"])
+    }
+
     @Test func onlyTheTasksNamedAreRead() {
         let a = task(window: "w1"), b = task(window: "w2")
         let next = state(a, b).rememberingConversations(from: [

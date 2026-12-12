@@ -24,7 +24,7 @@ public extension AppState {
     func windowPlan(sessions: [SessionInfo]) -> [WindowAdoption] {
         var tagged: [UUID: [String]] = [:]
         for tab in sessions {
-            guard let id = tab.terminalUUID ?? tab.taskUUID, tagged[id]?.contains(tab.windowId) != true else { continue }
+            guard let id = tab.terminalUUID ?? tab.taskUUID else { continue }
             tagged[id, default: []].append(tab.windowId)
         }
         var adoptions: [WindowAdoption] = []

@@ -9,10 +9,15 @@ struct ClaudeDriver: HarnessDriver {
     let runtime: HookClientRuntime
     var claudeConfig = ClaudeConfig()
 
-    var settings: UserConfigFile { UserConfigFile(home: home, url: claudeConfig.settingsURL(home: home)) }
+    private static let unavailable = "Could not resolve Claude’s configuration directory from the login shell."
+
+    private var settings: UserConfigFile? {
+        guard let directory = claudeConfig.resolvedDirectory(home: home) else { return nil }
+        return UserConfigFile(home: home, url: directory.appendingPathComponent("settings.json"))
+    }
 
     func probe() -> DriverProbe {
-        let file = settings
+        guard let file = settings else { return DriverProbe(state: .resourceUnavailable, explanation: Self.unavailable) }
         return file.read().probe(file) { data in
             let object: [String: Any]
             do throws(ClaudeSettings.Unmergeable) { object = try ClaudeSettings.mergeable(data) } catch { return .refused(file, error.reason) }
@@ -29,7 +34,7 @@ struct ClaudeDriver: HarnessDriver {
 
     func install() throws {
         guard runtime.isUsable else { throw HarnessServiceError.resourceUnavailable("AiTerm’s Python client is unavailable.") }
-        let file = settings
+        guard let file = settings else { throw HarnessServiceError.resourceUnavailable(Self.unavailable) }
         let data = try file.read().requiringReadable(file)
         let result: (Data, originalStatusLine: [String: Any]?)
         do {

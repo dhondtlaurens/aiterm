@@ -41,6 +41,7 @@ public extension SessionInfo {
     var rowRelevant: SessionInfo {
         var row = self
         row.contextPercent = nil
+        row.contextTokens = nil
         row.conversationId = nil
         return row
     }
@@ -418,8 +419,7 @@ public enum SidebarModel {
 
     private static func collapsedStates(_ sections: [ProjectSection],
                                         _ collapsed: (ProjectSection) -> Bool) -> [UUID: Bool] {
-        var states = Dictionary(sections.filter { !$0.isEmpty }.map { ($0.id, collapsed($0)) }, uniquingKeysWith: { first, _ in first })
-        return states
+        Dictionary(sections.filter { !$0.isEmpty }.map { ($0.id, collapsed($0)) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// The same counts as a sentence, for the row's tooltip and for VoiceOver — the chips

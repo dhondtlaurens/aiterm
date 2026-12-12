@@ -27,6 +27,16 @@ import Testing
         #expect(TranscriptLocator(home: home).lastMessage(agent: .claude, conversation: "0d9c-conv") == "Should I also migrate the table?")
     }
 
+    @Test func aCodexWorkerReadsOnlyItsConfiguredProfile() throws {
+        defer { cleanUp() }
+        let name = "sessions/2026/10/16/rollout-2026-10-16T09-00-00-019a-thread.jsonl"
+        try write([#"{"type":"event_msg","payload":{"type":"agent_message","message":"Default"}}"#], to: ".codex/" + name)
+        let locator = TranscriptLocator(home: home, config: HarnessConfig(codex: CodexConfig("~/Other Profile")))
+        #expect(locator.file(agent: .codex, conversation: "019a-thread") == nil)
+        try write([#"{"type":"event_msg","payload":{"type":"agent_message","message":"Selected"}}"#], to: "Other Profile/" + name)
+        #expect(locator.lastMessage(agent: .codex, conversation: "019a-thread") == "Selected")
+    }
+
     @Test func codexsLastReplyIsItsLastAgentMessage() throws {
         defer { cleanUp() }
         try write([

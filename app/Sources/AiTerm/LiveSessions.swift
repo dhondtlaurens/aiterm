@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import AiTermCore
 
 /// What the helper reports is running now: every iTerm2 tab it can see, each agent's usage, and
@@ -128,4 +129,32 @@ final class LiveSessions {
         change(&next)
         if next != contexts { contexts = next }
     }
+}
+
+/// One writer per controller. A burst while a write is pending replaces the
+/// waiting snapshot. The serial queue keeps an older save from landing last.
+final class UsageWriter: Sendable {
+    private let queue = DispatchQueue(label: "aiterm.usage-cache", qos: .utility)
+    private let pending = Mutex<UsageSnapshot?>(nil)
+    private let cache: UsageCache
+
+    init(_ cache: UsageCache) { self.cache = cache }
+
+    func submit(_ snapshot: UsageSnapshot) {
+        let enqueue = pending.withLock { waiting in
+            defer { waiting = snapshot }
+            return waiting == nil
+        }
+        guard enqueue else { return }
+        queue.async { [self] in
+            let snapshot = pending.withLock { waiting in
+                defer { waiting = nil }
+                return waiting
+            }
+            if let snapshot { cache.save(snapshot) }
+        }
+    }
+
+    /// Called only on shutdown, after the helper has stopped sending readings.
+    func flush() { queue.sync {} }
 }

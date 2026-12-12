@@ -76,6 +76,16 @@ struct BranchRequestWatcherTests {
         return (watcher, workspace, focus)
     }
 
+    @Test func aLargePassKeepsWorkspaceOrderAndProjectRemotes() async {
+        let tasks = (0..<128).map { task("feat/work-\($0)") }
+        let reader = BranchTable()
+        for item in tasks { reader.answer(item.branch, nil) }
+        let (watcher, _, _) = make(tasks, reader: reader)
+        await watcher.refresh().value
+        #expect(reader.asked == tasks.map(\.branch))
+        #expect(reader.remotes == Array(repeating: project.remoteUrl, count: tasks.count))
+    }
+
     /// A task and a review without a request are asked, with their project's remote; a Signal's
     /// task, a row without a checkout, one with a request, and one on its base branch are not.
     @Test func aPassAsksOnlyForRowsThatCanStillGainARequest() async {

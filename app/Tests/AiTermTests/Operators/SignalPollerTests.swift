@@ -130,8 +130,8 @@ import Testing
         let clock = SignalPollClock(), reader = SignalPollReader(), work = OperatorWork()
         let poller = SignalPoller(work: work, now: { clock.date })
         let project = UUID(), paused = UUID(), alone = UUID()
-        var allowed: Set<UUID> = [project]
-        poller.mayRead = { allowed.contains($0) }
+        let allowed = FixtureValue<Set<UUID>>([project])
+        poller.mayRead = { allowed.value.contains($0) }
         var batches: [[UUID]] = [], failures: [[UUID]] = []
         poller.onPass = { batches.append($0.flatMap(\.signals)) }
         poller.onFailure = { ids, _ in failures.append(ids) }
@@ -152,7 +152,7 @@ import Testing
         let held = SignalHeldReader(entered: entered, release: release)
         poller.replace([.init(id: project, sourceHost: "gitlab", readKey: "threads", isJira: false, reader: held)])
         poller.tick(); await entered.wait()
-        allowed = []
+        allowed.value = []
         release.signal(); await work.settled()
         #expect(batches.count == 1 && failures.count == 1)
         poller.stop()

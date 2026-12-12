@@ -9,8 +9,7 @@ public extension AppState {
         guard snapshot.connected else { return self }
         var next = self
         let windows = Set(snapshot.sessions.map(\.windowId))
-        let rows = next.tasks.compactMap(\.windowId) + next.terminals.compactMap(\.windowId) + [next.operatorSession?.window].compactMap { $0 }
-        for windowId in Set(rows.filter { !windows.contains($0) }) { next.closeWindow(windowId) }
+        next.closeWindows { !windows.contains($0) }
         return next
     }
 }

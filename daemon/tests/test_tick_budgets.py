@@ -122,15 +122,23 @@ async def workspace_at_rest(make_service, tmp_path, *, claude: int, codex: int, 
 
 
 async def counted_tick(svc, monkeypatch, root):
-    """One more tick: how often it sorted the registry, and what it opened, listed and spawned under `root`."""
-    sorts = 0
+    """One more tick: how often it read and sorted the registry, and what it opened, listed and spawned under `root`."""
+    reads = sorts = 0
     read = svc.registry.all
 
     def counted():
-        nonlocal sorts
-        sorts += 1
+        nonlocal reads
+        reads += 1
         return read()
 
+    import aitermd.sessions as sessions
+
+    def counted_sort(*args, **kwargs):
+        nonlocal sorts
+        sorts += 1
+        return sorted(*args, **kwargs)
+
+    monkeypatch.setattr(sessions, "sorted", counted_sort, raising=False)
     monkeypatch.setattr(svc.registry, "all", counted)
     AUDIT.watch(root)
     try:
@@ -138,24 +146,24 @@ async def counted_tick(svc, monkeypatch, root):
     finally:
         AUDIT.stop()
         monkeypatch.setattr(svc.registry, "all", read)
-    return sorts, len(AUDIT.opens), len(AUDIT.listings), len(AUDIT.spawns)
+    return reads, sorts, len(AUDIT.opens), len(AUDIT.listings), len(AUDIT.spawns)
 
 
-# claude, codex, shells, records -> registry sorts, file opens, directory listings, process spawns.
+# claude, codex, shells, records -> ordered reads, registry sorts, file opens, directory listings, process spawns.
 @pytest.mark.parametrize(("shape", "ceiling"), [
-    ((0, 0, 6, 0), (4, 0, 2, 0)),
+    ((0, 0, 6, 0), (4, 0, 0, 2, 0)),
     # Task-index lookups add no registry sort for a Codex context update.
-    ((2, 2, 2, 0), (4, 0, 2, 0)),
-    ((6, 6, 6, 0), (4, 0, 2, 0)),
+    ((2, 2, 2, 0), (4, 0, 0, 2, 0)),
+    ((6, 6, 6, 0), (4, 0, 0, 2, 0)),
     # Valid unchanged records are cached; each finished run still needs its kernel lock checked.
-    ((2, 2, 2, 20), (4, 20, 2, 0)),
+    ((2, 2, 2, 20), (4, 0, 20, 2, 0)),
 ])
 async def test_a_steady_tick_stays_within_its_work_budget(make_service, tmp_path, monkeypatch, shape, ceiling):
     claude, codex, shells, records = shape
     svc = await workspace_at_rest(make_service, tmp_path, claude=claude, codex=codex, shells=shells, records=records)
     assert len(svc.registry.all()) == claude + codex + shells
     counts = await counted_tick(svc, monkeypatch, tmp_path)
-    names = ("registry sorts", "file opens", "directory listings", "process spawns")
+    names = ("ordered reads", "registry sorts", "file opens", "directory listings", "process spawns")
     over = [f"{name}: {count} > {limit}" for name, count, limit in zip(names, counts, ceiling, strict=True) if count > limit]
     assert not over, f"a steady tick over {shape} did {counts}; over budget: {', '.join(over)}"
     # A ceiling far above what the tick does guards nothing: lower it with the change that earned it.

@@ -14,6 +14,22 @@ import Foundation
         try? text.write(to: url, atomically: true, encoding: .utf8)
     }
 
+    @Test func codexProfileChangesKeepSharedSkillsAndReplacePrivateCompletions() {
+        let home = tempDir()
+        defer { try? FileManager.default.removeItem(at: home) }
+        for (root, name) in [(".codex", "first"), ("My Profile", "second"), (".agents", "shared")] {
+            write("A skill", to: home.appendingPathComponent("\(root)/skills/\(name)/SKILL.md"))
+        }
+        write("A command", to: home.appendingPathComponent("My Profile/prompts/demo.md"))
+        func names(_ path: String?) -> [String] {
+            SkillCatalog.discover(agent: .codex, projectPath: nil, home: home,
+                                  config: HarnessConfig(codex: CodexConfig(path))).map(\.name)
+        }
+        #expect(names(nil) == ["first", "shared"])
+        #expect(names("~/My Profile") == ["prompts:demo", "second", "shared"])
+        #expect(names(nil) == ["first", "shared"])
+    }
+
     @Test func enabledPluginSkillsUseTheirInteractiveNames() {
         let home = tempDir()
         defer { try? FileManager.default.removeItem(at: home) }

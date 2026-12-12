@@ -10,15 +10,16 @@ import Testing
     @Test func aReplacedAndRestoredWorkerCannotReviveANativeApproval() async throws {
         var world = SignalWorld(); let signal = world.signal(), task = world.workingTask(signal: signal)
         let h = try SignalHarness(world); defer { h.cleanUp() }
-        var current = question, deliveries = 0
+        let current = FixtureValue(question)
+        var deliveries = 0
         let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
         let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult,
-            ports: .init(question: { _, _ in current }, deliver: { _, _, _ in deliveries += 1 }))
+            ports: .init(question: { _, _ in current.value }, deliver: { _, _, _ in deliveries += 1 }))
         let pending = try await rounds.answer(task: task, proposal: "Use A.")
         let key = try #require(pending["questionKey"]?.stringValue)
         let native = try #require(rounds.decisions.presentation(for: key)); native.respond(.approve)
-        current.session = "replacement"; rounds.decisions.refresh()
-        current = question; rounds.decisions.refresh()
+        current.value.session = "replacement"; rounds.decisions.refresh()
+        current.value = question; rounds.decisions.refresh()
         native.respond(.approve)
         #expect(try await rounds.answer(task: task, proposal: "Use A.")["status"] == "pending")
         #expect(deliveries == 0)
@@ -73,13 +74,14 @@ import Testing
     @Test(arguments: [false, true]) func aRecordedAnswerCannotCrossToANewQuestionWithTheSameCaption(newSession: Bool) async throws {
         var world = SignalWorld(); let signal = world.signal(), task = world.workingTask(signal: signal)
         let h = try SignalHarness(world); defer { h.cleanUp() }
-        var current = question, deliveries = 0
+        let current = FixtureValue(question)
+        var deliveries = 0
         let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
         let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult, ports: .init(
-            question: { _, _ in current }, deliver: { _, _, _ in deliveries += 1 }))
-        try rounds.askYou(key: "scope", task: task, text: current.text)
+            question: { _, _ in current.value }, deliver: { _, _, _ in deliveries += 1 }))
+        try rounds.askYou(key: "scope", task: task, text: current.value.text)
         try rounds.resolveQuestion(key: "scope", answer: "Use the payment ID.")
-        if newSession { current.session = "replacement-session" } else { current.message += " A different tail beyond the caption." }
+        if newSession { current.value.session = "replacement-session" } else { current.value.message += " A different tail beyond the caption." }
         await #expect(throws: (any Error).self) {
             try await rounds.answer(task: task, proposal: "Use the payment ID.", fromQuestion: "scope")
         }
@@ -220,7 +222,7 @@ import Testing
                                     }))
 
         // Turn 1: worker calls worker_report mid-turn, then writes a non-question closing line and ends its turn.
-        #expect(io.recordReport(WorkerReport(reportId: "wr-1", sessionId: "s1", taskId: task.uuidString, tabKey: nil,
+        #expect(await io.receiveReport(WorkerReport(reportId: "wr-1", sessionId: "s1", taskId: task.uuidString, tabKey: nil,
                                              conversationId: "conv-rounds", kind: .question, text: "Which retry key?",
                                              fingerprint: "fp-turn-1")))
         try (#"{"type":"assistant","message":{"content":[{"type":"text","text":"Waiting for your answer."}]}}"# + "\n")
@@ -239,7 +241,7 @@ import Testing
 
         // Turn 2: worker asks the EXACT SAME question text via worker_report with a new daemon-assigned reportId/fingerprint.
         live.sessions[0].state = .working
-        #expect(io.recordReport(WorkerReport(reportId: "wr-2", sessionId: "s1", taskId: task.uuidString, tabKey: nil,
+        #expect(await io.receiveReport(WorkerReport(reportId: "wr-2", sessionId: "s1", taskId: task.uuidString, tabKey: nil,
                                              conversationId: "conv-rounds", kind: .question, text: "Which retry key?",
                                              fingerprint: "fp-turn-2")))
         live.sessions[0].state = .done

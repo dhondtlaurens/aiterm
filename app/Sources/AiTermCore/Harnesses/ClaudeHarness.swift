@@ -128,6 +128,75 @@ private func claudeOperatorTrustRunFolder(_ folder: URL, home: URL, claudeConfig
     try PrivateFile.write(bytes, to: file.target)
 }
 
+/// Interactive tabs and the Operator install the same hooks. Each caller
+/// embeds the status line in its own settings file.
+private struct ClaudeSessionHooks {
+    let pluginDir: String?
+    let statusLine: [String: Any]?
+    let environment: [String: String]
+}
+
+private func prepareClaudeHooks(home: URL, config: ClaudeConfig, endpoint: HookEndpoint,
+                                runtime: HookClientRuntime, shimPath: String?,
+                                existingDirectory: URL? = nil) throws -> ClaudeSessionHooks {
+    var environment: [String: String] = [:]
+    var pluginDir: String?
+    var statusLine: [String: Any]?
+
+    let userData: Data? = switch UserConfigFile(home: home, url: config.settingsURL(home: home)).read() {
+    case .present(let data): data
+    case .missing, .refused: nil
+    }
+    let userObject = userData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    let installedStop = userObject.flatMap(ClaudeSettings.installedStopCommand(in:))
+    let hooksAreComplete: Bool = {
+        guard let userObject, let installedStop,
+              let command = runtime.installedCommand(installedStop, endpoint: endpoint, route: Harness.claude.hookEndpoint) else {
+            return false
+        }
+        return ClaudeSettings.hooksAreInstalled(userObject, hookCommand: command)
+    }()
+    let skipHooks = SessionBundle.globalHookLacksSessionSuppression(
+        installedCommand: installedStop,
+        hooksAreComplete: hooksAreComplete,
+        endpoint: endpoint,
+        route: Harness.claude.hookEndpoint,
+        runtime: runtime
+    )
+    if !skipHooks {
+        let sessions = try existingDirectory ?? SessionBundle.ensureSessionsDirectory(home: home)
+        let plugin = sessions.appendingPathComponent("claude-plugin")
+        try SessionBundle.ensurePrivateDirectory(plugin)
+        try SessionBundle.ensurePrivateDirectory(plugin.appendingPathComponent(".claude-plugin"))
+        try SessionBundle.ensurePrivateDirectory(plugin.appendingPathComponent("hooks"))
+        try SessionBundle.writeIfChanged(
+            Data(#"{"name":"aiterm-hooks"}"#.utf8),
+            to: plugin.appendingPathComponent(".claude-plugin/plugin.json")
+        )
+        let hookCommand = runtime.postCommand(endpoint: endpoint, route: Harness.claude.hookEndpoint, session: true)
+        let hooksData = try ClaudeSettings.sessionPluginHooks(hookCommand: hookCommand)
+        try SessionBundle.writeIfChanged(hooksData, to: plugin.appendingPathComponent("hooks/hooks.json"))
+        pluginDir = plugin.path
+        environment["AITERM_SESSION_BUNDLE"] = "1"
+    }
+    if let shimPath, HookClientRuntime.currentStatusLine(shimPath) {
+        let prepared = try SessionBundle.prepareStatusLine(
+            userSettingsData: userData,
+            shimPath: shimPath,
+            filename: "claude-statusline-original.cmd",
+            home: home,
+            defaultPadding: 0,
+            stackWithDefaultWhenMissing: false
+        )
+        statusLine = prepared.statusLine
+        if let original = prepared.originalFile {
+            environment["AITERM_STATUSLINE_ORIGINAL_FILE"] = original
+        }
+    }
+
+    return ClaudeSessionHooks(pluginDir: pluginDir, statusLine: statusLine, environment: environment)
+}
+
 extension Harness {
     static let claude = claude(config: ClaudeConfig())
 
@@ -149,7 +218,8 @@ extension Harness {
             nativeSkills: nil,
             transcriptFile: { conversation, home in
                 let fileManager = FileManager.default
-                let projects = config.directory(home: home).appendingPathComponent("projects")
+                guard let directory = config.resolvedDirectory(home: home) else { return nil }
+                let projects = directory.appendingPathComponent("projects")
                 let folders = (try? fileManager.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
                 return folders.map { $0.appendingPathComponent(conversation + ".jsonl") }.first { fileManager.fileExists(atPath: $0.path) }
             },
@@ -246,69 +316,21 @@ extension Harness {
             },
             prepareSessionBundle: { context in
                 let sessions = try SessionBundle.ensureSessionsDirectory(home: context.home)
-                let userData: Data? = switch UserConfigFile(home: context.home, url: config.settingsURL(home: context.home)).read() {
-                case .present(let data): data
-                case .missing, .refused: nil
-                }
-                let userObject = userData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-                let shimPath = context.resources[.claude]
-                let installedStop = userObject.flatMap(ClaudeSettings.installedStopCommand(in:))
-                let hooksAreComplete: Bool = {
-                    guard let userObject, let installedStop,
-                          let command = context.runtime.installedCommand(installedStop, endpoint: context.endpoint, route: Harness.claude.hookEndpoint) else {
-                        return false
-                    }
-                    return ClaudeSettings.hooksAreInstalled(userObject, hookCommand: command)
-                }()
-                let skipHooks = SessionBundle.globalHookLacksSessionSuppression(
-                    installedCommand: installedStop,
-                    hooksAreComplete: hooksAreComplete,
-                    endpoint: context.endpoint,
-                    route: Harness.claude.hookEndpoint,
-                    runtime: context.runtime
-                )
-
+                let hooks = try prepareClaudeHooks(home: context.home, config: config, endpoint: context.endpoint,
+                                                   runtime: context.runtime, shimPath: context.resources[.claude],
+                                                   existingDirectory: sessions)
                 var arguments: [String] = []
-                var environment: [String: String] = [:]
-
-                if !skipHooks {
-                    let plugin = sessions.appendingPathComponent("claude-plugin")
-                    try SessionBundle.ensurePrivateDirectory(plugin)
-                    try SessionBundle.ensurePrivateDirectory(plugin.appendingPathComponent(".claude-plugin"))
-                    try SessionBundle.ensurePrivateDirectory(plugin.appendingPathComponent("hooks"))
-                    try SessionBundle.writeIfChanged(
-                        Data(#"{"name":"aiterm-hooks"}"#.utf8),
-                        to: plugin.appendingPathComponent(".claude-plugin/plugin.json")
-                    )
-                    let hookCommand = context.runtime.postCommand(endpoint: context.endpoint, route: Harness.claude.hookEndpoint, session: true)
-                    let hooksData = try ClaudeSettings.sessionPluginHooks(hookCommand: hookCommand)
-                    try SessionBundle.writeIfChanged(hooksData, to: plugin.appendingPathComponent("hooks/hooks.json"))
-                    arguments += ["--plugin-dir", plugin.path]
-                    environment["AITERM_SESSION_BUNDLE"] = "1"
-                }
-
-                if let shimPath, HookClientRuntime.currentStatusLine(shimPath) {
-                    let prepared = try SessionBundle.prepareStatusLine(
-                        userSettingsData: userData,
-                        shimPath: shimPath,
-                        filename: "claude-statusline-original.cmd",
-                        home: context.home,
-                        defaultPadding: 0,
-                        stackWithDefaultWhenMissing: false
-                    )
+                if let pluginDir = hooks.pluginDir { arguments += ["--plugin-dir", pluginDir] }
+                if let statusLine = hooks.statusLine {
                     let settingsURL = sessions.appendingPathComponent("claude-settings.json")
                     let settingsData = try JSONSerialization.data(
-                        withJSONObject: ["statusLine": prepared.statusLine],
+                        withJSONObject: ["statusLine": statusLine],
                         options: ClaudeSettings.jsonOptions
                     )
                     try SessionBundle.writeIfChanged(settingsData, to: settingsURL)
                     arguments += ["--settings", settingsURL.path]
-                    if let original = prepared.originalFile {
-                        environment["AITERM_STATUSLINE_ORIGINAL_FILE"] = original
-                    }
                 }
-
-                let bundle = SessionBundle(arguments: arguments, environment: environment)
+                let bundle = SessionBundle(arguments: arguments, environment: hooks.environment)
                 return bundle.isEmpty ? nil : bundle
             },
             operatorMinimumVersion: ReleaseVersion(major: 2, minor: 1, patch: 295),
@@ -328,67 +350,15 @@ extension Harness {
                 let mcp = try OperatorLaunch.mcpConfig(endpoint: context.endpoint, runtime: context.runtime, tokenFile: context.credentialFile)
                 try PrivateFile.write(Data(mcp.utf8), to: context.clientFolder.appendingPathComponent(OperatorLaunch.mcpFile))
 
-                var environment: [String: String] = [:]
-                var pluginDir: String?
-                var statusLine: [String: Any]?
-
-                let userData: Data? = switch UserConfigFile(home: context.home, url: config.settingsURL(home: context.home)).read() {
-                case .present(let data): data
-                case .missing, .refused: nil
-                }
-                let userObject = userData.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-                let installedStop = userObject.flatMap(ClaudeSettings.installedStopCommand(in:))
-                let hooksAreComplete: Bool = {
-                    guard let userObject, let installedStop,
-                          let command = context.runtime.installedCommand(installedStop, endpoint: context.endpoint, route: Harness.claude.hookEndpoint) else {
-                        return false
-                    }
-                    return ClaudeSettings.hooksAreInstalled(userObject, hookCommand: command)
-                }()
-                let skipHooks = SessionBundle.globalHookLacksSessionSuppression(
-                    installedCommand: installedStop,
-                    hooksAreComplete: hooksAreComplete,
-                    endpoint: context.endpoint,
-                    route: Harness.claude.hookEndpoint,
-                    runtime: context.runtime
-                )
-                if !skipHooks {
-                    let sessions = try SessionBundle.ensureSessionsDirectory(home: context.home)
-                    let plugin = sessions.appendingPathComponent("claude-plugin")
-                    try SessionBundle.ensurePrivateDirectory(plugin)
-                    try SessionBundle.ensurePrivateDirectory(plugin.appendingPathComponent(".claude-plugin"))
-                    try SessionBundle.ensurePrivateDirectory(plugin.appendingPathComponent("hooks"))
-                    try SessionBundle.writeIfChanged(
-                        Data(#"{"name":"aiterm-hooks"}"#.utf8),
-                        to: plugin.appendingPathComponent(".claude-plugin/plugin.json")
-                    )
-                    let hookCommand = context.runtime.postCommand(endpoint: context.endpoint, route: Harness.claude.hookEndpoint, session: true)
-                    let hooksData = try ClaudeSettings.sessionPluginHooks(hookCommand: hookCommand)
-                    try SessionBundle.writeIfChanged(hooksData, to: plugin.appendingPathComponent("hooks/hooks.json"))
-                    pluginDir = plugin.path
-                    environment["AITERM_SESSION_BUNDLE"] = "1"
-                }
-                if let shimPath = context.resources[.claude], HookClientRuntime.currentStatusLine(shimPath) {
-                    let prepared = try SessionBundle.prepareStatusLine(
-                        userSettingsData: userData,
-                        shimPath: shimPath,
-                        filename: "claude-statusline-original.cmd",
-                        home: context.home,
-                        defaultPadding: 0,
-                        stackWithDefaultWhenMissing: false
-                    )
-                    statusLine = prepared.statusLine
-                    if let original = prepared.originalFile {
-                        environment["AITERM_STATUSLINE_ORIGINAL_FILE"] = original
-                    }
-                }
-
+                let hooks = try prepareClaudeHooks(home: context.home, config: config, endpoint: context.endpoint,
+                                                   runtime: context.runtime, shimPath: context.resources[.claude])
+                let environment = hooks.environment
                 let gate = try claudeOperatorGateSettings(endpoint: context.endpoint, runtime: context.runtime,
-                                                          tokenFile: context.credentialFile, statusLine: statusLine)
+                                                          tokenFile: context.credentialFile, statusLine: hooks.statusLine)
                 try PrivateFile.write(Data(gate.utf8), to: context.clientFolder.appendingPathComponent(OperatorLaunch.gateFile))
 
                 let words = claudeOperatorLaunchWords(model: context.model, reasoning: context.reasoning, folder: context.folder,
-                                                      resuming: context.resuming, clientFolder: context.clientFolder, pluginDir: pluginDir)
+                                                      resuming: context.resuming, clientFolder: context.clientFolder, pluginDir: hooks.pluginDir)
                 let envPrefix = environment.keys.sorted().map { "\($0)=\(AgentCommand.shellWord(environment[$0]!))" }.joined(separator: " ")
                 let commandLine = OperatorLaunch.command(words: words)
                 let fullLine = envPrefix.isEmpty ? commandLine : "\(envPrefix) \(commandLine)"

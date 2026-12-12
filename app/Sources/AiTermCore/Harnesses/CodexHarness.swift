@@ -31,8 +31,8 @@ extension Harness {
         nativeSkills: nil,
         transcriptFile: { conversation, home in
             let fileManager = FileManager.default
-            guard let walk = fileManager.enumerator(at: home.appendingPathComponent(".codex/sessions"), includingPropertiesForKeys: nil)
-            else { return nil }
+            guard let sessions = config.sessions(home: home),
+                  let walk = fileManager.enumerator(at: sessions, includingPropertiesForKeys: nil) else { return nil }
             for case let url as URL in walk
             where url.lastPathComponent.hasPrefix("rollout-") && url.lastPathComponent.hasSuffix("-\(conversation).jsonl") {
                 return url
@@ -89,17 +89,22 @@ extension Harness {
             return String(decoding: data, as: UTF8.self)
         },
         resumeArguments: { ["resume", $0] }, // a subcommand: its options follow the id
-        models: .files(sources: { ModelFiles.codexSources(home: $0) }, read: { ModelFiles.codexModels(home: $0) }),
+        models: .files(sources: { home in
+            config.modelCache(home: home).map { [$0.path] } ?? []
+        }, read: { home in
+            ModelFiles.codexModels(modelsCacheJSON: config.modelCache(home: home).flatMap { try? Data(contentsOf: $0) })
+        }),
         skillRoots: { home, project in
             // Codex follows the Agent Skills standard, `.agents/skills` in the home and the repo.
             // Its own home still holds the built-ins (`skills/.system`), what its skill installer
             // adds and its (deprecated) custom prompts, which it runs as `/prompts:<name>`; none of
             // those has a project-level twin.
-            let user = home.appendingPathComponent(".codex")
-            var roots = [SkillRoot(.skills(), user.appendingPathComponent("skills"), .user),
-                         SkillRoot(.skills(), home.appendingPathComponent(".agents/skills"), .user),
-                         SkillRoot(.commands(namespace: "prompts"), user.appendingPathComponent("prompts"), .user),
-                         SkillRoot(.plugins(), user, .user)]
+            var roots = [SkillRoot(.skills(), home.appendingPathComponent(".agents/skills"), .user)]
+            if let user = config.resolvedDirectory(home: home) {
+                roots.insert(SkillRoot(.skills(), user.appendingPathComponent("skills"), .user), at: 0)
+                roots.append(SkillRoot(.commands(namespace: "prompts"), user.appendingPathComponent("prompts"), .user))
+                roots.append(SkillRoot(.plugins(), user, .user))
+            }
             if let project {
                 roots.append(SkillRoot(.skills(), project.appendingPathComponent(".agents/skills"), .project))
             }
@@ -127,43 +132,7 @@ extension Harness {
             )
         },
         sessionBundleUnreadyReason: { home, endpoint, runtime, locate in
-            let resolvedOverride: String?
-            switch config.resolve() {
-            case .resolved(let override):
-                resolvedOverride = override
-            case .unavailable:
-                return "Could not check session hook trust. Launch a Codex task once and choose “Trust all and continue”."
-            }
-            let resolvedConfig = CodexConfig(resolvedOverride)
-            if CodexDriver(home: home, endpoint: endpoint, runtime: runtime, codexConfig: resolvedConfig).probe().state == .current {
-                return nil
-            }
-            guard let executablePath = locate(Harness.codex.executable),
-                  LoginShell.isExecutableFile(executablePath) else { return nil }
-            let flags = CodexHookConfig.sessionFlags(endpoint: endpoint, runtime: runtime)
-            var environment = ProcessRunner.inheritedEnvironment.merging(
-                ProcessRunner.environment(runningCLI: executablePath),
-                uniquingKeysWith: { _, override in override }
-            )
-            environment["HOME"] = home.path
-            if let override = resolvedOverride {
-                environment["CODEX_HOME"] = CodexConfig.directory(home: home, override: override).path
-            } else {
-                environment.removeValue(forKey: "CODEX_HOME")
-            }
-            switch CodexAppServer.sessionHooksTrusted(
-                executable: URL(fileURLWithPath: executablePath),
-                extraArguments: flags,
-                home: home,
-                environment: environment
-            ) {
-            case .trusted:
-                return nil
-            case .untrusted:
-                return "Session hooks need review. Launch a Codex task once and choose “Trust all and continue”."
-            case .checkFailed:
-                return "Could not check session hook trust. Launch a Codex task once and choose “Trust all and continue”."
-            }
+            CodexHookScope.session.unreadyReason(config: config, home: home, endpoint: endpoint, runtime: runtime, locate: locate)
         },
         operatorMinimumVersion: ReleaseVersion(major: 0, minor: 174, patch: 0),
         operatorExpectedClientFiles: [OperatorLaunch.launchFile],
@@ -223,49 +192,46 @@ extension Harness {
             return OperatorLaunchAdapterResult(command: ". " + AgentCommand.shellWord(relativeLaunch))
         },
         operatorUnreadyReason: { home, endpoint, runtime, locate in
-            let resolvedOverride: String?
-            switch config.resolve() {
-            case .resolved(let override): resolvedOverride = override
-            case .unavailable:
-                return "Could not check Operator hook trust. Open the Operator once and choose “Trust all and continue”."
-            }
-            let resolvedConfig = CodexConfig(resolvedOverride)
-            let isGlobalCurrent = CodexDriver(home: home, endpoint: endpoint, runtime: runtime,
-                                              codexConfig: resolvedConfig).probe().state == .current
-            guard let executablePath = locate(Harness.codex.executable),
-                  LoginShell.isExecutableFile(executablePath) else { return nil }
-            let preToolUse = ["-c", "features.hooks=true"] + CodexHookConfig.operatorPreToolUseFlag(endpoint: endpoint, runtime: runtime)
-            let extraArguments = isGlobalCurrent
-                ? preToolUse
-                : CodexHookConfig.sessionFlags(endpoint: endpoint, runtime: runtime) + preToolUse
-            let expectedEvents: Set<String> = isGlobalCurrent
-                ? ["preToolUse"]
-                : CodexAppServer.expectedSessionHookEvents.union(["preToolUse"])
-            var environment = ProcessRunner.inheritedEnvironment.merging(
-                ProcessRunner.environment(runningCLI: executablePath),
-                uniquingKeysWith: { _, override in override }
-            )
-            environment["HOME"] = home.path
-            if let override = resolvedOverride {
-                environment["CODEX_HOME"] = CodexConfig.directory(home: home, override: override).path
-            } else {
-                environment.removeValue(forKey: "CODEX_HOME")
-            }
-            switch CodexAppServer.sessionHooksTrusted(
-                executable: URL(fileURLWithPath: executablePath),
-                extraArguments: extraArguments,
-                home: home,
-                environment: environment,
-                expectedEvents: expectedEvents
-            ) {
-            case .trusted:
-                return nil
-            case .untrusted:
-                return "Operator hook needs review. Open the Operator once and choose “Trust all and continue”."
-            case .checkFailed:
-                return "Could not check Operator hook trust. Open the Operator once and choose “Trust all and continue”."
-            }
+            CodexHookScope.operatorChat.unreadyReason(config: config, home: home, endpoint: endpoint, runtime: runtime, locate: locate)
         }
         )
+    }
+}
+
+/// A global install covers the session hooks. The Operator always needs
+/// its additional PreToolUse hook checked, including with a global install.
+private enum CodexHookScope {
+    case session, operatorChat
+
+    func unreadyReason(config: CodexConfig, home: URL, endpoint: HookEndpoint, runtime: HookClientRuntime,
+                       locate: @Sendable (String) -> String?) -> String? {
+        let failed = self == .session
+            ? "Could not check session hook trust. Launch a Codex task once and choose “Trust all and continue”."
+            : "Could not check Operator hook trust. Open the Operator once and choose “Trust all and continue”."
+        guard case .resolved(let override) = config.resolve() else { return failed }
+        let profile = CodexConfig(override)
+        let installed = CodexDriver(home: home, endpoint: endpoint, runtime: runtime, codexConfig: profile).probe().state == .current
+        if installed && self == .session { return nil }
+        guard let executable = locate(Harness.codex.executable), LoginShell.isExecutableFile(executable) else { return nil }
+
+        var flags = installed ? [] : CodexHookConfig.sessionFlags(endpoint: endpoint, runtime: runtime)
+        var events: Set<String> = installed ? [] : CodexAppServer.expectedSessionHookEvents
+        if self == .operatorChat {
+            flags += ["-c", "features.hooks=true"] + CodexHookConfig.operatorPreToolUseFlag(endpoint: endpoint, runtime: runtime)
+            events.insert("preToolUse")
+        }
+        var environment = ProcessRunner.inheritedEnvironment.merging(
+            ProcessRunner.environment(runningCLI: executable), uniquingKeysWith: { _, override in override })
+        environment["HOME"] = home.path
+        environment["CODEX_HOME"] = override.map { _ in profile.directory(home: home).path }
+        switch CodexAppServer.sessionHooksTrusted(executable: URL(fileURLWithPath: executable), extraArguments: flags,
+                                                 home: home, environment: environment, expectedEvents: events) {
+        case .trusted: return nil
+        case .untrusted:
+            return self == .session
+                ? "Session hooks need review. Launch a Codex task once and choose “Trust all and continue”."
+                : "Operator hook needs review. Open the Operator once and choose “Trust all and continue”."
+        case .checkFailed: return failed
+        }
     }
 }

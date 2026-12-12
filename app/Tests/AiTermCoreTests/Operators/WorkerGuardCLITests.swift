@@ -51,7 +51,7 @@ import Testing
         #expect(allowed.status == 0)
         let moved = await WorkerGuardCLI.run(["push", config.path, "origin", repo.origin], input: refs,
             dependencies: .init(git: git, fence: { _ in
-                try await BackgroundWork.run { try git.run(["commit", "--allow-empty", "-m", "Later work"], in: repo.path) }
+                _ = try await BackgroundWork.run { try git.run(["commit", "--allow-empty", "-m", "Later work"], in: repo.path) }
                 return .init(defaultBranch: "main", protection: .unprotected)
             }))
         #expect(moved.status != 0, "A push must still be the current head after the host read.")

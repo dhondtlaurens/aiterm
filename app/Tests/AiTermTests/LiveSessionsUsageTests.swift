@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import AiTermCore
 @testable import AiTerm
@@ -34,6 +35,36 @@ struct LiveSessionsUsageTests {
         var cache: UsageCache {
             UsageCache(load: { self.snapshot }, save: { self.snapshot = $0; self.saves += 1 })
         }
+    }
+
+    @Test(.blocking) func shutdownDrainsTheLatestReadingBehindABlockedWrite() async throws {
+        let folder = try ScratchFolder.make("usage-shutdown-")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = UsageCache.file(folder.appendingPathComponent("usage.json"))
+        let entered = TestLatch(), release = DispatchSemaphore(value: 0)
+        let writes = Mutex<[Int]>([])
+        let cache = UsageCache(load: file.load, save: { snapshot in
+            #expect(!Thread.isMainThread)
+            let stamp = snapshot[.codex]?.updatedAt ?? 0
+            writes.withLock { $0.append(stamp) }
+            if stamp == 1 {
+                entered.signal()
+                #expect(release.wait(timeout: .now() + TestDeadline.seconds) == .success)
+            }
+            file.save(snapshot)
+        })
+        let controller = AppController(preferences: .scratch(), usageCache: cache)
+        func send(_ stamp: Int) {
+            controller.live.handle(.usageChanged(UsageSnapshot([.codex: reading(stamp, at: stamp)])))
+        }
+        send(1)
+        await entered.wait()
+        send(2)
+        send(3)
+        release.signal()
+        controller.shutdown()
+        #expect(writes.withLock { $0 } == [1, 3])
+        #expect(file.load()[.codex] == reading(3, at: 3))
     }
 
     /// The restart: what one run received is what the next one starts from, before any status line ticks.

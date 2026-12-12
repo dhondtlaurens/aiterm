@@ -13,7 +13,7 @@ import Foundation
         PauseGate(pause: 5, idle: { [unowned self] in self.idle }, sleep: { [unowned self] seconds in
             let at = self.input.isEmpty ? nil : self.input.removeFirst()
             self.slept.append(seconds)
-            if let at, let idle = self.idle { self.idle = seconds - at } else { self.idle = self.idle.map { $0 + seconds } }
+            if let at, self.idle != nil { self.idle = seconds - at } else { self.idle = self.idle.map { $0 + seconds } }
         })
     }
 }

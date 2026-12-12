@@ -234,8 +234,10 @@ final class SSHTunnels {
         try? FileManager.default.removeItem(at: url)
         guard let recorded = try? JSONDecoder().decode([Recorded].self, from: data), !recorded.isEmpty else { return }
         let isTunnel = ports.isTunnel, end = ports.end
-        Task.detached(priority: .utility) {
-            for leftover in recorded where isTunnel(leftover.pid, leftover.host) { end(leftover.pid) }
+        Task {
+            await ThreadWork.run {
+                for leftover in recorded where isTunnel(leftover.pid, leftover.host) { end(leftover.pid) }
+            }
         }
     }
 }

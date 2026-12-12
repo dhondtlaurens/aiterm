@@ -165,7 +165,7 @@ import Foundation
 
     @Test func testTaskItemRoundTripsAReview() throws {
         let mr = MergeRequestRef(iid: 4, title: "Add gift card", url: "https://git.example.net/g/p/-/merge_requests/4")
-        var task = TaskItem(id: UUID(), projectId: UUID(), title: "Review gift card", branch: "feat-gift",
+        let task = TaskItem(id: UUID(), projectId: UUID(), title: "Review gift card", branch: "feat-gift",
                             worktreePath: "/tmp/wt", baseBranch: "main", jira: nil, kind: .review, mr: mr,
                             agent: .claude, model: "sonnet", reasoning: nil, firstPrompt: nil, appendTicket: false,
                             createdAt: Date(), windowId: nil)

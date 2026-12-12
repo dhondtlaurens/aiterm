@@ -74,11 +74,13 @@ final class RowWindows {
         switch event {
         case .snapshot(let snapshot):
             itermSynced = snapshot.connected
-            // Each row whose window the snapshot lacks is left without one, and each task's conversations
-            // are as its window shows them (`AppState.rememberingConversations`): what a later open resumes.
-            let next = state.reconciled(with: snapshot).rememberingConversations(from: snapshot.sessions)
-            if next != state { workspace.mutate { $0 = next } }
-            pass()
+            // A moved task can name its conversation on this snapshot alone.
+            // Adopt first and publish the window and its conversations together.
+            workspace.mutate { state in
+                state = state.reconciled(with: snapshot)
+                pass(&state)
+                state = state.rememberingConversations(from: snapshot.sessions)
+            }
             if snapshot.connected, let row = pendingOpen {
                 pendingOpen = nil
                 pendingHooks(row)
@@ -88,13 +90,16 @@ final class RowWindows {
             itermSynced = false
         case .windowClosed(let wid): windowGone(wid)
         case .sessionOpened(let session), .sessionChanged(let session):
-            // A tab naming a new conversation saves it with its task: what a later open resumes. A tab
-            // that moved to another window may hand its row that window.
-            if let task = session.taskUUID {
-                workspace.mutate { $0 = $0.rememberingConversations(from: live.sessions, only: [task]) }
+            // Context alone does not affect the row projection. A moved tab can
+            // hand its row a new window before we remember its conversation.
+            let changed = live.rowSessions != passedSessions
+            guard changed || session.taskUUID != nil else { return }
+            workspace.mutate { state in
+                if changed { pass(&state) }
+                if let task = session.taskUUID {
+                    state = state.rememberingConversations(from: live.sessions, only: [task])
+                }
             }
-            // A context fill, a model, a title: nothing a pass reads moved (`LiveSessions.rowSessions`).
-            if live.rowSessions != passedSessions { pass() }
         case .itermCookieRequested, .windowActivated, .sessionClosed, .usageChanged, .operatorRequest, .operatorConnected, .workerReport, .unknown:
             break // the app's, `live`'s, the operators', or nobody's
         }
@@ -104,28 +109,26 @@ final class RowWindows {
     /// and takes at once another window its tag is in.
     func windowGone(_ windowId: String?) {
         guard let windowId else { return }
-        var next = state
-        guard next.closeWindow(windowId) else { return }
-        workspace.mutate { $0 = next }
-        pass()
+        workspace.mutate { state in
+            if state.closeWindow(windowId) { pass(&state) }
+        }
     }
 
-    /// Each row takes the window its tag is in (`AppState.windowPlan`).
-    private func pass() {
+    /// Apply all adoptions in one workspace revision. Index the changes once
+    /// so reconnecting many rows does not scan the workspace for each row.
+    private func pass(_ state: inout AppState) {
         WorkMeter.note(.reconcilerPass)
         passedSessions = live.rowSessions
-        for adoption in state.windowPlan(sessions: live.sessions) {
-            workspace.mutate { state in
-                switch adoption.row {
-                case .task(let id):
-                    if let i = state.tasks.firstIndex(where: { $0.id == id }) { state.tasks[i].windowId = adoption.windowId }
-                case .terminal(let id):
-                    if let i = state.terminals.firstIndex(where: { $0.id == id }) { state.terminals[i].windowId = adoption.windowId }
-                case .operatorChat:
-                    state.operatorSession?.window = adoption.windowId
-                }
-            }
+        let plan = state.windowPlan(sessions: live.sessions)
+        guard !plan.isEmpty else { return }
+        let windows = Dictionary(plan.map { ($0.row, $0.windowId) }, uniquingKeysWith: { first, _ in first })
+        for i in state.tasks.indices {
+            if let window = windows[.task(state.tasks[i].id)] { state.tasks[i].windowId = window }
         }
+        for i in state.terminals.indices {
+            if let window = windows[.terminal(state.terminals[i].id)] { state.terminals[i].windowId = window }
+        }
+        if let window = windows[.operatorChat] { state.operatorSession?.window = window }
     }
 
     /// Opens a chosen row's window with the opener its kind needs: a task's, manual or driven, in its

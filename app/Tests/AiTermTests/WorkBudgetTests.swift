@@ -16,9 +16,6 @@ enum Budget {
         return meter.take()
     }
 
-    /// Waits until the Operator's owners have finished what they started (`OperatorWork`): the turn and transcript
-    /// reads, prompt probes, branch and review passes, wake lines, launches, and the work those started.
-
     /// A checkout monitor's scan that reads nothing: no git runs, and no branch or diff moves.
     static let noScan: CheckoutMonitor.Scanner = { _, _, _, _, _, _ in
         WorkspaceScan(branchByCwd: [:], projectBranch: [:], missingCheckouts: [], removedTasks: [], remotes: [:])
@@ -54,14 +51,10 @@ enum Budget {
 /// counted by `WorkMeter` or recording git rather than elapsed time. Budgets are ceilings;
 /// a cheaper operation lowers its ceiling.
 @MainActor @Suite(.blocking) struct WorkBudgetTests {
-    // MARK: - The sidebar's rows
-
-    /// Sidebar derivation shares request and worker-tab readings among all rows.
-
     // MARK: - The window lock
 
     /// Ten context-only session events cause no window reconciler passes. A pass starts only when its inputs move.
-    @Test func sessionEventsThatChangeNoRowEachPassTheWindowLock() async throws {
+    @Test func contextOnlyEventsSkipWindowReconciliation() async throws {
         let controller = AppController(preferences: .scratch(), scan: Budget.noScan)
         defer { controller.shutdown() }
         try controller.workspace.load()
@@ -75,11 +68,13 @@ enum Budget {
         let work = await Budget.metered {
             for n in 1...10 {
                 tab.contextPercent = n * 5
+                tab.contextTokens = n * 1000
                 controller.helper.handle(.sessionChanged(tab))
             }
         }
 
         #expect(controller.state.task(id: task.id)?.windowId == "w", "the row keeps its window")
+        #expect(controller.live.sessions.first?.contextTokens == 10_000)
         #expect(work[.reconcilerPass, default: 0] == 0, "passes for 10 events: \(work)")
     }
 

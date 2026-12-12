@@ -12,11 +12,11 @@ import Testing
         let latest = world.signal(agents: incomingHasSeveralAgents ? [codex, SignalWorld.agent] : [codex])
         world.state.updateSignalTask(id) { $0.phase = .watching }
         let h = try SignalHarness(world); defer { h.cleanUp() }
-        var busy = true
-        let router = ItemRouter(workspace: h.workspace, now: { world.now }, workerIsWorking: { _ in busy })
+        let busy = FixtureValue(true)
+        let router = ItemRouter(workspace: h.workspace, now: { world.now }, workerIsWorking: { _ in busy.value })
         let read = SignalRead(items: [world.ticket()], complete: true)
         _ = router.apply(signals: [first], read: read)
-        busy = false
+        busy.value = false
         let launches = router.apply(signals: [latest], read: read)
         let task = try #require(h.workspace.state.task(id: id))
         #expect(task.signalTask?.current.signal == first && task.signalTask?.phase == .launching)
@@ -135,19 +135,20 @@ import Testing
         world.state.updateSignalTask(id) { $0.phase = .launching }
         let h = try SignalHarness(world); defer { h.cleanUp() }
         let clock = TestClock(world.now)
-        var reads = 0, launches = 0, readable = false
+        let readable = FixtureValue(false)
+        var reads = 0, launches = 0
         let runner = StageRunner(workspace: h.workspace, journal: h.journal, now: { clock.now }, ports: .init(
             workerIsWorking: { _ in false }, prepare: { task, _ in task }, launch: { _, _ in launches += 1; return "worker-window" },
             restore: { $0 }, doneMatches: { _ in
                 reads += 1
-                guard readable else { throw ActionUnavailable("Jira did not answer.") }
+                guard readable.value else { throw ActionUnavailable("Jira did not answer.") }
                 return false
             }))
         await runner.run(id)
         var record = try #require(h.workspace.state.task(id: id)?.signalTask)
         #expect(record.phase == .launching && record.launch == nil && launches == 0)
         #expect(record.blockedReason == "Its Done trigger could not be read: Jira did not answer.")
-        readable = true
+        readable.value = true
         await runner.run(id)
         #expect(reads == 1 && launches == 0, "the next reconcile inside the back-off reads nothing")
         clock.advance(by: StageRunner.heldBackOff)
@@ -195,10 +196,11 @@ import Testing
         let first = world.signal(then: .remove), second = world.signal(name: "Review it", age: 1)
         world.state.signals[1].work.prompt = "/psg:review"
         let h = try SignalHarness(world); defer { h.cleanUp() }
-        var working = false, prompts: [String] = []
-        let router = ItemRouter(workspace: h.workspace, now: { world.now }, workerIsWorking: { _ in working })
+        let working = FixtureValue(false)
+        var prompts: [String] = []
+        let router = ItemRouter(workspace: h.workspace, now: { world.now }, workerIsWorking: { _ in working.value })
         let runner = StageRunner(workspace: h.workspace, journal: h.journal, now: { world.now }, ports: .init(
-            workerIsWorking: { _ in working }, prepare: { task, _ in
+            workerIsWorking: { _ in working.value }, prepare: { task, _ in
                 // As the app's checkout does: the worktree saved on the task.
                 h.workspace.mutate { $0.updateSignalItem(task.id) { $0.worktreePath = "/synthetic/work" } }
                 h.workspace.flush(); return try #require(h.workspace.state.task(id: task.id))
@@ -206,12 +208,12 @@ import Testing
             launch: { _, prompt in prompts.append(prompt); return "same-window" }, restore: { $0 }))
         let id = try #require(router.apply(signals: [first], read: SignalRead(items: [world.ticket()], complete: true)).first)
         await runner.run(id)
-        working = true
+        working.value = true
         #expect(router.apply(signals: [second], read: SignalRead(items: [world.ticket()], complete: true)).isEmpty)
         await runner.run(id)
         #expect(prompts.count == 1)
         #expect(h.workspace.state.task(id: id)?.signalTask?.pendingStages.count == 1)
-        working = false
+        working.value = false
         try await runner.finish(id, action: .finish)
         #expect(prompts.count == 2 && prompts.last?.contains("/psg:review") == true)
         #expect(h.workspace.state.tasks.count == 1)

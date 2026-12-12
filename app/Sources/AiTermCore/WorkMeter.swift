@@ -10,6 +10,8 @@ public final class WorkMeter: Sendable {
     public enum Work: String, Sendable {
         /// `RowWindows.pass`: one comparison of the rows with the windows.
         case reconcilerPass
+        /// One set of living row IDs shared by all PerRow owners.
+        case rowMembership
         /// One file a `StateStore` writes the bytes of: the workspace, or its backup.
         case stateWrite
         /// An Archive projection's search ranking.

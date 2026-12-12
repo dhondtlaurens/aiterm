@@ -91,6 +91,19 @@ struct ReviewThreadsWatcherTests {
         #expect(heard.withLock { $0 } == [.task(item.id), nil])
     }
 
+    @Test func aLargePassKeepsCountsWithTheirRowsAfterReordering() async {
+        let tasks = (1...128).map { review($0) }
+        let reader = TableReader()
+        for request in tasks.compactMap(\.mr) {
+            reader.answer(request.url, ReviewThreads(resolved: request.iid, total: tasks.count))
+        }
+        let (watcher, workspace, _) = make(tasks, reader: reader)
+        await watcher.refresh().value
+        workspace.mutate { $0.tasks.reverse() }
+        #expect(reader.asked == tasks.compactMap { $0.mr?.url })
+        #expect(tasks.allSatisfy { watcher.threads(of: $0.id)?.resolved == $0.mr?.iid })
+    }
+
     @Test func aPassReadsEveryRowWithAMergeRequestAndNoOther() async {
         let a = review(87), b = review(91), plain = TaskItem.make(project: projectId, title: "Task 3", branch: "feat/3", worktreePath: "/wt3",
                                   model: "sonnet", createdAt: Date())

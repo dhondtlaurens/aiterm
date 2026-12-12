@@ -116,7 +116,9 @@ import Synchronization
         let digest = OperatorDigest(state: state, at: world.now, oracleOn: false, sessions: live.sessions)
         #expect(digest.workers.map(\.session) == [worker.sessionId, extra.sessionId])
         #expect(state.rememberingConversations(from: live.sessions).task(id: id)?.conversations.map(\.id) == ["primary", "extra"])
-        #expect(SessionContexts.row(for: helper, in: state) == nil && SessionContexts.row(for: worker, in: state) == id)
+        var contexts = SessionContexts()
+        contexts.update(from: live.sessions, in: state)
+        #expect(contexts.shownTab(forRow: id) == worker.sessionId)
         #expect(SidebarModel.displayJobs(of: live.sessions, task: task).map(\.label) == ["Background task"])
         #expect(!io.busy(id))
         live.sessions = [worker, extra]
@@ -938,17 +940,17 @@ import Synchronization
         // Helper tab (non-`worker:` tabKey) is rejected.
         let helperReport = WorkerReport(reportId: "wr-1", sessionId: "helper-s", taskId: id.uuidString, tabKey: "review",
                                         conversationId: "conv-helper", kind: .question, text: "Wrong caller?", fingerprint: "fp-helper")
-        #expect(!io.recordReport(helperReport))
+        #expect(!(await io.receiveReport(helperReport)))
         // Mismatched sessionId is rejected.
         let wrongSession = WorkerReport(reportId: "wr-2", sessionId: "other-s", taskId: id.uuidString, tabKey: nil,
                                         conversationId: "conv-main", kind: .question, text: "Wrong session?", fingerprint: "fp-wrong")
-        #expect(!io.recordReport(wrongSession))
+        #expect(!(await io.receiveReport(wrongSession)))
         #expect(wakes.isEmpty && h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
 
         // Valid extra worker tab (`worker:review`) is accepted and formatted canonically.
         let extraReport = WorkerReport(reportId: "wr-3", sessionId: "extra-s", taskId: id.uuidString, tabKey: WorkerTab.daemonKey("review"),
                                        conversationId: "conv-extra", kind: .question, text: "Cap retries at 3?", choices: ["Yes", "No"], fingerprint: "fp-extra")
-        #expect(io.recordReport(extraReport))
+        #expect(await io.receiveReport(extraReport))
         #expect(wakes == [id])
         let extraQ = try #require(io.question(id, tab: "review"))
         #expect(extraQ.fingerprint == "fp-extra")
@@ -959,7 +961,39 @@ import Synchronization
         h.workspace.mutate { $0.takeOver(id) }
         let afterTakeOver = WorkerReport(reportId: "wr-4", sessionId: "main-s", taskId: id.uuidString, tabKey: nil,
                                          conversationId: "conv-main", kind: .summary, text: "Done.", fingerprint: "fp-taken")
-        #expect(!io.recordReport(afterTakeOver))
+        #expect(!(await io.receiveReport(afterTakeOver)))
+    }
+
+    @Test func aFailedProfileLookupDefersVerificationOfASavedQuestion() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        var ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let profile = ports.home.appendingPathComponent("My Profile/sessions")
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        let file = profile.appendingPathComponent("rollout-synthetic-thread.jsonl")
+        try Data(#"{"type":"event_msg","payload":{"type":"agent_message","message":"Waiting."}}"#.utf8).write(to: file)
+        let reply = try #require(WorkerTranscript.lastReply(in: file, agent: .codex))
+        let report = SavedWorkerReport(reportId: "saved", sessionId: "worker", conversationId: "thread",
+                                       text: "Question: Run checks?", fingerprint: "question", settled: true,
+                                       transcriptFingerprint: reply.fingerprint)
+        world.state.updateSignalTask(id) { $0.workerReports = ["main": report] }
+        let available = Mutex(false)
+        let locator = LoginShellLocator(names: [], environmentVariables: ["CODEX_HOME"], shell: { _ in
+            available.withLock { $0 } ? "--aiterm-claude-config-dir--\n\n--aiterm-env--CODEX_HOME\n~/My Profile\n--aiterm-python-candidates--\n" : nil
+        })
+        ports.harnessConfig.codex = .loginShell(locator)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace)
+        live.sessions = [.make("worker", window: "w", task: id, agent: .codex, state: .done, conversation: "thread")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { nil }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        await io.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"] == report)
+        #expect(io.questionUnread(id, tab: "main"))
+        #expect(io.question(id, tab: "main") == nil)
+        available.withLock { $0 = true }
+        await io.refreshTurns()
+        #expect(io.question(id, tab: "main")?.fingerprint == report.fingerprint)
     }
 
     @Test func workerReportSurvivesRestartPreservesClosingTranscriptAndBindsDecisionsAndAnswerWorker() async throws {
@@ -975,7 +1009,7 @@ import Synchronization
         let report = WorkerReport(reportId: "wr-restart-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
                                   conversationId: "conv-1", kind: .question, text: "Should retries be capped?",
                                   choices: ["Cap at 3", "No cap"], fingerprint: "fp-mcp-restart-1")
-        #expect(io1.recordReport(report))
+        #expect(await io1.receiveReport(report))
         #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == false)
 
         let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
@@ -1061,8 +1095,11 @@ import Synchronization
 
         let report = WorkerReport(reportId: "wr-refuse-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
                                   conversationId: "conv-1", kind: .question, text: "Use strict mode?", fingerprint: "fp-refuse-1")
-        #expect(io.recordReport(report))
+        #expect(await io.receiveReport(report))
         daemon.deliveries = [Delivery(result: .refused, reason: "busy", code: .prompt)]
+        daemon.beforeReply = { [weak io] method in
+            if method == "session.deliver" { await io?.refreshTurns() }
+        }
         let task = try #require(h.workspace.state.task(id: id))
         await #expect(throws: ActionUnavailable.self) {
             try await io.message(task, text: "Yes.", tab: "main", allowed: { true })
@@ -1100,7 +1137,7 @@ import Synchronization
                                  daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
         let report = WorkerReport(reportId: "wr-turn-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
                                   conversationId: "conv-1", kind: .question, text: "Use strict mode?", fingerprint: "fp-turn-1")
-        #expect(io1.recordReport(report))
+        #expect(await io1.receiveReport(report))
 
         // After calling worker_report, the worker writes its closing line and ends Turn 1.
         let turn1 = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Asked via worker_report."}]}}"# + "\n"
@@ -1150,7 +1187,7 @@ import Synchronization
                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
         let report = WorkerReport(reportId: "wr-live-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
                                   conversationId: "conv-1", kind: .question, text: "Continue?", fingerprint: "fp-live-1")
-        #expect(io.recordReport(report))
+        #expect(await io.receiveReport(report))
         #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == true)
 
         live.sessions[0].state = .working
@@ -1173,7 +1210,7 @@ import Synchronization
                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
         let report = WorkerReport(reportId: "wr-delay-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
                                   conversationId: "conv-delay", kind: .question, text: "Ship option A?", fingerprint: "fp-delay-1")
-        #expect(io.recordReport(report))
+        #expect(await io.receiveReport(report))
 
         // Turn ends BEFORE the closing assistant line flushes to the transcript file (as on Antigravity).
         live.sessions[0].state = .done
@@ -1217,7 +1254,7 @@ import Synchronization
                                  daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
         let report = WorkerReport(reportId: "wr-quit-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
                                   conversationId: "conv-quit", kind: .question, text: "Old question?", fingerprint: "fp-quit-1")
-        #expect(io1.recordReport(report))
+        #expect(await io1.receiveReport(report))
         #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == false)
 
         // AiTerm quits before the turn settles; while closed, the user answers and Turn 2 finishes without MCP reporting.
@@ -1249,7 +1286,7 @@ import Synchronization
                                 daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
         let report = WorkerReport(reportId: "wr-agy-1", sessionId: "agy-s", taskId: id.uuidString, tabKey: nil,
                                   conversationId: "agy-conv", kind: .question, text: "Approve migration?", fingerprint: "fp-agy-1")
-        #expect(io.recordReport(report))
+        #expect(await io.receiveReport(report))
         await io.refreshTurns()
         #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.settled == true)
 
@@ -1411,7 +1448,8 @@ import Synchronization
         #expect(readJSON["workers"]?.arrayValue?.first?["lastMessage"] == .string("Cache disabled per user."))
     }
 
-    @Test func inFlightReceiveReportIsDroppedWhenTurnEndsAndRestartsDuringAwait() async throws {
+    @Test(arguments: [false, true])
+    func inFlightReceiveReportIsDroppedWhenTurnEndsAndRestartsDuringAwait(reconnect: Bool) async throws {
         var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
         let h = try SignalHarness(world); defer { h.cleanUp() }
         let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
@@ -1429,11 +1467,45 @@ import Synchronization
             _ = io.handleLiveSessionsChanged()
             live.sessions[0].state = .working
             _ = io.handleLiveSessionsChanged()
+            if reconnect {
+                // A reconnect must not reset the turn boundary the read already crossed.
+                let sessions = live.sessions
+                live.sessions = []
+                _ = io.handleLiveSessionsChanged()
+                live.sessions = sessions
+                _ = io.handleLiveSessionsChanged()
+            }
         }
 
         #expect(!accepted)
         #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
         #expect(io.question(id, tab: "main") == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func anUnlabelledReportCannotFollowTheTabIntoAnotherConversation(switchBack: Bool) async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { nil }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        live.sessions = [SessionInfo.make("worker", window: "w", task: id, state: .done, conversation: "first")]
+        let report = WorkerReport(reportId: "wr-switch", sessionId: "worker", taskId: id.uuidString,
+                                  kind: .question, text: "Old question?", fingerprint: "fp-switch")
+        let accepted = await io.receiveReport(report) {
+            live.sessions[0].conversationId = "second"
+            if switchBack {
+                _ = io.handleLiveSessionsChanged()
+                live.sessions[0].conversationId = "first"
+                _ = io.handleLiveSessionsChanged()
+            }
+        }
+        #expect(!accepted)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports == nil)
+        let current = WorkerReport(reportId: "wr-current", sessionId: "worker", taskId: id.uuidString,
+                                   kind: .question, text: "Current question?", fingerprint: "fp-current")
+        #expect(await io.receiveReport(current))
     }
 
     @Test func supersededConcurrentReportCompletionCannotOverwriteNewerQuestion() async throws {
@@ -1452,7 +1524,7 @@ import Synchronization
 
         // Earlier summary starts ingesting; before its background read finishes, the newer question arrives and records.
         let summaryAccepted = await io.receiveReport(earlierSummary) {
-            #expect(io.recordReport(newerQuestion))
+            #expect(await io.receiveReport(newerQuestion))
         }
 
         // Reversed completion order MUST reject the superseded summary and preserve the newer question.

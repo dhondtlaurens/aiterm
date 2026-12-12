@@ -16,6 +16,24 @@ struct PerRowTests {
         return store
     }
 
+    @Test func cellOwnersShareOneMembershipPassPerChange() {
+        let id = UUID(), store = workspace(terminals: [id])
+        let first = PerRow(default: false, workspace: store)
+        let second = PerRow(default: 0, workspace: store)
+        first[id] = true
+        second[id] = 1
+        let meter = WorkMeter()
+        WorkMeter.$current.withValue(meter) {
+            store.mutate { $0.terminals.removeAll() }
+            #expect(!store.rowIDs.contains(id))
+            #expect(meter[.rowMembership] == 1)
+            store.mutate { $0.terminals = [TerminalItem(id: id, projectId: UUID(), name: "Shell", windowId: nil, createdAt: Date())] }
+            #expect(store.rowIDs.contains(id))
+            #expect(meter[.rowMembership] == 2)
+        }
+        #expect(first[id] && second[id] == 1)
+    }
+
     @Test func aWriteRedrawsOnlyTheRowWhoseValueItChanges() {
         let rows = PerRow(default: false, workspace: workspace(terminals: []))
         let a = UUID(), b = UUID()

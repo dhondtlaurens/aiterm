@@ -166,11 +166,11 @@ import Testing
     }
 
     @Test func theColdLaunchInstallationProbeCanRemoveAnUninstalledDefaultWhileTheSheetIsOpen() {
-        var installed: Set<AgentKind> = [.claude, .agy]
-        let context = SignalContext(installed: { installed }, harness: .preview(snapshots: [:]))
+        let installed = FixtureValue<Set<AgentKind>>([.claude, .agy])
+        let context = SignalContext(installed: { installed.value }, harness: .preview(snapshots: [:]))
         let model = SignalModel(projects: [], context: context, save: { _ in })
         #expect(model.agentRows.map(\.choice.agent) == [.claude, .agy])
-        installed = [.claude]
+        installed.value = [.claude]
         #expect(model.agentRows.map(\.choice.agent) == [.claude])
         #expect(model.offeredAgents == [.claude])
     }

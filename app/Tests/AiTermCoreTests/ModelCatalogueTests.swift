@@ -7,6 +7,24 @@ import Testing
 @Suite struct ModelCatalogueTests {
     private static let piTable = "provider model context max-out thinking images\nopenai model-x 128k 16k yes no\n"
 
+    @Test func codexReadsAndInvalidatesOnlyTheSelectedProfilesCache() throws {
+        let home = try ScratchFolder.make("aiterm-profile-")
+        defer { try? FileManager.default.removeItem(at: home) }
+        func write(_ profile: String, _ model: String) throws {
+            let folder = home.appendingPathComponent(profile)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(#"{"models":[{"slug":"\#(model)"}]}"#.utf8)
+                .write(to: folder.appendingPathComponent("models_cache.json"), options: .atomic)
+        }
+        try write(".codex", "other")
+        try write("My Profile", "first")
+        let config = HarnessConfig(codex: CodexConfig("~/My Profile"))
+        let catalogue = ModelCatalogue(home: home, runner: .nothingInstalled, config: config)
+        #expect(try catalogue.models(for: .codex).map(\.id) == ["first"])
+        try write("My Profile", "replacement")
+        #expect(try catalogue.models(for: .codex).map(\.id) == ["replacement"])
+    }
+
     @Test func aSymlinkedModelConfigurationIsStampedThroughItsTarget() throws {
         let home = try ScratchFolder.make("aiterm-catalogue-link-")
         let target = home.appendingPathComponent("shared.json")

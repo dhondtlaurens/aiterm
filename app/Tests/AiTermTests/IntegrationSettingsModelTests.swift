@@ -664,7 +664,7 @@ import AiTermCore
     func aKeyChangedOutsideTheAppInvalidatesTheConfirmation(when: String, change: String) async {
         let store = CachingSecretStore(), defaults = ScratchDefaults.make()
         seedLegacy(store, defaults)
-        let outside = { store.backing.set("jira.token", change == "rotated" ? "synthetic-rotated" : nil) }
+        let outside = { _ = store.backing.set("jira.token", change == "rotated" ? "synthetic-rotated" : nil) }
         let prompter = ScriptedPrompter(answering: "Use Saved Key", "Use Saved Key")
         let (m, stub) = httpModel(store: store, defaults: defaults, waitToRetest: { _ in throw CancellationError() }, prompter: prompter)
         if when == "during the question" {

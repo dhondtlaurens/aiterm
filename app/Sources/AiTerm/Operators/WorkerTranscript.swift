@@ -6,7 +6,7 @@ import AiTermCore
 /// The last thing a worker said, read from its agent's own conversation file — never the screen, where
 /// Claude's grey suggestion reads as typed text. Claude keeps a conversation in
 /// `projects/<folder>/<id>.jsonl` under its configuration folder (`ClaudeConfig`: `~/.claude` unless
-/// `CLAUDE_CONFIG_DIR` names another), Codex in `~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-…-<id>.jsonl`,
+/// `CLAUDE_CONFIG_DIR` names another), Codex under its configured home (default `~/.codex`) in `sessions/<yyyy>/<mm>/<dd>/rollout-…-<id>.jsonl`,
 /// Antigravity in `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`; each is
 /// named by the conversation id the daemon reports (`SessionInfo.conversationId`). PI keeps none AiTerm reads.
 enum WorkerTranscript {
@@ -85,6 +85,13 @@ final class TranscriptLocator: Sendable {
         let file = WorkerTranscript.file(agent: agent, conversation: conversation, home: home, config: config)
         found.withLock { $0[key] = file }
         return file
+    }
+
+    /// A resolved profile can have no closing reply. An unresolved one is
+    /// unknown, so a saved report must wait for another verification pass.
+    func verificationRead(agent: AgentKind, conversation: String) -> WorkerTranscript.TailRead? {
+        guard config.transcriptProfileAvailable(for: agent) else { return nil }
+        return WorkerTranscript.TailRead(reply: lastReply(agent: agent, conversation: conversation))
     }
 
     /// The worker's last message in its conversation's file (`WorkerTranscript.lastMessage(in:agent:)`).
