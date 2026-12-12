@@ -7,10 +7,22 @@ public extension TaskItem {
     var hasCheckout: Bool { !worktreePath.isEmpty }
 }
 
-public extension AppState {
-    /// Each task with a checkout, by task id as its window is tagged, and its worktree: what the daemon bounds a
-    /// task's own helper tabs by (`DaemonCommands.setTaskWorktrees`). A task still waiting for its checkout has none.
-    var taskWorktrees: [String: String] {
-        Dictionary(tasks.filter(\.hasCheckout).map { ($0.id.uuidString, $0.worktreePath) }, uniquingKeysWith: { first, _ in first })
+/// A full replacement for tasks.setWorktrees. Project membership authorizes a task's helpers
+/// to run in another active checkout of that project. Both maps use the task ID tagged on its tab.
+public struct TaskWorktrees: Encodable, Equatable, Sendable {
+    public private(set) var worktrees: [String: String] = [:]
+    public private(set) var projectIds: [String: String] = [:]
+
+    init(tasks: [TaskItem]) {
+        for task in tasks where task.hasCheckout {
+            let id = task.id.uuidString
+            guard worktrees[id] == nil else { continue }
+            worktrees[id] = task.worktreePath
+            projectIds[id] = task.projectId.uuidString
+        }
     }
+}
+
+public extension AppState {
+    var taskWorktrees: TaskWorktrees { TaskWorktrees(tasks: tasks) }
 }

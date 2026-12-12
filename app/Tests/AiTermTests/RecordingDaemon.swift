@@ -137,8 +137,8 @@ final class RecordingDaemon: DaemonCommands {
         try await answer("interface.setMatchItermBackground", ["matchItermBackground": enabled, "interfaceScale": scale])
     }
 
-    func setTaskWorktrees(_ worktrees: [String: String]) async throws {
-        try await answer("tasks.setWorktrees", ["worktrees": worktrees])
+    func setTaskWorktrees(_ worktrees: TaskWorktrees) async throws {
+        try await answer("tasks.setWorktrees", ["worktrees": worktrees.worktrees, "projectIds": worktrees.projectIds])
     }
 
     func deliver(sessionId: String, text: String, ownership: Int, wake: Bool, guardInput: Bool, requireIdle: Bool, worktree: String?) async throws -> Delivery {

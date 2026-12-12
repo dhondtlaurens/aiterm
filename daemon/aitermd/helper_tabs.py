@@ -5,8 +5,9 @@ tab of that same task, so the row shows the work as background rather than as a 
 account usage its headless reviewers print, which no status line carries. The socket is otherwise the
 app's alone (H03), so these are the only things such a process may do, and the request names
 nothing it could aim elsewhere: the kernel says which process is asking, its parent processes say which
-tab it runs in, and that tab's task is the only one it can reach. The app says where each task's
-worktree is (`tasks.setWorktrees`); a tab's live directory says nothing, since a person can `cd` anywhere.
+tab it runs in, and that tab's task is the only one it can reach. The app names active checkouts
+and their projects (`tasks.setWorktrees`). A reviewer may work in a sibling task's checkout in that
+project. The tab's live directory grants nothing, since a person can `cd` anywhere.
 No secret exists to leak or rotate, a helper restart rebuilds nothing, and the capability ends with the
 tab: a closed session's processes have no tab left to descend from.
 """
@@ -29,6 +30,7 @@ from .caller_identity import (
 )
 from .iterm_port import ItermPort, TerminalOwner
 from .models import SessionInfo
+from .offload import run_detached
 from .agents.registry import REPORTED_USAGE_PARSERS
 from .process_agents import Process, read_processes
 from .rpc_auth import Caller
@@ -72,19 +74,34 @@ class HelperTabs:
         self.processes = processes
         # taskId -> its worktree, as the app last sent them; None until the app has sent any.
         self.worktrees: dict[str, str] | None = None
+        self._project_ids: dict[str, str] = {}
+        self._syncing = asyncio.Lock()
         # Counting a task's helpers and opening one more are one step, so two requests cannot both pass the cap.
         self._opening = asyncio.Lock()
 
     async def set_worktrees(self, p: Any) -> dict[str, Any]:
-        """tasks.setWorktrees, the app's: every task with a checkout and its worktree, replacing the last."""
-        given = param(_only(p, {"worktrees"}), "worktrees", dict)
-        worktrees: dict[str, str] = {}
+        """Replace the app's active checkouts and project grants together, in send order."""
+        p = _only(p, {"worktrees", "projectIds"})
+        given = param(p, "worktrees", dict)
+        projects = param(p, "projectIds", dict) if "projectIds" in p else {}
         for task_id, path in given.items():
-            if not isinstance(path, str) or not os.path.isabs(path):
+            if not isinstance(path, str) or not os.path.isabs(path) or "\0" in path:
                 raise RpcError(protocol.BAD_PARAMS, f"the worktree of task {task_id} must be an absolute path")
-            worktrees[task_id] = path
-        self.worktrees = worktrees
+        for task_id, project in projects.items():
+            if task_id not in given or not isinstance(project, str) or not project.strip():
+                raise RpcError(protocol.BAD_PARAMS, "projectIds must map known tasks to nonempty project ids")
+        # Pin the resolved roots when the app grants them. Retargeting a symlink cannot move a grant.
+        async with self._syncing:
+            self.worktrees = await run_detached(lambda: {task: os.path.realpath(path) for task, path in given.items()})
+            self._project_ids = dict(projects)
         return {}
+
+    def _allows(self, task: str, directory: str) -> bool:
+        """A missing project id limits a caller to its own checkout, including for older apps."""
+        project = self._project_ids.get(task)
+        return any(os.path.commonpath([directory, root]) == root
+                   for other, root in (self.worktrees or {}).items()
+                   if other == task or (project is not None and self._project_ids.get(other) == project))
 
     async def open_tab(self, p: Any, caller: Caller) -> dict[str, Any]:
         """helper.openTab: a background tab in the caller's own task window, running `command` then exiting."""
@@ -93,21 +110,25 @@ class HelperTabs:
         if not command.strip():
             raise RpcError(protocol.BAD_PARAMS, "command must not be empty")
         cwd = p.get("cwd")
-        if cwd is not None and (not isinstance(cwd, str) or not os.path.isabs(cwd)):
+        if cwd is not None and (not isinstance(cwd, str) or not os.path.isabs(cwd) or "\0" in cwd):
             raise RpcError(protocol.BAD_PARAMS, "cwd must be an absolute path")
         require_iterm(self.iterm)
         await guard(self.tick())
         owner, task, worktree = await self._owner(caller)
-        directory = worktree if cwd is None else cwd
-        if not _inside(directory, worktree):
-            raise _unauthorized("cwd is outside the task's worktree")
         async with self._opening:
+            # Check against the latest grant after waiting for another reviewer. Hand exactly
+            # the resolved path we checked to iTerm, always in the originating task's window.
+            directory = await run_detached(lambda: os.path.realpath(cwd or worktree))
+            if not self.worktrees or self.worktrees.get(task) != worktree or not self.registry.get(owner.session_id):
+                raise _unauthorized("the caller's task tab or checkout is gone")
+            if not self._allows(task, directory):
+                raise _unauthorized("cwd is outside the active worktrees of the task's project")
             open_now = [s for s in self.registry.for_task(task) if is_helper(s)]
             if len(open_now) >= MAX_HELPER_TABS:
                 raise RpcError(protocol.BAD_PARAMS, f"this task already has {MAX_HELPER_TABS} helper tabs open")
             key = HELPER_PREFIX + str(uuid4())
             # `; exit` closes the tab when its command ends, so a helper never stays behind as a free shell.
-            reply = await self._create_tab(owner.window_id, task, os.path.realpath(directory), key, f"{command}; exit")
+            reply = await self._create_tab(owner.window_id, task, directory, key, f"{command}; exit")
         session_id = reply["sessionId"]
         if (failure := reply.get("tagError") or reply.get("commandError")) is not None:
             # The tab opened, but unmarked as this task's helper (nothing was typed), or its command may not
@@ -164,12 +185,3 @@ class HelperTabs:
         if worktree is None:
             raise _unauthorized("the caller's tab is not a task with a checkout")
         return session, task, worktree
-
-
-def _inside(path: str, root: str) -> bool:
-    """Whether `path` is `root` or below it once both are resolved: neither a symlink nor `..` leaves it."""
-    resolved, base = os.path.realpath(path), os.path.realpath(root)
-    try:
-        return os.path.commonpath([resolved, base]) == base
-    except ValueError:
-        return False

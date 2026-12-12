@@ -147,8 +147,10 @@ Keep the socket open until the reply line arrives, then close it. `aitermd` clos
 as soon as the client sends EOF and drops any in-flight reply, so piping directly into macOS
 `nc -U` prints nothing for these methods.
 
-- **`helper.openTab`** with `{"command": "...", "cwd": "/abs/path"}` (`cwd` is optional and
-  defaults to the task's worktree; when given, it must be an absolute path inside that worktree).
+- **`helper.openTab`** with `{"command": "...", "cwd": "/abs/path"}` defaults to the task's worktree.
+  An explicit `cwd` must resolve inside that worktree or another active task's checkout in the
+  same AiTerm project. Pass an absolute path. This lets a reviewer run in the checkout under review while
+  its tab stays with the calling task.
   No other parameters are accepted. AiTerm identifies the calling task tab from the connecting
   process's kernel identity and parent processes — not `ITERM_SESSION_ID` — opens an unselected
   background tab in that task's window, keys it `psg-review-<uuid>`, types `command; exit` into the
@@ -170,7 +172,7 @@ iTerm2), noting that AiTerm itself verifies process ancestry rather than `ITERM_
 
 `helper.openTab` is refused when the caller is not inside a tab of a task with a checkout (other
 than a helper tab — plain iTerm2 windows, project terminals, the Operator's chat and helper tabs
-are refused), when `cwd` resolves outside the worktree, when iTerm2 is unavailable, or on AiTerm
+are refused), when `cwd` resolves outside the allowed paths above, when iTerm2 is unavailable, or on AiTerm
 older than 3.2.3. Fall back to running the work in place on **any** error, connection failure or
 timeout, and print the reason so a broken tab launch is noticed. Use a generous request timeout
 (such as 15 s): `helper.openTab` refreshes iTerm2 before opening the tab, and giving up early can

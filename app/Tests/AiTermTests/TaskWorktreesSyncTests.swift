@@ -4,7 +4,7 @@ import Testing
 @testable import AiTerm
 @testable import AiTermTestSupport
 
-/// The daemon bounds a task's own helper tabs (`helper.openTab`) by each task's worktree, which only the app knows.
+/// The daemon bounds helper tabs (`helper.openTab`) by the active checkouts of the caller's project.
 /// It holds them in memory, so the app names them on every attach and whenever they change.
 @MainActor @Suite(.serialized) struct TaskWorktreesSyncTests {
     private let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -48,6 +48,26 @@ import Testing
         ])
     }
 
+    @Test func aProjectChangeAloneUpdatesReviewAccess() async throws {
+        let controller = try controller()
+        defer { controller.shutdown(); try? FileManager.default.removeItem(at: dir) }
+        let first = TaskItem.make(project: project.id, worktreePath: "/repo/.worktrees/first")
+        let second = TaskItem.make(project: project.id, worktreePath: "/repo/.worktrees/second")
+        let planned = TaskItem.make(project: project.id, branch: "feat/planned")
+        controller.workspace.mutate { $0.tasks = [first, second, planned] }
+        let daemon = RecordingDaemon()
+        controller.helper.setDaemonClient(daemon)
+        try await daemon.received("tasks.setWorktrees")
+        let other = UUID()
+        controller.workspace.mutate { $0.tasks[1].projectId = other }
+        try await daemon.received("tasks.setWorktrees", count: 2)
+        let projects = daemon.requests("tasks.setWorktrees").compactMap { $0.params["projectIds"] as? [String: String] }
+        #expect(projects == [
+            [first.id.uuidString: project.id.uuidString, second.id.uuidString: project.id.uuidString],
+            [first.id.uuidString: project.id.uuidString, second.id.uuidString: other.uuidString],
+        ])
+    }
+
     /// A restarted daemon has none of them: the next attach sends the map again, unchanged as it is.
     @Test func aReconnectSendsTheUnchangedMapAgain() async throws {
         let controller = try controller()
@@ -70,7 +90,7 @@ import Testing
         let link = HelperLink(bundledResourcesURL: nil, preferences: .scratch(),
                               notices: Notices(toastLifetime: .seconds(10), isStale: { _ in false }))
         link.setDaemonClient(daemon)
-        let map = ["t": "/repo/.worktrees/t"]
+        let map = TaskWorktrees(tasks: [.make(project: project.id, worktreePath: "/repo/.worktrees/t")])
 
         await link.sendWorktrees(map)?.value
         await link.sendWorktrees(map)?.value

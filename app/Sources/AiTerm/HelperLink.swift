@@ -44,7 +44,7 @@ final class HelperLink {
     @ObservationIgnored private let eventHooks = HookList<DaemonEvent>()
     @ObservationIgnored private let attachHooks = HookList<Void>()
     /// The worktrees last sent to the attached daemon (`sendWorktrees`); nil when it has none from this app.
-    @ObservationIgnored private var sentWorktrees: [String: String]?
+    @ObservationIgnored private var sentWorktrees: TaskWorktrees?
     /// Where a request that failed with no caller waiting to say so is reported.
     private let notices: Notices
     private let findPython: @Sendable () -> URL?
@@ -233,10 +233,10 @@ final class HelperLink {
         }
     }
 
-    /// Each task's worktree, which the daemon bounds a task's own helper tabs by. Sent whole on each attach and
+    /// Each task's worktree and project, which bound its helper tabs. Sent whole on each attach and
     /// whenever it changes; an unchanged map is not sent again. A refused send is forgotten, so the next one goes.
     @discardableResult
-    func sendWorktrees(_ worktrees: [String: String]) -> Task<Void, Never>? {
+    func sendWorktrees(_ worktrees: TaskWorktrees) -> Task<Void, Never>? {
         guard let daemon, worktrees != sentWorktrees else { return nil }
         sentWorktrees = worktrees
         return Task {

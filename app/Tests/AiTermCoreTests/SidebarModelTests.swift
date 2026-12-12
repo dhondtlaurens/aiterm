@@ -150,13 +150,15 @@ import Synchronization
     /// avatars stay its own agents, and its status the main tab's. One per tab, whatever the tab reports: a Codex
     /// reviewer runs with its hooks off and stays idle.
     @Test func aTasksHelperTabsAreItsTrailingGroupNotItsAvatars() {
-        let task = TaskItem.make(project: UUID())
+        let task = TaskItem.make(project: UUID(), worktreePath: "/repo/.worktrees/task")
+        let reviewed = "/repo/.worktrees/review"
         var main = SessionInfo.make("main", tabIndex: 0, task: task.id, state: .idle)
         main.work = [WorkItem(kind: .shell, text: "node adversarial-review.mjs change", holdsTurn: true)]
-        let codex = SessionInfo.make("codex", tabIndex: 1, task: task.id, agent: .codex, state: .idle, tabKey: "psg-review-1")
-        let agy = SessionInfo.make("agy", tabIndex: 2, task: task.id, agent: .agy, state: .working, tabKey: "psg-review-2")
+        let codex = SessionInfo.make("codex", tabIndex: 1, task: task.id, agent: .codex, state: .idle, cwd: reviewed, tabKey: "psg-review-1")
+        let agy = SessionInfo.make("agy", tabIndex: 2, task: task.id, agent: .agy, state: .working, cwd: reviewed, tabKey: "psg-review-2")
         let row = ownRow(task, [agy, main, codex])
         #expect(row.helperAvatars == AvatarGroup(marks: [.codex, .agy], overflow: 0))
+        #expect(row.background.filter { $0.kind == .agent }.map(\.agent) == [.codex, .agy])
         #expect(row.avatars == AvatarGroup(marks: [.claude], overflow: 0))
         #expect(row.status == .background)
 
