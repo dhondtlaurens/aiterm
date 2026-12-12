@@ -479,7 +479,7 @@ async def test_background_must_be_a_bool(stack):
 
 async def test_a_window_created_before_its_tick_fails_is_still_returned(stack, caplog):
     """The window exists whatever the tick after it finds. An error would make the app retry, and
-    a retried window.createTerminal, which has no dedupe, opens a second window."""
+    a terminal without a terminalId has no retry identity."""
     svc, it, files, r, w = stack
     create_window = it.create_window
 
@@ -494,6 +494,32 @@ async def test_a_window_created_before_its_tick_fails_is_still_returned(stack, c
     assert res["result"]["windowId"] in it.windows
     assert len(it.windows) == 1
     assert "tick after creating a window or tab failed" in caplog.text
+
+
+async def test_terminal_reopen_retries_share_one_window_until_it_closes(stack):
+    svc, it, files, r, w = stack
+    terminal = {"projectId": "p1", "terminalId": "T1", "cwd": "/repo", "frame": FRAME}
+    # The first caller timed out before it learned its window id. Both requests can still run.
+    await send(w, 2, "window.createTerminal", terminal)
+    await send(w, 3, "window.createTerminal", terminal)
+    got = await replies(r, {2, 3})
+    wid = got[2]["result"]["windowId"]
+    assert got[3]["result"]["windowId"] == wid and list(it.windows) == [wid]
+    again = await call(r, w, "window.createTerminal", terminal, id_=4)
+    assert again["result"]["windowId"] == wid
+    await it.close_window(wid)
+    reopened = (await call(r, w, "window.createTerminal", terminal, id_=5))["result"]["windowId"]
+    assert reopened != wid and list(it.windows) == [reopened]
+
+
+async def test_terminal_creation_requires_both_ids_to_match_for_reuse(stack):
+    svc, it, files, r, w = stack
+    base = {"projectId": "p1", "cwd": "/repo", "frame": FRAME}
+    for index, tags in enumerate([{}, {}, {"terminalId": "T1"}, {"terminalId": "T2"},
+                                  {"terminalId": "T1", "projectId": "p2"}], start=2):
+        result = await call(r, w, "window.createTerminal", base | tags, id_=index)
+        assert result["result"]["windowId"] in it.windows
+    assert len(it.windows) == 5
 
 
 async def test_create_terminal_tags_the_window_with_its_terminal_id(stack):

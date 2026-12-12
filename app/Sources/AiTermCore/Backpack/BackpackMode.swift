@@ -62,9 +62,11 @@ public final class BackpackMode: Sendable {
         return closed.withLock { isClosed -> Result<BackpackStatus, BackpackRefusal> in
             // Quit may have come while the join ran.
             if isClosed { return .failure(.quitting) }
+            // A reconnect can start before a previous turn-off has restored sleep.
+            let restorePending = settings.engaged
             settings.engaged = true
             guard ports.lidSleep.setDisabled(true) else {
-                settings.engaged = false
+                settings.engaged = restorePending
                 return .failure(.needsSetup)
             }
             let status = BackpackStatus(network: network, joined: true, power: power, until: until)

@@ -139,7 +139,19 @@ class WindowManager:
         project_id, title = param(p, "projectId", str), optional_param(p, "title", str)
         terminal_id = optional_param(p, "terminalId", str)
         tags = {PROJECT_TAG: project_id} | ({TERMINAL_TAG: terminal_id} if terminal_id else {})
-        return await self._create(p, tags, title or "terminal")
+        if not terminal_id:
+            return await self._create(p, tags, title or "terminal")
+        # A timed-out reopen can still be creating its window when the row retries.
+        # Match both tags on one live session, without inheriting a sibling's project.
+        frame_param(p)
+        param(p, "cwd", str)
+        optional_param(p, "agentCommand", str)
+        async with self._creation_lock:
+            require_iterm(self.iterm)
+            for session in await guard(self.iterm.snapshot()):
+                if session.user_vars.get(TERMINAL_TAG) == terminal_id and session.user_vars.get(PROJECT_TAG) == project_id:
+                    return {"windowId": session.window_id}
+            return await self._create(p, tags, title or "terminal")
 
     async def create_tab(self, p: Any) -> dict[str, Any]:
         wid, cmd = param(p, "windowId", str), optional_param(p, "agentCommand", str)

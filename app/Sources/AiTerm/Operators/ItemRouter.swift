@@ -114,19 +114,21 @@ struct ProjectPickup: Equatable {
                                                                       workerIsWorking: workerIsWorking(id)) else { continue }
                         record = next
                     }
+                    // A queued match leaves the current launch and its decided row alone.
+                    let startsStage = record.phase == .launching && task.signalTask?.stage != record.stage
                     state.updateSignalItem(id) { task in
                         task.signalTask = record
                         if let item = stage.item.identity.flatMap({ items[$0] }) {
                             if let request = item.mergeRequest { task.mr = MergeRequestRef(iid: request.iid, title: request.title, url: request.url) }
                             if task.jira == nil { task.jira = item.ticket.map(JiraRef.init) }
                         }
-                        if record.phase == .launching { task.prepareLaunch(candidates: nil, at: at) }
+                        if startsStage { task.prepareLaunch(candidates: nil, at: at) }
                     }
-                    if state.signalItem(id: id)?.signalTask?.phase == .launching { launches.append(id) }
+                    if startsStage, state.signalItem(id: id)?.signalTask?.phase == .launching { launches.append(id) }
                     seen(stage.signal, stage.item, .started)
                     let phase = state.signalItem(id: id)?.signalTask?.phase
-                    events.append((id, phase == .launching ? "A signal continued this item."
-                                   : phase == .choosing ? "A signal continued this item; the Operator chooses its agent." : "A signal queued the next stage."))
+                    events.append((id, startsStage && phase == .launching ? "A signal continued this item."
+                                   : startsStage && phase == .choosing ? "A signal continued this item; the Operator chooses its agent." : "A signal queued the next stage."))
                 // Nothing is written for a pick-up: its started record lands with its task (`ProjectSignals`).
                 case .startOrdinary(let match):
                     guard let signal = state.signal(id: match.signal), let project = match.project, let identity = match.item.identity,

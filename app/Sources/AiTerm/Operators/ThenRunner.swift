@@ -44,17 +44,24 @@ import AiTermCore
                     guard let current = workspace.state.task(id: id) else { return }
                     try await activity.acting(task: id, act: "archiving it") {
                         try await ports.archive(current, allowed)
-                        if allowed() {
+                        // Permission gates the teardown. Once it succeeded, even a pause during
+                        // Git must leave the same stage finished. A queued stage still goes first.
+                        if claim.holds(in: workspace.state),
+                           workspace.state.archived(id: id)?.task.signalTask?.canRunThen == true {
                             try workspace.mutate { state in
-                                try state.updateSignalTask(id) { $0 = try SignalTransitions.apply(.archive, to: $0, at: now()) }
+                                try state.updateSignalTask(id) { record in
+                                    record = try SignalTransitions.apply(.archive, to: record, at: now())
+                                    record.thenApplied = true
+                                }
                             }
+                            workspace.flush()
                         }
                     }
                 case .remove:
                     guard let current = workspace.state.task(id: id) else { return }
                     try await activity.acting(task: id, act: "removing it") { try await ports.remove(current, allowed) }
                 }
-                if allowed() || workspace.state.archived(id: id)?.task.signalTask?.phase == .archived {
+                if allowed() {
                     workspace.mutate { $0.updateSignalTask(id) { $0.thenApplied = true } }
                     workspace.flush()
                 }

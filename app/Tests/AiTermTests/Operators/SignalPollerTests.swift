@@ -5,6 +5,27 @@ import Testing
 @testable import AiTermTestSupport
 
 @Suite @MainActor struct SignalPollerTests {
+    @Test func replacingAPassRetriesTheUnpublishedReadFromItsLastPublishedCursor() async {
+        let clock = SignalPollClock(), reader = SignalPollReader(), work = OperatorWork()
+        let entered = TestLatch(), release = TestLatch()
+        let ids = [UUID(), UUID()].sorted { $0.uuidString < $1.uuidString }
+        let first = SignalPoller.Registration(id: ids[0], sourceHost: "jira", readKey: "a", isJira: true, reader: reader)
+        let second = SignalPoller.Registration(id: ids[1], sourceHost: "jira", readKey: "b", isJira: true,
+                                               reader: SignalHeldReader(entered: entered, release: release))
+        let poller = SignalPoller(work: work, now: { clock.date })
+        var batches: [[UUID]] = []
+        poller.onPass = { batches.append($0.flatMap(\.signals)) }
+        let published = clock.date
+        poller.replace([first]); poller.tick(); await work.settled()
+        clock.date += 61
+        poller.replace([first, second]); poller.tick(); await entered.wait()
+        poller.replace([first]); release.signal(); await work.settled()
+        poller.tick(); await work.settled()
+        #expect(batches == [[first.id], [first.id]])
+        #expect(await reader.calls.map(\.since) == [nil, published, published])
+        poller.stop()
+    }
+
     @Test func differentQueriesPublishOneCompletePassAndAnEditForcesACurrentFullRead() async {
         let reader = SignalPollReader(), work = OperatorWork(), clock = SignalPollClock()
         let poller = SignalPoller(work: work, now: { clock.date })

@@ -21,6 +21,8 @@ import AiTermCore
     private let running: @MainActor () -> Bool
     private let now: () -> Date
     private(set) var state = State.none
+    /// The same event and subject can arrive again after run_status acknowledged an earlier attempt.
+    private var attempt: UUID?
     /// The generation whose just-launched chat has not listed its tools yet, and when it was launched. In memory only:
     /// a chat that outlived a restart of the app connected long ago.
     private(set) var awaitingTools: (generation: Int, since: Date)?
@@ -91,6 +93,7 @@ import AiTermCore
     }
     /// A global `run_status` read every wake, including one the person sent by pressing Enter.
     func acknowledge() {
+        attempt = nil
         state = .none; save(nil); workspace.flush()
         log.succeed(.wake)
     }
@@ -100,25 +103,35 @@ import AiTermCore
     func deliver(counting: Bool = true) async {
         guard case .pending(let event, let id) = state, let session = workspace.state.operatorSession,
               session.lifecycle.isOpen, !session.paused, !waitsForTools, let tab = tab(), tab.state.turnEnded, let daemon = daemon() else { return }
+        let token = UUID()
+        attempt = token
         state = .delivering(event, id)
         let delivered = await activity.during("waking its session") {
-            await send(event, id: id, session: session, tab: tab, daemon: daemon, counting: counting)
+            await send(event, id: id, session: session, tab: tab, daemon: daemon, counting: counting, token: token)
         }
-        if state == .delivering(event, id) { state = delivered ? .none : .pending(event, id) }
+        guard attempt == token else { return }
+        attempt = nil
+        state = delivered ? .none : .pending(event, id)
     }
     /// Whether the line was sent. Anything else keeps the wake pending.
     private func send(_ event: OperatorWakeEvent, id: UUID, session: OperatorSession, tab: SessionInfo, daemon: any DaemonCommands,
-                      counting: Bool) async -> Bool {
+                      counting: Bool, token: UUID) async -> Bool {
+        func current() -> Bool {
+            guard attempt == token, running(), let live = workspace.state.operatorSession else { return false }
+            return live.id == session.id && live.generation == session.generation && live.lifecycle.isOpen
+        }
         func fail(_ text: String) { if counting { log.fail(.wake, text) } }
         var typing = false
         do {
             try await daemon.setOwnership(sessionId: tab.sessionId, ownership: session.generation)
-            guard running(), workspace.state.operatorSession?.generation == session.generation else { return false }
+            guard current(), !Task.isCancelled, workspace.canChangeWorkspace, workspace.state.operatorSession?.paused == false,
+                  !waitsForTools, let target = self.tab(), target.sessionId == tab.sessionId, target.state.turnEnded else { return false }
             if saved != .maybeUnsent { save(.sent) }
             guard workspace.flush() else { return false }
             typing = true
             let result = try await daemon.deliver(sessionId: tab.sessionId, text: event.line(id),
                 ownership: session.generation, wake: true, worktree: nil)
+            guard current() else { return false }
             switch result.result {
             case .delivered:
                 if saved != nil { save(.sent); workspace.flush() }
@@ -140,6 +153,7 @@ import AiTermCore
                 }
             }
         } catch {
+            guard current() else { return false }
             // The reply may be what was lost (a timeout after the paste): the line may sit unsent in the chat.
             if typing { save(.maybeUnsent); workspace.flush() }
             fail("The wake could not be sent: " + OperationIssue.reason(of: error))

@@ -6,6 +6,25 @@ import Testing
 @testable import AiTermTestSupport
 
 @MainActor @Suite(.blocking) struct SignalAutomaticCleanupTests {
+    @Test func removeLosingAuthorityDuringCloseNeverStartsGitRemoval() async throws {
+        let git = RemovalHeldGit()
+        git.open() // Record a removal without holding it.
+        let fixture = try await RaceFixture(controllerGit: git)
+        let server = RecordingDaemon(holding: "window.close")
+        defer { server.release(); fixture.controller.shutdown(); fixture.cleanUp() }
+        fixture.controller.helper.setDaemonClient(server)
+        let task = try await fixture.addTask(windowId: "alive")
+        var allowed = true
+        let job = Task { try await fixture.controller.teardown.remove(task, consent: .refuse(stillAllowed: { allowed })) }
+        try await server.received("window.close")
+        allowed = false
+        server.release()
+        await #expect(throws: ActionUnavailable.self) { try await job.value }
+        #expect(!git.started)
+        #expect(fixture.controller.state.task(id: task.id) != nil)
+        #expect(FileManager.default.fileExists(atPath: task.worktreePath))
+    }
+
     @Test func aJournalAppendDuringCleanupPreflightDoesNotChangeItsCheckoutAuthority() async throws {
         let git = PreflightHeldGit()
         let fixture = try await RaceFixture(controllerGit: git); let server = RecordingDaemon()

@@ -17,6 +17,12 @@ final class SignalPoller {
         var lastFull: Date?
         var next: Date = .distantPast
     }
+    private struct Completed {
+        var observation: SignalObservation
+        var key: String
+        var progress: Progress
+        var returns: Int
+    }
     /// A failed read is tried again after this long, or on the first tick after the network comes back.
     static let failureBackOff: TimeInterval = 300
     /// A Jira read key reads every matching key again after this long, not only those changed since its cursor.
@@ -74,19 +80,30 @@ final class SignalPoller {
         guard !due.isEmpty else { return }
         let generation = generation
         reading[host] = work.start { [weak self] in
-            var observations: [SignalObservation] = []
+            // Keep successful cursors local until the whole batch can be published.
+            // Replacing a pass during a later read must leave earlier reads due.
+            var completed: [Completed] = []
             for registration in due {
                 guard !Task.isCancelled, let self, self.generation == generation, let sharing = groups[registration.readKey] else { return }
-                if let observation = await self.read(registration, host: host, sharing: sharing, generation: generation) {
-                    observations.append(observation)
+                if let result = await self.read(registration, host: host, sharing: sharing, generation: generation) {
+                    completed.append(result)
                 }
             }
             guard let self, self.generation == generation else { return }
             self.reading[host] = nil
+            guard !Task.isCancelled, self.canPoll() else { return }
+            var observations: [SignalObservation] = []
+            for result in completed {
+                let readers = result.observation.signals.filter(self.mayRead)
+                guard !readers.isEmpty else { continue }
+                self.progress[result.key] = result.progress
+                if result.returns != self.networkReturns { self.progress[result.key]?.next = .distantPast }
+                observations.append(SignalObservation(signals: readers, read: result.observation.read))
+            }
             if !observations.isEmpty { self.onPass(observations) }
         }
     }
-    private func read(_ registration: Registration, host: String, sharing: [Registration], generation: UUID) async -> SignalObservation? {
+    private func read(_ registration: Registration, host: String, sharing: [Registration], generation: UUID) async -> Completed? {
         let key = host + ":" + registration.readKey, at = now(), returns = networkReturns
         let before = progress[key] ?? Progress()
         guard at >= before.next else { return nil }
@@ -98,9 +115,9 @@ final class SignalPoller {
             let readers = sharing.map(\.id).filter(mayRead)
             guard !readers.isEmpty else { return nil }
             guard read.complete else { throw IncompleteRead("signal matches") }
-            progress[key] = Progress(cursor: read.cursor ?? at, lastFull: full ? at : before.lastFull,
-                                     next: at.addingTimeInterval(OperatorTiming.reconcileInterval))
-            return SignalObservation(signals: readers, read: read)
+            let next = Progress(cursor: read.cursor ?? at, lastFull: full ? at : before.lastFull,
+                                next: at.addingTimeInterval(OperatorTiming.reconcileInterval))
+            return Completed(observation: SignalObservation(signals: readers, read: read), key: key, progress: next, returns: networkReturns)
         } catch {
             guard !Task.isCancelled, self.generation == generation, canPoll() else { return nil }
             let readers = sharing.map(\.id).filter(mayRead)
