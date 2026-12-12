@@ -59,7 +59,8 @@ Operator `worker:` tab of a task the app has named a worktree for (`tasks.setWor
 a project terminal, the Operator's chat, another user and any unrelated process get `unauthorized`, and
 the capability ends with the tab. The request names no window, key or foreground: the tab always opens
 in the caller's task window, in the background, keyed `psg-review-<uuid>` by the helper, with `; exit`
-after its command, in a `cwd` that must resolve inside the task's worktree. A task holds at most eight.
+after its command. Its `cwd` must resolve inside the task's worktree or another active task's checkout
+in the same AiTerm project, as named by the app. A task holds at most eight.
 Every other method stays management-only.
 
 A client connects to `~/Library/Application Support/AiTerm/aitermd.sock` and sends one JSON line per

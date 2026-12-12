@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import subprocess
 import sys
 
 from dataclasses import replace as dc_replace
@@ -87,6 +88,104 @@ async def test_the_cwd_defaults_to_the_mapped_worktree(make_service, worktree):
     await ready(svc, worktree)
     reply = await svc.helpers.open_tab({"command": "true"}, Caller(SCRIPT, ME))
     assert svc.iterm.sessions[reply["sessionId"]].cwd == os.path.realpath(worktree)
+
+
+@pytest.fixture
+def linked_worktrees(tmp_path):
+    repo = tmp_path / "repo"
+    task = repo / ".worktrees" / "task"
+    review = repo / ".worktrees" / "review target"
+
+    def git(*args):
+        subprocess.run(["/usr/bin/git", *args], cwd=tmp_path, env={"HOME": str(tmp_path)}, check=True)
+
+    git("init", "-q", repo)
+    git("-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base", "--allow-empty")
+    for path in (task, review):
+        git("-C", repo, "worktree", "add", "-q", "--detach", path)
+    return task, review
+
+
+async def test_reviewers_in_a_sibling_worktree_open_behind_the_calling_task(make_service, linked_worktrees, tmp_path):
+    task, review = linked_worktrees
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    svc = make_service()
+    window, main = await task_window(svc, "t1", str(task))
+    other_window, other = await task_window(svc, "t2", str(review))
+    svc.helpers.processes = chain((os.getpid(), job(svc, main)), (SCRIPT, job(svc, other)))
+    await svc.rpc.start()
+    app_r, app_w = await app_connection(svc.rpc.path)
+    mapping = {"worktrees": {"t1": str(task), "t2": str(review)}, "projectIds": {"t1": "p", "t2": "p"}}
+    assert "result" in await call(app_r, app_w, "tasks.setWorktrees", mapping)
+    app_w.close()
+
+    async def open_reviewer(reviewer):
+        reader, writer = await asyncio.open_unix_connection(svc.rpc.path)
+        try:
+            command = f"node review.mjs --reviewer {reviewer} --add-dir '{extra}' --here"
+            reply = await call(reader, writer, "helper.openTab", {"command": command, "cwd": str(review)})
+            assert "result" in reply, reply
+            sid, key = reply["result"]["sessionId"], reply["result"]["tabKey"]
+            tab = svc.iterm.sessions[sid]
+            assert tab.cwd == str(review.resolve()) and tab.window_id == window
+            assert key.startswith(HELPER_PREFIX) and tab.user_vars == {TASK_TAG: "t1", TAB_TAG: key}
+            assert (sid, f" {command}; exit\n") in svc.iterm.sent
+            assert (await call(reader, writer, "helper.tabExists", {"sessionId": sid}))["result"] == {"exists": True}
+            return sid
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    codex, agy = await asyncio.gather(open_reviewer("codex"), open_reviewer("agy"))
+    assert svc.registry.get(codex).tab_key != svc.registry.get(agy).tab_key
+    assert {s.session_id for s in svc.registry.for_task("t1")} == {main, codex, agy}
+    assert svc.iterm.windows[window]["current"] == main
+    assert svc.iterm.windows[other_window]["sessions"] == [other]
+    assert await svc.helpers.tab_exists({"sessionId": agy}, Caller(SCRIPT, ME)) == {"exists": False}
+    assert await svc.helpers.report_usage({"vendor": "agy", "reading": AGY_USAGE}, Caller(job(svc, agy), ME)) == {}
+    for sid in (codex, agy):
+        await svc.iterm.user_closes_session(sid)
+        assert await svc.helpers.tab_exists({"sessionId": sid}, Caller(os.getpid(), ME)) == {"exists": False}
+    assert svc.iterm.windows[window]["sessions"] == [main]
+
+
+async def test_only_active_checkouts_in_the_callers_project_are_allowed(make_service, linked_worktrees, tmp_path):
+    task, review = linked_worktrees
+    svc = make_service()
+    window, main = await ready(svc, str(task))
+    worktrees = {"t1": str(task), "t2": str(review)}
+    params = {"command": "true", "cwd": str(review)}
+    caller = Caller(SCRIPT, ME)
+    svc.iterm.sessions[main].cwd = str(review)
+    # Even a real sibling worktree the shell entered needs the app's same-project grant.
+    assert await refused(svc.helpers.open_tab(params, caller)) == "unauthorized"
+    await svc.helpers.set_worktrees({"worktrees": worktrees, "projectIds": {"t1": "p", "t2": "other"}})
+    assert await refused(svc.helpers.open_tab(params, caller)) == "unauthorized"
+    await svc.helpers.set_worktrees({"worktrees": worktrees, "projectIds": {"t1": "p", "t2": "p"}})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (review / "escape").symlink_to(outside)
+    for path in (outside, review / "escape", review / "..", task.parent / "review target-copy"):
+        assert await refused(svc.helpers.open_tab({**params, "cwd": str(path)}, caller)) == "unauthorized"
+    sub = review / "sub"
+    sub.mkdir()
+    reply = await svc.helpers.open_tab({**params, "cwd": str(sub)}, caller)
+    assert svc.iterm.sessions[reply["sessionId"]].cwd == str(sub.resolve())
+    await svc.iterm.user_closes_session(reply["sessionId"])
+    svc.iterm.send_error = TimeoutError("iTerm2 did not answer")
+    assert await refused(svc.helpers.open_tab(params, caller)) == "iterm_unavailable"
+    assert svc.iterm.windows[window]["sessions"] == [main]
+    await svc.helpers.set_worktrees({"worktrees": worktrees})
+    assert await refused(svc.helpers.open_tab(params, caller)) == "unauthorized"
+
+
+@pytest.mark.parametrize("projects", [[], {"unknown": "p"}, {"t1": ""}, {"t1": 3}])
+async def test_a_bad_project_map_does_not_replace_the_last_grant(make_service, worktree, projects):
+    svc = make_service()
+    await ready(svc, worktree)
+    assert await refused(svc.helpers.set_worktrees({"worktrees": {"t1": "/new"}, "projectIds": projects})) == "bad_params"
+    assert svc.helpers.worktrees == {"t1": worktree}
 
 
 async def test_an_operator_worker_tab_may_open_helpers(make_service, worktree):

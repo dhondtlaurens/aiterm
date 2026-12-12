@@ -92,8 +92,9 @@ card shows it as "Background task".
 Creation over RPC belongs to the authenticated app. External skills cannot call `sessions.list`
 or `tab.create`; a process running in a task's own tab may instead open a helper tab of that task
 with `helper.openTab` (`helper_tabs.py`), which the kernel-reported caller, not the request, aims.
-The app names each task's worktree for it (`tasks.setWorktrees`, sent by `HelperLink` on attach and on
-each workspace change). App-owned Signal workers retain their management operations.
+The app names each active task's worktree and project (`tasks.setWorktrees`, sent by `HelperLink` on
+attach and when the mapping changes). A helper can run in another checkout in that project while
+its tab stays with the calling task. App-owned Signal workers retain their management operations.
 
 `RowWindows` clears a row's window when iTerm2 says it is gone, adopts tagged windows through the
 pure `AppState.windowPlan(sessions:)`, and opens a chosen row's window through the opener for its
