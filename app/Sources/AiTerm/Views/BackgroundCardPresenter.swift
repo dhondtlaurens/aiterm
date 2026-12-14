@@ -19,9 +19,13 @@ import AiTermUI
     private var hover: BackgroundCardHover?
     private var observation = 0
 
-    static func eligible(_ jobs: [BackgroundJob], source: RowSelection, controller: AppController) -> [BackgroundJob] {
-        if leaving(source, controller: controller) { return [] }
-        return jobs
+    static func eligible(_ card: BackgroundCard, source: RowSelection, controller: AppController) -> BackgroundCard {
+        if leaving(source, controller: controller) { return BackgroundCard(jobs: []) }
+        guard card.reason != nil else { return card }
+        // The socket may be down while the sidebar still has the last sessions.
+        guard case .connected = controller.helper.itermConnection else { return BackgroundCard(jobs: card.jobs) }
+        if case .task(let id) = source, controller.checkouts.isMissing(id) { return BackgroundCard(jobs: card.jobs) }
+        return card
     }
 
     /// A row on its way out offers no card.
@@ -32,9 +36,9 @@ import AiTermUI
 
     /// The open background-work card; nil while a signal card is open.
     var card: BackgroundCard? {
-        guard kind == .jobs, let source, let controller, let jobs = controller.rows.backgroundJobs(for: source) else { return nil }
-        let eligible = Self.eligible(jobs, source: source, controller: controller)
-        return eligible.isEmpty ? nil : BackgroundCard(jobs: eligible)
+        guard kind == .jobs, let source, let controller, let card = controller.rows.backgroundCard(for: source) else { return nil }
+        let eligible = Self.eligible(card, source: source, controller: controller)
+        return eligible.isEmpty ? nil : eligible
     }
 
     /// The open signal card, as the projection has it now; nil while a background-work card is open.
@@ -101,12 +105,12 @@ import AiTermUI
             let width = min(available.width, row.width + scale(Space.base)
                             - SidebarRowLayout.trailingSlot(scale) - scale(Space.tight))
             guard width > 0 else { return nil }
-            let visibleJobs = BackgroundCardView.visibleJobs(total: card.lines.count, availableHeight: available.height, scale: scale)
-            guard visibleJobs > 0 else { return nil }
-            let height = BackgroundCardView.height(jobs: visibleJobs, scale: scale)
+            let rows = BackgroundCardView.visibleRows(card, availableHeight: available.height, scale: scale)
+            guard rows > 0 else { return nil }
+            let height = BackgroundCardView.height(rows: rows, scale: scale)
             let frame = NSRect(x: max(available.minX, min(row.minX - scale(Space.base), available.maxX - width)),
                                y: top(height), width: width, height: height)
-            return (frame, AnyView(BackgroundCardView(card: card, visibleJobs: visibleJobs)))
+            return (frame, AnyView(BackgroundCardView(card: card, availableHeight: available.height)))
         case .signal:
             guard let card = signalCard else { return nil }
             // The disc, on the avatar column's first mark, has to be in view; the card starts after the column, so it

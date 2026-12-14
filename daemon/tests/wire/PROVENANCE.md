@@ -83,3 +83,8 @@ On 9 Dec 2026, `docs/plans/2026-12-09-operator-first-message-waits-for-tools.md`
 `AITERM_UPDATE_WIRE_FIXTURES=1 .venv/bin/pytest tests/test_wire_contract.py` through the synthetic Service
 and FakeIterm; no live account or iTerm2 used. Only `event.operator.connected.json` is new and `manifest.json`
 gained the two names; every other frame stayed byte-for-byte unchanged.
+
+On 14 Dec 2026 the synthetic capture above added nullable `statusDetail` to sessions in
+`session.opened`, `session.changed`, `sessions.list` and `workspace.snapshot`. These sessions
+have no waiting reason. The only change in each session is the new null field. Separate tests
+cover nonempty text and older helpers that omit the key.

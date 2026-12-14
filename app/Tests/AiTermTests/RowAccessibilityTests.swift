@@ -82,6 +82,28 @@ import Testing
                        titles: [["New Signal…"], ["Review Decisions…"]])
     }
     /// The row a task with or without a window draws: its title, saved branch and kind.
+    @Test func spokenWaitUsesTheSameEligibleCardAsTheRing() {
+        let c = AppController(preferences: .scratch())
+        defer { c.shutdown() }
+        var task = row(windowId: "w")
+        task.status = .needsInput
+        task.waitReason = WaitReason(agent: .codex, text: "[Allow] access?")
+        func value() -> String {
+            let card = BackgroundCardPresenter.eligible(task.backgroundCard, source: .task(task.id), controller: c)
+            return TaskRowAccessibility(row: task, missing: false, card: card, detail: "Check scope").value
+        }
+        #expect(value() == "Needs input. Check scope")
+        c.helper.itermConnection = .connected(version: nil)
+        #expect(value() == "Needs input. Check scope. [Allow] access?")
+        c.checkouts.seedSnapshotFixture(WorkspaceScan(branchByCwd: [:], projectBranch: [:], missingCheckouts: [task.id],
+                                                      removedTasks: [], remotes: [:]))
+        #expect(value() == "Needs input. Check scope")
+        c.checkouts.seedSnapshotFixture(WorkspaceScan(branchByCwd: [:], projectBranch: [:], missingCheckouts: [],
+                                                      removedTasks: [], remotes: [:]))
+        c.teardown.seedSnapshotState(.removing, of: task.id)
+        #expect(value() == "Needs input. Check scope")
+    }
+
     private func row(windowId: String?, branch: String = "feat/work", kindName: String = "Task") -> TaskRow {
         TaskRow(id: UUID(), title: "Work", jiraKey: nil, jiraUrl: nil, mr: nil, branch: .none, avatars: AvatarGroup(marks: [], overflow: 0),
                 status: .idle, kindName: kindName, worktreePath: "/wt", savedBranch: branch, windowOpen: windowId != nil)
@@ -115,7 +137,7 @@ import Testing
         closed.windowOpen = false; closed.avatars = AvatarGroup(marks: [.claude], overflow: 0, muted: true)
         #expect(TaskRowAccessibility(row: closed, missing: false).value == "Idle. Started by Reviews for me")
         started.status = .working
-        #expect(TaskRowAccessibility(row: started, missing: false, jobs: [BackgroundJob(kind: .shell, text: "make test")],
+        #expect(TaskRowAccessibility(row: started, missing: false, card: BackgroundCard(jobs: [BackgroundJob(kind: .shell, text: "make test")]),
                                      detail: "Operator answering its worker").value
                 == "Working. Operator answering its worker. Background work: make test. Started by Reviews for me")
         started.startedBySignal = "Nightly bumps (removed)"

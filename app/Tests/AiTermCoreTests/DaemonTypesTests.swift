@@ -3,6 +3,18 @@ import Testing
 @testable import AiTermCore
 
 @Suite struct DaemonTypesTests {
+    @Test func waitingDetailIsOptionalAndLiteral() throws {
+        func decode(_ field: String) throws -> String? {
+            let json = """
+            {"sessionId":"s","windowId":"w","active":true,"work":[],"tabIndex":0,"agent":"claude","state":"needsInput","title":"","cwd":"/"\(field)}
+            """
+            return try JSONDecoder().decode(SessionInfo.self, from: Data(json.utf8)).statusDetail
+        }
+        #expect(try decode("") == nil)
+        #expect(try decode(#","statusDetail":null"#) == nil)
+        #expect(try decode(#","statusDetail":"**Allow** [tool]?" "#) == "**Allow** [tool]?")
+    }
+
     @Test func workLabelsAreOptionalAndBlankLabelsUseTheRawFallback() throws {
         let work = try JSONDecoder().decode([WorkItem].self, from: Data(#"[{"kind":"shell","text":"npm test","holdsTurn":false},{"kind":"shell","text":"npm test","holdsTurn":true,"displayLabel":"Run tests"},{"kind":"shell","text":"npm test","holdsTurn":true,"displayLabel":"  "}]"#.utf8))
         #expect(work[0].displayLabel == nil)

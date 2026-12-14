@@ -16,6 +16,10 @@ final class LiveSessions {
                 rowSessions = rows
                 rowSessionsHooks()
             }
+            // The ring can change without waking the Operator or triggering checkout scans.
+            if oldValue.count == sessions.count,
+               zip(oldValue, sessions).contains(where: { $0.statusDetail != $1.statusDetail }),
+               clearingWaits(oldValue) == clearingWaits(sessions) { return }
             refreshContexts()
             sessionsHooks(sessions)
         }
@@ -44,7 +48,7 @@ final class LiveSessions {
         usage = usageCache.load()
     }
 
-    /// Adds `hook` to what hears of every change to `sessions`.
+    /// Sends session changes to effect owners, except for changes to waiting text alone.
     @discardableResult
     func onSessionsChanged(_ hook: @escaping @MainActor ([SessionInfo]) -> Void) -> HookList<[SessionInfo]>.Token {
         sessionsHooks.add(hook)
@@ -61,7 +65,7 @@ final class LiveSessions {
     func handle(_ event: DaemonEvent) {
         switch event {
         case .snapshot(let snapshot):
-            sessions = snapshot.sessions
+            sessions = snapshot.connected ? snapshot.sessions : clearingWaits(snapshot.sessions)
             receiveUsage(snapshot.usage)
         case .sessionOpened(let session), .sessionChanged(let session):
             if let index = sessions.firstIndex(where: { $0.sessionId == session.sessionId }) { sessions[index] = session }
@@ -72,8 +76,18 @@ final class LiveSessions {
         // it comes back with that.
         case .windowClosed(let wid): sessions.removeAll { $0.windowId == wid }
         case .usageChanged(let value): receiveUsage(value)
-        case .itermConnected, .itermDisconnected, .itermAuthFailed, .itermCookieRequested,
+        case .itermDisconnected, .itermAuthFailed:
+            if sessions.contains(where: { $0.statusDetail != nil }) { sessions = clearingWaits(sessions) }
+        case .itermConnected, .itermCookieRequested,
              .windowActivated, .operatorRequest, .operatorConnected, .workerReport, .unknown: break
+        }
+    }
+
+    private func clearingWaits(_ tabs: [SessionInfo]) -> [SessionInfo] {
+        tabs.map { tab in
+            var stale = tab
+            stale.statusDetail = nil
+            return stale
         }
     }
 

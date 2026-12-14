@@ -147,6 +147,7 @@ struct ViewLayout: Equatable {
         struct Driven: Equatable {
             /// The stage's signal, its saved name, when it started and the chain before it: the disc and the card's.
             var signal: UUID, name: String, startedAt: Date, earlier: [SignalStep]?
+            var workerKeys: [String]
             var phase: TaskPhase, waitingOn: SignalWaitFacts?, blockedReason: String?
             var choosableRows: Int?, candidateProjects: Int?
             /// Its window closed with its worker's conversation saved, which its line says.
@@ -170,7 +171,8 @@ struct ViewLayout: Equatable {
             }
             driven = task.signalTask.map { record in
                 Driven(signal: record.current.signal, name: record.current.configuration.name, startedAt: record.startedAt,
-                       earlier: record.earlier, phase: record.phase, waitingOn: record.waitingOn, blockedReason: record.blockedReason,
+                       earlier: record.earlier, workerKeys: record.extraTabs.filter { $0.failure == nil }.map(\.key),
+                       phase: record.phase, waitingOn: record.waitingOn, blockedReason: record.blockedReason,
                        choosableRows: record.choosableRows?.count, candidateProjects: record.candidateProjects?.count,
                        windowClosedWithWorker: task.windowId == nil && task.firstWorkerConversation != nil,
                        question: questions[task.id], finished: record.isFinished)
@@ -287,19 +289,19 @@ struct ViewLayout: Equatable {
         }
     }
 
-    /// Only the open card resolves jobs here; row bodies already have their projected facts.
-    func backgroundJobs(for row: RowSelection) -> [BackgroundJob]? {
+    /// Only the open card resolves its contents here; row bodies already have their projected facts.
+    func backgroundCard(for row: RowSelection) -> BackgroundCard? {
         guard isDrawn(row) else { return nil }
         switch row {
         case .task(let id):
             return (operatorOpen ? operatorSections.flatMap(\.tasks) : sections.flatMap(\.tasks))
-                .first { $0.id == id }?.background
-        case .terminal(let id): return sections.flatMap(\.terminals).first { $0.id == id }?.background
+                .first { $0.id == id }?.backgroundCard
+        case .terminal(let id): return sections.flatMap(\.terminals).first { $0.id == id }?.backgroundCard
         default: return nil
         }
     }
 
-    /// The signal card a task's disc opens, only while its row is drawn, as `backgroundJobs(for:)` resolves the jobs.
+    /// The signal card a task's disc opens, only while its row is drawn, as `backgroundCard(for:)` resolves the jobs.
     func signalCard(for row: RowSelection) -> SignalCard? {
         guard isDrawn(row), case .task(let id) = row else { return nil }
         return signalCards[id]

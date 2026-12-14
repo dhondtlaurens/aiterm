@@ -160,13 +160,13 @@ async def test_a_closed_tab_is_forgotten(shadow):
     assert svc.program_status.tabs() == set()
 
 
-async def test_the_shadow_changes_nothing_the_engine_or_the_app_sees(make_service, tmp_path):
+async def test_the_shadow_changes_nothing_the_engine_or_the_app_sees(make_service, tmp_path, caplog):
     """The same tabs and hooks, with and without the terminal disagreeing: the same states and the same payloads."""
     async def run(status: str | None) -> list[dict]:
         svc = make_service(program_status_path=tmp_path / f"{status}.jsonl")
         _, sid = await svc.iterm.create_window("/wt", "t", {"aiterm_task": "task"}, Frame(0, 0, 10, 10))
         await svc.iterm.user_runs(sid, "claude", job_pid=400)
-        svc.iterm.user_sets_status(sid, status)
+        svc.iterm.user_sets_status(sid, status, "Private waiting reason")
         for _ in range(3):
             await svc.tick()
         svc.status.apply_event(sid, HookEvent("claude", "sessionStart", "c1", "/wt"))
@@ -176,7 +176,10 @@ async def test_the_shadow_changes_nothing_the_engine_or_the_app_sees(make_servic
         await svc.program_status.flush()
         return [s.to_json() for s in svc.registry.all()]
 
+    caplog.set_level(logging.INFO)
     assert await run("waiting") == await run(None)
+    assert "Private waiting reason" not in caplog.text
+    assert "Private waiting reason" not in (tmp_path / "waiting.jsonl").read_text()
     assert records(tmp_path / "waiting.jsonl"), "the disagreement was recorded"
 
 

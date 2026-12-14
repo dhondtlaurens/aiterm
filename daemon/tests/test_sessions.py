@@ -12,7 +12,7 @@ def test_first_snapshot_opens_sessions_with_agent_and_tag():
         "sessionId": "s1", "windowId": "w1", "tabIndex": 0, "taskId": "t1", "projectId": None,
         "agent": "claude", "state": "idle", "cwd": "/home",
         "agentCwd": None, "active": False, "contextPercent": None, "contextTokens": None, "conversationId": None, "terminalId": None,
-        "tabKey": None, "work": [], "yourPrompt": None, "stoppedOn": None, "testActivity": None})
+        "tabKey": None, "work": [], "yourPrompt": None, "stoppedOn": None, "testActivity": None, "statusDetail": None})
 
 
 def test_untagged_session_in_tagged_window_inherits_task():
@@ -295,3 +295,61 @@ def test_task_index_tracks_moves_retags_replacements_and_closures(monkeypatch):
     assert reg.for_task("t1")[0] is reg.get("a")
     reg.apply_snapshot([])
     assert reg.for_task("t1") == reg.for_task("t2") == []
+
+
+def test_wait_reason_follows_the_wait_and_its_owner():
+    reg = SessionRegistry()
+    tab = raw(cmd="claude", aiterm_task="t1")
+    tab.program_status, tab.status_detail = "Waiting", "Approve edit"
+    reg.apply_snapshot([tab])
+
+    def sample():
+        generations = reg.wait_generations()
+        reg.apply_snapshot([tab])
+        reg.update_wait_details([tab], generations)
+        return reg.get("s1").status_detail
+
+    assert sample() is None  # The terminal alone cannot make the agent wait.
+    reg.set_state("s1", "needsInput")
+    assert sample() == "Approve edit"
+    reg.set_conversation("s1", "first")
+    assert sample() == "Approve edit"
+    reg.set_conversation("s1", "next")
+    assert reg.get("s1").status_detail is None and sample() is None
+    tab.status_detail = "Choose a file"
+    assert sample() == "Choose a file"
+    reg.set_state("s1", "working")
+    assert reg.get("s1").status_detail is None
+    reg.set_state("s1", "needsInput")
+    assert sample() is None
+    tab.program_status = "working"
+    assert sample() is None
+    tab.program_status = "waiting"
+    assert sample() == "Choose a file"
+    tab.job_pid = 200
+    assert sample() is None and sample() is None
+    tab.status_detail = "Confirm"
+    assert sample() == "Confirm"
+    tab.user_vars.clear()
+    assert sample() is None and sample() is None
+    tab.user_vars["aiterm_project"] = "p"
+    assert sample() is None and sample() is None
+    tab.status_detail = "Sign in"
+    assert sample() == "Sign in"
+    tab.command_line = "-zsh"
+    assert sample() is None and sample() is None
+    reg.apply_snapshot([])
+    assert reg.wait_generations() == {}
+
+
+def test_wait_sample_cannot_cross_an_intervening_hook_even_if_the_state_returns():
+    reg = SessionRegistry()
+    tab = raw(cmd="codex", aiterm_task="t1")
+    tab.program_status, tab.status_detail = "waiting", "Old"
+    reg.apply_snapshot([tab])
+    reg.set_state("s1", "needsInput")
+    before = reg.wait_generations()
+    reg.set_state("s1", "working")
+    reg.set_state("s1", "needsInput")
+    assert not reg.update_wait_details([tab], before)
+    assert reg.get("s1").status_detail is None

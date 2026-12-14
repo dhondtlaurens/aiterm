@@ -39,12 +39,12 @@ struct TaskRowAccessibility: Equatable {
     var hint: String
     var help: String
 
-    /// From the row's title, saved branch, kind, window and signal, and what the view observes of it: its card's `jobs`
+    /// From the row's title, saved branch, kind, window and signal, and what the view observes of it: its eligible card
     /// and `detail`, its caption's or its Operator line's sentence.
-    init(row: TaskRow, missing: Bool, removing: Bool = false, jobs: [BackgroundJob] = [], detail: String? = nil) {
+    init(row: TaskRow, missing: Bool, removing: Bool = false, card: BackgroundCard = BackgroundCard(jobs: []), detail: String? = nil) {
         let branch = row.savedBranch
         label = branch.isEmpty ? row.title : "\(row.title), \(branch)"
-        let status = BackgroundCard(jobs: jobs).accessibilityValue(status: row.status, detail: detail)
+        let status = card.accessibilityValue(status: row.status, detail: detail)
         value = row.startedBySignal.map { status + ". Started by " + $0 } ?? status
         let kindName = row.kindName
         let words: (hint: String, help: String) =

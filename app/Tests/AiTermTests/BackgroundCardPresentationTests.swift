@@ -43,6 +43,39 @@ import AiTermUI
             && sourceWindow.childWindows?.contains { $0 === cardWindow } == true
     }
 
+    @Test func theSamePanelTracksAWaitJobsAndConnectionLoss() async throws {
+        let (controller, task, original) = try fixture(jobs: 0)
+        defer { controller.shutdown() }
+        controller.helper.itermConnection = .connected(version: nil)
+        var tab = original
+        tab.state = .needsInput; tab.statusDetail = "Sign in"
+        controller.live.handle(.sessionChanged(tab))
+        let (host, window) = HostedSidebar.make(controller)
+        defer { window.close() }
+        settle(host) { !host.descendants(BackgroundCardAnchor.Probe.self).isEmpty }
+        let anchor = try #require(host.descendants(BackgroundCardAnchor.Probe.self).first { $0.source == .task(task.id) })
+        let presenter = try #require(anchor.presenter)
+        try await open(anchor, in: host)
+        let panel = try #require(presenter.panel)
+        let height = panel.frame.height
+        #expect(presenter.card?.reason?.text == "Sign in")
+        #expect(!panel.canBecomeKey && !panel.canBecomeMain)
+        tab.statusDetail = "Allow access?"
+        tab.work = [WorkItem(kind: .shell, text: "make test", holdsTurn: false)]
+        controller.live.handle(.sessionChanged(tab))
+        settle(host) { panel.frame.height > height }
+        #expect(panel.frame.height > height && presenter.panel === panel)
+        #expect(presenter.card?.reason?.text == "Allow access?")
+        controller.helper.itermConnection = .helperUnreachable
+        settle(host) { panel.frame.height == height }
+        #expect(presenter.panel === panel && presenter.card?.reason == nil)
+        #expect(presenter.card?.lines.count == 1)
+        tab.work = []
+        controller.live.handle(.sessionChanged(tab))
+        settle(host) { presenter.panel == nil }
+        #expect(presenter.panel == nil)
+    }
+
     @Test func aSameWindowSwiftUIOverlayFailsTheArchitectureControl() throws {
         let host = testHost(Text("Row").overlay { Text("Card") }, size: CGSize(width: 300, height: 100))
         let window = testWindow(hosting: host, orderFront: false)
@@ -124,11 +157,15 @@ import AiTermUI
         settle(host, timeout: 1) { !host.descendants(BackgroundCardAnchor.Probe.self).contains { $0.source == .task(task.id) } }
     }
 
-    @Test(arguments: [false, true])
-    func aClickOnTheCardChoosesItsSourceOnTheFirstClick(terminal: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func aClickOnTheCardChoosesItsSourceOnTheFirstClick(terminal: Bool, waiting: Bool) async throws {
         let (controller, task, original) = try fixture()
         defer { controller.shutdown() }
         var tab = original
+        if waiting {
+            controller.helper.itermConnection = .connected(version: nil)
+            tab.work = []; tab.state = .needsInput; tab.statusDetail = "Allow access?"
+        }
         let source: RowSelection
         if terminal {
             let item = TerminalItem(id: UUID(), projectId: task.projectId, name: "Terminal", windowId: "w", createdAt: Date())
@@ -157,8 +194,15 @@ import AiTermUI
         #expect(controller.focus.selection == source)
     }
 
-    @Test func innerTrackingHoldsTheCardAndListScrollingClosesIt() async throws {
-        let (controller, task, _) = try fixture(jobs: 7)
+    @Test(arguments: [false, true])
+    func innerTrackingHoldsTheCardAndListScrollingClosesIt(waiting: Bool) async throws {
+        let (controller, task, original) = try fixture(jobs: 7)
+        if waiting {
+            controller.helper.itermConnection = .connected(version: nil)
+            var tab = original
+            tab.state = .needsInput; tab.statusDetail = "Check permissions"
+            controller.live.handle(.sessionChanged(tab))
+        }
         defer { controller.shutdown() }
         let (host, window) = HostedSidebar.make(controller, size: CGSize(width: 400, height: 320))
         defer { window.close() }
@@ -168,7 +212,7 @@ import AiTermUI
         let index = table.row(for: initialAnchor)
         #expect(index >= 0)
         let viewport = try #require(host.firstDescendant(BackgroundCardViewport.Probe.self))
-        let target = BackgroundCardView.height(jobs: 2, scale: .standard)
+        let target = BackgroundCardView.height(rows: 2, scale: .standard)
         let contentHeight = try #require(window.contentView).bounds.height
         window.setContentSize(NSSize(width: 400, height: contentHeight - viewport.bounds.height + target))
         settle(host)
@@ -182,7 +226,7 @@ import AiTermUI
         let presenter = try #require(anchor.presenter)
         let hover = try await open(anchor, in: host)
         let content = try #require(presenter.panel?.contentView as? BackgroundCardHostingView)
-        #expect(try #require(presenter.panel).frame.height < BackgroundCardView.height(jobs: 5, scale: .standard))
+        #expect(try #require(presenter.panel).frame.height < BackgroundCardView.height(rows: 5, scale: .standard))
         let event = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
             timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
         // Direct native tracking delivery is meaningful even though the test hook hides windows.
@@ -236,9 +280,15 @@ import AiTermUI
         settle(host) { presenter.panel == nil }
     }
 
-    @Test(arguments: InterfaceSize.allCases)
-    func thePanelFitsItsViewportAndOnlyItsJobsScroll(size: InterfaceSize) async throws {
-        let (controller, task, _) = try fixture(jobs: 7)
+    @Test(arguments: InterfaceSize.allCases, [false, true])
+    func thePanelFitsItsViewportAndOnlyItsJobsScroll(size: InterfaceSize, waiting: Bool) async throws {
+        let (controller, task, original) = try fixture(jobs: 7)
+        if waiting {
+            controller.helper.itermConnection = .connected(version: nil)
+            var tab = original
+            tab.state = .needsInput; tab.statusDetail = String(repeating: "Confirm ", count: 30)
+            controller.live.handle(.sessionChanged(tab))
+        }
         defer { controller.shutdown() }
         controller.preferences.interfaceSize = size
         let (host, window) = HostedSidebar.make(controller, size: CGSize(width: 500, height: 600))
@@ -252,7 +302,7 @@ import AiTermUI
         func available() -> NSRect { window.convertToScreen(viewport.convert(viewport.bounds, to: nil)) }
         #expect(available().contains(panel.frame))
         let scale = size.scale
-        #expect(panel.frame.height <= BackgroundCardView.height(jobs: 5, scale: scale))
+        #expect(panel.frame.height <= BackgroundCardView.height(rows: waiting ? 7 : 5, scale: scale))
         let content = try #require(panel.contentView)
         settle(content) { content.firstDescendant(NSScrollView.self)?.documentView != nil }
         let scroll = try #require(content.firstDescendant(NSScrollView.self))
@@ -264,7 +314,7 @@ import AiTermUI
             let output = URL(fileURLWithPath: directory)
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
             try bitmap.representation(using: .png, properties: [:])?
-                .write(to: output.appendingPathComponent("background-card-\(size.rawValue).png"))
+                .write(to: output.appendingPathComponent("background-card-\(size.rawValue)\(waiting ? "-waiting" : "").png"))
         }
         // The native scrolling area starts below the fixed heading. Geometry is in the panel's
         // own views; no window-server lookup or real cursor is involved.

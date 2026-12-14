@@ -100,6 +100,12 @@ task keeps the tab, its visibility through `helper.tabExists` and its slot in th
 | `operator.request` | the Operator's tool call, for the app to answer with `operator.reply` within 30 s; past that the operator is told "AiTerm isn't answering", and with no app attached the daemon answers "AiTerm isn't open" without sending it |
 | `worker.report` | a worker's structured `worker_report` (`question` or `summary`) accepted over the tokenless, kernel-peer-PID-authenticated `/worker` MCP route, carrying a unique daemon-assigned `reportId`, owning `sessionId`/`taskId`/`tabKey`/`conversationId`, `text`, optional `choices`, and SHA-256 `fingerprint` |
 
+Session payloads in snapshots, lists and events include nullable `statusDetail`. A waiting
+agent in a managed session can supply one literal line of up to 240 Unicode code points,
+including a trailing ellipsis when shortened. Missing keys from older helpers mean no
+explanation. A changed or cleared reason alone can produce `session.changed`. It is display
+text only and carries no authority to send input or change state.
+
 Session payloads carry `work`, one ordered list of what runs beside the agent's turn, each item with
 `kind`, `text`, `holdsTurn` and `idle`, plus an optional `displayLabel` containing a verified native short
 description. The card uses that label when available; raw `text` remains the command or existing

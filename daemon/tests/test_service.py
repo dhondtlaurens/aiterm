@@ -3393,3 +3393,98 @@ async def test_window_close_require_idle_defers_when_process_replaces_between_po
     closed = await call(r, w, "window.close", {"windowId": wid3, "owner": {"taskId": "t-runner"}, "requireIdle": True})
     assert closed["result"] == {}
     assert wid3 not in it.windows
+
+
+async def test_wait_detail_can_repeat_after_both_sources_clear_in_the_same_tick(stack, monkeypatch):
+    svc, it, _, r, w = stack
+    monkeypatch.setattr(service, "POLL_SECONDS", 3600)
+    _, sid = await task_tab(svc, r, w)
+    await it.user_runs(sid, "claude", job_pid=782)
+
+    async def ask():
+        it.screens[sid] = "Do you trust the files in this folder?"
+        it.user_sets_status(sid, "waiting", "Trust this folder?")
+        await svc.tick()
+        await svc.tick()
+        assert svc.registry.get(sid).status_detail == "Trust this folder?"
+
+    await ask()
+    it.screens[sid] = ""
+    it.user_sets_status(sid, "idle")
+    await svc.tick()
+    assert svc.registry.get(sid).state == "idle"
+    assert svc.registry.get(sid).status_detail is None
+    await ask()
+
+
+async def test_wait_detail_changes_and_clears_on_failed_read_while_connected(stack, monkeypatch):
+    svc, it, _, r, w = stack
+    monkeypatch.setattr(service, "POLL_SECONDS", 3600)
+    _, sid = await task_tab(svc, r, w)
+    await it.user_runs(sid, "claude", job_pid=782)
+    it.screens[sid] = "Do you trust the files in this folder?"
+    it.user_sets_status(sid, "waiting", "Trust this folder?")
+    await svc.tick()
+    await svc.tick()
+    assert (await call(r, w, "sessions.list"))["result"][0]["statusDetail"] == "Trust this folder?"
+    assert (await call(r, w, "workspace.snapshot"))["result"]["sessions"][0]["statusDetail"] == "Trust this folder?"
+    it.user_sets_status(sid, "Waiting", "Allow access?")
+    await svc.tick()
+    assert (await next_event(r, "session.changed"))["statusDetail"] == "Allow access?"
+    await svc.tick()
+    it.snapshot_error = ItermUnavailable("timeout")
+    with pytest.raises(ItermUnavailable):
+        await svc.tick()
+    cleared = await next_event(r, "session.changed")
+    assert cleared["statusDetail"] is None and cleared["state"] == "needsInput"
+    with pytest.raises(ItermUnavailable):
+        await svc.tick()
+    it.snapshot_error = None
+    it.user_sets_status(sid, "waiting")
+    await svc.tick()
+    assert not [m for m in await drain_events(r) if m.get("event") == "session.changed"]
+    it.user_sets_status(sid, "waiting", "Allow access?")
+    await svc.tick()
+    assert (await next_event(r, "session.changed"))["statusDetail"] == "Allow access?"
+    await it.disconnect()
+    assert (await next_event(r, "session.changed"))["statusDetail"] is None
+    await it.reconnect()
+    it.user_sets_status(sid, "waiting", "Sign in")
+    await svc.tick()
+    assert (await next_event(r, "session.changed"))["statusDetail"] == "Sign in"
+
+
+async def test_wait_detail_cannot_drive_a_turn_or_outlive_its_hook(stack, monkeypatch):
+    svc, it, files, r, w = stack
+    monkeypatch.setattr(service, "POLL_SECONDS", 3600)
+    _, sid = await task_tab(svc, r, w)
+    await it.user_runs(sid, "claude", job_pid=778)
+    files.root.mkdir(parents=True)
+    write_claude_file(files, 778, "busy", 999)
+    await svc.tick()
+    await drain_events(r)
+    for status, detail in [("working", "Reading"), ("working", "Editing"), ("Waiting", "Confirm")]:
+        it.user_sets_status(sid, status, detail)
+        await svc.tick()
+    assert not [m for m in await drain_events(r) if m.get("event") == "session.changed"]
+    assert svc.registry.get(sid).state == "working"
+
+    async def hook(name):
+        await svc.hook_router.handle_hook("/hook/claude", {"session_id": "c778", "cwd": "/wt", "hook_event_name": name})
+        return await next_event(r, "session.changed")
+
+    assert (await hook("PermissionRequest"))["statusDetail"] is None
+    await svc.tick()
+    assert (await next_event(r, "session.changed"))["statusDetail"] == "Confirm"
+    resumed = await hook("UserPromptSubmit")
+    assert resumed["state"] == "working" and resumed["statusDetail"] is None
+    assert (await hook("PermissionRequest"))["statusDetail"] is None
+    await svc.tick()
+    assert svc.registry.get(sid).status_detail is None
+    it.user_sets_status(sid, "waiting", "Approve changes")
+    await svc.tick()
+    assert (await next_event(r, "session.changed"))["statusDetail"] == "Approve changes"
+    it.user_sets_status(sid, "working", "Checking")
+    await svc.tick()
+    mismatch = await next_event(r, "session.changed")
+    assert mismatch["statusDetail"] is None and mismatch["state"] == "needsInput"

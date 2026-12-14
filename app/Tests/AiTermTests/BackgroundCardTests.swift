@@ -14,6 +14,16 @@ struct BackgroundCardTests {
     private let server = BackgroundJob(kind: .shell, text: "npm run dev")
     private let ci = BackgroundJob(kind: .monitor, text: "Watch CI on !45 until the pipeline ends")
 
+    @Test func theWaitingReasonDoesNotCountAsWorkOrHideSpokenJobs() {
+        let reason = WaitReason(agent: .claude, text: "Allow **npm run dev**?")
+        let alone = BackgroundCard(jobs: [], reason: reason)
+        #expect(!alone.isEmpty && alone.lines.isEmpty && alone.agents == nil)
+        let mixed = BackgroundCard(jobs: [tests, server], reason: reason)
+        #expect(mixed.heading == "Background work · 2 jobs")
+        #expect(mixed.accessibilityValue(status: .needsInput)
+            == "Needs input. Allow **npm run dev**?. Background work: scripts/test.sh all, npm run dev")
+    }
+
     @Test func itDescribesWorkWithoutClaimingTheTurnEnded() {
         #expect(BackgroundCard(jobs: [tests]).heading == "Background work")
         #expect(BackgroundCard(jobs: [tests, server, ci]).heading == "Background work · 3 jobs")

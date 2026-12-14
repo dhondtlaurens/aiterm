@@ -130,8 +130,9 @@ class RawSession:
     iterm_job_pid: int | None = None
     iterm_command_line: str | None = None
     # iTerm2's `status` variable: what the CLI last reported over OSC 7501 ("working", "waiting", "done", "idle"), or
-    # OSC 21337's text. Read only by the program status shadow (program_status.py); never on SessionInfo or the wire.
+    # OSC 21337's text. Compared in shadow and used to qualify display text only.
     program_status: str | None = None
+    status_detail: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,12 +354,14 @@ class SessionInfo:
     stopped_on: StoppedOn | None = field(default=None, metadata={"process": True})
     # Exact-worktree test command metadata. Completed/interrupted records never count as live work.
     test_activity: TestActivity | None = field(default=None, metadata={"process": True})
+    # Bounded display text only while both the agent and terminal ask for input.
+    status_detail: str | None = field(default=None, repr=False)
 
     def to_json(self) -> dict[str, Any]:
         return {
             "sessionId": self.session_id, "windowId": self.window_id, "tabIndex": self.tab_index,
             "taskId": self.task_id, "projectId": self.project_id, "agent": self.agent,
-            "state": self.state, "cwd": self.cwd, "agentCwd": self.agent_cwd,
+            "state": self.state, "statusDetail": self.status_detail, "cwd": self.cwd, "agentCwd": self.agent_cwd,
             "active": self.active, "contextPercent": self.context_percent,
             "contextTokens": self.context_tokens,
             "conversationId": self.conversation_id, "terminalId": self.terminal_id, "tabKey": self.tab_key,

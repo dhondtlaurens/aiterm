@@ -243,8 +243,8 @@ struct TaskRowView: View {
         let mark = removing ? TaskRowMark.status(.working) : row.mark
         // The same work card is inspectable while the agent works or asks for input, including
         // driven rows. A removal spinner offers no card.
-        let jobs = BackgroundCardPresenter.eligible(row.background, source: .task(row.id), controller: controller)
-        let voiceOver = TaskRowAccessibility(row: row, missing: missing, removing: removing, jobs: jobs,
+        let card = BackgroundCardPresenter.eligible(row.backgroundCard, source: .task(row.id), controller: controller)
+        let voiceOver = TaskRowAccessibility(row: row, missing: missing, removing: removing, card: card,
                                              detail: caption.progress ?? caption.note?.text ?? row.operatorLine?.tooltip)
         // A task a signal started wears the disc, whose card the projection resolves only while it is open; a row on
         // its way out keeps the disc and offers no card, as it offers no jobs.
@@ -295,7 +295,7 @@ struct TaskRowView: View {
                         .opensBackgroundCard(slot: SidebarRowLayout.trailingSlot(scale))
                 }
             }
-            .backgroundCard(jobs, source: .task(row.id), activate: activate, commands: commands)
+            .backgroundCard(card, source: .task(row.id), activate: activate, commands: commands)
             .signalCard(signalCard, source: .task(row.id), activate: activate, commands: commands)
         }
         .accessibilityLabel(voiceOver.label)
@@ -399,6 +399,7 @@ struct TerminalRowView: View {
         #endif
         let selected = controller.focus.isSelected(row.id)
         let commands = commands()
+        let card = BackgroundCardPresenter.eligible(row.backgroundCard, source: .terminal(row.id), controller: controller)
         let activate: () -> Void = { if let terminal { controller.choose(.terminal(terminal.id)) } }
         SelectableRow(id: row.id, selected: selected, activate: activate) {
             SidebarRowContent(avatars: row.avatars) {
@@ -418,10 +419,10 @@ struct TerminalRowView: View {
                 StatusMark(status: row.status, size: SidebarRowLayout.trailingGlyph(scale), beckons: true)
                     .opensBackgroundCard(slot: SidebarRowLayout.trailingSlot(scale))
             }
-            .backgroundCard(row.background, source: .terminal(row.id), activate: activate, commands: commands)
+            .backgroundCard(card, source: .terminal(row.id), activate: activate, commands: commands)
         }
         .accessibilityLabel(row.name)
-        .accessibilityValue(BackgroundCard(jobs: row.background).accessibilityValue(status: row.status))
+        .accessibilityValue(card.accessibilityValue(status: row.status))
         .modifier(RowCommandActions(groups: commands))
         .modifier(RowCommandContextMenu(groups: commands))
     }

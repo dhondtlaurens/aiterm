@@ -12,6 +12,7 @@
       "projectId": null,
       "sessionId": "s2",
       "state": "working",
+      "statusDetail": null,
       "stoppedOn": null,
       "tabIndex": 0,
       "tabKey": null,
@@ -33,6 +34,7 @@
       "projectId": null,
       "sessionId": "s3",
       "state": "done",
+      "statusDetail": null,
       "stoppedOn": {
         "error": "rate_limit",
         "resetsAt": 1790018000
@@ -57,6 +59,7 @@
       "projectId": "7D6E5F4A-3B2C-4D1E-8F9A-0B1C2D3E4F5A",
       "sessionId": "s5",
       "state": "idle",
+      "statusDetail": null,
       "stoppedOn": null,
       "tabIndex": 0,
       "tabKey": null,
