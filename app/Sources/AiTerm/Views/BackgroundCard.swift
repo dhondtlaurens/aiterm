@@ -2,6 +2,14 @@ import SwiftUI
 import AiTermUI
 import AiTermCore
 
+extension TaskRow {
+    var backgroundCard: BackgroundCard { BackgroundCard(jobs: background, reason: waitReason) }
+}
+
+extension TerminalRow {
+    var backgroundCard: BackgroundCard { BackgroundCard(jobs: background, reason: waitReason) }
+}
+
 /// The existing ordered work list, with native short descriptions when available. Raw commands
 /// remain on each job for fallback/help; the visual and spoken descriptions use the same label.
 /// Idle teammates (`BackgroundJob.idle`) are alive but run nothing: they follow the running work, each wearing a `zzz`
@@ -9,6 +17,8 @@ import AiTermCore
 /// avatars, B2 without its heading, 26 Nov 2026).
 struct BackgroundCard: Equatable {
     let jobs: [BackgroundJob]
+    var reason: WaitReason? = nil
+    var isEmpty: Bool { jobs.isEmpty && reason == nil }
 
     var running: [BackgroundJob] { jobs.filter { !$0.idle } }
     var idle: [BackgroundJob] { jobs.filter(\.idle) }
@@ -45,6 +55,7 @@ struct BackgroundCard: Equatable {
     func accessibilityValue(status: TaskStatus, detail: String? = nil) -> String {
         var parts = [status.label]
         if let detail, !detail.isEmpty, detail != status.label { parts.append(detail) }
+        if let reason { parts.append(reason.text) }
         let remaining = jobs.filter { !(detail?.contains($0.text) ?? false) && !(detail?.contains($0.label) ?? false) }
         if !remaining.isEmpty { parts.append(BackgroundCard(jobs: remaining).spoken) }
         return parts.joined(separator: ". ")
@@ -122,11 +133,11 @@ final class BackgroundCardHover {
     }
 }
 
-/// The heading stays still above up to five one-line jobs. Only the jobs scroll; their native
-/// short descriptions use the system face, raw shell-command fallbacks the monospaced face.
+/// The waiting reason stays above up to five visible jobs. If both headings, the reason and
+/// one job cannot fit, everything below “Needs input” scrolls together.
 struct BackgroundCardView: View {
     let card: BackgroundCard
-    var visibleJobs = maximumVisibleJobs
+    var availableHeight: CGFloat = .infinity
     @Environment(\.interfaceScale) private var scale
     #if DEBUG
     @Environment(\.motionStill) private var motionStill
@@ -147,41 +158,76 @@ struct BackgroundCardView: View {
     /// Every line's mark, agent or tool alike, at the size a vendor mark takes outside an avatar group (A).
     private static let markSize = Size.vendorMark
 
-    static func height(jobs: Int, scale: InterfaceScale) -> CGFloat {
-        2 * scale(Space.base) + scale(Size.chip)
-            + CGFloat(min(maximumVisibleJobs, max(0, jobs))) * (scale(Size.chip) + scale(Space.tight))
+    /// One heading plus the lines beneath it. A mixed card also has a reason and a second heading.
+    static func height(rows: Int, scale: InterfaceScale) -> CGFloat {
+        2 * scale(Space.base) + scale(Size.chip) + CGFloat(rows) * (scale(Size.chip) + scale(Space.tight))
     }
 
-    static func visibleJobs(total: Int, availableHeight: CGFloat, scale: InterfaceScale) -> Int {
-        let room = availableHeight - 2 * scale(Space.base) - scale(Size.chip)
-        let fits = max(0, Int(floor(room / (scale(Size.chip) + scale(Space.tight)))))
-        return min(total, maximumVisibleJobs, fits)
+    static func visibleRows(_ card: BackgroundCard, availableHeight: CGFloat, scale: InterfaceScale) -> Int {
+        let jobs = min(maximumVisibleJobs, card.jobs.count)
+        let desired = jobs + (card.reason == nil ? 0 : jobs == 0 ? 1 : 2)
+        let room = availableHeight - height(rows: 0, scale: scale)
+        return Int(min(CGFloat(desired), max(0, floor(room / (scale(Size.chip) + scale(Space.tight))))))
     }
 
     var body: some View {
-        let rows = min(card.lines.count, max(0, visibleJobs), Self.maximumVisibleJobs)
+        let rows = Self.visibleRows(card, availableHeight: availableHeight, scale: scale)
         VStack(alignment: .leading, spacing: scale(Space.tight)) {
-            HStack(spacing: scale(Space.tight)) {
-                HelpText(card.heading, fixedVerticalSize: false).lineLimit(1)
-                Spacer(minLength: 0)
-                if let agents = card.agents { AvatarGroupView(group: agents, markSize: Size.vendorMark) }
-            }
-            .frame(height: scale(Size.chip))
-            if rows > 0 {
-                Group {
-                    // ImageRenderer does not materialise native scroll views. Static fixtures
-                    // draw these same lines clipped; hosted tests exercise the actual scroller.
-                    if snapshotDrawing { lines }
-                    else if card.lines.count > rows {
-                        ScrollView(.vertical) { lines }
-                    } else { lines }
+            if let reason = card.reason {
+                HelpText(TaskStatus.needsInput.label, fixedVerticalSize: false)
+                    .lineLimit(1).frame(height: scale(Size.chip))
+                if !card.jobs.isEmpty && rows < 3 {
+                    // Too short to hold both sections and a job. Keep only the first heading fixed.
+                    scrollable(rows: rows, scroll: true) {
+                        VStack(alignment: .leading, spacing: scale(Space.tight)) {
+                            reasonLine(reason)
+                            jobsHeading
+                            lines
+                        }
+                    }
+                } else {
+                    reasonLine(reason)
+                    if !card.jobs.isEmpty { jobs(rows: rows - 2) }
                 }
-                .frame(height: CGFloat(rows) * scale(Size.chip) + CGFloat(rows - 1) * scale(Space.tight),
-                       alignment: .topLeading)
-                .clipped()
-            }
+            } else { jobs(rows: rows) }
         }
-        .modifier(FloatingCardChrome(height: Self.height(jobs: rows, scale: scale)))
+        .modifier(FloatingCardChrome(height: Self.height(rows: rows, scale: scale)))
+    }
+
+    private func reasonLine(_ reason: WaitReason) -> some View {
+        HStack(spacing: scale(Space.inset)) {
+            VendorMark(agent: reason.agent, size: scale(Self.markSize))
+            Text(verbatim: reason.text).font(Typography.help).foregroundStyle(Palette.text)
+                .lineLimit(1).truncationMode(.tail)
+        }
+        .frame(height: scale(Size.chip))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(Text(verbatim: reason.text))
+    }
+
+    private var jobsHeading: some View {
+        HStack(spacing: scale(Space.tight)) {
+            HelpText(card.heading, fixedVerticalSize: false).lineLimit(1)
+            Spacer(minLength: 0)
+            if let agents = card.agents { AvatarGroupView(group: agents, markSize: Size.vendorMark) }
+        }
+        .frame(height: scale(Size.chip))
+    }
+
+    @ViewBuilder private func jobs(rows: Int) -> some View {
+        jobsHeading
+        if rows > 0 { scrollable(rows: rows, scroll: card.jobs.count > rows) { lines } }
+    }
+
+    private func scrollable<Content: View>(rows: Int, scroll: Bool, @ViewBuilder content: () -> Content) -> some View {
+        Group {
+            // ImageRenderer cannot materialise a native scroll view. Hosted tests cover scrolling.
+            if scroll && !snapshotDrawing { ScrollView(.vertical) { content() } }
+            else { content() }
+        }
+        .frame(height: CGFloat(rows) * scale(Size.chip) + CGFloat(rows - 1) * scale(Space.tight),
+               alignment: .topLeading)
+        .clipped()
     }
 
     private var lines: some View {
@@ -269,9 +315,9 @@ struct FloatingCardChrome: ViewModifier {
 extension View {
     /// A source row's hover and native anchor, applied inside SelectableRow's padding. The sidebar
     /// presenter floats the card; standalone debug fixtures draw its content directly.
-    func backgroundCard(_ jobs: [BackgroundJob], source: RowSelection,
+    func backgroundCard(_ card: BackgroundCard, source: RowSelection,
                         activate: @escaping () -> Void, commands: [[RowCommand]]) -> some View {
-        modifier(BackgroundCardOverlay(jobs: jobs, source: source, activate: activate, commands: commands))
+        modifier(BackgroundCardOverlay(card: card, source: source, activate: activate, commands: commands))
     }
 
     /// A row's trailing mark as the hover target that opens its card: the whole `Size.slot` square, or with no `slot`
@@ -308,7 +354,7 @@ private extension EnvironmentValues {
 /// The hover lives here rather than in the row: a row view holding a new object on every rebuild would never equal
 /// itself, and every row would redraw for any change to the sidebar.
 private struct BackgroundCardOverlay: ViewModifier {
-    let jobs: [BackgroundJob]
+    let card: BackgroundCard
     let source: RowSelection
     let activate: () -> Void
     let commands: [[RowCommand]]
@@ -328,9 +374,9 @@ private struct BackgroundCardOverlay: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.backgroundCardHover, jobs.isEmpty ? nil : hover)
+            .environment(\.backgroundCardHover, card.isEmpty ? nil : hover)
             .background {
-                if let presenter, !jobs.isEmpty {
+                if let presenter, !card.isEmpty {
                     BackgroundCardAnchor(source: source, presenter: presenter, hover: hover,
                                          activate: activate, commands: commands)
                 }
@@ -339,8 +385,8 @@ private struct BackgroundCardOverlay: ViewModifier {
                 // ImageRenderer cannot host a native panel: standalone debug fixtures draw the
                 // same content directly. Real sidebar presentation is exclusively the presenter.
                 #if DEBUG
-                if presenter == nil, hover.isOpen, !jobs.isEmpty {
-                    BackgroundCardView(card: BackgroundCard(jobs: jobs))
+                if presenter == nil, hover.isOpen, !card.isEmpty {
+                    BackgroundCardView(card: card)
                         .onHover { hover.card($0) }
                         .onDisappear { hover.card(false) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)

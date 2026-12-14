@@ -106,19 +106,28 @@ check on an approved request's badge while threads remain open, not a trailing t
 A finished task (`SignalTask.isFinished`) is past pausing; a done task with closeout outstanding is paused with the workload.
 
 `TaskRowMarkView`, `StatusMark`, `SettledMark`, `StatusCountChips`, `AvatarGroupView`, `VendorMark`, `BranchLabelView`
-and `QuietBadgeLine` share the status/agent/branch vocabulary. `BackgroundCardView` reuses the work
-list under a background/working/input mark, only with verified work: each line its mark `Space.inset` from its words, a
+and `QuietBadgeLine` share the status/agent/branch vocabulary. `BackgroundCardView` opens on the
+trailing mark for a waiting reason, background jobs or both. On an amber ring, a connected
+agent’s explanation has a **Needs input** heading and a line with its vendor mark. It can stand
+alone. The active asking agent wins, then tab order. Driven tasks use the asking worker a click
+would select. Helpers, missing checkouts and Operator-only questions supply no reason. The line
+truncates at the end. Help and the row’s VoiceOver value include the full bounded text verbatim.
+The reason never contributes to the job count or replaces a job in the spoken list.
+
+The background section gives each line its mark `Space.inset` from its words, a
 description in the system face with its first letter raised, a raw command as “Shell” and the command in a quiet mono
 chip that cuts at its end. Display evidence does not
 change persisted state or Operator readiness. Amber means the person needs to act.
 
 The work card floats in a borderless nonactivating child panel owned by the sidebar. Its heading
-stays fixed above at most five single-line job rows, with the jobs scrolling beyond that. It
+stays fixed above at most five single-line job rows, with the jobs scrolling beyond that. When
+a mixed card cannot fit both headings, the reason and one job, everything below **Needs input**
+scrolls together. The panel
 normally grows downward, fits inside the list viewport above the footer, and leaves row geometry
 unchanged. Native descriptions use the system face; raw shell-command fallbacks use monospace.
 The panel keeps hover tracking active while iTerm2 is key. Row and presenter share source
 eligibility, including no card during task teardown, and the open card observes current projected
-jobs rather than keeping a copied list. Empty/hidden/removed sources or scrolling the source mark
+jobs and reason. A disconnect hides the reason and leaves any jobs in place. Empty/hidden/removed sources or scrolling the source mark
 out of the viewport close it; layout-induced clip movement repositions an eligible card. A click
 on the card invokes its source row’s activate action, and its context menu reuses that row’s
 commands. The card’s jobs still scroll without activating the source. The card captures wheel

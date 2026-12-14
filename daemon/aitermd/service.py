@@ -122,6 +122,7 @@ class Service:
 
     # -- lifecycle ---------------------------------------------------------
     async def start(self) -> None:
+        self.iterm.on_disconnect(self._clear_wait_details)
         self.iterm.on_new_session(self.windows.on_new_session)
         self.iterm.on_session_closed(self._on_session_closed)
         self.iterm.on_window_activated(self._on_window_activated)
@@ -303,6 +304,9 @@ class Service:
         # nothing here can raise into the library's dispatch.
         self.typing.note_key(session_id, self._monotonic(), characters, modifiers)
 
+    async def _clear_wait_details(self) -> None:
+        await self.publisher.session_changed(self.registry.clear_wait_details())
+
     async def _on_session_closed(self, session_id: str) -> None:
         try:
             await self.tick()
@@ -341,8 +345,7 @@ class Service:
         if not self.iterm.is_connected():
             return
         before = {s.session_id: s for s in self.registry.all()}
-        raw = await self.iterm.snapshot()
-        diff = self.registry.apply_snapshot(raw)
+        generations = self.registry.wait_generations()
         # A session.changed from the snapshot diff is deliberately *not* broadcast as it is found:
         # the status pass can change the same session again in this very tick (its state, its
         # model, the agent's cwd), and two events for one tick make a client redraw twice and,
@@ -350,9 +353,18 @@ class Service:
         # is re-rendered from the registry once, at the end -- in a `finally`: the registry already
         # holds the snapshot, so a tick that raised without publishing would leave the next one
         # diffing nothing, and the app stale for that session until something else moved it.
-        changed = list(diff.changed)
+        changed: list[str] = []
         try:
+            try:
+                raw = await self.iterm.snapshot()
+            except Exception:
+                # The connection may still be up, and snapshot/list can return the last known registry.
+                changed += self.registry.clear_wait_details()
+                raise
+            diff = self.registry.apply_snapshot(raw)
+            changed += diff.changed
             await self._after_snapshot(raw, diff, before, changed)
+            changed += self.registry.update_wait_details(raw, generations)
         finally:
             await self.publisher.session_changed(changed)
 

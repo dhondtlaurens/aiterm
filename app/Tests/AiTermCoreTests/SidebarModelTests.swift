@@ -14,6 +14,28 @@ import Synchronization
         return session
     }
 
+    @Test func waitingReasonBelongsToTheChosenAskingAgent() {
+        let task = TaskItem.make(project: UUID())
+        var first = SessionInfo.make("first", tabIndex: 1, task: task.id, state: .needsInput)
+        first.statusDetail = "First"
+        var split = first
+        split.sessionId = "split"; split.statusDetail = "Split"
+        var later = SessionInfo.make("later", tabIndex: 2, task: task.id, agent: .codex, state: .needsInput)
+        var helper = SessionInfo.make("helper", tabIndex: 0, task: task.id, state: .needsInput, tabKey: "review")
+        helper.statusDetail = "Helper"
+        func reason() -> WaitReason? { ownRow(task, [helper, later, first, split]).waitReason }
+        #expect(reason() == WaitReason(agent: .claude, text: "First"))
+        later.active = true
+        #expect(reason() == nil)
+        later.statusDetail = "Later"
+        #expect(reason() == WaitReason(agent: .codex, text: "Later"))
+        later.state = .working
+        first.agent = .shell
+        #expect(reason()?.text == "Split")
+        split.state = .done
+        #expect(reason() == nil)
+    }
+
     @Test func testAggregateWorstWins() {
         #expect(SidebarModel.aggregate([.idle, .done, .working]) == .working)
         #expect(SidebarModel.aggregate([.working, .needsInput]) == .needsInput)

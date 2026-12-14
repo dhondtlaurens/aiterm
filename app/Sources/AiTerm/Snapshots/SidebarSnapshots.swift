@@ -267,7 +267,43 @@ enum SidebarSnapshots {
          workCards("sidebar-work-cards-idle-only.png", open: true, scale: .standard, idleOnly: true),
          workCards("sidebar-work-cards-agents.png", open: true, scale: .standard, agents: true),
          ownTaskReview("sidebar-work-cards-own-review.png"),
-         ownTaskReviewers("sidebar-work-cards-own-reviewers.png")]
+         ownTaskReviewers("sidebar-work-cards-own-reviewers.png"),
+         waitingCard("sidebar-waiting.png", withJobs: false),
+         waitingCard("sidebar-waiting-jobs.png", withJobs: true)]
+    }
+
+    /// One reason on its own and a longer reason above the same task's background work.
+    private static func waitingCard(_ file: String, withJobs: Bool) -> Snapshot {
+        Snapshot(file) {
+            let fixture = Fixture(), controller = fixture.controller(), id = fixture.working.id
+            controller.helper.itermConnection = .connected(version: nil)
+            var tab = Fixture.session("ask", "w1", id, "claude", "needsInput", 0, cwd: fixture.working.worktreePath, active: true)!
+            tab.statusDetail = withJobs
+                ? "Allow edits to the checkout form, its validation tests and the example configuration?"
+                : "Trust this folder?"
+            if withJobs {
+                tab.work = [WorkItem(kind: .shell, text: "npm test", holdsTurn: false, displayLabel: "Run tests"),
+                            WorkItem(kind: .subagent, text: "Review changes", holdsTurn: true)]
+            }
+            controller.live.sessions.removeAll { $0.taskUUID == id }
+            controller.live.sessions.append(tab)
+            controller.focus.browse(.task(id))
+            controller.refreshRows()
+            let rows = controller.rows.sections.flatMap(\.tasks)
+            return SnapshotColumn(width: Size.sidebarWidth + 2 * Space.inset, spacing: Space.base,
+                                  horizontalInset: Space.inset, verticalInset: Space.base) {
+                VStack(spacing: Space.base) {
+                    TaskRowView(row: rows.first { $0.id == id }!, controller: controller)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .environment(\.seededHover, SeededHover(backgroundCard: BackgroundCardHover(isOpen: true)))
+                        .zIndex(1)
+                    ForEach(rows.filter { $0.id == fixture.other.id || $0.id == fixture.piTask.id }) { row in
+                        TaskRowView(row: row, controller: controller)
+                    }
+                }
+            }
+            .surface(.sidebar)
+        }
     }
 
     /// The card closed on three of your own tasks whose Claude Code waits on a background shell: the first runs a

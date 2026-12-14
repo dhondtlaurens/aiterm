@@ -27,6 +27,11 @@ such as Grok, run through PI. Account usage shows for the agents that report it:
 and Antigravity CLI (its Gemini quota, on a subscription). A row shows while its CLI is installed, or
 while it still has a live reading, such as Codex usage that PI's Codex provider reports. Background work shows for Claude Code, Codex and Antigravity CLI.
 
+Hover over the amber ring on a task, review or terminal to see why its agent needs input.
+When iTerm2 and the agent supply a reason, it appears above any background jobs. Hover over
+a shortened line to read the full explanation. VoiceOver includes it in the row’s value.
+Older iTerm2 versions and agents that supply no reason keep the usual background card.
+
 Tasks, reviews, tabs, resumes and workers started by AiTerm carry each agent's hooks and status
 line per session without editing global CLI configuration, while keeping any custom user status
 line running beneath them. Global driver installation in **Settings › Agents** is optional and lets

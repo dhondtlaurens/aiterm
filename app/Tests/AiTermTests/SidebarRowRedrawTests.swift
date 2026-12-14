@@ -69,6 +69,22 @@ import Testing
         return sidebar
     }
 
+    @Test func aChangedWaitingReasonRedrawsOnlyItsRow() throws {
+        let sidebar = try hostedSidebar()
+        defer { sidebar.window.close(); sidebar.controller.shutdown() }
+        let id = sidebar.tasks[0].id
+        sidebar.controller.helper.itermConnection = .connected(version: nil)
+        var tab = SessionInfo.make("asking", task: id, state: .needsInput)
+        tab.statusDetail = "First"
+        sidebar.controller.live.handle(.sessionOpened(tab))
+        sidebar.settleRows()
+        sidebar.counter.reset()
+        tab.statusDetail = "Second"
+        sidebar.controller.live.handle(.sessionChanged(tab))
+        sidebar.settleRows { sidebar.counter.counts[id] != nil }
+        #expect(Set(sidebar.counter.counts.keys) == [id])
+    }
+
     /// An open project heading in the Operator's section redraws neither for a ledger entry nor for its task's status.
     @Test func expandedOperatorProjectHeadersIgnoreLedgersAndTheirChildStatusChanges() throws {
         let sidebar = try hostedSidebar(); defer { sidebar.window.orderOut(nil) }

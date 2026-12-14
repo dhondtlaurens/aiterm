@@ -111,7 +111,7 @@ All paths below are modifications unless marked for creation.
 | Core | `app/Sources/AiTermCore/Daemon/DaemonTypes.swift` for optional decoding and `Sidebar/SidebarModel.swift` for task and terminal projection. |
 | App | Under `app/Sources/AiTerm/`, update `LiveSessions.swift`, `SidebarProjection.swift` and `SidebarRowValues.swift` for live data, open-card lookup and spoken detail. Update `Views/SidebarRows.swift`, `Views/BackgroundCard.swift` and `Views/BackgroundCardPresenter.swift` for the ring, card content, anchor, size and visibility. |
 | Examples and docs | `app/Sources/AiTerm/Snapshots/SidebarSnapshots.swift` for seeded examples. `docs/daemon-protocol.md`, `docs/status-model.md` and `docs/configuration.md` for optional data, limits and discovering the hover. |
-| Daemon tests | Under `daemon/tests/`, extend `fake_iterm.py`, `test_iterm_bridge.py`, `test_sessions.py`, `test_service.py` and `test_program_status.py` for sampling, transitions and isolation. |
+| Daemon tests | Under `daemon/tests/`, extend `fake_iterm.py`, `test_iterm_bridge.py`, `test_models.py`, `test_sessions.py`, `test_service.py` and `test_program_status.py` for sampling, transitions and isolation. |
 | Wire | Under `daemon/tests/wire/`, update `event.session.opened.json`, `event.session.changed.json`, `reply.sessions.list.json` and `reply.workspace.snapshot.json` for the deliberate nullable field addition. Record it in `PROVENANCE.md`. |
 | App tests | Under `app/Tests/`, extend `AiTermCoreTests/DaemonTypesTests.swift` and `SidebarModelTests.swift`. In `AiTermTests/` extend `SidebarProjectionTests.swift`, `RowAccessibilityTests.swift`, `BackgroundCardTests.swift`, `BackgroundCardPresentationTests.swift` and `SidebarRowRedrawTests.swift`. |
 
@@ -155,11 +155,11 @@ All paths below are modifications unless marked for creation.
 
 ## To-dos
 
-- [ ] Draw and select the waiting-only and mixed card presentation before Swift.
-- [ ] Read and normalize the detail in the existing daemon batch with bridge tests.
-- [ ] Publish only eligible reasons and clear them across the session lifecycle.
+- [x] Draw and select the waiting-only and mixed card presentation before Swift. Chose A with a separate **Needs input** heading.
+- [x] Read and normalize the detail in the existing daemon batch with bridge tests.
+- [x] Publish only eligible reasons and clear them across the session lifecycle.
       Include Swift decoding, session frames, both wire suites and protocol documentation.
-- [ ] Project the reason into the correct row and VoiceOver with tests.
-- [ ] Extend the hover card, presenter and examples, verify the hosted UI, update
+- [x] Project the reason into the correct row and VoiceOver with tests.
+- [x] Extend the hover card, presenter and examples, verify the hosted UI, update
       user and UI pattern documentation, remove the shipped proposal and sync
       the Components reference.

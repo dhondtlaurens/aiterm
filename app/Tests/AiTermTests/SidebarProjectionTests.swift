@@ -50,6 +50,73 @@ import Testing
         return state
     }
 
+    @Test func aDisplayOnlyChangeLeavesSessionEffectsAndTheOperatorDigestAlone() throws {
+        var world = SignalWorld()
+        let signal = world.signal(), id = world.workingTask(signal: signal)
+        let c = try controller()
+        defer { c.shutdown() }
+        var tab = SessionInfo.make("worker", task: id, state: .needsInput)
+        func digest() -> OperatorDigest {
+            OperatorDigest(state: world.state, at: world.now, oracleOn: false, sessions: c.live.sessions)
+        }
+        c.live.handle(.sessionOpened(tab))
+        let before = digest()
+        var effects = 0
+        c.live.onSessionsChanged { _ in effects += 1 }
+        tab.statusDetail = "Private waiting reason"
+        c.live.handle(.sessionChanged(tab))
+        #expect(effects == 0)
+        #expect(digest() == before)
+        tab.statusDetail = nil; tab.state = .working
+        c.live.handle(.sessionChanged(tab))
+        #expect(effects == 1)
+    }
+
+    @Test func terminalReasonsStayInTheirOwnWindowAndExpireOnDisconnect() throws {
+        let c = try controller()
+        defer { c.shutdown() }
+        let terminal = TerminalItem(id: UUID(), projectId: project.id, name: "Terminal", windowId: "own", createdAt: Date())
+        c.workspace.mutate { $0.terminals = [terminal] }
+        var tab = SessionInfo.make("own", window: "own", project: project.id, state: .needsInput)
+        tab.statusDetail = "Own"
+        var other = tab
+        other.sessionId = "other"; other.windowId = "other"; other.active = true; other.statusDetail = "Other"
+        c.live.sessions = [other, tab]
+        func reason() -> String? { c.rows.backgroundCard(for: .terminal(terminal.id))?.reason?.text }
+        #expect(reason() == "Own")
+        c.live.handle(.itermDisconnected)
+        #expect(reason() == nil)
+    }
+
+    @Test func drivenWaitFollowsTheAskingWorkerEvenWhenOnlyTheWorkspaceChanges() throws {
+        var world = SignalWorld()
+        let signal = world.signal(), id = world.workingTask(signal: signal)
+        let keys = ["check", "inspect"]
+        let extras = keys.map { ExtraTab(key: $0, agent: .claude, model: SignalWorld.agent.model, reasoning: nil,
+            modelReason: "Check", brief: "Inspect", launch: LaunchAttempt(number: 1, requestedAt: world.now)) }
+        world.state.updateSignalTask(id) { $0.extraTabs = extras }
+        world.state.operatorOpen = true
+        let askedAt = world.now
+        world.state.operatorSession?.questions = [.init(id: "q", task: id, text: "Which locale?", openedAt: askedAt)]
+        let c = try controller()
+        defer { c.shutdown() }
+        c.workspace.mutate { $0 = world.state }
+        c.live.sessions = keys.map { key in
+            var tab = SessionInfo.make(key, task: id, state: .needsInput, tabKey: WorkerTab.daemonKey(key))
+            tab.statusDetail = key
+            return tab
+        }
+        func reason() -> String? { c.rows.backgroundCard(for: .task(id))?.reason?.text }
+        #expect(reason() == "check")
+        c.workspace.mutate { $0.updateSignalTask(id) { $0.extraTabs.reverse() } }
+        #expect(reason() == "inspect")
+        c.workspace.mutate { $0.updateSignalTask(id) { $0.extraTabs[0].failure = "Closed" } }
+        #expect(reason() == "check")
+        c.live.sessions = []
+        #expect(reason() == nil)
+        #expect(c.rows.operatorSections.flatMap(\.tasks).first { $0.id == id }?.operatorLine?.tooltip == "Which locale?")
+    }
+
     @Test func nothingWaitingGivesNoAttentionRows() throws {
         #expect(try attention(attentionState(tasks: [task]), sessions: [tab(.working),
             SessionInfo.make("idle", window: "w", task: Self.taskId, state: .idle)]).isEmpty)

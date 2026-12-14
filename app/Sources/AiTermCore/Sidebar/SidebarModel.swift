@@ -47,6 +47,31 @@ public extension SessionInfo {
     }
 }
 
+/// The agent selected for the ring and its literal explanation. A sibling cannot supply missing text.
+public struct WaitReason: Equatable, Sendable {
+    public let agent: SessionAgent
+    public let text: String
+
+    public init(agent: SessionAgent, text: String) {
+        self.agent = agent
+        self.text = text
+    }
+
+    static func select(in tabs: [SessionInfo], task: TaskItem? = nil) -> WaitReason? {
+        let asking: SessionInfo?
+        if let task, task.isUnderOperator {
+            // Same worker order as tabToBring, without its fallback to a non-worker active tab.
+            asking = task.workerTabs(in: tabs).compactMap(\.session).first { $0.state == .needsInput }
+        } else {
+            asking = tabs.lazy.filter { $0.state == .needsInput && $0.agent != .shell }.min {
+                $0.active != $1.active ? $0.active : $0.tabIndex < $1.tabIndex
+            }
+        }
+        guard let asking, asking.agent != .shell, let text = asking.statusDetail, !text.isEmpty else { return nil }
+        return WaitReason(agent: asking.agent, text: text)
+    }
+}
+
 /// A row's marks: up to `SidebarModel.avatarMax`, the last becoming `+n`. A task the Operator drives
 /// draws its own agents, as any task does: the Operator speaks on its line (`OperatorLine`).
 public struct AvatarGroup: Equatable, Sendable {
@@ -86,6 +111,7 @@ public struct TaskRow: Equatable, Identifiable, Sendable {
     /// The existing mark's work card, also available while working or asking. Display facts do
     /// not change the row's status or its Operator line (`SidebarModel.displayJobs`).
     public var background: [BackgroundJob] = []
+    public var waitReason: WaitReason? = nil
     /// The agents of the task's helper tabs (`TaskItem.isHelper`), such as a psg review's reviewers, in tab order: drawn
     /// beside the trailing mark, never among `avatars` and never in `status`. One per open tab, whatever it reports.
     public var helperAvatars = AvatarGroup(marks: [], overflow: 0)
@@ -148,6 +174,7 @@ public struct TerminalRow: Equatable, Identifiable, Sendable {
     public var id: UUID, name: String, branch: BranchLabel, avatars: AvatarGroup, status: TaskStatus
     /// The same work card as a task row's (`SidebarModel.displayJobs`).
     public var background: [BackgroundJob] = []
+    public var waitReason: WaitReason? = nil
     /// Whether the terminal waits on you: done or needing input, as a task of your own.
     public var needsYou = false
 }
@@ -558,7 +585,8 @@ public enum SidebarModel {
             return TerminalRow(id: term.id, name: term.name,
                                branch: branchLabel(sessions: own, branchByCwd: branchByCwd, own: nil, fallback: projectBranch[project.id]),
                                avatars: own.isEmpty ? AvatarGroup(marks: [.shell], overflow: 0) : avatars(for: own),
-                               status: status, background: displayJobs(of: own), needsYou: status.needsAttention)
+                               status: status, background: displayJobs(of: own),
+                               waitReason: WaitReason.select(in: own), needsYou: status.needsAttention)
         }
         return ProjectSection(project: project, tasks: tasks, terminals: terminals)
     }
@@ -574,6 +602,7 @@ public enum SidebarModel {
                        avatars: avatars(for: own), status: aggregate(tabs: own),
                        diff: baseDiff(task: task, stat: diffByTask[task.id]),
                        background: displayJobs(of: all, task: task))
+        row.waitReason = WaitReason.select(in: own, task: task)
         row.helperAvatars = avatars(for: all.filter { task.isHelper($0) })
         row.ticketIsGitLabIssue = task.jira?.isGitLabIssue ?? false
         row.mark = TaskRowMark(status: row.status, line: nil)

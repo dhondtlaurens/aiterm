@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields
 
 from .agents.harnesses import classify_agent
+from .program_status import program_status_class
 from .models import (PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG, AgentKind, BackgroundJob, RawSession,
                      SessionInfo, State, StoppedOn, TranscriptWork)
 
@@ -20,9 +21,22 @@ class SnapshotDiff:
     replaced: list[str] = field(default_factory=list)
 
 
+@dataclass(slots=True)
+class _Wait:
+    """A poll may straddle a hook. A terminal may keep showing the previous wait after its process exits."""
+    generation: int = 0
+    observed: str | None = None
+    stale: bool = False
+
+    def invalidate(self) -> None:
+        self.generation += 1
+        self.stale = self.observed is not None
+
+
 class SessionRegistry:
     def __init__(self) -> None:
         self._sessions: dict[str, SessionInfo] = {}
+        self._waits: dict[str, _Wait] = {}
         self._ordered_ids: list[str] = []
         self._task_index: dict[str | None, list[str]] = {}
         self._window_task: dict[str, str] = {}
@@ -55,6 +69,7 @@ class SessionRegistry:
             old = self._sessions.get(r.session_id)
             if old is None:
                 self._sessions[r.session_id] = info
+                self._waits[r.session_id] = _Wait()
                 diff.opened.append(r.session_id)
                 continue
             if info.job_pid != old.job_pid:
@@ -67,6 +82,11 @@ class SessionRegistry:
             if info.agent == old.agent and info.job_pid == old.job_pid:
                 for name in _PROCESS_FIELDS:
                     setattr(info, name, getattr(old, name))
+            if (info.agent, info.job_pid, info.task_id, info.project_id, info.terminal_id, info.tab_key) == (
+                    old.agent, old.job_pid, old.task_id, old.project_id, old.terminal_id, old.tab_key):
+                info.status_detail = old.status_detail
+            else:
+                self._waits[r.session_id].invalidate()
             if info != old:
                 if info.window_id != old.window_id or info.tab_index != old.tab_index or info.task_id != old.task_id:
                     reindex = True
@@ -79,6 +99,7 @@ class SessionRegistry:
         for sid in list(self._sessions):
             if sid not in seen:
                 del self._sessions[sid]
+                del self._waits[sid]
                 diff.closed.append(sid)
         # A window can survive the departure of its active tab. Remember it only
         # while it still belongs to this window, even if nobody is marked active.
@@ -115,11 +136,51 @@ class SessionRegistry:
             active=self._window_active.get(r.window_id) == r.session_id,
         )
 
+    def wait_generations(self) -> dict[str, int]:
+        """Capture before the terminal read so late samples cannot restore a previous wait."""
+        return {sid: wait.generation for sid, wait in self._waits.items()}
+
+    def update_wait_details(self, raw: list[RawSession], generations: dict[str, int]) -> list[str]:
+        changed = []
+        for sample in raw:
+            sid = sample.session_id
+            wait = self._waits.get(sid)
+            if wait is None:
+                continue
+            session = self._sessions[sid]
+            detail = sample.status_detail if program_status_class(sample.program_status) == "waiting" else None
+            if generations.get(sid) != wait.generation:
+                # Both sources can leave a wait on this very tick. Remember the gap so that a
+                # later prompt can reuse the same wording, but never publish a crossed sample.
+                if detail is None and session.state != "needsInput":
+                    wait.observed, wait.stale = None, False
+                continue
+            if wait.observed != detail:
+                wait.observed, wait.stale = detail, False
+            if (wait.stale or session.state != "needsInput" or session.agent == "shell"
+                    or not (session.task_id or session.project_id)):
+                detail = None
+            if self._set(sid, "status_detail", detail):
+                changed.append(sid)
+        return changed
+
+    def clear_wait_details(self) -> list[str]:
+        """A lost connection or failed read invalidates pending reads and displayed text. A fresh poll may restore it."""
+        for wait in self._waits.values():
+            wait.generation += 1
+        return [sid for sid in self._waits if self._set(sid, "status_detail", None)]
+
     # -- mutation owned by the status engine -----------------------------
     def set_state(self, session_id: str, state: State, *, preserve_stop: bool = False) -> bool:
         s = self._sessions.get(session_id)
         if s is None or s.state == state:
             return False
+        if s.state == "needsInput":
+            s.status_detail = None
+            self._waits[session_id].invalidate()
+        elif state == "needsInput":
+            # The terminal can ask before the first matching hook.
+            self._waits[session_id].generation += 1
         s.state = state
         # A turn ended: the prompt you typed for it is spent.
         if state in ("done", "idle"):
@@ -151,6 +212,10 @@ class SessionRegistry:
         return self._set(session_id, "agent_cwd", cwd, keep_last_if_empty=True)
 
     def set_conversation(self, session_id: str, conversation: str | None) -> bool:
+        session = self._sessions.get(session_id)
+        if session and session.conversation_id and conversation and session.conversation_id != conversation:
+            session.status_detail = None
+            self._waits[session_id].invalidate()
         return self._set(session_id, "conversation_id", conversation, keep_last_if_empty=True)
 
     def set_transcript(self, session_id: str, transcript: str | None, *, replace: bool = False) -> bool:

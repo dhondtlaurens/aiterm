@@ -413,13 +413,27 @@ an agent whose worktree just vanished finishes its final message before the wind
 While that window holds another row's tab (`TaskTeardown.holdsOtherWork`), the app leaves the
 window alone and keeps the row saying Worktree missing until the other row's tab leaves.
 
+## Waiting reasons
+
+A task or terminal can show iTerm2’s `statusDetail` while its agent independently needs
+input and the program status reads as waiting. The daemon reads both variables together.
+It collapses whitespace, strips control and directional formatting characters and limits the
+reason to 240 Unicode code points. The sidebar shows the active asking agent’s reason,
+falling back to tab order when the active tab is not asking. A driven task follows its first
+asking worker. A missing reason stays empty even if a different tab has one.
+
+The helper clears the reason on a failed read, disconnect or loss of either waiting signal.
+A sample cannot cross a wait, owner, process or conversation change. A repeated old message
+can stay hidden until iTerm2 clears or changes it. Learning the first conversation ID keeps
+the same wait. The reason stays out of the comparison log, saved workspace and Operator prompts.
+
 ## The program status shadow
 
 Each of the four CLIs reports its own turn over `OSC 7501` (`idle`, `working`, `blocked`, and `done`
 at a turn's end; Codex has also been seen ending on `idle`), and iTerm2 keeps it as the session's `status` variable: `working`,
 `waiting` for `blocked`, `done`, `idle`, or `OSC 21337`'s display text (Codex's `Waiting`). The
 daemon reads it with the other variables of every tick (`RawSession.program_status`), and
-compares it, never acting on it, with the state the tick settled (`program_status.py`):
+compares it with the independently settled state in `program_status.py`. The comparison follows these rules.
 
 - both sides are classed alike, in any case: working is busy, needs input (`waiting`) is waiting,
   and done and idle are both rest, because a `done` you have seen turns idle here while iTerm2

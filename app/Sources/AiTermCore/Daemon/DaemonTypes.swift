@@ -6,6 +6,8 @@ public struct Frame: Codable, Equatable, Sendable { public var x, y, w, h: Doubl
 public struct SessionInfo: Codable, Equatable, Identifiable, Sendable {
     public var sessionId: String, windowId: String, tabIndex: Int, taskId: String?, projectId: String?
     public var agent: SessionAgent, state: SessionState, cwd: String
+    /// Optional display text from iTerm2 for the current input request. Older helpers omit it.
+    public var statusDetail: String? = nil
     /// The directory the *agent* is in. `cwd` is iTerm2's, which is the shell's and never follows
     /// a Claude that has entered a worktree; the daemon fills this in from the agent's own session
     /// file (Claude) or its hook posts (Codex). Absent for a plain shell.

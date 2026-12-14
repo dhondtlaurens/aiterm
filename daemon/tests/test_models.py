@@ -82,7 +82,7 @@ def test_session_info_json_is_camel_case_and_drops_job_pid():
     assert s.to_json() == {
         "sessionId": "s1", "windowId": "w1", "tabIndex": 0, "taskId": "t1", "projectId": None,
         "agent": "claude",
-        "state": "working", "cwd": "/repo",
+        "state": "working", "statusDetail": None, "cwd": "/repo",
         "agentCwd": "/repo/.worktrees/x", "active": False, "contextPercent": None, "contextTokens": None,
         "conversationId": None, "terminalId": None, "tabKey": None, "work": [], "yourPrompt": None,
         "stoppedOn": {"error": "rate_limit", "resetsAt": 1793017200},
