@@ -61,11 +61,8 @@ import AiTermCore
         if task.mr != nil || task.signalTask?.watchedRequest != nil { return true }
         if case .mergeRequest = task.signalTask?.current.item { return true }
         return workspace.state.project(id: task.projectId)?.remoteUrl.map { remote in
-            switch ProviderDetector.detect(remoteUrl: remote).provider {
-            case .gitlab: links.gitLab != nil
-            case .github: links.gitHub != nil
-            default: false
-            }
+            let info = ProviderDetector.detect(remoteUrl: remote)
+            return (try? CodeHosts.connection(for: info, gitLab: links.gitLab, gitHub: links.gitHub)) != nil
         } ?? false
     }
     /// The task's merge request on its own branch, by its known number, else by the branch; nil when it has none.
@@ -213,9 +210,18 @@ import AiTermCore
                         }
                         let git = git
                         let local = try await BackgroundWork.run { try Repository(task.worktreePath, git: git).commit("HEAD") }
-                        let ready: Bool = if case .ready = status.readiness { true } else { false }
+                        let ready: Bool
+                        let hostBlocked: Bool
+                        let hostReason: String?
+                        switch status.readiness {
+                        case .ready: ready = true; hostBlocked = false; hostReason = nil
+                        case .waiting(let why): ready = false; hostBlocked = false; hostReason = why
+                        case .blocked(let why): ready = false; hostBlocked = true; hostReason = why
+                        case .merged: ready = false; hostBlocked = false; hostReason = nil
+                        }
                         snapshot.head = head; snapshot.localHead = local
-                        snapshot.approvals = snapshot.facts.approved && ready; snapshot.greenChecks = status.pipeline == "success"; snapshot.hostReady = ready
+                        snapshot.approvals = snapshot.facts.approved && ready; snapshot.greenChecks = status.pipeline == "success"
+                        snapshot.hostReady = ready; snapshot.hostBlocked = hostBlocked; snapshot.hostReason = hostReason
                     }
                 }
             } catch {
@@ -223,6 +229,8 @@ import AiTermCore
                 found = nil; origin = nil
                 snapshot = RequestWatch.Snapshot(reference: nil, facts: DoneCheck.Facts(), head: nil, localHead: nil, approvals: false, greenChecks: false)
             }
+        } else if merges {
+            throw ActionUnavailable("Merge it when it’s ready is on, but AiTerm can’t read its project’s host. Connect it in Settings, or switch the merge off.")
         }
         // Merged or closed is done whatever the Done query says, so a Done query that cannot be read does not hide it.
         do {

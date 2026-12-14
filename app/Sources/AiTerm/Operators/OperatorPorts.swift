@@ -28,6 +28,8 @@ struct OperatorPorts {
     var pause: PauseGate = .never
     /// When the Mac's network comes back, which makes a failed signal read due again.
     var network: NetworkWatch = .none
+    /// When the Mac completes a full wake from sleep, which clears transient backoff and reconciles promptly.
+    var wake: SystemWakeWatch = .none
     var now: @Sendable () -> Date { clock.now }
     /// What every owner starts its work through, so that a test waits for all of it at once (`OperatorWork.settled`).
     let work = OperatorWork()
@@ -81,6 +83,7 @@ struct OperatorPorts {
         ports.clientConfigurationChanged = { [weak agents] in await agents?.refreshUpgradeNotice() }
         ports.queryWriter = .live
         ports.network = .live
+        ports.wake = .live
         ports.pause = .live
         ports.useVersionReader(.shared)
         ports.installedAgents = { [weak agents] in agents?.availableAgents ?? [] }

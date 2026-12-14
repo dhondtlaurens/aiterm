@@ -98,6 +98,8 @@ struct ViewLayout: Equatable {
     @ObservationIgnored var operatorWaking: () -> Set<UUID> = { [] }
     /// Native decision ids whose one-use receipt is already approved and awaiting Operator retry (`OperatorUserDecisions.available`).
     @ObservationIgnored var approvedDecisions: () -> Set<String> = { [] }
+    /// Runtime automatic-merge wait/error/retry status per task (`RequestWatch.mergeWaits`).
+    @ObservationIgnored var mergeWaits: () -> [UUID: MergeWaitStatus] = { [:] }
     /// The tasks on their way out (`TaskTeardown.leaving`): their windows are closing, so none waits on you.
     @ObservationIgnored var leaving: () -> Set<UUID> = { [] }
     /// Each row's piece of the Operator's status line (`StatusLine`), in a cell of its own that only the row's
@@ -115,6 +117,7 @@ struct ViewLayout: Equatable {
         var failures: Set<UUID>
         var operatorRow: SignalOperatorRowValue
         var acts: [UUID: String]
+        var mergeWaits: [UUID: MergeWaitStatus]
         /// The tasks whose wake marches their stretch of the status line up.
         var waking: Set<UUID>
         var signals: [Signal]
@@ -345,7 +348,7 @@ struct ViewLayout: Equatable {
         let reviewableDecisions = liveDecisions.filter { $0.needsYou || $0.state == .declined }.count
         let next = Inputs(skipped: skipped, failures: Set(readIssues().current.map(\.signal)),
             operatorRow: .make(state: state, sessions: live.rowSessions, issue: operatorIssue(), activity: operatorActivity(), latestAct: acts.latest),
-            acts: acts.byTask, waking: operatorWaking(), signals: state.signals, operatorOpen: state.operatorOpen, operatorFolded: state.operatorFolded,
+            acts: acts.byTask, mergeWaits: mergeWaits(), waking: operatorWaking(), signals: state.signals, operatorOpen: state.operatorOpen, operatorFolded: state.operatorFolded,
             items: state.items, tasks: drawn, terminals: state.terminals, sessions: live.rowSessions,
             branches: checkouts.branchByCwd, projectBranches: checkouts.projectBranch, diffs: checkouts.diffByTask,
             leaving: leaving(), waitingDecisions: waitingDecisions, declinedDecisions: declinedDecisions,
@@ -355,7 +358,7 @@ struct ViewLayout: Equatable {
         inputs = next; derivations += 1
         let all = SidebarModel.entries(state: state, sessions: next.sessions, branchByCwd: next.branches,
                                        projectBranch: next.projectBranches, diffByTask: next.diffs)
-        let sidebar = SignalSidebar(state: state, entries: all, acts: next.acts)
+        let sidebar = SignalSidebar(state: state, entries: all, acts: next.acts, mergeWaits: next.mergeWaits)
         var changed = leavingMoved || signalOperator != next.operatorRow
             || entries != sidebar.projects || operatorEntries != sidebar.operatorEntries
         if operatorPaused != next.operatorRow.paused { operatorPaused = next.operatorRow.paused; changed = true }

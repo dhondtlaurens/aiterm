@@ -104,6 +104,72 @@ import Testing
         #expect(paths.filter { $0.hasSuffix("/merge_requests/7/approvals") }.count == 1)
         #expect(paths.allSatisfy { $0.hasSuffix("/merge_requests/7") || $0.hasSuffix("/approvals") || $0.hasSuffix("/discussions") }, "\(paths)")
     }
+    /// A GitLab `merge_error` on a non-mergeable open merge request surfaces as a host blocker with GitLab's concrete reason.
+    @Test func aGitLabMergeErrorSurfacesAsHostBlockerWithReason() async throws {
+        let sha = "4f2a91c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6"
+        struct FixedHeadGit: GitRunning {
+            let sha: String
+            func run(_ args: [String], in dir: String, timeout: TimeInterval, environment: [String: String]) throws -> String { sha }
+        }
+        var world = SignalWorld(); let signal = world.signal(merges: true), id = world.workingTask(signal: signal)
+        world.state.tasks[0].branch = "work"; world.state.tasks[0].mr = .init(iid: 7, title: "Work", url: "https://git.example/shop/web/-/merge_requests/7")
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let stub = StubSession { request in
+            let path = request.url!.path
+            if path.hasSuffix("approvals") { return (200, Data(#"{"approved_by":[{"user":{"username":"alex"}}]}"#.utf8)) }
+            if path.hasSuffix("discussions") { return (200, Data("[]".utf8)) }
+            return (200, Data(#"{"iid":7,"title":"Work","source_branch":"work","target_branch":"main","web_url":"https://git.example/shop/web/-/merge_requests/7","state":"opened","sha":"\#(sha)","head_pipeline":{"status":"success"},"detailed_merge_status":"broken_status","merge_error":"Something went wrong during merge"}"#.utf8))
+        }
+        let links = SignalConnections(gitLab: GitLabConfig(hostURL: URL(string: "https://git.example")!, token: "fake"), session: stub.session)
+        let io = SignalHostIO(workspace: h.workspace, git: FixedHeadGit(sha: sha), connections: { links }); io.remote = { _, _ in "git@git.example:shop/web.git" }
+        let snapshot = try await io.read(try #require(h.workspace.state.task(id: id)))
+        #expect(!snapshot.hostReady && !snapshot.canMerge)
+        #expect(snapshot.mergeBlockers == [.host])
+        #expect(snapshot.hostReason == "Something went wrong during merge")
+    }
+    /// When `mergesWhenReady` is enabled and no connected code host can read the project's remote, `read(_:)` throws
+    /// an actionable error instead of silently returning an incomplete snapshot.
+    @Test func aMergeWatchWithoutAConnectedCodeHostThrowsInsteadOfStallingSilently() async throws {
+        var world = SignalWorld(); let signal = world.signal(merges: true), id = world.workingTask(signal: signal)
+        world.state.tasks[0].branch = "work"
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let io = SignalHostIO(workspace: h.workspace, git: RecordingGitRunner(), connections: { SignalConnections() })
+        io.remote = { _, _ in "git@git.example:shop/web.git" }
+        var errorMessage: String?
+        do {
+            _ = try await io.read(try #require(h.workspace.state.task(id: id)))
+        } catch let error as ActionUnavailable {
+            errorMessage = error.message
+        }
+        #expect(errorMessage?.contains("Merge it when it’s ready is on") == true)
+    }
+    /// A self-hosted GitLab remote whose hostname does not contain `"gitlab"` (detected as `.git` by `ProviderDetector`)
+    /// is still readable when its host matches the configured GitLab integration.
+    @Test func aSelfHostedGitLabRemoteIsReadableForMergeWatch() async throws {
+        let sha = "4f2a91c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6"
+        struct FixedHeadGit: GitRunning {
+            let sha: String
+            func run(_ args: [String], in dir: String, timeout: TimeInterval, environment: [String: String]) throws -> String { sha }
+        }
+        var world = SignalWorld(); let signal = world.signal(merges: true), id = world.workingTask(signal: signal)
+        world.state.updateProject(id: world.project.id) { $0.remoteUrl = "https://code.example.com/shop/web.git" }
+        world.state.tasks[0].branch = "work"
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let stub = StubSession { request in
+            let path = request.url!.path
+            if path.hasSuffix("approvals") { return (200, Data(#"{"approved_by":[{"user":{"username":"alex"}}]}"#.utf8)) }
+            if path.hasSuffix("discussions") { return (200, Data("[]".utf8)) }
+            if path.hasSuffix("/merge_requests/7") {
+                return (200, Data(#"{"iid":7,"title":"Work","source_branch":"work","target_branch":"main","web_url":"https://code.example.com/shop/web/-/merge_requests/7","state":"opened","sha":"\#(sha)","head_pipeline":{"status":"success"},"detailed_merge_status":"mergeable"}"#.utf8))
+            }
+            return (200, Data(#"[{"iid":7,"title":"Work","source_branch":"work","target_branch":"main","web_url":"https://code.example.com/shop/web/-/merge_requests/7","state":"opened","sha":"\#(sha)"}]"#.utf8))
+        }
+        let links = SignalConnections(gitLab: GitLabConfig(hostURL: URL(string: "https://code.example.com")!, token: "fake"), session: stub.session)
+        let io = SignalHostIO(workspace: h.workspace, git: FixedHeadGit(sha: sha), connections: { links })
+        io.remote = { _, _ in "https://code.example.com/shop/web.git" }
+        let snapshot = try await io.read(try #require(h.workspace.state.task(id: id)))
+        #expect(snapshot.facts.hostReadComplete && snapshot.canMerge && snapshot.head == sha)
+    }
     /// On GitHub the same watch reads the pull once and never asks for its requested reviewers.
     @Test func aGitHubMergeWatchReadsThePullOnce() async throws {
         var world = SignalWorld(); let signal = world.signal(merges: true)

@@ -12,8 +12,11 @@ public enum SignalTransitions {
             next.choice = nil; next.choosableRows = nil; next.waitingOn = nil; next.doneMatched = nil; next.merge = nil
             next.workerReports = nil
         }
+        func owesHandBack() -> Bool {
+            next.phase == .watching && next.merge?.handBackOwed == true
+        }
         func startPending() {
-            guard !next.pendingStages.isEmpty else { return }
+            guard !next.pendingStages.isEmpty, !owesHandBack() else { return }
             continueStage(next.pendingStages.removeFirst())
         }
         switch action {
@@ -26,7 +29,7 @@ public enum SignalTransitions {
             }
             next.phase = .working; next.thenApplied = nil; next.blockedReason = nil
         case .matched(let stage):
-            if task.phase.canContinue && !workerIsWorking {
+            if task.phase.canContinue && !workerIsWorking && !owesHandBack() {
                 if next.pendingStages.isEmpty { continueStage(stage) }
                 else {
                     if !next.pendingStages.contains(where: { $0.signal == stage.signal }) { next.pendingStages.append(stage) }
@@ -70,6 +73,8 @@ public enum SignalTransitions {
             guard task.phase == .launching || lostReply else { throw SignalTransitionError.invalidEdge }
             next.phase = .working; next.blockedReason = nil; next.previousStage = nil
             next.launch?.openedAt = at; next.launch?.workerPending = false
+            // Adopting a worker launched for a confirmed merge proves the carry-on prompt was delivered.
+            if next.merge?.accepted == true { next.merge?.handBackOwed = false }
         case .needChoice:
             guard task.phase == .launching else { throw SignalTransitionError.invalidEdge }
             next.phase = .choosing

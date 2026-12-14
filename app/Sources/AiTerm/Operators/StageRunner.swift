@@ -78,15 +78,15 @@ import AiTermCore
                 }
                 guard workspace.flush() else { return nil }
                 try await journal.append(.ours("Starting stage \(record.stage) from \(signal.name)."), task: id)
-                if let line = workspace.state.task(id: id)?.signalTask?.merge.flatMap({ $0.handBackOwed ? $0.line : nil }) {
+                if let line = workspace.state.task(id: id)?.signalTask?.merge.flatMap({ $0.accepted && $0.handBackOwed ? $0.line : nil }) {
                     try await journal.append(.ours(line), task: id)
                 }
                 guard holds(claim, generation: launchGeneration), let before = workspace.state.task(id: id) else { return nil }
                 // The checkout saves itself on the task, even once the claim is lost.
                 if !before.hasCheckout { _ = try await ports.prepare(before, signal) }
                 guard holds(claim, generation: launchGeneration), !ports.workerIsWorking(id), let task = workspace.state.task(id: id) else { return nil }
-                // A stage AiTerm merged whose worker was gone resumes with the carry-on line, not its prompt again.
-                let owed = task.signalTask?.merge.flatMap { $0.handBackOwed ? $0.line : nil }
+                // A stage AiTerm confirmed merged whose worker was gone resumes with the carry-on line, not its prompt again.
+                let owed = task.signalTask?.merge.flatMap { $0.accepted && $0.handBackOwed ? $0.line : nil }
                 let prompt = WorkerPrompt.worktreeLine(branch: task.branch) + "\n\n" + (owed ?? task.firstPrompt ?? signal.work.prompt)
                 return try await ports.launch(task, prompt)
             }
@@ -218,6 +218,18 @@ import AiTermCore
         if let row = choice.launchSwitch { try await journal.append(.ours(AgentChoiceRecord.switchLine(row)), task: id) }
         changed(id, "The Operator chose its agent.")
         await launch(id)
+    }
+    /// Checks whether `finish(_:action:)` can run right now without mutating workspace state, so callers can avoid
+    /// journaling a stage result that will be refused because the worker or another Operator effect holds the task.
+    /// Pass `ignoringClaim: true` when the caller itself already holds `effects.claim(id)`.
+    func validateFinish(_ id: UUID, action: SignalAction, ignoringClaim: Bool = false) throws {
+        guard !isStopped, let task = workspace.state.signalItem(id: id), let claim = SignalClaim(task), claim.allows(in: workspace), let record = task.signalTask else {
+            throw ActionUnavailable("The task is no longer the Operator’s.")
+        }
+        let held = ignoringClaim ? false : effects.holds(id)
+        guard !held else { throw SignalTransitionError.workerIsWorking }
+        let busy = ports.workerIsWorking(id) || held
+        _ = try SignalTransitions.apply(action, to: record, at: now(), workerIsWorking: busy)
     }
     /// Records a stage result. Any result, a block included, is refused while another Operator effect holds the task.
     func finish(_ id: UUID, action: SignalAction) async throws {

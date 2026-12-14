@@ -19,7 +19,7 @@ public struct GitLabConfig: Equatable, Sendable {
 }
 
 public enum GitLabError: Equatable, LocalizedError {
-    case unauthorized, network(String), badResponse(Int), decoding, projectNotFound(String)
+    case unauthorized, network(String), unreachable(String), badResponse(Int), decoding, projectNotFound(String)
     /// Nothing at the host answers GitLab's API — a mistyped host, or a web page in front of it.
     case noAPI(String)
     /// GraphQL answered with an error of its own, in GitLab's words.
@@ -28,7 +28,7 @@ public enum GitLabError: Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unauthorized: return "Check your GitLab access token in Settings › Integrations."
-        case .network(let message): return "Couldn’t connect to GitLab. \(message)"
+        case .network(let message), .unreachable(let message): return "Couldn’t connect to GitLab. \(message)"
         case .badResponse(let status): return "GitLab returned an error (HTTP \(status)). Try again."
         case .decoding: return "Couldn’t read GitLab’s response. Try again."
         // A valid token that cannot see a project is a different instruction from a bad token.
@@ -387,7 +387,10 @@ public struct GitLabClient: HostRepository {
 
     static func error(for failure: HTTPJSON.Failure, notFound: GitLabError) -> GitLabError {
         switch failure {
-        case .transport(let error): return .network(error.localizedDescription)
+        case .transport(let error):
+            return HTTPJSON.isPreConnectTransportError(error)
+                ? .unreachable(error.localizedDescription)
+                : .network(error.localizedDescription)
         case .undecodable: return .decoding
         case .status(401), .status(403): return .unauthorized
         case .status(404): return notFound

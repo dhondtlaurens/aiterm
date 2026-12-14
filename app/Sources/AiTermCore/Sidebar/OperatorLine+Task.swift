@@ -4,17 +4,19 @@ public extension TaskRow {
     /// A driven task's row: the Operator's line and the status, mark and "needs you" that go with it. A paused row
     /// draws the pause sign and is idle; the row needs you only while it needs input (a question, blocked, or its
     /// worker asking), never for a turn its worker ended, which is the Operator's to read.
-    func presentingOperator(task: TaskItem, state: AppState, act: String?) -> TaskRow {
+    func presentingOperator(task: TaskItem, state: AppState, act: String?,
+                            mergeWait: MergeWaitStatus? = nil, calendar: Calendar = .autoupdatingCurrent) -> TaskRow {
         guard task.isUnderOperator else { return self }
         var row = self, paused = false
-        row.presentLine(task: task, state: state, act: act, paused: &paused)
+        row.presentLine(task: task, state: state, act: act, mergeWait: mergeWait, calendar: calendar, paused: &paused)
         row.mark = TaskRowMark(status: row.status, line: row.operatorLine, paused: paused)
         row.needsYou = row.status == .needsInput
         row.finished = task.signalTask?.isFinished == true
         return row
     }
 
-    private mutating func presentLine(task: TaskItem, state: AppState, act: String?, paused pauseSign: inout Bool) {
+    private mutating func presentLine(task: TaskItem, state: AppState, act: String?, mergeWait: MergeWaitStatus?,
+                                      calendar: Calendar, paused pauseSign: inout Bool) {
         guard let record = task.signalTask else { return }
         let busy = [.working, .background].contains(status)
         let paused = state.operatorSession?.paused == true || state.signal(id: record.current.signal)?.enabled == false
@@ -37,12 +39,22 @@ public extension TaskRow {
                 operatorLine = OperatorLine("Operator choosing " + (projectOnly ? "its project" : "its agent"), look: .acting)
                 status = .working
             case .working:
-                if task.windowId == nil && task.firstWorkerConversation != nil { operatorLine = .windowClosed; status = .idle }
+                // A prolonged automatic-merge wait (Oracle timeout/veto/off, host refusal/error, pending merge/hand-back)
+                // surfaces even while the stage is still in `.working` (and even if its idle worker window was closed),
+                // so merge stalls never hide behind "worker done" or "window closed".
+                if !busy, let mergeWait, mergeWait.surfacesWhileWorking {
+                    operatorLine = .waiting(for: record.current.configuration.done, facts: record.waitingOn,
+                                            request: task.mr?.reference, mergeWait: mergeWait, calendar: calendar)
+                    status = .waiting
+                } else if task.windowId == nil && task.firstWorkerConversation != nil {
+                    operatorLine = .windowClosed; status = .idle
+                }
                 // Every worker ended its turn and the Operator does nothing yet: the turn is the Operator's to read,
                 // so no done ring, and nothing runs, so no spinner either.
                 else if !busy { operatorLine = .workerDone; status = .waiting }
             case .watching:
-                operatorLine = .waiting(for: record.current.configuration.done, facts: record.waitingOn, request: task.mr?.reference)
+                operatorLine = .waiting(for: record.current.configuration.done, facts: record.waitingOn,
+                                        request: task.mr?.reference, mergeWait: mergeWait, calendar: calendar)
                 if !busy { status = .waiting }
             case .blocked:
                 operatorLine = OperatorLine("blocked", look: .needsYou, tooltip: record.blockedReason ?? "Open its window to inspect it.")

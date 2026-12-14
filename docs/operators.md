@@ -527,8 +527,17 @@ and it never applies to a review task. An opted-in stage merges once the host sa
 be merged, with approvals, green checks, resolved threads and the local head pushed, then the
 Oracle's explicit yes, an unchanged local/host head and the host's confirmation that it merged.
 It does not wait for the Done query, and the Done query does not end the stage before the merge.
-While it waits, its line names what the merge lacks (`waiting to merge · checks`). Skills do not
-merge it themselves.
+While it waits — in `watching` or once its worker is idle in `working` — its row line names the
+actual blocker (`waiting to merge · checks`, `waiting to merge · Oracle timed out`,
+`waiting to merge · merge refused`, `waiting to merge · host merging`, `merged · hand-back retrying`),
+its tooltip and signal card show the concrete error, last attempt and next retry time, and
+`run_status` carries both `merge` and `mergeWait`. Repeated Oracle or host merge failures back off
+exponentially from one minute up to fifteen minutes (five minutes while the Oracle is off) while
+healthy host reads still run each pass to settle a confirmed merge or a new commit; failing
+merge-watch host reads independently back off from one minute up to fifteen minutes without altering
+ordinary non-merging Done polling. Mac wake, resuming the Operator, network return (for host/network
+errors) and saving Operator or Integrations settings clear the relevant backoff and retry promptly.
+Skills do not merge it themselves.
 
 AiTerm's own merge does not end the stage either: it hands the stage back to its worker, so one
 signal can merge and then follow the release. The worker gets one line, as the Operator's answers

@@ -504,6 +504,12 @@ final class IntegrationSettingsModel {
             return "\(change.failure) and couldn’t put back the \(stuck.joined(separator: " and ")) settings"
         }
         writes.forEach { $0.commit() }
+        if !writes.isEmpty {
+            NotificationCenter.default.post(name: Self.didSave, object: defaults)
+        }
         return nil
     }
+
+    /// Posted with the `UserDefaults` owner when Settings › Integrations saves any connection change.
+    static let didSave = Notification.Name("AiTerm.IntegrationSettings.didSave")
 }

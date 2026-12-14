@@ -6,7 +6,7 @@ public struct GitHubConfig: Equatable, Sendable {
 }
 
 public enum GitHubError: Equatable, LocalizedError {
-    case unauthorized, forbidden, network(String), badResponse(Int), decoding, repoNotFound(String)
+    case unauthorized, forbidden, network(String), unreachable(String), badResponse(Int), decoding, repoNotFound(String)
     /// GraphQL answered with an error of its own, in GitHub's words.
     case refused(String)
 
@@ -15,7 +15,7 @@ public enum GitHubError: Equatable, LocalizedError {
         case .unauthorized: return "Check your GitHub access token in Settings › Integrations."
         // GitHub answers both a token without access to the repository and a spent rate limit with 403.
         case .forbidden: return "GitHub refused: the token can’t read this repository, or the rate limit was reached."
-        case .network(let message): return "Couldn’t connect to GitHub. \(message)"
+        case .network(let message), .unreachable(let message): return "Couldn’t connect to GitHub. \(message)"
         case .badResponse(let status): return "GitHub returned an error (HTTP \(status)). Try again."
         case .decoding: return "Couldn’t read GitHub’s response. Try again."
         case .repoNotFound(let path): return "GitHub has no repository at \(path), or your token cannot see it."
@@ -428,7 +428,10 @@ public struct GitHubClient: HostRepository {
 
     static func error(for failure: HTTPJSON.Failure, notFound: GitHubError) -> GitHubError {
         switch failure {
-        case .transport(let error): return .network(error.localizedDescription)
+        case .transport(let error):
+            return HTTPJSON.isPreConnectTransportError(error)
+                ? .unreachable(error.localizedDescription)
+                : .network(error.localizedDescription)
         case .undecodable: return .decoding
         case .status(401): return .unauthorized
         case .status(403): return .forbidden

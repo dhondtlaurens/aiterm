@@ -26,6 +26,23 @@ enum HTTPJSON {
         case undecodable(status: Int)
     }
 
+    /// Whether a transport failure occurred strictly before any HTTP request bytes could reach the remote host
+    /// (offline, DNS failure, refused TCP connect, TLS handshake failure). Excludes timeouts and dropped connections,
+    /// where the server may already have processed the request.
+    static func isPreConnectTransportError(_ error: Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        switch urlError.code {
+        case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+             .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected,
+             .clientCertificateRequired, .internationalRoamingOff, .dataNotAllowed, .callIsActive,
+             .unsupportedURL, .badURL:
+            return true
+        default:
+            return false
+        }
+    }
+
     enum PageEnding { case shortPage, emptyPage }
 
     /// Count raw entries before decoding is judged; a matching page can end the read early.

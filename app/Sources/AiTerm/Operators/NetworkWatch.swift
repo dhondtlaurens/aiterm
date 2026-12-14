@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import Network
 
 /// Tells the Operator each time the Mac's network is usable again, so a source read that failed while it was gone is not
@@ -19,5 +20,22 @@ struct NetworkWatch {
         }
         monitor.start(queue: .main)
         return { monitor.cancel() }
+    }
+}
+
+/// Tells the Operator each time the Mac completes a full wake from sleep (`NSWorkspace.didWakeNotification`), so host
+/// polling and transient merge retries recover promptly instead of sitting through stale backoff or timer drift.
+struct SystemWakeWatch {
+    var start: @MainActor (_ woke: @escaping @MainActor () -> Void) -> @MainActor () -> Void
+
+    /// Watches nothing: the default in tests.
+    static let none = SystemWakeWatch { _ in {} }
+    static let live = SystemWakeWatch { woke in
+        let observer = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { woke() }
+        }
+        return { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
     }
 }
