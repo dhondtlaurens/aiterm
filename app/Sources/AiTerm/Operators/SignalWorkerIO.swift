@@ -607,10 +607,22 @@ import AiTermCore
         _ = try require(task)
         if let window {
             guard !hasLiveWork(task, ignoring: previous?.sessionId) else { throw LaunchDeferred() }
+            let priorHandBack = workspace.state.task(id: task.id)?.signalTask?.merge?.handBackOwed
             try savePending(task, tab: "main", baseline: baseline, saving: saving)
             _ = try require(task)
-            let opening = try await daemon.createTab(windowId: window, cwd: task.worktreePath, agentCommand: command, tabKey: nil, background: true)
-            guard opening.commandError == nil else { throw ActionUnavailable(opening.commandError!) }
+            let opening: Opening
+            do {
+                opening = try await daemon.createTab(windowId: window, cwd: task.worktreePath, agentCommand: command, tabKey: nil, background: true)
+            } catch {
+                if priorHandBack == true, Self.isDefinitePreSendLaunchError(error) {
+                    restoreHandBackOwed(for: task, clearPendingLaunch: true)
+                }
+                throw error
+            }
+            if let commandError = opening.commandError {
+                if priorHandBack == true { restoreHandBackOwed(for: task, clearPendingLaunch: false) }
+                throw ActionUnavailable(commandError)
+            }
             replies[task.id]?["main"] = nil
             return window
         }
@@ -627,20 +639,60 @@ import AiTermCore
                 // Its turn may come after a pause of the Operator or a Take Over: nothing is saved for a launch it lost.
                 _ = try require(task)
                 guard !hasLiveWork(task, ignoring: previous?.sessionId) else { throw LaunchDeferred() }
+                let priorHandBack = workspace.state.task(id: task.id)?.signalTask?.merge?.handBackOwed
                 let at = ports.now()
                 try savePending(task, tab: "main", baseline: baseline, saving: { record in
                     if restamp { record.launch?.requestedAt = at; record.launch?.workerPending = true }
                     saving(&record)
                 })
-                let opening = try await daemon.createTaskWindow(taskId: task.id.uuidString, cwd: task.worktreePath, title: task.title,
+                let opening: Opening
+                do {
+                    opening = try await daemon.createTaskWindow(taskId: task.id.uuidString, cwd: task.worktreePath, title: task.title,
                                                                 agentCommand: command, frame: frame(), background: true)
-                guard opening.commandError == nil else { throw ActionUnavailable(opening.commandError!) }
+                } catch {
+                    if priorHandBack == true, Self.isDefinitePreSendLaunchError(error) {
+                        restoreHandBackOwed(for: task, clearPendingLaunch: true)
+                    }
+                    throw error
+                }
+                if let commandError = opening.commandError {
+                    if priorHandBack == true { restoreHandBackOwed(for: task, clearPendingLaunch: false) }
+                    throw ActionUnavailable(commandError)
+                }
                 replies[task.id]?["main"] = nil
                 return opening.id
             }
             if let opened { return opened }
             if try await waitForPause(task) { waited = true }
         }
+    }
+    /// Daemon errors that prove the launch was rejected before typing the command into iTerm2.
+    private static func isDefinitePreSendLaunchError(_ error: Error) -> Bool {
+        guard let daemonError = error as? DaemonError else { return false }
+        switch daemonError.code {
+        case .notFound, .notOwned, .itermUnavailable, .unauthorized, .badParams,
+             .unknownMethod, .incompatible, .disconnected, .connect, .socket, .write, .connectionUsed:
+            return true
+        default:
+            return false
+        }
+    }
+    /// Restores `merge.handBackOwed = true` after a failed launch (definite pre-send error or `commandError`), when the
+    /// stage and ownership still match the task that attempted launch. On a definite pre-send error (`clearPendingLaunch`),
+    /// also clears `launch.workerPending` so a later manual reopen cannot be adopted as this launch.
+    private func restoreHandBackOwed(for task: TaskItem, clearPendingLaunch: Bool) {
+        guard let claim = SignalClaim(task) else { return }
+        workspace.mutate { state in
+            guard let current = state.task(id: task.id), claim.holds(in: state),
+                  current.signalTask?.merge?.handBackOwed == false else { return }
+            state.updateSignalTask(task.id) { record in
+                record.merge?.handBackOwed = true
+                if clearPendingLaunch, record.launch?.openedAt == nil {
+                    record.launch?.workerPending = false
+                }
+            }
+        }
+        workspace.flush()
     }
     /// Whether launching `task`'s worker opens a window: no live session besides the worker it replaces holds its window
     /// open for a tab. iTerm2 keeps a background tab in an open window unselected and behind; a new window it makes key.

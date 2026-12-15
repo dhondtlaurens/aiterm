@@ -1532,6 +1532,122 @@ import Synchronization
         #expect(h.workspace.state.task(id: id)?.signalTask?.workerReports?["main"]?.reportId == "wr-ord-2")
         #expect(io.question(id, tab: "main")?.fingerprint == "fp-ord-2")
     }
+
+    /// When a worker launch opens a window/tab whose command fails to type (`commandError != nil`), any
+    /// `merge.handBackOwed` cleared by `saving` must be restored so the next resume still delivers the carry-on line.
+    @Test func aFailedWorkerCommandLaunchRestoresOwedMergeHandBack() async throws {
+        var world = SignalWorld(); let signal = world.signal(merges: true), id = world.workingTask(signal: signal)
+        world.state.updateSignalItem(id) { task in
+            task.signalTask?.phase = .launching
+            var merge = SignalMerge(request: SignalRequestRef(remote: "git@git.example:shop/web.git", number: 7), head: "aabbcc")
+            merge.accepted = true; merge.commit = "m1abcdef9"; merge.handBackOwed = true
+            task.signalTask?.merge = merge
+        }
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(id) { $0.worktreePath = h.folder.path } }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        daemon.commandErrors["window.createTask"] = "The session ended before the command was typed."
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let task = try #require(h.workspace.state.task(id: id))
+        var failure: String?
+        do {
+            _ = try await io.launch(task, prompt: "AiTerm merged !7 at m1abcde; carry on.", saving: {
+                if $0.merge?.accepted == true { $0.merge?.handBackOwed = false }
+            })
+        } catch let error as ActionUnavailable {
+            failure = error.message
+        }
+        #expect(failure == "The session ended before the command was typed.")
+        #expect(h.workspace.state.task(id: id)?.signalTask?.merge?.handBackOwed == true,
+                "failed command typing must restore handBackOwed so the carry-on line is not lost")
+    }
+
+    /// If a `commandError` (such as a `send_text` acknowledgement timeout) leaves a worker actually running,
+    /// `recoverLaunches()` adopts that worker and clears the restored `handBackOwed` so the carry-on line is never sent twice.
+    @Test func adoptedWorkerAfterCommandErrorClearsRestoredHandBackOwed() async throws {
+        var world = SignalWorld(); let signal = world.signal(merges: true), id = world.workingTask(signal: signal)
+        let at = world.now
+        world.state.updateSignalItem(id) { task in
+            task.signalTask?.phase = .launching
+            task.signalTask?.launch = LaunchAttempt(number: 1, requestedAt: at, workerPending: true)
+            var merge = SignalMerge(request: SignalRequestRef(remote: "git@git.example:shop/web.git", number: 7), head: "aabbcc")
+            merge.accepted = true; merge.commit = "m1abcdef9"; merge.handBackOwed = true
+            task.signalTask?.merge = merge
+        }
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(id) { $0.worktreePath = h.folder.path } }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        daemon.commandErrors["window.createTask"] = "Timed out waiting for iTerm2."
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let task = try #require(h.workspace.state.task(id: id))
+        _ = try? await io.launch(task, prompt: "AiTerm merged !7 at m1abcde; carry on.", saving: {
+            if $0.merge?.accepted == true { $0.merge?.handBackOwed = false }
+        })
+        // StageRunner blocks the task on launch failure while keeping launch.workerPending == true.
+        h.workspace.mutate { $0.updateSignalTask(id) { record in
+            record = (try? SignalTransitions.apply(.launchFailed("Timed out waiting for iTerm2."), to: record, at: world.now)) ?? record
+        } }
+        #expect(h.workspace.state.task(id: id)?.signalTask?.merge?.handBackOwed == true)
+
+        // The worker actually started despite the commandError timeout -> recoverLaunches adopts it and clears handBackOwed.
+        live.sessions = [SessionInfo.make("worker-adopted", window: "reopened", task: id, agent: .claude, state: .working)]
+        io.recoverLaunches()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .working)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.merge?.handBackOwed == false,
+                "adopting a started worker must clear handBackOwed so RequestWatch never sends the carry-on line twice")
+    }
+
+    /// When `createTab` fails before typing anything (e.g. daemon returns `not_found` because the remaining window closed),
+    /// `merge.handBackOwed` cleared by `saving` must be restored so the next resume still sends the carry-on line.
+    @Test func aPreSendNotFoundTabLaunchErrorRestoresOwedMergeHandBack() async throws {
+        var world = SignalWorld(); let signal = world.signal(merges: true), id = world.workingTask(signal: signal)
+        let at = world.now
+        world.state.updateSignalItem(id) { task in
+            task.windowId = "w-existing"
+            task.signalTask?.phase = .launching
+            task.signalTask?.launch = LaunchAttempt(number: 1, requestedAt: at, workerPending: true)
+            var merge = SignalMerge(request: SignalRequestRef(remote: "git@git.example:shop/web.git", number: 7), head: "aabbcc")
+            merge.accepted = true; merge.commit = "m1abcdef9"; merge.handBackOwed = true
+            task.signalTask?.merge = merge
+        }
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(id) { $0.worktreePath = h.folder.path } }
+        let live = LiveSessions(workspace: h.workspace), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        // Another live tab makes `opensWindow` choose `createTab`, which then fails with `.notFound` as the window closes.
+        live.sessions = [SessionInfo.make("helper-s", window: "w-existing", task: id, agent: .claude, state: .done, tabKey: "helper")]
+        let daemon = RecordingDaemon(failing: ["tab.create": .notFound])
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let task = try #require(h.workspace.state.task(id: id))
+        var caught: DaemonError?
+        do {
+            _ = try await io.launch(task, prompt: "AiTerm merged !7 at m1abcde; carry on.", saving: {
+                if $0.merge?.accepted == true { $0.merge?.handBackOwed = false }
+            })
+        } catch let error as DaemonError {
+            caught = error
+        }
+        #expect(caught?.code == .notFound)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.merge?.handBackOwed == true,
+                "definite pre-send not_found refusal must restore handBackOwed")
+        #expect(h.workspace.state.task(id: id)?.signalTask?.launch?.workerPending == false,
+                "definite pre-send refusal must clear workerPending so a promptless manual reopen cannot be adopted")
+
+        // Even if the stage blocks and the user manually reopens the worker with an empty prompt, recoverLaunches()
+        // must NOT adopt it or clear handBackOwed.
+        h.workspace.mutate { $0.updateSignalTask(id) { record in
+            record = (try? SignalTransitions.apply(.launchFailed("The iTerm2 window or tab is already gone."), to: record, at: world.now)) ?? record
+        } }
+        live.sessions = [SessionInfo.make("manual-reopen", window: "w-manual", task: id, agent: .claude, state: .done)]
+        io.recoverLaunches()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .blocked)
+        #expect(h.workspace.state.task(id: id)?.signalTask?.merge?.handBackOwed == true)
+    }
 }
 
 /// A host read held until released, so a Take Over can land while the stage waits for it.

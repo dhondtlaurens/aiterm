@@ -115,6 +115,7 @@ struct SettingsView: View {
         self.initialAgent = initialAgent
         _operatorSettings = State(initialValue: operatorSettings)
         _integrations = State(initialValue: IntegrationSettingsModel(jira: jiraConfig, gitLab: gitLabConfig, gitHub: gitHubConfig,
+                                                                     defaults: preferences.defaults,
                                                                      prepared: preparedIntegrations,
                                                                      prompter: prompter,
                                                                      record: testRecord))

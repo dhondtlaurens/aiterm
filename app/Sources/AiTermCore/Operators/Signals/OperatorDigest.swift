@@ -91,6 +91,8 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
         public var done: TriggerLine
         public var finish: SignalFinish
         public var request: SignalRequestRef?
+        public var merge: SignalMerge? = nil
+        public var mergeWait: MergeWaitStatus? = nil
         public var branch: String
         public var stage: Int
         public var phase: TaskPhase
@@ -124,7 +126,8 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
     public var waitingOnYou: Int
     public init(state: AppState, at: Date, oracleOn: Bool, task: UUID? = nil,
                 sessions: [SessionInfo] = [], instructions: String? = nil, usage: UsageSnapshot = .empty, installed: Set<AgentKind> = [],
-                issues: [OperatorIssues.Issue] = [], availableUserDecisions: Set<String> = []) {
+                issues: [OperatorIssues.Issue] = [], availableUserDecisions: Set<String> = [],
+                mergeWaits: [UUID: MergeWaitStatus] = [:]) {
         installedAgents = AgentCommand.workerAgents.filter(installed.contains); appIssues = issues
         weeklyUsage = Dictionary(uniqueKeysWithValues: SidebarModel.weeklyUsage(usage, now: at).map { ($0.key.rawValue, $0.value) })
         oracleRounds = state.operatorSession?.oracleRounds ?? []
@@ -170,7 +173,9 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
                             signal: record.current.signal, item: record.current.item, agent: value.agent, model: value.model,
                             reasoning: value.reasoning, prompt: task == nil ? nil : configuration.work.prompt,
                             start: TriggerLine(configuration.start), done: TriggerLine(configuration.done), finish: configuration.finish,
-                            request: record.watchedRequest, branch: value.branch, stage: record.stage,
+                            request: record.watchedRequest, merge: record.merge,
+                            mergeWait: Self.mergeWait(for: value, record: record, live: mergeWaits[value.id]),
+                            branch: value.branch, stage: record.stage,
                             phase: record.phase, pending: pending, journal: Array(journal.suffix(task == nil ? 1 : TaskJournal.stateLimit)))
             line.pendingReplies = record.pendingReplies ?? [:]
             return line
@@ -182,6 +187,45 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
         questions = (state.operatorSession?.questions ?? []).filter { $0.isPending && !represented.contains($0.id) && (task == nil || task == $0.task) }
             + current.filter { $0.needsYou && (task == nil || task == $0.task) }.map(\.question)
         waitingOnYou = questions.filter { $0.resolvedAt == nil }.count
+    }
+
+    /// The merge wait status for `value`, preferring live `RequestWatch` telemetry and falling back to persisted
+    /// `waitingOn` / pending `merge` facts (without fabricating an attempt time or count) when no live check has run yet.
+    private static func mergeWait(for task: TaskItem, record: SignalTask, live: MergeWaitStatus?) -> MergeWaitStatus? {
+        guard record.current.configuration.finish.mergesWhenReady, task.kind != .review,
+              record.phase == .working || record.phase == .watching else { return nil }
+        if let live, live.stage == record.stage { return live }
+        if let merge = record.merge, merge.handBackOwed {
+            return MergeWaitStatus(
+                stage: record.stage,
+                head: merge.head,
+                lastAttemptAt: nil,
+                attempts: 0,
+                outcome: .hostWaiting,
+                blocker: .mergeWaiting,
+                blockers: record.waitingOn?.mergeBlockers ?? [],
+                error: merge.accepted
+                    ? "Merge was accepted by the host; waiting to hand back to the worker."
+                    : "Merge request was sent; waiting for host confirmation.",
+                nextRetryAt: nil,
+                mergePending: !merge.accepted,
+                handBackOwed: true
+            )
+        }
+        guard let blockers = record.waitingOn?.mergeBlockers, !blockers.isEmpty else { return nil }
+        return MergeWaitStatus(
+            stage: record.stage,
+            head: nil,
+            lastAttemptAt: nil,
+            attempts: 0,
+            outcome: .waitingOnGates,
+            blocker: MergeWaitStatus.Blocker(blockers[0]),
+            blockers: blockers,
+            error: nil,
+            nextRetryAt: nil,
+            mergePending: false,
+            handBackOwed: false
+        )
     }
 
     /// An item as the Oracle's checks name it: a ticket's key, a merge request's number, a run's scheduled time.

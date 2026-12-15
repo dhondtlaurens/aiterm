@@ -15,7 +15,8 @@ struct SignalSidebar {
     var operatorSections: [ProjectSection] {
         operatorEntries.compactMap { if case .project(let section) = $0 { return section }; return nil }
     }
-    init(state: AppState, entries: [SidebarEntry], acts: [UUID: String] = [:]) {
+    init(state: AppState, entries: [SidebarEntry], acts: [UUID: String] = [:],
+         mergeWaits: [UUID: MergeWaitStatus] = [:], calendar: Calendar = .autoupdatingCurrent) {
         let held = Dictionary(state.tasks.filter(\.isUnderOperator).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let level = entries.compactMap { entry -> SidebarEntry? in
             switch entry {
@@ -24,7 +25,8 @@ struct SignalSidebar {
                 return .divider(divider)
             case .project(var section):
                 section.tasks = section.tasks.compactMap { row in
-                    held[row.id].map { row.presentingOperator(task: $0, state: state, act: acts[$0.id]) }
+                    held[row.id].map { row.presentingOperator(task: $0, state: state, act: acts[$0.id],
+                                                              mergeWait: mergeWaits[$0.id], calendar: calendar) }
                 }
                 guard !section.tasks.isEmpty else { return nil }
                 section.terminals = []; section.canMoveUp = false; section.canMoveDown = false

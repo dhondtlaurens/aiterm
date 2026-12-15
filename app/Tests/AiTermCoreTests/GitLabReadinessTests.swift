@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import AiTermCore
 
@@ -67,5 +68,37 @@ import Testing
         for item in cases {
             #expect(MergeReadiness.gitLab(Self.request(detailed: "mergeable", pipeline: item.pipeline)) == item.expected, "\(item.pipeline)")
         }
+    }
+
+    @Test func aMergeErrorDoesNotPermanentlyBlockAMergeableRequestButSurfacesWhenNotMergeable() {
+        // GitLab can retain a previous attempt's `merge_error` until the next merge runs; a live `mergeable`
+        // status must stay `.ready` so AiTerm can retry and recover.
+        var retryable = Self.request(detailed: "mergeable", pipeline: "success")
+        retryable.mergeError = "Pre-receive hook declined the merge."
+        #expect(MergeReadiness.gitLab(retryable) == .ready(head: Self.head))
+
+        // When GitLab says the request is broken or cannot be merged, `merge_error` provides the concrete reason.
+        var blocked = Self.request(detailed: "broken_status", pipeline: "success")
+        blocked.mergeError = "Pre-receive hook declined the merge."
+        #expect(MergeReadiness.gitLab(blocked) == .blocked("Pre-receive hook declined the merge."))
+
+        // A stale `merge_error` must not hide a distinct live status such as `requested_changes`.
+        var requestedChanges = Self.request(detailed: "requested_changes", pipeline: "success")
+        requestedChanges.mergeError = "Pre-receive hook declined the merge."
+        #expect(MergeReadiness.gitLab(requestedChanges) == .blocked("GitLab says requested changes"))
+
+        // A merged request ignores any stale merge_error text.
+        var merged = Self.request(state: "merged", detailed: "not_open", pipeline: "success")
+        merged.mergeError = "Old error"
+        #expect(MergeReadiness.gitLab(merged) == .merged(commit: Self.mergeCommit, head: Self.head, target: "main"))
+    }
+
+    @Test func preConnectTransportErrorsMapToUnreachableWhileTimeoutsStayNetwork() {
+        let cannotConnect = URLError(.cannotConnectToHost)
+        let timedOut = URLError(.timedOut)
+        #expect(GitLabClient.error(for: .transport(cannotConnect), notFound: .projectNotFound("p")) == .unreachable(cannotConnect.localizedDescription))
+        #expect(GitLabClient.error(for: .transport(timedOut), notFound: .projectNotFound("p")) == .network(timedOut.localizedDescription))
+        #expect(GitHubClient.error(for: .transport(cannotConnect), notFound: .repoNotFound("r")) == .unreachable(cannotConnect.localizedDescription))
+        #expect(GitHubClient.error(for: .transport(timedOut), notFound: .repoNotFound("r")) == .network(timedOut.localizedDescription))
     }
 }

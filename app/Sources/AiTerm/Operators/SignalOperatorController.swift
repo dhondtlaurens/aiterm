@@ -65,7 +65,9 @@ import AiTermCore
     @ObservationIgnored private var settingsDue = Date.distantPast
     @ObservationIgnored private var hooks: [() -> Void] = []
     @ObservationIgnored private var savedObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var integrationsObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var stopNetworkWatch: (@MainActor () -> Void)?
+    @ObservationIgnored private var stopWakeWatch: (@MainActor () -> Void)?
     @ObservationIgnored private var lastNote: OperatorNote?
     @ObservationIgnored lazy var oracle: OracleConsult = makeOracle()
     private func makeOracle() -> OracleConsult {
@@ -147,9 +149,12 @@ import AiTermCore
             }
         }, launch: { [weak self] task, prompt in
             guard let self else { throw ActionUnavailable("The Operator stopped.") }
-            // StageRunner launches with the carry-on line whenever a hand-back is owed, so the launch's pending reply settles it.
+            // StageRunner launches with the carry-on line only when a confirmed merge owes a hand-back, so only then
+            // does launching settle `handBackOwed`.
             return try await self.activity.during("starting " + OperatorActivityTracker.name(task) + "’s worker") {
-                try await self.native.launch(task, prompt: prompt, saving: { $0.merge?.handBackOwed = false })
+                try await self.native.launch(task, prompt: prompt, saving: {
+                    if $0.merge?.accepted == true { $0.merge?.handBackOwed = false }
+                })
             }
         }, restore: { [weak self] task in
             guard let self else { throw ActionUnavailable("The Operator stopped.") }
@@ -171,15 +176,24 @@ import AiTermCore
                 try await self.remove(task, allowed); await self.host.deleteMergedBranch(of: task)
             }
         }), effects: effects, activity: activity)
-    @ObservationIgnored lazy var watch = RequestWatch(workspace: workspace, stages: stages, then: then,
+    @ObservationIgnored lazy var watch: RequestWatch = RequestWatch(workspace: workspace, stages: stages, then: then,
         ports: .init(workerIsWorking: native.busy, read: { [weak self] task in
             guard let self else { throw ActionUnavailable("The Operator stopped.") }
             return try await self.activity.during("checking " + OperatorActivityTracker.name(task) + "’s completion") { try await self.host.read(task) }
         }, oracleMerge: { [weak self] task, snapshot in
-            guard let self else { return false }
-            let status = OperatorDigest(state: self.workspace.state, at: self.ports.now(), oracleOn: true, task: task.id)
-            if case .agreed = await self.oracle.consult(.mergeVeto(head: snapshot.head, status: status), binding: .init(claim: SignalClaim(task))) { return true }
-            return false
+            guard let self else { return .failed("The Operator stopped.") }
+            let status = OperatorDigest(state: self.workspace.state, at: self.ports.now(), oracleOn: self.oracle.isOn,
+                                        task: task.id, mergeWaits: self.watch.mergeWaits)
+            switch await self.oracle.consult(.mergeVeto(head: snapshot.head, status: status), binding: .init(claim: SignalClaim(task))) {
+            case .agreed: return .agreed
+            case .critique(let reason, _, _), .person(let reason): return .vetoed(reason)
+            case .unavailable(.off): return .off
+            case .unavailable(.failed(let reason)):
+                return reason.contains("didn’t answer within") || reason.localizedCaseInsensitiveContains("timed out")
+                    ? .timedOut(reason) : .failed(reason)
+            case .unavailable(.unclear(let reason)): return .unclear(reason)
+            case .retry: return .retry
+            }
         }, merge: { [weak self] task, snapshot, intend in
             guard let self else { throw ActionUnavailable("The Operator stopped.") }
             return try await self.activity.during("merging " + OperatorActivityTracker.name(task)) {
@@ -264,7 +278,8 @@ import AiTermCore
             installedAgents: { [weak self] in self?.ports.installedAgents() ?? [] },
             issues: { [weak self] in self?.log.issues.current ?? [] },
             wakeUnread: { [weak self] in self?.waker.unread == true }, acknowledgeWake: { [weak self] in self?.waker.acknowledge() },
-            openRequest: { [weak self] task in try await self?.host.hasOpenRequest(task) ?? false }), effects: effects)
+            openRequest: { [weak self] task in try await self?.host.hasOpenRequest(task) ?? false },
+            mergeWaits: { [weak self] in self?.watch.mergeWaits ?? [:] }), effects: effects)
     }
     @ObservationIgnored lazy var gate = SignalShellGate(workspace: workspace, folder: OperatorLaunch.folder(home: ports.home),
         now: ports.now, validate: { [weak self] request in
@@ -326,7 +341,15 @@ import AiTermCore
             self.waker.wakeIfWaiting(id)
             self.changed()
         }
+        watch.spawnMerge = { [weak self] body in
+            self?.ports.work.start(body) ?? Task(operation: body)
+        }
         watch.changed = { [weak self] _, _ in self?.activity.pulse() }
+        watch.onStatusChanged = { [weak self] in self?.changed() }
+        watch.onEvent = { [weak self] id, failed, detail, line in
+            self?.log.record(tool: "merge_watch", task: id, arguments: ["task": .string(id.uuidString)],
+                             outcome: failed ? .failed : .ok, result: detail, line: line)
+        }
         // The Operator's own question and decision calls redraw: their reply told it already. Only the person's side of
         // a decision wakes it.
         questions.changed = { [weak self] in self?.changed() }
@@ -498,12 +521,32 @@ import AiTermCore
             MainActor.assumeIsolated {
                 guard let self, owner == ObjectIdentifier(self.ports.preferences) else { return }
                 self.userDecisions.invalidate()
+                self.watch.resetRetryBackoff(for: .settings)
+                self.hostDue = .distantPast
                 if let id = self.workspace.state.operatorSession?.id { self.waker.wake(.settingsChanged, id: id) }
                 self.schedule { [weak self] in
                     guard let self else { return }
                     await self.loadProfile()
-                    if let session = self.workspace.state.operatorSession, session.agent != self.profile.agent,
-                       session.lifecycle.isOpen || session.lifecycle == .opening {
+                    let agentChanged = self.workspace.state.operatorSession.map {
+                        $0.agent != self.profile.agent && ($0.lifecycle.isOpen || $0.lifecycle == .opening)
+                    } == true
+                    if agentChanged || !self.watch.mergeWaits.isEmpty {
+                        await self.reconcile()
+                    }
+                }
+            }
+        }
+        integrationsObserver = NotificationCenter.default.addObserver(forName: IntegrationSettingsModel.didSave, object: nil, queue: .main) { [weak self] notification in
+            let owner = (notification.object as? UserDefaults).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated {
+                guard let self, owner == ObjectIdentifier(self.ports.preferences) else { return }
+                let reset = self.watch.resetRetryBackoff(for: .settings)
+                self.hostDue = .distantPast
+                self.schedule { [weak self] in
+                    guard let self else { return }
+                    await self.configure()
+                    self.poller.tick()
+                    if reset || !self.watch.mergeWaits.isEmpty {
                         await self.reconcile()
                     }
                 }
@@ -512,7 +555,22 @@ import AiTermCore
         if automatic { loop = PollLoop(interval: ports.reconcileInterval) { [weak self] in
             guard let self, !self.isStopped else { return nil }; await self.reconcile(); return self.ports.reconcileInterval
         } }
-        stopNetworkWatch = ports.network.start { [weak self] in self?.poller.networkReturned() }
+        stopNetworkWatch = ports.network.start { [weak self] in
+            guard let self, !self.isStopped else { return }
+            self.poller.networkReturned()
+            if self.watch.resetRetryBackoff(for: .network) {
+                self.hostDue = .distantPast
+                self.schedule { await self.reconcile() }
+            }
+        }
+        stopWakeWatch = ports.wake.start { [weak self] in
+            guard let self, !self.isStopped else { return }
+            self.poller.networkReturned()
+            self.watch.resetRetryBackoff(for: .wake)
+            self.hostDue = .distantPast
+            self.projectWatchDue = .distantPast
+            self.schedule { await self.reconcile() }
+        }
         waker.restore()
         schedule {
             let delivered = await self.ports.notifications.readDelivered()
@@ -525,13 +583,15 @@ import AiTermCore
     }
     func stop() {
         userDecisions.stop(); decisionPanel.close()
-        isStopped = true; configuration = UUID(); loop?.cancel(); loop = nil; poller.stop(); stages.stop(); chat.stop(); hostPass?.cancel()
+        isStopped = true; configuration = UUID(); loop?.cancel(); loop = nil; poller.stop(); stages.stop(); chat.stop(); watch.stop(); hostPass?.cancel(); hostPass = nil
         toolsDeadline?.cancel(); toolsDeadline = nil
-        projectWatchPass?.cancel()
+        projectWatchPass?.cancel(); projectWatchPass = nil
         projectSignals.stop()
         for job in jobs.values { job.cancel() }; jobs.removeAll()
         if let savedObserver { NotificationCenter.default.removeObserver(savedObserver); self.savedObserver = nil }
+        if let integrationsObserver { NotificationCenter.default.removeObserver(integrationsObserver); self.integrationsObserver = nil }
         stopNetworkWatch?(); stopNetworkWatch = nil
+        stopWakeWatch?(); stopWakeWatch = nil
     }
     private func schedule(_ body: @escaping @MainActor () async -> Void) {
         guard !isStopped else { return }; let id = UUID()
@@ -688,7 +748,8 @@ import AiTermCore
         }
         for task in workspace.state.allSignalTasks {
             if task.signalTask?.phase == .launching { schedule { await self.stages.run(task.id) } }
-            else if let record = task.signalTask, record.phase.canContinue, !record.pendingStages.isEmpty {
+            else if let record = task.signalTask, record.phase.canContinue, !record.pendingStages.isEmpty,
+                    !(record.phase == .watching && record.merge?.handBackOwed == true) {
                 schedule { try? await self.stages.finish(task.id, action: .advancePending) }
             }
         }
@@ -697,7 +758,7 @@ import AiTermCore
         }
         if now >= hostDue, hostPass == nil, !isStopped {
             hostDue = now.addingTimeInterval(OperatorTiming.reconcileInterval)
-            hostPass = ports.work.start { [weak self] in await self?.watch.pass(); self?.hostPass = nil }
+            hostPass = ports.work.start { [weak self] in await self?.watch.pass(awaitMerges: false); self?.hostPass = nil }
         }
         waker.dropWhenNoWork()
         // A wake raised before this step is this step's; only one raised after it gets another attempt when the tick ends.
@@ -731,6 +792,10 @@ import AiTermCore
         }
         guard workspace.flush() else { return }
         await pause.reconcile()
-        if !paused { await configure(refresh: Set(workspace.state.signals.filter(\.enabled).map(\.id))); poller.tick(); await reconcile() }
+        if !paused {
+            watch.resetRetryBackoff(for: .wake)
+            hostDue = .distantPast
+            await configure(refresh: Set(workspace.state.signals.filter(\.enabled).map(\.id))); poller.tick(); await reconcile()
+        }
     }
 }

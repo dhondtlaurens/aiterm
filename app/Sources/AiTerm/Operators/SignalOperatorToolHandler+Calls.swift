@@ -90,8 +90,15 @@ extension SignalOperatorToolHandler {
             case "blocked", "failed": action = .block(evidence)
             default: throw ToolRefusal("outcome must be done, blocked, failed or skipped.")
             }
+            // Hold the task's effect claim across journaling so a concurrent merge watch cannot claim the task
+            // mid-append and leave a phantom stage-result entry behind a refused transition.
+            guard effects.claim(task.id) else { throw SignalTransitionError.workerIsWorking }
+            var held = true
+            defer { if held { effects.release(task.id) } }
+            try stages.validateFinish(task.id, action: action, ignoringClaim: true)
             try await journal.append(.ours("Stage result (\(outcome)): " + evidence), task: task.id)
             guard allowed() else { throw ToolRefusal("The task changed before the result was recorded.") }
+            effects.release(task.id); held = false
             try await stages.finish(task.id, action: action)
             return ["status": "recorded"]
         case .note:
@@ -119,10 +126,16 @@ extension SignalOperatorToolHandler {
         // Read before the Oracle is asked, so a host that cannot be read spends no Oracle round.
         let merges = task.signalTask?.current.configuration.finish.mergesWhenReady == true && task.kind != .review
         var mergeOwed = false
-        if merges, task.signalTask?.merge?.accepted != true {
-            do { mergeOwed = try await ports.openRequest(task) }
-            catch { throw ToolRefusal("AiTerm couldn’t read its merge request to merge it first: " + OperationIssue.reason(of: error) + " Try again.") }
-            guard allowed() else { throw ToolRefusal("The task changed while its merge request was read.") }
+        if merges {
+            // If AiTerm merged (or sent a merge) and still owes the post-merge hand-back to the worker, the stage
+            // must stay watching until the worker receives it — finishing now would permanently drop the hand-back.
+            if task.signalTask?.merge?.handBackOwed == true {
+                mergeOwed = true
+            } else if task.signalTask?.merge?.accepted != true {
+                do { mergeOwed = try await ports.openRequest(task) }
+                catch { throw ToolRefusal("AiTerm couldn’t read its merge request to merge it first: " + OperationIssue.reason(of: error) + " Try again.") }
+                guard allowed() else { throw ToolRefusal("The task changed while its merge request was read.") }
+            }
         }
         let turn = try? await ports.read(task)
         let workerTurn = turn?["workers"]?["workers"]?.arrayValue?.first { $0["tab"]?.stringValue == "main" }?["lastMessage"]?.stringValue
@@ -135,6 +148,10 @@ extension SignalOperatorToolHandler {
             guard let current = workspace.state.task(id: task.id), let record = current.signalTask else {
                 throw ToolRefusal("The task is no longer the Operator’s.")
             }
+            let willTransition = !(mergeOwed && record.phase == .watching)
+            if willTransition {
+                try stages.validateFinish(task.id, action: mergeOwed ? .watch : .finish, ignoringClaim: true)
+            }
             try await journal.append(.ours("Stage result (done): " + evidence + " " + decided), task: task.id)
             guard allowed() else { throw ToolRefusal("The task changed before the result was recorded.") }
             let binding = OperatorUserDecisions.Candidate.key(["task": .string(task.id.uuidString), "stage": .int(record.stage),
@@ -146,7 +163,7 @@ extension SignalOperatorToolHandler {
             }
             effects.release(task.id); held = false
             // Already watching for that merge: nothing changes until AiTerm merges it.
-            if !(mergeOwed && record.phase == .watching) { try await stages.finish(task.id, action: mergeOwed ? .watch : .finish) }
+            if willTransition { try await stages.finish(task.id, action: mergeOwed ? .watch : .finish) }
             return mergeOwed
                 ? ["status": "watching", "decided": .string(decided),
                    "next": "AiTerm merges its merge request once it is ready and hands it back to the worker; finish it again after that."]
@@ -156,7 +173,7 @@ extension SignalOperatorToolHandler {
     func digest(task: UUID?) -> OperatorDigest {
         OperatorDigest(state: workspace.state, at: now(), oracleOn: ports.oracleEnabled(), task: task, sessions: ports.sessions(),
                        instructions: ports.instructions(), usage: ports.usage(), installed: ports.installedAgents(), issues: ports.issues(),
-                       availableUserDecisions: questions.decisions.available)
+                       availableUserDecisions: questions.decisions.available, mergeWaits: ports.mergeWaits())
     }
     /// The Operator's row (and project) for a choosing stage, or a new row for a blocked one.
     private func chooseAgent(_ call: ToolCall, task: TaskItem, allowed: () -> Bool) async throws -> JSONValue {

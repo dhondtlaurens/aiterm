@@ -319,6 +319,7 @@ final class AppController {
         }
         rows.operatorWaking = { [weak self] in self?.signalController.activity.waking ?? [] }
         rows.approvedDecisions = { [weak self] in self?.signalController.userDecisions.available ?? [] }
+        rows.mergeWaits = { [weak self] in self?.signalController.watch.mergeWaits ?? [:] }
         signalController.onChange { [weak self] in self?.refreshRows() }
         refreshRows()
     }

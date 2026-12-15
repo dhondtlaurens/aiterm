@@ -597,7 +597,9 @@ import Testing
         let ship = stage(signal("Ship"), item), stale = stage(signal("Review"), item)
         var task = SignalTask(current: ship, startedAt: now); task.phase = .working; task.pendingStages = [stale]
         task.doneMatched = false; task.waitingOn = SignalWaitFacts(mergeBlockers: [.checks])
-        task.merge = SignalMerge(request: SignalRequestRef(remote: "git@git.example:shop/web.git", number: 7), head: "aabbcc")
+        var merge = SignalMerge(request: SignalRequestRef(remote: "git@git.example:shop/web.git", number: 7), head: "aabbcc")
+        merge.accepted = true; merge.handBackOwed = false
+        task.merge = merge
         let launching = try SignalTransitions.apply(.watch, to: task, at: now)
         #expect(launching.current == stale && launching.merge == nil && launching.previousStage?.phase == .watching)
         let back = try SignalTransitions.apply(.dropped, to: launching, at: now)

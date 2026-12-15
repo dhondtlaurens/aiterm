@@ -25,6 +25,8 @@ import AiTermCore
         var acknowledgeWake: @MainActor () -> Void = {}
         /// Whether the task's branch has an open merge request on its host now (`SignalHostIO.hasOpenRequest`).
         var openRequest: @MainActor (TaskItem) async throws -> Bool = { _ in false }
+        /// Runtime automatic-merge wait/error/retry status per task (`RequestWatch.mergeWaits`).
+        var mergeWaits: @MainActor () -> [UUID: MergeWaitStatus] = { [:] }
     }
     let workspace: WorkspaceStore
     let stages: StageRunner

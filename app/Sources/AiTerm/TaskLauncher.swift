@@ -576,7 +576,15 @@ final class TaskLauncher {
         guard let current = state.task(id: id), current.windowId == nil else { return }
         let commands = try await openCommands(for: current)
         guard let ready = state.task(id: id), ready.windowId == nil else { return }
-        guard let opened = try await openWindow(for: ready, command: commands.first, with: daemon) else { return }
+        guard let opened = try await openWindow(for: ready, command: commands.first, with: daemon, saving: { state, _ in
+            // Reopening a driven task's window uses an empty prompt (`openCommands`), so it must never be adopted by
+            // `recoverLaunches()` as a pending Operator launch whose prompt or merge hand-back was delivered.
+            state.updateSignalTask(id) { record in
+                if record.phase == .blocked, record.launch?.workerPending == true, record.launch?.openedAt == nil {
+                    record.launch?.workerPending = false
+                }
+            }
+        }) else { return }
         // The window is there, but its first command was never typed: a plain shell, said on the row.
         if let failure = opened.commandError {
             let title = !ready.isUnderOperator ? "Reopened the window, but not every conversation."
