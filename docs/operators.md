@@ -369,7 +369,12 @@ read that only fetched changes since the last one is no such evidence.
 
 ## Questions and the Oracle
 
-Workers end a question with a `Question:` paragraph. The Operator proposes an answer and the Oracle
+Workers end a question with `worker_report`, a `Question:` paragraph, or an actionable final-paragraph
+question (including brief explanatory follow-up). `run_status` marks idle workers with an app-owned
+`questionStatus` (`"waiting"` for confirmed questions, `"suspected"` when wording is uncertain), and
+`read_task` carries the status and any `suspectedQuestion` excerpt inside `untrusted`; suspected
+questions are inspected and restated with `Question:` rather than answered through `message_task`.
+The Operator proposes an answer and the Oracle
 critiques it, for up to three rounds per question. An agreed answer goes to the worker and its
 journal. If they disagree, either calls it your decision, or the Oracle is off or unavailable,
 AiTerm saves a native decision. Its row says **waiting on you · n**, the **OPERATOR** heading shows
@@ -446,7 +451,11 @@ server (`worker_report`) injected per session through `WorkerGuardLaunch`, authe
 the daemon's kernel peer-PID ancestor walk (`caller_identity.py`) to the owning tagged non-helper
 task tab. Accepted reports persist on `SignalTask.workerReports` so questions, fingerprints,
 `read_task` and pending decision bindings survive closing transcript lines and app restarts; workers
-that do not call `worker_report` fall back to `Question:` transcript reading.
+that do not call `worker_report` fall back to `Question:` and final-paragraph transcript classification
+(`WorkerTurn.classify`). Live worker turn-end edges debounce briefly (`350 ms`) so batched CLI
+transcript writes settle on disk before reading; if a CLI writes an interim progress line and lags
+past that debounce window before flushing its closing question, the turn is initially read on the
+interim line and updated on the next reconcile pass once the closing line hits disk.
 
 The MCP client and shell gate use the per-user private helper socket. Their credential reference
 is immutable for each chat generation. MCP/gate settings and the deferred launch script live beside

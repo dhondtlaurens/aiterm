@@ -8,6 +8,5 @@ enum WorkerPrompt {
             + "Keep each background command's handle/PID, log and exit status." + (asks ? " " + askLine : "")
     }
 
-    nonisolated static let askLine = "Use workflow options named in the signal and use a workflow’s default for any unspecified option. Never open your agent’s question tool. If you need an answer to continue, call the worker_report tool (when available, with kind \"question\" and any choices) and end your last message with a paragraph starting Question:, "
-        + "its choices under it, and nothing after them."
+    nonisolated static let askLine = "Use workflow options named in the signal and use a workflow’s default for any unspecified option. Never open your agent’s question tool. If you need an answer or approval to continue, call the worker_report tool (when available, with kind \"question\" and any choices) and end your last message with a standalone paragraph starting with Question: (put any explanation before the question or inside that paragraph, and any choices under it)."
 }

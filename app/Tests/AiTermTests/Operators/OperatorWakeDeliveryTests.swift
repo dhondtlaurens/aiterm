@@ -213,4 +213,135 @@ import Testing
         #expect(r.root.userDecisions.decisions.first { $0.id == pending.decision.id }?.state == .invalidated)
         #expect(r.daemon.requests("session.deliver").count == 1, "the tick's own attempt, and no second one after it")
     }
+
+    @Test func backgroundJobCompletionWakesIdleOperatorImmediatelyWithoutDuplicateWake() async throws {
+        var world = SignalWorld(); let signal = world.signal(), taskId = world.workingTask(signal: signal)
+        var session = OperatorSession.open(createdAt: world.now, window: "operator-window", conversation: "operator-conversation")
+        session.session = "operator"
+        world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("worker-bg-wake.jsonl")
+        let prompt = "Should I play `13. Configure` (production) for all six sites in pipeline 90412? `14. Tag`, `15. Deploy` and `16. Clear cache` then run on their own, and I'll check each production host afterwards."
+        let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(prompt)]]]]
+        try (line.canonicalJSON() + "\n").write(to: file, atomically: true, encoding: .utf8)
+
+        var worker = OperatorServiceFixtures.session("worker", window: "worker-window", tag: taskId, state: .done, conversation: "worker-bg-wake")
+        worker.work = [WorkItem(kind: .shell, text: "watch-acc.sh", holdsTurn: true)]
+        live.sessions = [
+            OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .done, conversation: "operator-conversation"),
+            worker,
+        ]
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        defer { root.stop() }
+        let wakesBefore = daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool == true }.count
+        #expect(wakesBefore == 0, "Background job still holds the worker's turn.")
+
+        // Background job completes: live session edge immediately reconciles, reads the question, and wakes the Operator without waiting for a tick.
+        live.sessions[1].work = []
+        await ports.work.settled()
+        let wakesAfterEdge = daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool == true }
+        #expect(wakesAfterEdge.count == 1)
+        #expect(wakesAfterEdge.first?.params["text"] as? String == "[AiTerm] worker_ended \(taskId.uuidString); call run_status")
+        #expect(root.native.question(taskId, tab: "main")?.text == prompt)
+
+        // A subsequent minute-tick reconcile must not send a duplicate wake.
+        await root.reconcile(); await ports.work.settled()
+        let wakesAfterTick = daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool == true }
+        #expect(wakesAfterTick.count == 1)
+    }
+
+    @Test func persistentUnsentInputRefusalSurfacesWakeIssueAndClearsOnRunStatus() async throws {
+        let r = try await Rig(); defer { r.cleanUp() }
+        r.daemon.deliveries = [Delivery(result: .refused, reason: "unsent text waits in its input", code: .unsentInput)]
+        r.root.waker.wake(.workerEnded, id: r.session.id)
+        await r.ports.work.settled()
+        #expect(r.root.statusIssue == nil, "An initial uncounted refusal does not immediately alert.")
+        // First counting tick gives grace; subsequent persistent counting ticks record failures toward statusIssue.
+        await r.root.reconcile(); await r.ports.work.settled()
+        #expect(r.root.statusIssue == nil)
+        for _ in 0..<3 {
+            await r.root.reconcile(); await r.ports.work.settled()
+        }
+        #expect(r.root.statusIssue?.contains("may have unsent input") == true)
+        #expect(await r.root.tools.respond(r.request("run_status", [:])).message == nil)
+        #expect(r.root.statusIssue == nil && !r.root.waker.unread)
+    }
+
+    @Test func workerTurnEndReconcilesDoNotCountTowardMinuteTickWakeFailures() async throws {
+        var world = SignalWorld(); let signal = world.signal(), taskId = world.workingTask(signal: signal)
+        var session = OperatorSession.open(createdAt: world.now, window: "operator-window", conversation: "operator-conversation")
+        session.session = "operator"
+        world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        daemon.deliveries = [Delivery(result: .refused, reason: "unsent text waits in its input", code: .unsentInput)]
+        live.sessions = [
+            OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .done, conversation: "operator-conversation"),
+            OperatorServiceFixtures.session("worker", window: "worker-window", tag: taskId, state: .working, conversation: nil),
+        ]
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        defer { root.stop() }
+
+        // Multiple worker turn-ends and incoming worker reports must not consume minute-tick wake failure counts.
+        for index in 0..<4 {
+            live.sessions[1].state = .working; await ports.work.settled()
+            live.sessions[1].state = .done; await ports.work.settled()
+            root.handle(.workerReport(WorkerReport(reportId: "wr-\(index)", sessionId: "worker", taskId: taskId.uuidString,
+                                                   tabKey: nil, conversationId: nil, kind: .question,
+                                                   text: "Deploy now?", fingerprint: "fp-\(index)")))
+            await ports.work.settled()
+        }
+        #expect(root.statusIssue == nil && root.log.issues.current.isEmpty, "Only minute ticks count toward wake issues.")
+    }
+
+    @Test func mainWorkerEndingWhileExtraTabStillWorksWakesIdleOperatorImmediately() async throws {
+        var world = SignalWorld(); let signal = world.signal(), taskId = world.workingTask(signal: signal)
+        let now = world.now
+        world.state.updateSignalTask(taskId) {
+            $0.extraTabs = [ExtraTab(key: "review", agent: .claude, model: SignalWorld.agent.model,
+                                     reasoning: SignalWorld.agent.reasoning, modelReason: "Review", brief: "Review.",
+                                     launch: LaunchAttempt(number: 1, requestedAt: now, openedAt: now))]
+        }
+        var session = OperatorSession.open(createdAt: now, window: "operator-window", conversation: "operator-conversation")
+        session.session = "operator"
+        world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("main-sibling.jsonl")
+        let questionText = "Should I deploy to production now? The MR is merged and acc is verified."
+        let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(questionText)]]]]
+        try (line.canonicalJSON() + "\n").write(to: file, atomically: true, encoding: .utf8)
+
+        live.sessions = [
+            OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .done, conversation: "operator-conversation"),
+            SessionInfo.make("main-worker", window: "worker-window", tabIndex: 0, task: taskId, state: .working, conversation: "main-sibling"),
+            SessionInfo.make("extra-worker", window: "worker-window", tabIndex: 1, task: taskId, state: .working, conversation: "extra-conv",
+                             tabKey: WorkerTab.daemonKey("review")),
+        ]
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        defer { root.stop() }
+        #expect(daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool == true }.isEmpty)
+
+        // Main worker finishes with an unmarked question while extra review tab stays .working -> wakes immediately.
+        live.sessions[1].state = .done
+        await ports.work.settled()
+        let wakes = daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool == true }
+        #expect(wakes.count == 1)
+        #expect(wakes.first?.params["text"] as? String == "[AiTerm] worker_ended \(taskId.uuidString); call run_status")
+        #expect(root.native.question(taskId, tab: "main")?.text == questionText)
+    }
 }

@@ -23,6 +23,10 @@ import AiTermCore
     private(set) var state = State.none
     /// The same event and subject can arrive again after run_status acknowledged an earlier attempt.
     private var attempt: UUID?
+    /// Consecutive counting-tick refusals for `.unsentInput` when AiTerm did not leave an uncertain paste:
+    /// a single pass lets the person finish composing, while persistent refusals (such as an unverified Codex
+    /// input box) surface an Operator issue instead of silently stalling wakes indefinitely.
+    private var unsentInputStreak = 0
     /// The generation whose just-launched chat has not listed its tools yet, and when it was launched. In memory only:
     /// a chat that outlived a restart of the app connected long ago.
     private(set) var awaitingTools: (generation: Int, since: Date)?
@@ -94,6 +98,7 @@ import AiTermCore
     /// A global `run_status` read every wake, including one the person sent by pressing Enter.
     func acknowledge() {
         attempt = nil
+        unsentInputStreak = 0
         state = .none; save(nil); workspace.flush()
         log.succeed(.wake)
     }
@@ -134,10 +139,12 @@ import AiTermCore
             guard current() else { return false }
             switch result.result {
             case .delivered:
+                unsentInputStreak = 0
                 if saved != nil { save(.sent); workspace.flush() }
                 log.succeed(.wake)
                 return true
             case .partial:
+                unsentInputStreak = 0
                 save(.maybeUnsent); workspace.flush()
                 fail("A wake line was pasted into the Operator's chat but not sent. Press Enter there.")
             case .refused:
@@ -146,10 +153,22 @@ import AiTermCore
                 let unsent = saved == .maybeUnsent
                 if !unsent { save(nil); workspace.flush() }
                 switch result.code {
-                case .typing?, .prompt?: break // Not now: the person is typing, or a prompt the session already shows is open.
-                case .unsentInput? where !unsent: break
-                case .unsentInput?: fail("Text waits unsent in the Operator's chat, so it cannot be woken. Send or clear it there.")
-                default: fail("The helper refused the wake: " + (result.reason ?? result.code?.rawValue ?? "no reason given"))
+                case .typing?, .prompt?:
+                    unsentInputStreak = 0
+                    break // Not now: the person is typing, or a prompt the session already shows is open.
+                case .unsentInput? where !unsent:
+                    if counting {
+                        unsentInputStreak += 1
+                        if unsentInputStreak >= 2 {
+                            fail("The Operator's chat may have unsent input, so it cannot be woken. Send or clear any text there (or press Ctrl-U if empty).")
+                        }
+                    }
+                case .unsentInput?:
+                    unsentInputStreak = 0
+                    fail("Text waits unsent in the Operator's chat, so it cannot be woken. Send or clear it there.")
+                default:
+                    unsentInputStreak = 0
+                    fail("The helper refused the wake: " + (result.reason ?? result.code?.rawValue ?? "no reason given"))
                 }
             }
         } catch {

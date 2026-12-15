@@ -173,7 +173,8 @@ extension SignalOperatorToolHandler {
     func digest(task: UUID?) -> OperatorDigest {
         OperatorDigest(state: workspace.state, at: now(), oracleOn: ports.oracleEnabled(), task: task, sessions: ports.sessions(),
                        instructions: ports.instructions(), usage: ports.usage(), installed: ports.installedAgents(), issues: ports.issues(),
-                       availableUserDecisions: questions.decisions.available, mergeWaits: ports.mergeWaits())
+                       availableUserDecisions: questions.decisions.available, mergeWaits: ports.mergeWaits(),
+                       workerQuestionStatus: ports.workerQuestionStatus)
     }
     /// The Operator's row (and project) for a choosing stage, or a new row for a blocked one.
     private func chooseAgent(_ call: ToolCall, task: TaskItem, allowed: () -> Bool) async throws -> JSONValue {

@@ -1648,6 +1648,282 @@ import Synchronization
         #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .blocked)
         #expect(h.workspace.state.task(id: id)?.signalTask?.merge?.handBackOwed == true)
     }
+
+    @Test func backgroundJobCompletionReadsTranscriptBeforeWakeAndPreventsDuplicateWakes() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("prod-approval-bg.jsonl")
+        func writeReply(_ text: String) throws {
+            let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(text)]]]]
+            try (line.canonicalJSON() + "\n").write(to: file, atomically: true, encoding: .utf8)
+        }
+        // Pre-send baseline is captured BEFORE the merge hand-back / new turn begins.
+        try writeReply("Pre-merge checks complete and pipeline is green.")
+        let preSendBaseline = try #require(WorkerTranscript.lastReply(in: file, agent: .claude)?.fingerprint)
+        h.workspace.mutate { $0.updateSignalTask(id) {
+            $0.pendingReplies = ["main": SignalWorkerReply(at: world.now, fingerprint: preSendBaseline)]
+        } }
+        var worker = OperatorServiceFixtures.session("worker", tag: id, state: .done, conversation: "prod-approval-bg")
+        worker.work = [WorkItem(kind: .shell, text: "watch-pipeline.sh", holdsTurn: true)]
+        live.sessions = [worker]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        var wakes: [UUID] = []
+        var questionSeenAtWake: QuestionRounds.Question?
+        io.onTurn = { taskId in
+            wakes.append(taskId)
+            questionSeenAtWake = io.question(taskId, tab: "main")
+        }
+        // Interim progress message lands while the background watcher holds the turn: must NOT clear pendingReplies or wake early.
+        try writeReply("Main pipeline 90412 has started, and a background watcher is waiting.")
+        await io.refreshTurns()
+        #expect(wakes.isEmpty && io.question(id, tab: "main") == nil, "A running background job holds the turn.")
+        #expect(h.workspace.state.task(id: id)?.signalTask?.pendingReplies?["main"] != nil)
+
+        // Final production-approval paragraph lands and background watcher completes: clears pendingReplies, detects question BEFORE onTurn, wakes once.
+        let prompt = """
+        Should I play `13. Configure` (production) for all six sites in pipeline 90412? `14. Tag`, `15. Deploy` and `16. Clear cache` then run on their own, and I'll check each production host afterwards.
+        """
+        try writeReply("All three pipeline watchers have finished and no processes are running.\n\n" + prompt)
+        live.sessions[0].work = []
+        await io.refreshTurns()
+        #expect(wakes == [id], "Ended live work and new transcript must produce a single wake, not two.")
+        #expect(questionSeenAtWake?.text == prompt, "Question must already be populated when onTurn wakes the Operator.")
+        #expect(h.workspace.state.task(id: id)?.signalTask?.pendingReplies == nil)
+        #expect(io.questionStatus(id, tab: "main") == .waiting)
+
+        // Subsequent ticks must not duplicate the wake.
+        await io.refreshTurns()
+        await io.refreshTurns()
+        #expect(wakes == [id])
+    }
+
+    @Test func flushRetryIsBoundedToFlushGraceWindowAndDoesNotLoopForOpeningGrace() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch(); defer { try? FileManager.default.removeItem(at: ports.home) }
+        let clock = TestClock(world.now); ports.clock.now = { clock.now }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("flush-bound.jsonl")
+        let oldLine: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": "Old turn."]]]]
+        try (oldLine.canonicalJSON() + "\n").write(to: file, atomically: true, encoding: .utf8)
+        let baseline = try #require(WorkerTranscript.lastReply(in: file, agent: .claude)?.fingerprint)
+        h.workspace.mutate { $0.updateSignalTask(id) {
+            $0.pendingReplies = ["main": SignalWorkerReply(at: world.now, fingerprint: baseline)]
+        } }
+        live.sessions = [OperatorServiceFixtures.session("worker", tag: id, state: .done, conversation: "flush-bound")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        var retryCount = 0
+        io.onFlushRetry = { retryCount += 1 }
+        await io.refreshTurns()
+        #expect(retryCount == 1, "Initial idle observation inside flush grace schedules a retry.")
+
+        // Once the 2 s flush grace passes (long before 180 s openingGrace), retries stop and leave it to the minute tick.
+        clock.advance(by: 3)
+        await io.refreshTurns()
+        #expect(retryCount == 1, "Past flush grace, onFlushRetry must not keep looping.")
+        #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .working)
+    }
+
+    @Test func liveEdgeDebounceDefersRefreshTurnsInsideWindowThenReadsAfterWindow() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch(); defer { try? FileManager.default.removeItem(at: ports.home) }
+        let clock = TestClock(world.now); ports.clock.now = { clock.now }
+        ports.workerEdgeDelay = .milliseconds(350)
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("debounce-edge.jsonl")
+        func writeTurn(_ text: String) throws {
+            let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(text)]]]]
+            try (line.canonicalJSON() + "\n").write(to: file, atomically: true, encoding: .utf8)
+        }
+        try writeTurn("Working on checks...")
+        live.sessions = [OperatorServiceFixtures.session("worker", tag: id, state: .working, conversation: "debounce-edge")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        var wakes: [UUID] = []
+        var flushRetries = 0
+        io.onTurn = { wakes.append($0) }
+        io.onFlushRetry = { flushRetries += 1 }
+        _ = io.handleLiveSessionsChanged()
+
+        // Worker transitions to idle before the final question has flushed to disk.
+        live.sessions[0].state = .done
+        _ = io.handleLiveSessionsChanged()
+
+        // An early reconcile 100 ms after the Stop hook (inside the 350 ms debounce window) defers reading.
+        clock.advance(by: 0.1)
+        await io.refreshTurns()
+        #expect(wakes.isEmpty && flushRetries == 1, "Refresh inside workerEdgeDelay must defer reading interim text.")
+
+        // Final question flushes to disk, then reconcile runs after the 350 ms window elapses.
+        try writeTurn("Should I deploy to production? All checks passed.")
+        clock.advance(by: 0.3)
+        await io.refreshTurns()
+        #expect(wakes == [id])
+        #expect(io.question(id, tab: "main")?.text == "Should I deploy to production? All checks passed.")
+    }
+
+    @Test func unkeyedCompanionTabDoesNotInheritMainWorkersQuestionStatusInDigest() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let primary = SessionInfo.make("primary", window: "w", tabIndex: 0, task: id, state: .done, conversation: "conv-1")
+        var companion = SessionInfo.make("companion", window: "w", tabIndex: 1, task: id, state: .working, conversation: "conv-2")
+        companion.agent = .codex
+        let digest = OperatorDigest(state: h.workspace.state, at: world.now, oracleOn: false,
+                                    sessions: [primary, companion],
+                                    workerQuestionStatus: { taskId, tab in (taskId == id && tab == "main") ? .waiting : nil })
+        let primaryLine = try #require(digest.workers.first { $0.session == "primary" })
+        let companionLine = try #require(digest.workers.first { $0.session == "companion" })
+        #expect(primaryLine.questionStatus == .waiting)
+        #expect(companionLine.questionStatus == nil)
+    }
+
+    @Test func overduePendingReplyGetsFlushGraceThenBlocksAndWakesOperator() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch(); defer { try? FileManager.default.removeItem(at: ports.home) }
+        let clock = TestClock(world.now); ports.clock.now = { clock.now }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("long-turn.jsonl")
+        let oldLine: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": "Previous turn."]]]]
+        try (oldLine.canonicalJSON() + "\n").write(to: file, atomically: true, encoding: .utf8)
+        let baseline = try #require(WorkerTranscript.lastReply(in: file, agent: .claude)?.fingerprint)
+        h.workspace.mutate { $0.updateSignalTask(id) {
+            $0.pendingReplies = ["main": SignalWorkerReply(at: world.now, fingerprint: baseline)]
+        } }
+        live.sessions = [OperatorServiceFixtures.session("worker", tag: id, state: .working, conversation: "long-turn")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        var blockedWakes: [UUID] = []
+        io.onBlocked = { blockedWakes.append($0) }
+        await io.refreshTurns()
+
+        // Worker runs longer than openingGrace (180s), then goes idle before its transcript flushes: first idle read must NOT block immediately.
+        clock.advance(by: OperatorTiming.openingGrace + 30)
+        live.sessions[0].state = .done
+        await io.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .working, "Flush grace protects a long-running worker's lagging transcript.")
+        #expect(blockedWakes.isEmpty)
+
+        // Once flush grace also elapses with still no new reply, stage blocks AND wakes the Operator via onBlocked.
+        clock.advance(by: 3)
+        await io.refreshTurns()
+        #expect(h.workspace.state.task(id: id)?.signalTask?.phase == .blocked)
+        #expect(blockedWakes == [id])
+    }
+
+    @Test func midTurnStructuredReportWakesOnlyOnceWhenTurnSettles() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [SessionInfo.make("worker-s", window: "w", task: id, state: .working, conversation: "conv-mid")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        var wakes: [UUID] = []
+        io.onTurn = { wakes.append($0) }
+        _ = io.handleLiveSessionsChanged()
+
+        let report = WorkerReport(reportId: "wr-mid-1", sessionId: "worker-s", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-mid", kind: .question, text: "Deploy all six sites?", fingerprint: "fp-mid-1")
+        #expect(await io.receiveReport(report))
+        #expect(wakes.isEmpty, "Unsettled mid-turn report must not wake the Operator before the worker is answerable.")
+
+        live.sessions[0].state = .done
+        _ = io.handleLiveSessionsChanged()
+        #expect(wakes == [id])
+
+        // Follow-up refreshTurns anchors/verifies the settled report without duplicating the wake.
+        await io.refreshTurns()
+        #expect(wakes == [id])
+    }
+
+    @Test func readTaskOmitsWaitingQuestionStatusWhilePendingReplyAwaitsWorkerTurn() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": "Question: Deploy now?"]]]]
+        try (line.canonicalJSON() + "\n").write(to: folder.appendingPathComponent("answered.jsonl"), atomically: true, encoding: .utf8)
+        live.sessions = [OperatorServiceFixtures.session("worker", tag: id, state: .done, conversation: "answered")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        await io.refreshTurns()
+        let taskBefore = try #require(h.workspace.state.task(id: id))
+        let readBefore = try await io.read(taskBefore)
+        #expect(readBefore["workers"]?.arrayValue?.first?["questionStatus"] == "waiting")
+
+        try await io.message(taskBefore, text: "Yes, deploy.", tab: "main", allowed: { true })
+        let taskAfter = try #require(h.workspace.state.task(id: id))
+        let readAfter = try await io.read(taskAfter)
+        #expect(readAfter["workers"]?.arrayValue?.first?["questionStatus"] == nil, "Answered question with pendingReply must not report waiting in read_task.")
+    }
+
+    @Test func suspectedMissedQuestionSurfacesForInspectionWithoutBindingAnswerWorker() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let text = "All six acc hosts passed.\n\nProduction is next and needs your approval before I play `13. Configure`."
+        let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(text)]]]]
+        try (line.canonicalJSON() + "\n").write(to: folder.appendingPathComponent("suspected.jsonl"), atomically: true, encoding: .utf8)
+        live.sessions = [OperatorServiceFixtures.session("worker", tag: id, state: .done, conversation: "suspected")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        await io.refreshTurns()
+        #expect(io.question(id, tab: "main") == nil, "Uncertain wording does not bind answer_worker.")
+        #expect(io.suspectedQuestion(id, tab: "main")?.contains("needs your approval") == true)
+        #expect(io.questionStatus(id, tab: "main") == .suspected)
+        let task = try #require(h.workspace.state.task(id: id))
+        let readJSON = try await io.read(task)
+        let workerEntry = try #require(readJSON["workers"]?.arrayValue?.first)
+        #expect(workerEntry["questionStatus"] == "suspected")
+        #expect(workerEntry["suspectedQuestion"]?.stringValue?.contains("needs your approval") == true)
+    }
+
+    @Test func structuredWorkerReportQuestionRemainsAuthoritativeEvenWithQuotedOrMarkdownText() async throws {
+        var world = SignalWorld(); let signal = world.signal(), id = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon(), ports = OperatorPorts.scratch()
+        defer { try? FileManager.default.removeItem(at: ports.home) }
+        live.sessions = [SessionInfo.make("worker-q", window: "w", task: id, state: .done, conversation: "conv-auth")]
+        let io = SignalWorkerIO(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+                                daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) })
+        let report = WorkerReport(reportId: "wr-auth-1", sessionId: "worker-q", taskId: id.uuidString, tabKey: nil,
+                                  conversationId: "conv-auth", kind: .question,
+                                  text: "> Should I play `13. Configure` (production)? `14. Tag` runs on its own.",
+                                  choices: ["Play all six sites", "Hold production"], fingerprint: "fp-auth-1")
+        #expect(await io.receiveReport(report))
+        let q = try #require(io.question(id, tab: "main"))
+        #expect(q.fingerprint == "fp-auth-1")
+        #expect(q.text.hasPrefix("Question: "))
+        #expect(io.questionStatus(id, tab: "main") == .waiting)
+
+        // Backtick-wrapped Question: text inside structured worker_report must still keep Question: authority.
+        let backtickReport = WorkerReport(reportId: "wr-auth-2", sessionId: "worker-q", taskId: id.uuidString, tabKey: nil,
+                                          conversationId: "conv-auth", kind: .question,
+                                          text: "`Question: Should I deploy?`", fingerprint: "fp-auth-2")
+        #expect(await io.receiveReport(backtickReport))
+        let q2 = try #require(io.question(id, tab: "main"))
+        #expect(q2.fingerprint == "fp-auth-2" && q2.text.hasPrefix("Question: "))
+        #expect(io.questionStatus(id, tab: "main") == .waiting)
+    }
 }
 
 /// A host read held until released, so a Take Over can land while the stage waits for it.

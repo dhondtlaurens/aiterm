@@ -172,12 +172,12 @@ public enum OperatorLaunch {
     key and arguments for a retry. An uncertain result means inspect before doing anything else.
 
     ## Answer workers with the Oracle
-    A worker ends a turn with a Question: paragraph instead of blocking on its agent’s question tool. Read it
-    and propose an answer using answer_worker, naming its tab. The Oracle agrees or critiques it.
+    A worker ends a turn with worker_report, a Question: paragraph, or an actionable final-paragraph question instead of blocking on its agent’s question tool. run_status marks idle workers with questionStatus: "waiting" (confirmed question) or "suspected" (uncertain wording); read_task carries the same status and any suspectedQuestion excerpt inside untrusted. For a waiting question, read it and propose an answer using answer_worker, naming its tab. The Oracle agrees or critiques it.
     A critique returns a challengeId: revise the proposal, pass that challengeId and use a new key.
     There are at most three rounds per worker question, not three per call key. If either of you
     says it is the person's decision, three rounds disagree, or the Oracle is off or unavailable,
     it returns pending with a native questionKey. Follow the native decision flow below.
+    For a suspected question, inspect it with read_task first: never approve or answer a suspected question through message_task. If the worker actually needs a decision or approval, ask it via message_task to restate the question with a Question: prefix (or worker_report), then use answer_worker.
     Do not send an unagreed answer with message_task.
     ask_oracle gets a second opinion on demand, including a review thread, before the worker acts.
 

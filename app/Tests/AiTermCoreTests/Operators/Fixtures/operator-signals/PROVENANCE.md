@@ -294,3 +294,11 @@ the required `agent` field (recording which harness owns the open Operator chat 
 re-recorded with `AITERM_RECORD_SIGNAL_STATE=1 scripts/test.sh swift -- --filter SignalSavedFormatTests`;
 the only changes are `"agent": "claude"` on `operatorSession` and the version stamp, 3.7.0 to 3.12.0.
 `brief.md` and `tools.json` were not touched and remain byte-equal.
+
+## Worker question status and suspected missed questions
+
+On 15 Dec 2026, `brief.md` was edited by hand alongside `OperatorLaunch.brief` and `tools.json` alongside
+`daemon/aitermd/signal_tools.json` to document `workers[].questionStatus` (`"waiting"` / `"suspected"`),
+`read_task`'s `suspectedQuestion` excerpt, and the rule that suspected questions must be inspected and
+restated with `Question:` rather than answered or approved through `message_task`. No tool names, argument
+schemas, or saved-state fixtures changed.

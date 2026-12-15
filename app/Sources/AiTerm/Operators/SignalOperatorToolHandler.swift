@@ -7,6 +7,7 @@ import AiTermCore
     struct Ports {
         var oracleEnabled: @MainActor () -> Bool
         var workerQuestion: @MainActor (UUID, String) -> Bool
+        var workerQuestionStatus: @MainActor (UUID, String) -> OperatorDigest.WorkerLine.QuestionStatus? = { _, _ in nil }
         var read: @MainActor (TaskItem) async throws -> JSONValue
         var message: @MainActor (TaskItem, String, String, @escaping @MainActor () -> Bool) async throws -> Void
         var openTab: @MainActor (TaskItem, String, AgentChoice, String, String, @escaping @MainActor () -> Bool) async throws -> JSONValue
