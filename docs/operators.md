@@ -587,26 +587,40 @@ out the request's source branch. From then on it opens, archives, restores and r
 task, and its conversations resume without a branch guard. It keeps its signals disc and card.
 There is no Hand Back.
 
-The Operator row says **needs you** only while something needs you: its own chat waits on you (a
-permission prompt, or **waiting on you · n** for questions), or AiTerm cannot reach it. AiTerm
-tracks each of its own failures by source (waking the Operator, answering its calls, its activity
-log, its session) and clears each when that same source next succeeds. AiTerm retries each by
-itself, so a failure shows only after three failed attempts in a row. Hover the row for the source
-and reason. Every failure
-and recovery is written to the Operator's activity log with its time and source, except a failure
-to write the log itself: only its recovery is written.
-`run_status` lists the current ones under `appIssues`, so you can ask the Operator why. A wake held
-because you are typing in its chat waits without counting; one pasted but not sent, or text left
-unsent in its chat, asks you to send or clear it there. A project signal's failed reads are not the
-Operator's: they show on the signals icon, in the sheet and, after three, in the banner.
+The Operator row says **needs you** (or **waiting on you · n** for pending user decisions/questions)
+only while a real decision or chat prompt waits on you, which is what counts toward attention badges,
+Focus View and the folded attention chip. Application issues (waking the Operator, answering its
+calls, its activity log, its session) are surfaced distinctly: in unboxed amber ink naming the actual
+blocker (such as **wake blocked · unsent input**, **wake blocked · unverified input**, **wake blocked
+· dialog open**, **reply failed**, **log failed** or **session issue**) without inflating pending-decision
+counts, and on the folded OPERATOR heading as an amber issue icon (`SectionOperatorIssueButton`) that
+opens the Operator row on click. AiTerm tracks each of its own failures by source and clears each when
+that same source next succeeds. AiTerm retries each by itself, so a failure shows only after three failed
+attempts in a row. Hover the row for the source and reason; its context menu offers **Open Operator Chat**
+and, when a wake can be retried, **Retry Wake** (which retries immediately and, if recent keystrokes
+such as Ctrl-U fall within the quiet window, automatically retries once typing quiets). Persistent wake
+failures also raise a background banner with **Open Operator Chat** and **Retry Wake** actions, naming
+how many confirmed worker questions are waiting behind the blocked wake. Every failure and recovery is
+written to the Operator's activity log with its time and source, except a failure to write the log
+itself: only its recovery is written. `run_status` lists the current ones under `appIssues`, so you can
+ask the Operator why. A wake held because you are typing in its chat waits without counting; an
+unreported dialog open in its chat counts after consecutive refusals so wakes never silently starve;
+genuine unsent drafts, partial pastes and unverified input after a reconnect ask you to inspect, send
+or clear the chat without ever discarding or submitting your draft. When a worker asks a confirmed
+question before the Operator can wake, its task row surfaces **Worker asked · wake blocked** in amber
+(and **worker asked** in its card/tooltip while waiting normally) with the question excerpt on hover, even
+while a sibling worker tab is busy. A project signal's failed reads are not the Operator's: they show
+on the signals icon, in the sheet and, after three, in the banner.
 
 Only the Operator row’s activity caption decodes, and only when its words change: the words
 standing morph into the new ones, settling from the left in half a second, so the caption is never
-empty. A new event with the same words moves nothing. Every word is in one muted ink; only “needs
-you” stands out, in the attention chip. Unfolding the section shows the current words without a
+empty. A new event with the same words moves nothing. Ordinary words are in one muted ink, application
+issues in unboxed amber, and only pending user decisions/prompts (“needs you” / “waiting on you”) wear
+the boxed attention chip. Unfolding the section shows the current words without a
 decode. Its title counts the tasks the Operator runs, **Running 3 tasks**, **Running 1 task** or
 **No tasks**, and never decodes; at rest the caption says **watching**. Tasks keep their normal
-two-line layout and badges in both sections. Reduce Motion uses a plain swap.
+two-line layout and badges in both sections (adding an amber warning caption only for a stopped removal
+or a worker question waiting behind a blocked wake). Reduce Motion uses a plain swap.
 
 A row's trailing mark is a ring while its state can still move and a filled disc once it holds: a
 finished task wears the green disc with a white check (also used on a done ticket's badge),

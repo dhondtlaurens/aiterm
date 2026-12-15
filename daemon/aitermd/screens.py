@@ -92,6 +92,30 @@ def _session_prompt(session: SessionInfo, screen: str) -> PromptKind | None:
 # A numbered option or draft line, with its arrow (if any) already removed.
 _OPTION = re.compile(r"\s*(\d+)\.\s")
 _RULE = re.compile(r"─{4,}")
+# Invisible format characters some TUIs emit as cursor/placeholder artifacts inside an otherwise empty input box.
+_INVISIBLE_ARTIFACTS = str.maketrans("", "", "\u200b\u200c\u200d\u2060\ufeff")
+
+
+def strip_invisible(text: str) -> str:
+    """Remove zero-width format characters used as cursor/placeholder artifacts or emoji joiners."""
+    return text.translate(_INVISIBLE_ARTIFACTS)
+
+
+def _unframed_input(harness: Harness, lines: list[str], typed_lines: list[str], start: int) -> str:
+    """Read an unframed composer at `start`, including continuation lines (even across blank lines inside a
+    multiline draft) until a rule, another input arrow, or the CLI's `? for shortcuts` footer hint."""
+    arrow = len(lines[start]) - len(lines[start].lstrip()) + 1
+    parts = [typed_lines[start][arrow:]]
+    for index in range(start + 1, len(lines)):
+        stripped = lines[index].strip()
+        if not stripped:
+            continue
+        if _RULE.fullmatch(stripped) or stripped[:1] in harness.input_box:
+            break
+        if stripped.startswith("? for shortcuts"):
+            break
+        parts.append(typed_lines[index])
+    return strip_invisible("\n".join(parts)).strip()
 
 
 def _neighbour_option(lines: list[str], index: int, direction: int) -> int | None:
@@ -127,8 +151,8 @@ def _shows_transcript(harness: Harness, screen: str) -> bool:
 
 
 def _in_input_frame(harness: Harness, lines: list[str], index: int) -> bool:
-    """Claude's inline draft starts directly below a rule and has a closing rule."""
-    if not harness.numbered_menus or index == 0 or not _RULE.fullmatch(lines[index - 1].strip()):
+    """An inline input frame starts directly below a rule and has a closing rule."""
+    if not harness.input_box or index == 0 or not _RULE.fullmatch(lines[index - 1].strip()):
         return False
     for end in range(index + 1, len(lines)):
         if _RULE.fullmatch(lines[end].strip()):
@@ -144,27 +168,48 @@ def shows_input_box(agent: AgentKind, screen: str) -> bool:
         return False
     if _shows_transcript(harness, screen):
         return False
-    return any(not _OPTION.match(text) or (harness.numbered_menus and _in_input_frame(harness, screen.splitlines(), index))
+    lines = screen.splitlines()
+    return any(not _OPTION.match(text) or _in_input_frame(harness, lines, index)
                for index, text in _arrow_lines(harness, screen))
 
 
-def input_text(agent: AgentKind, screen: str, typed: str) -> str | None:
+def input_text(agent: AgentKind, screen: str, typed: str, *, require_frame: bool = True) -> str | None:
     """What the CLI's input holds as one screen read shows it: `screen` its text, `typed` the same lines with their
-    ghost text blanked (iterm_bridge.typed_line), since Claude Code draws its empty input's placeholder and its prompt
-    suggestion as faint text that reads as typed. "" for an input with nothing typed; None for a screen with no input
-    to read: no ruled input frame -- a prompt, the transcript view, a blank or unrecognised screen -- or a harness
-    without one (only Claude draws it). The frame is found in `screen`, whose rules no style blanks."""
+    ghost text blanked (iterm_bridge.typed_line), since CLIs with `faint_placeholder` draw their empty input's
+    placeholder and prompt suggestion as SGR 2 faint text that reads as typed. "" for an input with nothing typed;
+    None for a screen with no input to read: an unsupported harness or one without verified faint placeholders, an
+    open prompt, the transcript view, a blank or unrecognised screen, a ruled block quoted above a later input arrow,
+    or (when `require_frame=True`) no ruled input frame. When `require_frame=False` and no ruled frame is present,
+    reads the last non-option input arrow line to detect unsent drafts on unframed composers."""
     harness = HARNESS_BY_AGENT.get(agent)
     lines, typed_lines = screen.splitlines(), typed.splitlines()
-    if harness is None or not harness.numbered_menus or len(lines) != len(typed_lines) or _shows_transcript(harness, screen):
+    if (harness is None or not harness.input_box or not harness.faint_placeholder
+            or len(lines) != len(typed_lines) or _shows_transcript(harness, screen)):
         return None
-    framed = [index for index, _ in _arrow_lines(harness, screen) if _in_input_frame(harness, lines, index)]
-    if not framed:
+    if open_prompt(agent, screen, needs_input=False) is not None:
         return None
-    start = framed[-1]
-    end = next(index for index in range(start + 1, len(lines)) if _RULE.fullmatch(lines[index].strip()))
-    arrow = len(lines[start]) - len(lines[start].lstrip()) + 1
-    return "\n".join([typed_lines[start][arrow:], *typed_lines[start + 1:end]]).strip()
+    arrows = _arrow_lines(harness, screen)
+    framed = [index for index, _ in arrows if _in_input_frame(harness, lines, index)]
+    if framed:
+        start = framed[-1]
+        end = next(index for index in range(start + 1, len(lines)) if _RULE.fullmatch(lines[index].strip()))
+        # A ruled block inside a completed message above an unframed composer cannot stand in for the live input box.
+        if any(index > end for index, _ in arrows):
+            if require_frame:
+                return None
+            unframed = [index for index, text in arrows if index > end and not _OPTION.match(text)]
+            if not unframed:
+                return None
+            return _unframed_input(harness, lines, typed_lines, unframed[-1])
+        arrow = len(lines[start]) - len(lines[start].lstrip()) + 1
+        body = "\n".join([typed_lines[start][arrow:], *typed_lines[start + 1:end]])
+        return strip_invisible(body).strip()
+    if require_frame:
+        return None
+    unframed = [index for index, text in arrows if not _OPTION.match(text)]
+    if not unframed:
+        return None
+    return _unframed_input(harness, lines, typed_lines, unframed[-1])
 
 
 def _below_input(harness: Harness, screen: str) -> str:

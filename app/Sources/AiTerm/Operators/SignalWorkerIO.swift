@@ -144,6 +144,27 @@ import AiTermCore
         if suspectedQuestion(id, tab: tab) != nil { return .suspected }
         return nil
     }
+    /// One confirmed unanswered worker question detected on an idle worker tab.
+    struct DetectedWorkerQuestion: Equatable {
+        var tab: String
+        var text: String
+    }
+    /// Confirmed unanswered worker questions currently detected on idle worker tabs, keyed by task id
+    /// (preserving every waiting worker tab on a task). Surfaces detected worker questions in the sidebar
+    /// and wake banner even when the Operator cannot be woken.
+    func detectedWorkerQuestions() -> [UUID: [DetectedWorkerQuestion]] {
+        var found: [UUID: [DetectedWorkerQuestion]] = [:]
+        for task in workspace.state.tasks where task.signalTask?.phase == .working {
+            var questions: [DetectedWorkerQuestion] = []
+            for worker in task.workerTabs(in: live.sessions) {
+                if let asked = question(task.id, tab: worker.reference.name) {
+                    questions.append(DetectedWorkerQuestion(tab: worker.reference.name, text: asked.text))
+                }
+            }
+            if !questions.isEmpty { found[task.id] = questions }
+        }
+        return found
+    }
     /// Whether `tab` may be asking a question this launch has not read yet: it stands as `question` needs, and its
     /// conversation's transcript has not been read since AiTerm started — or it is an uncorroborated restarted
     /// Antigravity worker with a saved conversation whose state is not yet known. A tab with no conversation has no

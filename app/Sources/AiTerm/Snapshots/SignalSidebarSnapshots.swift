@@ -5,7 +5,7 @@ import AiTermUI
 
 @MainActor enum SignalSidebarSnapshots {
     static var all: [Snapshot] {
-        ["sidebar", "acting", "watching", "questions", "paused", "idle-paused", "folded", "taken-over", "fresh", "choosing", "blocked", "issue", "idle", "done", "window-closed", "section-folded",
+        ["sidebar", "acting", "watching", "questions", "paused", "idle-paused", "folded", "taken-over", "fresh", "choosing", "blocked", "issue", "issue-folded", "idle", "done", "window-closed", "section-folded",
          "worker-done", "described", "merging", "waiting-folded", "finished-folded", "all-finished-folded", "finished-signal-folded",
          "by-project", "by-project-divider", "by-project-folded", "removed-signal"].map { state in
             Snapshot("signals-" + state + ".png", hostedOnly: true) { make(state) }
@@ -441,8 +441,14 @@ import AiTermUI
     }
     private static func make(_ pose: String) -> some View {
         let fixture = Fixture(), controller = fixture.controller()
-        // An issue that kept failing: the Operator row's own "needs you", its source and reason as tooltip.
-        if pose == "issue" { controller.rows.operatorIssue = { "Waking the Operator: The helper refused the wake: a wake line may not carry a digit" } }
+        // An application issue that kept failing: unboxed amber caption naming the actual blocker, with its
+        // source and reason as tooltip, plus an amber warning caption on any task with a waiting worker question
+        // (and an amber issue icon on the folded OPERATOR heading in `issue-folded`).
+        if ["issue", "issue-folded"].contains(pose) {
+            controller.rows.operatorIssue = { "Waking the Operator: Unsent text waits in the Operator's chat, so it cannot be woken. Send or clear your draft there, then retry waking." }
+            controller.rows.operatorWakeBlocked = { true }
+            controller.rows.workerQuestions = { [fixture.working.id: ["Approve production deploy for the checkout release?"]] }
+        }
         let signal = Signal(name: "Plan labelled tickets", createdAt: Snapshots.clock.now,
             start: SignalTrigger(source: .jira, query: "labels = operator"),
             done: SignalTrigger(source: .gitLab, description: waiting(pose)?.description ?? "", query: "reviewer:any"),
@@ -512,7 +518,7 @@ import AiTermUI
             // The Operator's section open, but where the pose is the projects': a taken-over task is theirs, and
             // section-folded is the default, OPERATOR folded with its status counts; every other pose folds the projects, whose
             // heading draws theirs.
-            state.operatorOpen = !["taken-over", "section-folded", "finished-folded", "all-finished-folded"].contains(pose)
+            state.operatorOpen = !["taken-over", "section-folded", "finished-folded", "all-finished-folded", "issue-folded"].contains(pose)
             if ["questions", "section-folded"].contains(pose) { state.operatorSession?.questions = [.init(id: "vat", task: fixture.working.id,
                 text: "Block orders without a VAT number, or export them with the field empty?", openedAt: Snapshots.clock.now)] }
         }

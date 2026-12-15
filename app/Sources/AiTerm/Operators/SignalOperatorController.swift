@@ -29,13 +29,155 @@ import AiTermCore
         var drop: @MainActor (UUID) -> Void = { _ in }
     }
     @ObservationIgnored var readIssueBanner = ReadIssueBanner()
+    /// Where a persistent Operator wake failure's banner goes: the app's `Notices`, with actionable recovery buttons.
+    struct WakeIssueBanner {
+        /// The third wake failure in a row of a streak: shown, or held behind a question.
+        var raise: @MainActor (OperationIssue) -> Void = { _ in }
+        /// A later failure or worker-question count change: updates the banner if still shown or held.
+        var refresh: @MainActor (OperationIssue) -> Void = { _ in }
+        /// Wake recovered, acknowledged, retired or stopped: its banner goes, shown or held.
+        var drop: @MainActor () -> Void = {}
+    }
+    @ObservationIgnored var wakeIssueBanner = WakeIssueBanner()
+    @ObservationIgnored private var wakeBannerRaised = false
+    /// Temporary banner override set by manual Retry Wake (waiting for `TYPING_QUIET` or live blocker reason)
+    /// so intermediate `changed()` refreshes do not overwrite it with an older minute-tick error.
+    @ObservationIgnored private var wakeBannerOverride: String?
+    /// Delayed follow-up wake retry scheduled when a manual Retry Wake hits `TYPING_QUIET` (e.g. right after Ctrl-U).
+    @ObservationIgnored private var retryQuietTask: Task<Void, Never>?
+    /// Wait before retrying after a manual Retry Wake hits `TYPING_QUIET` (daemon quiet window is 10s). Overridable in tests.
+    @ObservationIgnored var retryQuietDelay: Duration = .milliseconds(10_500)
     /// The calendar the banner's retry time is said on.
     @ObservationIgnored var calendar: Calendar = .autoupdatingCurrent
     private(set) var profile = OperatorProfile(model: "", reasoning: nil)
-    /// What the Operator row shows as "needs you": an issue that needs the person, then the session's own.
+    /// Current application issue preventing the Operator from working normally: an attention-level issue,
+    /// then the session's own. Distinct from pending user decisions (`AppState.currentOperatorQuestions`).
     var statusIssue: String? {
         guard !isStopped else { return nil }
         return log.issues.attention?.sentence ?? chat.sessionIssue
+    }
+    /// Whether Operator wake delivery is currently blocked (a persistent wake failure or a session issue
+    /// preventing the chat from taking wakes). Distinct from unrelated activity-log or reply failures.
+    var wakeBlocked: Bool {
+        guard !isStopped else { return false }
+        return log.issues.current.contains(where: { ($0.source == .wake || $0.source == .session) && $0.needsYou }) || chat.sessionIssue != nil
+    }
+    /// Whether the person can trigger an immediate manual wake retry (from the wake banner or row menu).
+    /// Requires the Operator's chat tab to be idle (`turnEnded`) so it is not offered mid-turn when a retry
+    /// cannot deliver, and excludes an already-delivered wake waiting for `run_status` (`waker.awaitingAcknowledgement`).
+    var canRetryWake: Bool {
+        guard !isStopped, tabsKnown, workspace.state.operatorHasWork,
+              workspace.state.operatorSession?.paused != true,
+              chat.operatorTab()?.state.turnEnded == true else { return false }
+        if case .pending = waker.state { return true }
+        if waker.hasUncertainPaste { return true }
+        if log.issues.current.contains(where: { $0.source == .wake }) { return true }
+        return !waker.awaitingAcknowledgement && !unreferredWorkerQuestions().isEmpty
+    }
+    /// Detected confirmed worker questions whose `(task, tab)` does not yet have an active unapproved Operator
+    /// worker-question referral. Filtering per tab (and excluding non-worker native decisions such as `.completion`
+    /// and `.shell`) ensures neither a pending decision on a sibling tab nor a task-level completion decision hides
+    /// an unanswered worker question, and excluding approved-once receipts keeps a worker waiting behind a blocked
+    /// wake visible in the banner.
+    func unreferredWorkerQuestions() -> [UUID: [String]] {
+        let approved = userDecisions.available
+        let nonWorkerDecisions = Set((workspace.state.operatorSession?.latestUserDecisions ?? [])
+            .filter { $0.kind != .worker }.map(\.id))
+        let active = workspace.state.currentOperatorQuestions.filter {
+            !approved.contains($0.id) && !nonWorkerDecisions.contains($0.id)
+        }
+        var result: [UUID: [String]] = [:]
+        for (taskId, entries) in native.detectedWorkerQuestions() {
+            let unreferred = entries.compactMap { entry -> String? in
+                let covered = active.contains { question in
+                    question.task == taskId && (question.tab == nil || question.tab == entry.tab)
+                }
+                return covered ? nil : entry.text
+            }
+            if !unreferred.isEmpty { result[taskId] = unreferred }
+        }
+        return result
+    }
+    private func unreferredWorkerQuestionCount() -> Int {
+        unreferredWorkerQuestions().values.reduce(0) { $0 + $1.count }
+    }
+    /// Immediately retries waking the Operator without waiting for the next minute tick.
+    /// Never duplicates an already-delivered wake awaiting `run_status`. When a recent keystroke
+    /// (such as Ctrl-U clearing a draft) triggers `TYPING_QUIET`, schedules an automatic follow-up
+    /// retry once the quiet window passes and updates the banner immediately.
+    func retryWake() async {
+        guard !isStopped, tabsKnown, workspace.state.operatorHasWork,
+              workspace.state.operatorSession?.paused != true else { return }
+        let hasWakeIssue = log.issues.current.contains(where: { $0.source == .wake })
+        if waker.state == .none {
+            // Never manufacture a duplicate wake while an already-delivered wake awaits `run_status`.
+            guard !waker.awaitingAcknowledgement || hasWakeIssue else { return }
+            if let taskId = unreferredWorkerQuestions().keys.first {
+                waker.wake(.workerEnded, id: taskId)
+            } else if waker.hasUncertainPaste || hasWakeIssue, let sessionId = workspace.state.operatorSession?.id {
+                waker.wake(.sessionRecovered, id: sessionId)
+            } else {
+                return
+            }
+        }
+        retryQuietTask?.cancel(); retryQuietTask = nil
+        let outcome = await waker.retryNow()
+        switch outcome {
+        case .delivered:
+            wakeBannerOverride = nil
+        case .waitingForQuiet:
+            wakeBannerOverride = "Waiting a few seconds after your recent keystrokes in the Operator's chat, then retrying the wake automatically."
+            let delay = retryQuietDelay
+            retryQuietTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: delay)
+                guard let self, !Task.isCancelled, !self.isStopped,
+                      self.workspace.state.operatorSession?.paused != true else { return }
+                self.retryQuietTask = nil
+                await self.retryWake()
+            }
+        case .blocked(let reason):
+            if wakeBannerRaised || log.issues.current.contains(where: { $0.source == .wake && $0.needsYou }) {
+                wakeBannerOverride = reason
+            } else {
+                wakeBannerOverride = nil
+            }
+        case .unavailable:
+            wakeBannerOverride = nil
+        }
+        changed()
+    }
+    private func acknowledgeWake() {
+        retryQuietTask?.cancel(); retryQuietTask = nil
+        wakeBannerOverride = nil
+        waker.acknowledge()
+        syncWakeBanner()
+    }
+    private func syncWakeBanner() {
+        guard !isStopped, workspace.state.operatorSession?.paused != true else {
+            if wakeBannerRaised {
+                wakeBannerRaised = false
+                wakeIssueBanner.drop()
+            }
+            return
+        }
+        let reason = wakeBannerOverride
+            ?? log.issues.current.first(where: { $0.source == .wake && $0.needsYou })?.text
+        guard let reason else {
+            if wakeBannerRaised {
+                wakeBannerRaised = false
+                wakeIssueBanner.drop()
+            }
+            return
+        }
+        let banner = OperationIssue.operatorWake(reason: reason,
+                                                 waitingWorkerQuestions: unreferredWorkerQuestionCount(),
+                                                 canRetry: canRetryWake)
+        if !wakeBannerRaised {
+            wakeBannerRaised = true
+            wakeIssueBanner.raise(banner)
+        } else {
+            wakeIssueBanner.refresh(banner)
+        }
     }
     @ObservationIgnored private(set) var isStopped = true
     @ObservationIgnored var readConnections: @Sendable () -> SignalConnections = { SignalConnections() }
@@ -51,7 +193,7 @@ import AiTermCore
     @ObservationIgnored private var lastSignals: [Signal] = []
     @ObservationIgnored private var registrationKeys: [String] = []
     @ObservationIgnored private var jobs: [UUID: Task<Void, Never>] = [:]
-    @ObservationIgnored private var reconciling = false
+    @ObservationIgnored private(set) var reconciling = false
     /// A wake raised while a reconcile ran: one more attempt when it ends, in case it came after that pass's delivery.
     @ObservationIgnored private var deliverAfterReconcile = false
     /// A worker turn-end or settled report observed while a reconcile ran: run one more reconcile when it ends.
@@ -282,7 +424,7 @@ import AiTermCore
             sessions: { [weak self] in self?.live.sessions ?? [] }, instructions: { [weak self] in self?.currentInstructions }, usage: { [weak self] in self?.live.usage ?? .empty },
             installedAgents: { [weak self] in self?.ports.installedAgents() ?? [] },
             issues: { [weak self] in self?.log.issues.current ?? [] },
-            wakeUnread: { [weak self] in self?.waker.unread == true }, acknowledgeWake: { [weak self] in self?.waker.acknowledge() },
+            wakeUnread: { [weak self] in self?.waker.unread == true }, acknowledgeWake: { [weak self] in self?.acknowledgeWake() },
             openRequest: { [weak self] task in try await self?.host.hasOpenRequest(task) ?? false },
             mergeWaits: { [weak self] in self?.watch.mergeWaits ?? [:] }), effects: effects)
     }
@@ -501,7 +643,8 @@ import AiTermCore
     }
     private func changed() {
         if !isStopped {
-            let note = SignalQuestionNotification.make(state: workspace.state)
+            syncWakeBanner()
+            let note = SignalQuestionNotification.make(state: workspace.state, approvedDecisions: userDecisions.available)
             if note != lastNote {
                 if let note { ports.notifications.requestAuthorization(); ports.notifications.post(note) }
                 else { ports.notifications.withdraw(ids: [SignalQuestionNotification.id]) }
@@ -611,6 +754,9 @@ import AiTermCore
     }
     func stop() {
         userDecisions.stop(); decisionPanel.close()
+        retryQuietTask?.cancel(); retryQuietTask = nil
+        wakeBannerOverride = nil
+        if wakeBannerRaised { wakeBannerRaised = false; wakeIssueBanner.drop() }
         isStopped = true; configuration = UUID(); loop?.cancel(); loop = nil; poller.stop(); stages.stop(); chat.stop(); watch.stop(); hostPass?.cancel(); hostPass = nil
         toolsDeadline?.cancel(); toolsDeadline = nil
         workerEdgeTask?.cancel(); workerEdgeTask = nil
@@ -799,6 +945,7 @@ import AiTermCore
         waker.dropWhenNoWork()
         // A wake raised before this step is this step's; only one raised after it gets another attempt when the tick ends.
         deliverAfterReconcile = false
+        if countingWakes && retryQuietTask == nil { wakeBannerOverride = nil }
         await waker.deliver(counting: countingWakes)
         await finishChatWhenNoWork()
         if workspace.state.operatorHasWork { await chat.freshIfDue() }
@@ -827,6 +974,8 @@ import AiTermCore
             state.operatorSession?.paused = paused
         }
         guard workspace.flush() else { return }
+        if paused { retryQuietTask?.cancel(); retryQuietTask = nil; wakeBannerOverride = nil }
+        syncWakeBanner()
         await pause.reconcile()
         if !paused {
             watch.resetRetryBackoff(for: .wake)

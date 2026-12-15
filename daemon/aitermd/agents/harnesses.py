@@ -30,7 +30,7 @@ HARNESSES: tuple[Harness, ...] = (
             pending_answer=("Send or clear your message to answer",),
             # The trust dialog, by the same words as `trust_prompt`.
             startup_prompt=CLAUDE_TRUST_PROMPT,
-            input_box=("❯",), numbered_menus=True,
+            input_box=("❯",), faint_placeholder=True, numbered_menus=True,
             transcript_view=("Showing detailed transcript · ctrl+o to toggle",)),
     # `Stop` over MCP; the other hooks are spawned curl.
     Harness("codex", "/hook/codex", support="full", reports_usage=True,
@@ -41,7 +41,7 @@ HARNESSES: tuple[Harness, ...] = (
             # The update dialog by its own options: the idle banner also says "Update available".
             startup_prompt=("Trust this folder?", "Skip until next version", "Update now"),
             update_prompt=("Update now", "Skip until next version"),
-            input_box=("›",)),
+            input_box=("›",), faint_placeholder=True),
     # Command hooks in its hooks.json, and a status-line shim whose `agent_state` checks them. Its
     # folder-trust dialog comes before any hook loads, as PI's does.
     Harness("agy", "/hook/agy", support="full", statusline_route="/statusline/agy", reports_usage=True,

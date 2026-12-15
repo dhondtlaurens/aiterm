@@ -40,7 +40,8 @@ import Testing
         await r.pass(); await r.pass()
         #expect(r.row.line.look != .needsYou, "Two failures are still AiTerm's to retry.")
         await r.pass()
-        #expect(r.row.line.text == "needs you" && r.row.line.tooltip.hasPrefix("Waking the Operator:"))
+        #expect(r.row.line.text == "wake failed" && r.row.line.look == .issue && !r.row.needsYou && r.row.hasIssue
+                && r.row.line.tooltip.hasPrefix("Waking the Operator:"))
         r.daemon.failing = [:]
         await r.pass()
         #expect(r.row.line.text == "watching" && r.root.statusIssue == nil)
@@ -58,7 +59,7 @@ import Testing
         r.daemon.deliveries = [Delivery(result: .partial, reason: "Enter held", code: nil),
                                Delivery(result: .refused, reason: "unsent input", code: .unsentInput)]
         for _ in 0..<3 { await r.pass() }
-        #expect(r.root.statusIssue?.contains("Send or clear it there") == true)
+        #expect(r.root.statusIssue?.contains("inspect the input before sending or clearing it") == true)
         await r.request("run_status")
         #expect(r.root.statusIssue == nil, "The Operator's global read acknowledges the wake the person sent.")
         r.root.native.onTurn(r.task)
@@ -75,7 +76,7 @@ import Testing
         r.daemon.failing = [:]
         r.daemon.deliveries = [Delivery(result: .refused, reason: "unsent input", code: .unsentInput)]
         await r.pass(); await r.pass()
-        #expect(r.root.statusIssue?.contains("Send or clear it there") == true)
+        #expect(r.root.statusIssue?.contains("inspect the input before sending or clearing it") == true)
     }
     @Test func aRelaunchWithAnUnreadWakeCountsTheTextLeftInTheChat() async throws {
         var world = SignalWorld(); let signal = world.signal(); _ = world.workingTask(signal: signal)
@@ -91,7 +92,7 @@ import Testing
         root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
         #expect(h.workspace.state.operatorSession?.lifecycle.wake == .maybeUnsent, "The relaunch saves that the line may sit unsent.")
         for _ in 0..<3 { await root.reconcile(); await ports.work.settled() }
-        #expect(root.statusIssue?.contains("Send or clear it there") == true)
+        #expect(root.statusIssue?.contains("inspect the input before sending or clearing it") == true)
         root.stop()
     }
     /// An open chat whose window holds its tagged tab only as a shell, past the opening grace, did not start. When it

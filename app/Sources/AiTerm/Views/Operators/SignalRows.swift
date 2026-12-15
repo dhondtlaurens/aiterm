@@ -7,7 +7,17 @@ struct SignalOperatorRow: View {
     let value: SignalOperatorRowValue
     let controller: AppController
     @Environment(\.interfaceScale) private var scale
-    static let commands: [[RowCommand]] = []
+    static func commands(value: SignalOperatorRowValue, controller: AppController) -> [[RowCommand]] {
+        var actions = [RowCommand(title: "Open Operator Chat", enabled: controller.canChangeWorkspace) {
+            controller.choose(.operatorChat)
+        }]
+        if value.canRetryWake {
+            actions.append(RowCommand(title: "Retry Wake", enabled: controller.canChangeWorkspace) {
+                Task { await controller.signalController.retryWake() }
+            })
+        }
+        return [actions]
+    }
     private var row: UUID { OperatorSession.rowID }
     #if DEBUG
     @Environment(\.rowBodyCounter) private var bodyCounter
@@ -29,7 +39,7 @@ struct SignalOperatorRow: View {
                     .frame(width: SidebarRowLayout.trailingSlot(scale))
             }
         }
-        .modifier(RowCommandContextMenu(groups: Self.commands))
+        .modifier(RowCommandContextMenu(groups: Self.commands(value: value, controller: controller)))
         .help(line.tooltip)
         .accessibilityLabel("Operator, " + value.title)
         .accessibilityValue(line.tooltip)

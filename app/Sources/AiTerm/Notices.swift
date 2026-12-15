@@ -87,16 +87,23 @@ final class Notices {
             heldBackground = issue
             return
         }
-        if heldBackground?.signal == issue.signal { heldBackground = nil }
+        if heldBackground?.signal == issue.signal, issue.signal != nil { heldBackground = nil }
+        if issue.isOperatorWake, heldBackground?.isOperatorWake == true { heldBackground = nil }
         replace(with: issue)
     }
 
-    /// The banner about signal `issue.signal`, shown or held, says `issue` now (its newer error and retry time). Nothing
-    /// else changes: a dismissed one stays dismissed.
+    /// The banner about signal `issue.signal` (or an Operator wake issue), shown or held, says `issue` now.
+    /// Nothing else changes: a dismissed one stays dismissed.
     func refresh(_ issue: OperationIssue) {
-        guard let signal = issue.signal else { return }
-        if heldBackground?.signal == signal { heldBackground = issue }
-        if self.issue?.signal == signal { show(issue) }
+        if let signal = issue.signal {
+            if heldBackground?.signal == signal { heldBackground = issue }
+            if self.issue?.signal == signal { show(issue) }
+            return
+        }
+        if issue.isOperatorWake {
+            if heldBackground?.isOperatorWake == true { heldBackground = issue }
+            if self.issue?.isOperatorWake == true { show(issue) }
+        }
     }
 
     /// Takes down what is about `signal`, shown or held back: its source reads again, or it was switched off.
@@ -119,6 +126,7 @@ final class Notices {
         if let shown = self.issue {
             if shown.subject != issue.subject { withdraw(shown) }
             if shown.signal != nil, shown.signal != issue.signal, issue.signal == nil, heldBackground == nil { heldBackground = shown }
+            else if shown.isOperatorWake, !issue.isOperatorWake, heldBackground == nil { heldBackground = shown }
         }
         show(issue)
     }

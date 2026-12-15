@@ -46,3 +46,5 @@ def text(screen: list[Line]) -> str:
 
 # Claude Code 2.1.318 idle, its empty input showing its dim placeholder.
 CLAUDE_IDLE = "claude-2.1.318-idle"
+# Codex 0.177.3 idle, its empty ruled input showing its dim placeholder.
+CODEX_IDLE = "codex-0.177.3-idle"

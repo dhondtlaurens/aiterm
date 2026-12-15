@@ -28,6 +28,8 @@ struct SectionFold: Equatable {
     /// Every current reviewable native decision (`needsYou` or `declined`), including approved-once receipts
     /// awaiting Operator consumption, so menus keep Review Decisions… reachable until consumed.
     var reviewableDecisions = 0
+    /// Current Operator application issue (e.g. blocked wake, session failure), kept distinct from pending user decisions.
+    var operatorIssue: String? = nil
 }
 
 /// The folded OPERATOR heading's own chip: the Operator's most urgent state, as a row's trailing mark draws it, and
@@ -88,6 +90,10 @@ struct ViewLayout: Equatable {
     private(set) var projectsHeading = SectionFold()
     @ObservationIgnored private(set) var derivations = 0
     @ObservationIgnored var operatorIssue: () -> String? = { nil }
+    /// Whether Operator wake delivery is currently blocked (a wake or session issue, not an unrelated log/reply error).
+    @ObservationIgnored var operatorWakeBlocked: () -> Bool = { false }
+    /// Whether the Operator row's context menu should offer Retry Wake.
+    @ObservationIgnored var operatorCanRetryWake: () -> Bool = { false }
     /// Each signal's failing source reads (`SignalOperatorController.readIssues`): a failing one turns its section's
     /// signals icon amber.
     @ObservationIgnored var readIssues: () -> SignalReadIssues = { SignalReadIssues() }
@@ -100,6 +106,8 @@ struct ViewLayout: Equatable {
     @ObservationIgnored var approvedDecisions: () -> Set<String> = { [] }
     /// Runtime automatic-merge wait/error/retry status per task (`RequestWatch.mergeWaits`).
     @ObservationIgnored var mergeWaits: () -> [UUID: MergeWaitStatus] = { [:] }
+    /// Confirmed unanswered worker questions currently detected on idle worker tabs (`SignalWorkerIO.detectedWorkerQuestions`).
+    @ObservationIgnored var workerQuestions: () -> [UUID: [String]] = { [:] }
     /// The tasks on their way out (`TaskTeardown.leaving`): their windows are closing, so none waits on you.
     @ObservationIgnored var leaving: () -> Set<UUID> = { [] }
     /// Each row's piece of the Operator's status line (`StatusLine`), in a cell of its own that only the row's
@@ -118,6 +126,9 @@ struct ViewLayout: Equatable {
         var operatorRow: SignalOperatorRowValue
         var acts: [UUID: String]
         var mergeWaits: [UUID: MergeWaitStatus]
+        var workerQuestions: [UUID: [String]]
+        var operatorBlocked: Bool
+        var approvedDecisions: Set<String>
         /// The tasks whose wake marches their stretch of the status line up.
         var waking: Set<UUID>
         var signals: [Signal]
@@ -336,19 +347,26 @@ struct ViewLayout: Equatable {
     }
     @discardableResult func refresh() -> Bool {
         let state = workspace.state
+        let approved = approvedDecisions()
         var questions: [UUID: String] = [:]
-        for question in state.currentOperatorQuestions { if let task = question.task, questions[task] == nil { questions[task] = question.text } }
+        for question in state.currentOperatorQuestions where !approved.contains(question.id) {
+            if let task = question.task, questions[task] == nil { questions[task] = question.text }
+        }
         let drawn = state.tasks.map { DrawnTask($0, state: state, questions: questions) }
         let skipped = SignalSidebar.skipped(in: state)
         let acts = operatorActs()
+        let currentIssue = operatorIssue()
+        let currentWorkerQuestions = workerQuestions()
         let liveDecisions = (state.operatorSession?.latestUserDecisions ?? []).filter { state.isCurrentOperatorQuestion($0.question) }
-        let approved = approvedDecisions()
         let waitingDecisions = liveDecisions.filter { $0.needsYou && !approved.contains($0.id) }.count
         let declinedDecisions = liveDecisions.filter { $0.state == .declined }.count
         let reviewableDecisions = liveDecisions.filter { $0.needsYou || $0.state == .declined }.count
         let next = Inputs(skipped: skipped, failures: Set(readIssues().current.map(\.signal)),
-            operatorRow: .make(state: state, sessions: live.rowSessions, issue: operatorIssue(), activity: operatorActivity(), latestAct: acts.latest),
-            acts: acts.byTask, mergeWaits: mergeWaits(), waking: operatorWaking(), signals: state.signals, operatorOpen: state.operatorOpen, operatorFolded: state.operatorFolded,
+            operatorRow: .make(state: state, sessions: live.rowSessions, issue: currentIssue, activity: operatorActivity(),
+                               latestAct: acts.latest, approvedDecisions: approved, canRetryWake: operatorCanRetryWake()),
+            acts: acts.byTask, mergeWaits: mergeWaits(), workerQuestions: currentWorkerQuestions,
+            operatorBlocked: operatorWakeBlocked(), approvedDecisions: approved,
+            waking: operatorWaking(), signals: state.signals, operatorOpen: state.operatorOpen, operatorFolded: state.operatorFolded,
             items: state.items, tasks: drawn, terminals: state.terminals, sessions: live.rowSessions,
             branches: checkouts.branchByCwd, projectBranches: checkouts.projectBranch, diffs: checkouts.diffByTask,
             leaving: leaving(), waitingDecisions: waitingDecisions, declinedDecisions: declinedDecisions,
@@ -358,7 +376,9 @@ struct ViewLayout: Equatable {
         inputs = next; derivations += 1
         let all = SidebarModel.entries(state: state, sessions: next.sessions, branchByCwd: next.branches,
                                        projectBranch: next.projectBranches, diffByTask: next.diffs)
-        let sidebar = SignalSidebar(state: state, entries: all, acts: next.acts, mergeWaits: next.mergeWaits)
+        let sidebar = SignalSidebar(state: state, entries: all, acts: next.acts, mergeWaits: next.mergeWaits,
+                                    workerQuestions: next.workerQuestions, operatorBlocked: next.operatorBlocked,
+                                    approvedDecisions: next.approvedDecisions)
         var changed = leavingMoved || signalOperator != next.operatorRow
             || entries != sidebar.projects || operatorEntries != sidebar.operatorEntries
         if operatorPaused != next.operatorRow.paused { operatorPaused = next.operatorRow.paused; changed = true }
@@ -391,7 +411,8 @@ struct ViewLayout: Equatable {
                                                                      skipped: next.skipped),
                                        waitingDecisions: next.waitingDecisions,
                                        declinedDecisions: next.declinedDecisions,
-                                       reviewableDecisions: next.reviewableDecisions)
+                                       reviewableDecisions: next.reviewableDecisions,
+                                       operatorIssue: next.operatorRow.issue)
         let projectsFold = SectionFold(folds: folds, folded: open,
                                        counts: open ? SidebarModel.statusCounts(rowStatuses(in: .projects).map(\.status)) : [],
                                        signals: next.signals.filter(\.isProject).count,

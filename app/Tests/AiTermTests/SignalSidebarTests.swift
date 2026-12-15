@@ -379,8 +379,11 @@ import AiTermUI
         defer { controller.shutdown() }
         controller.rows.operatorIssue = { "The Operator could not sign in." }
         controller.rows.refresh()
-        #expect(controller.rows.signalOperator.status == .needsInput)
+        #expect(controller.rows.signalOperator.line.look == .issue)
+        #expect(controller.rows.signalOperator.hasIssue && !controller.rows.signalOperator.needsYou)
         #expect(controller.rows.signalOperator.line.tooltip.contains("sign in"))
+        #expect(controller.rows.projectsNeedingAttention.isEmpty, "an app issue is not counted as a pending user decision")
+        #expect(controller.rows.operatorHeading.operatorIssue == "The Operator could not sign in.")
     }
     @Test func aQuestionNotificationSelectsTheOperatorThroughTheManagedFocusPath() throws {
         let controller = AppController(preferences: .scratch()); try controller.workspace.load()

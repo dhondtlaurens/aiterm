@@ -47,11 +47,16 @@ struct TaskRowAccessibility: Equatable {
         let status = card.accessibilityValue(status: row.status, detail: detail)
         value = row.startedBySignal.map { status + ". Started by " + $0 } ?? status
         let kindName = row.kindName
+        let questionHelp: String = {
+            guard !removing, !missing, let line = row.operatorLine,
+                  line.look == .issue || line.text.contains("asked") || line.tooltip.contains("Other worker waiting") else { return "" }
+            return line.tooltip
+        }()
         let words: (hint: String, help: String) =
             removing ? ("", "")
             : missing ? ("Restore the worktree or use Remove \(kindName).", "Worktree missing. Restore it or use Remove \(kindName).")
-            : !row.windowOpen ? ("Press Return to open its window.", "")
-            : ("Press Return to focus the window.", "")
+            : !row.windowOpen ? ("Press Return to open its window.", questionHelp)
+            : ("Press Return to focus the window.", questionHelp)
         hint = words.hint
         help = words.help
     }
@@ -86,7 +91,10 @@ struct TaskRowCaption: Equatable {
     }
 
     /// `removal` is the row's own: whatever the banner above the list is saying meanwhile.
-    init(removal: TaskRemoval?, missing: Bool) {
+    /// When no removal or missing-worktree caption takes precedence and a driven task carries an issue
+    /// `operatorLine` (e.g. a detected worker question while Operator wake is blocked), surfaces that
+    /// warning visibly below the badges/branch line in `Palette.amber`.
+    init(removal: TaskRemoval?, missing: Bool, operatorLine: OperatorLine? = nil) {
         switch removal {
         case .removing: self.init(progress: "Removing…", note: nil)
         case .closing: self.init(progress: "Closing…", note: nil)
@@ -94,7 +102,11 @@ struct TaskRowCaption: Equatable {
         case .stopped(let note): self.init(progress: nil, note: .warning(note))
         case nil:
             if missing { self.init(progress: nil, note: .plain("Worktree missing")) }
-            else { self.init(progress: nil, note: nil) }
+            else if let line = operatorLine, line.look == .issue {
+                self.init(progress: nil, note: .warning(BackgroundCard.sentence(line.text)))
+            } else if let line = operatorLine, line.tooltip.contains("Other worker waiting while the Operator cannot be woken:") {
+                self.init(progress: nil, note: .warning("Other worker asked · wake blocked"))
+            } else { self.init(progress: nil, note: nil) }
         }
     }
 }

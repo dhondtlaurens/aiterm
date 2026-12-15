@@ -1,7 +1,7 @@
 import Foundation
 
 public struct OperatorLine: Equatable, Sendable {
-    public enum Look: Equatable, Sendable { case quiet, ended, acting, needsYou }
+    public enum Look: Equatable, Sendable { case quiet, ended, acting, issue, needsYou }
     public var text: String
     public var look: Look
     /// The whole of what the line says: the request's sentence, or the words before they were cut.

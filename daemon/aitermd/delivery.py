@@ -20,7 +20,8 @@ from .models import AgentKind, SessionInfo, support_dir, work_items
 from .offload import run_detached
 from .screens import (PromptKind as PromptKind, _session_prompt,
                       input_text as input_text, open_prompt as open_prompt,
-                      shows_input_box as shows_input_box, shows_update_offer as shows_update_offer)
+                      shows_input_box as shows_input_box, shows_update_offer as shows_update_offer,
+                      strip_invisible)
 from .sessions import SessionRegistry
 
 if TYPE_CHECKING:  # keystrokes imports this module's TYPING_QUIET
@@ -202,6 +203,26 @@ def _has_holds_turn(session: SessionInfo) -> bool:
     """Whether an ended session still holds its turn via background work or an active test run."""
     return (any(item.holds_turn for item in work_items(session))
             or (session.test_activity is not None and session.test_activity.state in ("queued", "running")))
+
+
+# Collapsed bracketed-paste chips CLIs draw for large non-wake prompts:
+# Claude Code: `[Pasted text #1 +5 lines]`; Codex: `[Pasted Content 1342 chars]`.
+_PASTE_CHIP = re.compile(r"\[(?:Pasted text #\d+[^\]]*|Pasted Content \d+ chars)\]")
+
+
+def _unexpected_input(held: str, *, expected_input: str | None, wake: bool) -> bool:
+    """Whether `held` (non-empty text read from the input box) is genuine unsent text that does not belong to
+    our in-flight paste. Before pasting (`expected_input is None`), any non-empty text is unexpected. Between
+    paste and Enter, text contained in our paste (ignoring terminal soft-wraps, whitespace and zero-width
+    artifacts) — or, for non-wake prompts, a single collapsed paste chip — belongs to our paste; anything else
+    indicates a concurrent draft."""
+    if expected_input is None:
+        return True
+    if "".join(held.split()) in "".join(strip_invisible(expected_input).split()):
+        return False
+    if not wake and _PASTE_CHIP.fullmatch(held):
+        return False
+    return True
 
 
 class _CloseRefused(Exception):
@@ -397,7 +418,8 @@ class Deliverer:
         if len(body) > MESSAGE_FILE_THRESHOLD and body.strip():
             # Checked before the file is written, so a refused delivery leaves none behind; the
             # write takes a worker thread's while, too long to hold the bridge for.
-            if isinstance(ready := await self._check(session_id, ownership, wake, guarded, require_idle=require_idle), Refusal):
+            if isinstance(ready := await self._check(session_id, ownership, wake, guarded, require_idle=require_idle,
+                                                     distinguish_unverified=wake), Refusal):
                 return _refused(ready)
             if wake and (problem := wake_text_problem(body)) is not None:
                 return _refused(Refusal("wakeText", problem))
@@ -417,7 +439,7 @@ class Deliverer:
                 # the session as the first check found it. A refusal now leaves the file behind,
                 # unread and out of git; a verdict that changed to paste-only keeps the Enter back.
                 if isinstance(ready := await self._check(session_id, ownership, wake, guarded, process=written,
-                                                         require_idle=require_idle), Refusal):
+                                                         require_idle=require_idle, distinguish_unverified=wake), Refusal):
                     return _refused(ready)
                 session, policy = ready
                 if written is None and not body.strip():
@@ -441,7 +463,8 @@ class Deliverer:
         await self._sleep(SUBMIT_DELAY)
         try:
             async with self.iterm.exclusive():
-                if (why := await self._changed(session, ownership, wake, guarded, require_idle=require_idle)) is not None:
+                if (why := await self._changed(session, ownership, wake, guarded, require_idle=require_idle,
+                                               expected_input=body)) is not None:
                     return _partial(why)
                 await self.iterm.send_text(session_id, SUBMIT)
         except (SessionNotFound, ItermUnavailable) as exc:
@@ -449,27 +472,33 @@ class Deliverer:
         return DeliveryResult("delivered")
 
     async def _check(self, session_id: str, ownership: int, wake: bool, guarded: bool, *,
-                     process: SessionInfo | None = None, require_idle: bool = False) -> tuple[SessionInfo, DeliveryPolicy] | Refusal:
+                     process: SessionInfo | None = None, require_idle: bool = False,
+                     check_input: bool = True, expected_input: str | None = None,
+                     distinguish_unverified: bool = False) -> tuple[SessionInfo, DeliveryPolicy] | Refusal:
         """Why the session cannot take text now -- or, when it can, the session and how its CLI may be
         typed into. Made before anything is typed, and again right before the paste when a message
         file was written in between, `process` then the session as the first check found it."""
-        ready = await self._ready_reading_input(session_id, ownership, wake, guarded, process=process, require_idle=require_idle)
+        ready = await self._ready_reading_input(session_id, ownership, wake, guarded, process=process,
+                                                require_idle=require_idle, distinguish_unverified=distinguish_unverified)
         if isinstance(ready, Refusal):
             return ready
         session, _policy = ready
-        if (why := await self._ineligible(session_id)) is not None:
+        if (why := await self._ineligible(session_id, check_input=guarded and check_input,
+                                          expected_input=expected_input, wake=wake)) is not None:
             return why
-        return await self._ready_reading_input(session_id, ownership, wake, guarded, process=session, require_idle=require_idle)
+        return await self._ready_reading_input(session_id, ownership, wake, guarded, process=session,
+                                               require_idle=require_idle, distinguish_unverified=distinguish_unverified)
 
     async def _ready_reading_input(self, session_id: str, ownership: int, wake: bool, guarded: bool, *,
                                    process: SessionInfo | None = None,
-                                   require_idle: bool = False) -> tuple[SessionInfo, DeliveryPolicy] | Refusal:
+                                   require_idle: bool = False,
+                                   distinguish_unverified: bool = False) -> tuple[SessionInfo, DeliveryPolicy] | Refusal:
         """`_ready`, with a wake line or a guarded delivery it refuses because the keys leave the input unknown
         (`unsentInput`) held to what the screen shows the input holds (`input_text`): typed text keeps the refusal; an
         input empty on screen is known empty from then (TypingGuard.note_empty) and the checks run again; a screen
         with no input to read refuses for what it shows instead -- a prompt, an unrecognised or unread screen -- or,
-        showing none of those, keeps the refusal, as nothing tells what its input holds. Before Enter the line just
-        pasted is in the input, which the screen shows as text."""
+        showing none of those, distinguishes observed typed keys from unverified input history after reconnect for wakes.
+        Before Enter the line just pasted is in the input, which the screen shows as text."""
         ready = self._ready(session_id, ownership, wake, guarded, process=process, require_idle=require_idle)
         if not (isinstance(ready, Refusal) and ready.code == "unsentInput"):
             return ready
@@ -482,7 +511,16 @@ class Deliverer:
             return Refusal("sessionClosed", "the session has closed")
         held = input_text(session.agent, screen.text, screen.typed)
         if held is None:
-            return self._screen_refusal(session, screen.text) or ready
+            if (screen_why := self._screen_refusal(session, screen.text)) is not None:
+                return screen_why
+            # Even without a ruled frame, visible non-faint text after the live arrow is genuine unsent input.
+            if input_text(session.agent, screen.text, screen.typed, require_frame=False):
+                return ready
+            # Note: `OperatorWaker` distinguishes this phrase from genuine unsent input while preserving the
+            # wire-contract `unsentInput` code (`daemon/tests/wire/manifest.json`).
+            if distinguish_unverified and not self.typing.typed_unsent(session_id):
+                return Refusal("unsentInput", "its input could not be verified empty after reconnecting")
+            return ready
         if held:
             return ready
         self.typing.note_empty(session_id, read_at)
@@ -543,16 +581,33 @@ class Deliverer:
             return Refusal("replaced", "another process now runs in the session")
         return None
 
-    async def _ineligible(self, session_id: str) -> Refusal | None:
+    async def _ineligible(self, session_id: str, *, check_input: bool = False,
+                          expected_input: str | None = None, wake: bool = False) -> Refusal | None:
         """Why the session cannot take text now, as its screen shows it; None when it can. The prompt
-        it refuses on is the one `prompt` reads, so a message is never held back by one nobody sees."""
+        it refuses on is the one `prompt` reads, so a message is never held back by one nobody sees.
+        With `check_input`, also refuses when the input holds genuine unsent text (for example text
+        pasted via a menu without a keystroke). When `expected_input` is given (between paste and
+        Enter), allows only text belonging to that paste (or, for non-wake prompts, a CLI paste chip)
+        and refuses any foreign text pasted during the settle window."""
         try:
-            screen = await self.iterm.screen_text(session_id)
+            if check_input:
+                typed = await self.iterm.typed_screen(session_id)
+                screen = typed.text if typed is not None else None
+            else:
+                typed = None
+                screen = await self.iterm.screen_text(session_id)
         except ItermUnavailable as exc:
             return Refusal("screenUnread", f"its screen could not be read: {exc}")
         if screen is None or (session := self.registry.get(session_id)) is None:
             return Refusal("sessionClosed", "the session has closed")
-        return self._screen_refusal(session, screen)
+        if (why := self._screen_refusal(session, screen)) is not None:
+            return why
+        if typed is not None:
+            held = input_text(session.agent, typed.text, typed.typed, require_frame=False)
+            if held and _unexpected_input(held, expected_input=expected_input, wake=wake):
+                self.typing.mark_unsent(session_id)
+                return Refusal("unsentInput", "unsent text waits in its input")
+        return None
 
     @staticmethod
     def _screen_refusal(session: SessionInfo, screen: str) -> Refusal | None:
@@ -568,9 +623,11 @@ class Deliverer:
         return None
 
     async def _changed(self, session: SessionInfo, ownership: int, wake: bool, guarded: bool, *,
-                       require_idle: bool = False) -> Refusal | None:
+                       require_idle: bool = False, expected_input: str | None = None) -> Refusal | None:
         """What holds the Enter back: anything that changed while the paste settled."""
-        ready = await self._check(session.session_id, ownership, wake, guarded, process=session, require_idle=require_idle)
+        ready = await self._check(session.session_id, ownership, wake, guarded, process=session,
+                                  require_idle=require_idle, check_input=expected_input is not None,
+                                  expected_input=expected_input)
         if isinstance(ready, Refusal):
             if ready.code == "ownership":
                 return Refusal("ownership", "you took the task over before Enter; the text waits unsent in the input")

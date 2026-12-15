@@ -312,6 +312,12 @@ struct SectionHeading: View {
             SectionFoldLabel(title: title, fold: fold, hovering: hovering, commands: commands,
                              enabled: controller.canChangeWorkspace, toggle: { controller.toggleOperatorOpen() },
                              open: { controller.openSection(kind, at: $0) })
+            if kind == .operator, fold.folded, let issue = fold.operatorIssue {
+                SectionOperatorIssueButton(issue: issue, enabled: controller.canChangeWorkspace) {
+                    controller.reveal(.operatorChat)
+                    controller.focus.peek(.operatorChat, force: true)
+                }
+            }
             if kind == .operator, fold.waitingDecisions > 0 || fold.declinedDecisions > 0 {
                 SectionDecisionsButton(waiting: fold.waitingDecisions, declined: fold.declinedDecisions,
                                        enabled: controller.canChangeWorkspace) {
@@ -410,6 +416,34 @@ struct SectionFoldLabel: View {
                     .onTapGesture { if folds { toggle() } }
             }
         }
+    }
+}
+
+/// The folded OPERATOR heading's application-issue button, shown while an Operator issue (blocked wake,
+/// session failure, reply or log error) is active and the section is folded: `Notice.symbol` in `Palette.amber`,
+/// matching `SignalsSheetRow`'s issue mark and kept visually distinct from pending user decisions
+/// (`SectionDecisionsButton` and the needs-you attention chip). One click opens the Operator section at its row.
+struct SectionOperatorIssueButton: View {
+    let issue: String
+    let enabled: Bool
+    let open: () -> Void
+    @Environment(\.interfaceScale) private var scale
+    @Environment(\.surface) private var surface
+
+    var body: some View {
+        Button(action: open) {
+            Image(systemName: Notice<EmptyView>.symbol)
+                .font(Typography.chip)
+                .foregroundStyle(surface.isOnAccent ? surface.ink : Palette.amber)
+                .frame(height: SidebarRowLayout.trailingSlot(scale))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .fixedSize()
+        .help(issue)
+        .accessibilityLabel("Operator issue")
+        .accessibilityValue(issue)
     }
 }
 

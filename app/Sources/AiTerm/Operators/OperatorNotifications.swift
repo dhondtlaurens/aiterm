@@ -18,8 +18,8 @@ struct OperatorNote: Equatable, Sendable {
 
 enum SignalQuestionNotification {
     static let id = "aiterm.operator.questions"
-    static func make(state: AppState) -> OperatorNote? {
-        let questions = state.currentOperatorQuestions
+    static func make(state: AppState, approvedDecisions: Set<String> = []) -> OperatorNote? {
+        let questions = state.currentOperatorQuestions.filter { !approvedDecisions.contains($0.id) }
         guard !questions.isEmpty else { return nil }
         func name(_ question: OperatorSession.Question) -> String {
             guard let task = question.task.flatMap({ state.task(id: $0) }) else { return "Operator" }

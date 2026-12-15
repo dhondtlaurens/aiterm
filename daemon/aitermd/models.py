@@ -59,6 +59,10 @@ class Harness:
     # What an idle or working CLI draws at the start of its input line (delivery.shows_input_box): the
     # positive sign that the screen is the CLI's own and recognised, which no prompt marker proves.
     input_box: tuple[str, ...] = ()
+    # Whether the CLI draws its empty-input placeholder with SGR 2 (`faint`), so `typed_line` blanks it
+    # and non-blank characters in the input reliably mean genuine unsent text. CLIs that style their idle
+    # hint with a plain colour (e.g. bright black SGR 90) must leave this False.
+    faint_placeholder: bool = False
     # The interpreters its executable is a script for: iTerm2 reports the foreground command as the interpreter's,
     # with the script's path, its basename the agent's name, as its first argument (classify_agent).
     runs_under: tuple[str, ...] = ()
