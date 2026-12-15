@@ -35,6 +35,9 @@ struct OperatorPorts {
     let work = OperatorWork()
     /// How often the session reconciler looks at the real tabs.
     var reconcileInterval: Duration = .seconds(OperatorTiming.reconcileInterval)
+    /// Short debounce on live worker turn-end edges so batched CLI transcript flushes (e.g. Claude Code JSONL)
+    /// settle on disk before `refreshTurns()` reads them; tests override to `.zero`.
+    var workerEdgeDelay: Duration = .milliseconds(350)
     /// The agents the login shell found, which a task may run: the app's `AgentIntegrations.availableAgents`.
     var installedAgents: @MainActor () -> Set<AgentKind> = { Set(AgentKind.allCases) }
     /// The version each agent CLI installed here reports (`AgentVersions`). Blocking: read through `BackgroundWork`.

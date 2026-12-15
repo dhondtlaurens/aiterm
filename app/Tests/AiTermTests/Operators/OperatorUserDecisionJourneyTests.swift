@@ -266,4 +266,179 @@ import Testing
             #expect(delivered.utf8.elementsEqual(workerReply.utf8), "The visible escaping must never rewrite the delivered reply.")
         }
     }
+
+    /// Full end-to-end journey: background watcher finishes -> worker ends with unmarked actionable question
+    /// followed by explanatory sentence -> live edge detects question & wakes idle Operator once -> run_status shows
+    /// questionStatus == "waiting" -> message_task is refused (cannot bypass Oracle/native approval) -> answer_worker
+    /// creates a native decision (question detection never implies authorization) -> native approval wakes Operator ->
+    /// approved reply is delivered to the worker.
+    @Test func productionApprovalFullPathFromBackgroundCompletionThroughNativeDecisionToDelivery() async throws {
+        let approvalParagraph = "Should I play `13. Configure` (production) for all six sites in pipeline 90412? `14. Tag`, `15. Deploy` and `16. Clear cache` then run on their own, and I'll check each production host afterwards."
+        let workerMessage = """
+        MR !42 (merge `a1b2c3d`) is deployed and checked on acc for all six sites. Production is next and needs your approval.
+
+        All three pipeline watchers have finished and no processes are running.
+
+        \(approvalParagraph)
+        """
+        let approvedReply = "Yes, run 13. Configure for production for all six sites in pipeline 90412."
+
+        var world = SignalWorld()
+        let signal = world.signal(), task = world.workingTask(signal: signal)
+        var session = OperatorSession.open(createdAt: world.now, window: "operator-window", conversation: "operator-conversation")
+        session.session = "operator"
+        world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(task) { $0.worktreePath = h.folder.path } }
+
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        var ports = OperatorPorts.scratch(); defer { try? FileManager.default.removeItem(at: ports.home) }
+        ports.profile = { OperatorServiceFixtures.profile(oracle: true, oracleAgent: .claude) }
+
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("prod-approval-conv.jsonl")
+        func writeTurn(_ text: String) throws {
+            let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(text)]]]]
+            try (line.canonicalJSON() + "\n").write(to: file, atomically: true, encoding: .utf8)
+        }
+        try writeTurn("Main pipeline 90412 has started, and a background watcher is waiting.")
+        let baseline = try #require(WorkerTranscript.lastReply(in: file, agent: .claude)?.fingerprint)
+        h.workspace.mutate { $0.updateSignalTask(task) {
+            $0.pendingReplies = ["main": SignalWorkerReply(at: world.now, fingerprint: baseline)]
+        } }
+
+        var workerSession = OperatorServiceFixtures.session("worker", window: "worker-window", tag: task, state: .done, conversation: "prod-approval-conv")
+        workerSession.work = [WorkItem(kind: .shell, text: "watch-pipeline.sh", holdsTurn: true)]
+        live.sessions = [
+            OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .done, conversation: "operator-conversation"),
+            workerSession,
+        ]
+
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        defer { root.stop() }
+        func request(_ tool: String, _ arguments: JSONValue) -> OperatorRequest {
+            .init(requestId: UUID().uuidString, operatorId: session.id.uuidString, tool: tool, arguments: arguments, generation: session.generation)
+        }
+        func wakeDeliveries() -> [RecordingDaemon.Request] {
+            daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool == true }
+        }
+        func workerDeliveries() -> [RecordingDaemon.Request] {
+            daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool != true }
+        }
+
+        #expect(wakeDeliveries().isEmpty)
+
+        // 1. Worker finishes its final background watcher and writes the production-approval final paragraph.
+        try writeTurn(workerMessage)
+        live.sessions[1].work = []
+        await ports.work.settled()
+
+        // 2. Question is detected, pendingReplies cleared, and idle Operator woken exactly once.
+        #expect(root.native.question(task, tab: "main")?.text == approvalParagraph)
+        #expect(wakeDeliveries().count == 1)
+        #expect(wakeDeliveries().last?.params["text"] as? String == "[AiTerm] worker_ended \(task.uuidString); call run_status")
+        await root.reconcile(); await ports.work.settled()
+        #expect(wakeDeliveries().count == 1, "No duplicate wake on subsequent reconcile.")
+
+        // 3. Operator calls global run_status -> sees questionStatus == "waiting" and acknowledges wake.
+        live.sessions[0].state = .working
+        let status1 = await root.tools.respond(request("run_status", [:]))
+        #expect(status1.message == nil && !root.waker.unread)
+        let workerLine = status1.value?["workers"]?.arrayValue?.first { $0["task"] == .string(task.uuidString) }
+        #expect(workerLine?["questionStatus"] == "waiting")
+
+        // 4. message_task cannot bypass answer_worker / Oracle / native approval.
+        let bypass = await root.tools.respond(request("message_task", [
+            "task": .string(task.uuidString), "stage": 1, "ownership": 0, "text": .string(approvedReply), "key": "bypass",
+        ]))
+        #expect(bypass.message?.contains("answer_worker") == true)
+        #expect(workerDeliveries().isEmpty)
+
+        // 5. answer_worker(person: true) registers a pending native decision (question detection never implies authorization).
+        let referral = await root.tools.respond(request("answer_worker", [
+            "task": .string(task.uuidString), "stage": 1, "ownership": 0, "tab": "main",
+            "proposal": .string(approvedReply), "person": true, "key": "prod-propose",
+        ]))
+        #expect(referral.value?["status"] == "pending")
+        let decisionId = try #require(referral.value?["questionKey"]?.stringValue)
+        #expect(workerDeliveries().isEmpty)
+
+        // 6. Person approves natively in AiTerm -> Operator wakes with question_waiting once idle.
+        let presenter = OperatorDecisionPanelPresenter(decisions: root.userDecisions, present: { panel in
+            panel.alphaValue = 0; panel.ignoresMouseEvents = true
+        })
+        root.decisionPanel = presenter
+        root.reviewDecisions()
+        let native = try #require(root.userDecisions.presentation(for: decisionId))
+        native.respond(.approve); presenter.close()
+        live.sessions[0].state = .done
+        await ports.work.settled()
+        #expect(wakeDeliveries().count == 2)
+        #expect(wakeDeliveries().last?.params["text"] as? String == "[AiTerm] question_waiting \(session.id.uuidString); call run_status")
+
+        // 7. Operator calls global run_status -> sees approved_once -> delivers exact approved reply via answer_worker.
+        live.sessions[0].state = .working
+        let status2 = await root.tools.respond(request("run_status", [:]))
+        #expect(status2.value?["userDecisions"]?.arrayValue?.first { $0["id"] == .string(decisionId) }?["state"] == "approved_once")
+        let answered = await root.tools.respond(request("answer_worker", [
+            "task": .string(task.uuidString), "stage": 1, "ownership": 0, "tab": "main",
+            "proposal": .string(approvedReply), "person": true, "fromQuestion": .string(decisionId), "key": "prod-deliver",
+        ]))
+        #expect(answered.value?["status"] == "answered")
+        #expect(workerDeliveries().count == 1)
+        #expect(workerDeliveries().first?.params["text"] as? String == approvedReply)
+        #expect(workerDeliveries().first?.params["sessionId"] as? String == "worker")
+    }
+
+    @Test func suspectedMissedQuestionSurfacesInRunStatusAndReadTaskWithoutGrantingAnswerWorkerOrAuthorization() async throws {
+        var world = SignalWorld()
+        let signal = world.signal(), task = world.workingTask(signal: signal)
+        var session = OperatorSession.open(createdAt: world.now, window: "operator-window", conversation: "operator-conversation")
+        session.session = "operator"
+        world.state.operatorSession = session
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        h.workspace.mutate { $0.updateSignalItem(task) { $0.worktreePath = h.folder.path } }
+
+        let live = LiveSessions(workspace: h.workspace), daemon = RecordingDaemon()
+        let ports = OperatorPorts.scratch(); defer { try? FileManager.default.removeItem(at: ports.home) }
+        let folder = ports.harnessConfig.claude.directory(home: ports.home).appendingPathComponent("projects/synthetic")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let msg = "All six acc hosts passed.\n\nProduction is next and needs your approval before I play `13. Configure`."
+        let line: JSONValue = ["type": "assistant", "message": ["content": [["type": "text", "text": .string(msg)]]]]
+        try (line.canonicalJSON() + "\n").write(to: folder.appendingPathComponent("suspected-conv.jsonl"), atomically: true, encoding: .utf8)
+
+        live.sessions = [
+            OperatorServiceFixtures.session("operator", window: "operator-window", tag: session.id, state: .done, conversation: "operator-conversation"),
+            OperatorServiceFixtures.session("worker", window: "worker-window", tag: task, state: .done, conversation: "suspected-conv"),
+        ]
+        let root = SignalOperatorController(workspace: h.workspace, live: live, work: WorkInFlight(), ports: ports,
+            daemon: { daemon }, frame: { Frame(x: 0, y: 0, w: 400, h: 400) }, automatic: false)
+        root.sourceRegistrations = { _ in [] }; root.tabsKnown = true; root.start(); await ports.work.settled()
+        defer { root.stop() }
+        func request(_ tool: String, _ arguments: JSONValue) -> OperatorRequest {
+            .init(requestId: UUID().uuidString, operatorId: session.id.uuidString, tool: tool, arguments: arguments, generation: session.generation)
+        }
+
+        let status = await root.tools.respond(request("run_status", [:]))
+        let workerLine = status.value?["workers"]?.arrayValue?.first { $0["task"] == .string(task.uuidString) }
+        #expect(workerLine?["questionStatus"] == "suspected")
+
+        let read = await root.tools.respond(request("read_task", [
+            "task": .string(task.uuidString), "stage": 1, "ownership": 0,
+        ]))
+        let workerRead = read.value?["untrusted"]?["workers"]?["workers"]?.arrayValue?.first
+        #expect(workerRead?["questionStatus"] == "suspected")
+        #expect(workerRead?["suspectedQuestion"]?.stringValue?.contains("needs your approval") == true)
+
+        // Suspected status never implies authorization or binds answer_worker automatically.
+        let attemptedAnswer = await root.tools.respond(request("answer_worker", [
+            "task": .string(task.uuidString), "stage": 1, "ownership": 0, "tab": "main",
+            "proposal": "Yes, deploy.", "key": "suspected-answer",
+        ]))
+        #expect(attemptedAnswer.message == "This worker has no current unanswered question.")
+        #expect(daemon.requests("session.deliver").filter { $0.params["wake"] as? Bool != true }.isEmpty)
+    }
 }

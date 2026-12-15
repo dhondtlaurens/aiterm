@@ -89,6 +89,7 @@ extension OperatorPorts {
                                    git: any GitRunning = GitRunner.hermetic(), versionReader: AgentVersions? = nil) -> OperatorPorts {
         let home = ScratchFolder.path("aiterm-operators-")
         var ports = OperatorPorts(home: home, clientRuntime: { .fixture }, git: git, notifications: notifications)
+        ports.workerEdgeDelay = .zero
         // The installed workers in the scratch workspace.
         ports.installedAgents = { [.claude, .codex] }
         // The delivery check and Operator launch read these versions, never this Mac's `--version`.

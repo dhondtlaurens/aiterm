@@ -27,6 +27,13 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
         }
     }
     public struct WorkerLine: Encodable, Equatable, Sendable {
+        /// App-owned question status for an idle worker tab, without carrying untrusted worker text in `run_status`.
+        public enum QuestionStatus: String, Encodable, Equatable, Sendable {
+            /// A confirmed actionable worker question awaiting `answer_worker`.
+            case waiting
+            /// An uncertain question-like turn ending; inspect with `read_task`.
+            case suspected
+        }
         public var task: UUID
         public var session: String
         public var tab: String
@@ -36,6 +43,7 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
         public var contextTokens: Int?
         public var contextPercent: Int?
         public var backgroundJobs: Int
+        public var questionStatus: QuestionStatus?
     }
     public struct ProjectLine: Encodable, Equatable, Sendable {
         public var id: UUID
@@ -127,7 +135,8 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
     public init(state: AppState, at: Date, oracleOn: Bool, task: UUID? = nil,
                 sessions: [SessionInfo] = [], instructions: String? = nil, usage: UsageSnapshot = .empty, installed: Set<AgentKind> = [],
                 issues: [OperatorIssues.Issue] = [], availableUserDecisions: Set<String> = [],
-                mergeWaits: [UUID: MergeWaitStatus] = [:]) {
+                mergeWaits: [UUID: MergeWaitStatus] = [:],
+                workerQuestionStatus: (UUID, String) -> WorkerLine.QuestionStatus? = { _, _ in nil }) {
         installedAgents = AgentCommand.workerAgents.filter(installed.contains); appIssues = issues
         weeklyUsage = Dictionary(uniqueKeysWithValues: SidebarModel.weeklyUsage(usage, now: at).map { ($0.key.rawValue, $0.value) })
         oracleRounds = state.operatorSession?.oracleRounds ?? []
@@ -141,9 +150,12 @@ public struct OperatorDigest: Encodable, Equatable, Sendable {
             guard let id = session.taskUUID, let owner = driven[id], !owner.isHelper(session) else { return nil }
             // An extra tab by the name the Operator gave it, never the daemon's key (`WorkerTab.daemonKey`).
             let tab = session.tabKey.flatMap(WorkerTab.key(fromDaemonKey:)) ?? WorkerTab.firstKey
+            // Only attach questionStatus to the actual resolved worker tab (not an unkeyed companion tab sharing "main").
+            let isResolvedTab = session.tabKey != nil || owner.firstWorker(in: sessions)?.sessionId == session.sessionId
             return WorkerLine(task: id, session: session.sessionId, tab: tab, agent: session.agent, state: session.state,
                               conversation: session.conversationId, contextTokens: session.contextTokens, contextPercent: session.contextPercent,
-                              backgroundJobs: session.work.filter(\.holdsTurn).count)
+                              backgroundJobs: session.work.filter(\.holdsTurn).count,
+                              questionStatus: isResolvedTab ? workerQuestionStatus(id, tab) : nil)
         }
         let operatorSignals = state.signals.filter { !$0.isProject }
         generatedAt = at; self.oracleOn = oracleOn; signals = operatorSignals

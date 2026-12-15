@@ -47,8 +47,19 @@ import AiTermCore
         }
     }
     private var pendingReads: [ReportSlot: ReportRead] = [:]
-    /// The tasks the last `refreshTurns` saw with live work; one that has none at the next gets a `worker_ended` wake.
+    /// The tasks the last `refreshTurns` or live session event saw with live work; one that has none at the next gets a `worker_ended` wake.
     private var awaitingLiveWork: Set<UUID> = []
+    /// Per-tab live work seen on live session events, so one tab ending while a sibling tab keeps working still triggers an immediate reconcile.
+    private var awaitingLiveTabs: Set<ReportSlot> = []
+    /// Tasks whose live work (active turn or background job holding its turn) ended on a live session event and still owe a `refreshTurns` pass.
+    private var pendingLiveWorkEnded: Set<UUID> = []
+    /// When each worker tab transitioned from live work to idle on a live session event, so un-debounced reconciles
+    /// (ticks or tool replies) honor `ports.workerEdgeDelay` before reading a lagging batched transcript.
+    private var tabEndedAt: [ReportSlot: Date] = [:]
+    /// First time an idle worker tab with an unfulfilled `pendingReply` was observed without a new transcript line,
+    /// so a long-running worker (> `openingGrace`) whose turn just ended gets a short flush grace before blocking.
+    private var idlePendingSince: [ReportSlot: Date] = [:]
+    private static let transcriptFlushGrace: TimeInterval = 2.0
     /// First time this launch observed each uncorroborated `agy` session, so restart grace does not exempt a worker
     /// stuck at sign-in (or missing its status-line shim) from `failedOpening` forever.
     private var uncorroboratedSince: [String: Date] = [:]
@@ -59,6 +70,11 @@ import AiTermCore
     /// Fired on the live session-event edge when an unsettled MCP report's turn finishes, so the
     /// controller reconciles and anchors its transcript fingerprint right away instead of waiting for the tick.
     var onReportSettled: @MainActor () -> Void = {}
+    /// Fired on the live session-event edge when an active worker's live work (turn or background job holding its turn)
+    /// finishes, so the controller schedules a debounced reconcile instead of waiting for the minute tick.
+    var onWorkerEdge: @MainActor () -> Void = {}
+    /// Fired when a `refreshTurns()` pass deferred waking because a `pendingReply` is still waiting for its transcript flush.
+    var onFlushRetry: @MainActor () -> Void = {}
     /// Runs a launch's wait for your pause (`PauseGate`) under `words`, so the Operator's row says it is waiting.
     var whilePausing: @MainActor (_ words: String, _ wait: @MainActor () async -> Void) async -> Void = { _, wait in await wait() }
     init(workspace: WorkspaceStore, live: LiveSessions, work: WorkInFlight, ports: OperatorPorts,
@@ -112,6 +128,21 @@ import AiTermCore
               WorkerTurn.endsWithQuestion(reply.text) else { return nil }
         return .init(session: asked.session.sessionId, tab: tab, text: WorkerTurn.question(reply.text), message: reply.text,
                      conversation: asked.worker.conversation, fingerprint: reply.fingerprint)
+    }
+    /// An uncertain question-like signal on an idle worker tab that has no confirmed `question(id, tab:)`.
+    /// Surfaces for Operator inspection only; never implies authorization or binds `answer_worker`.
+    func suspectedQuestion(_ id: UUID, tab: String) -> String? {
+        guard let asked = asking(id, tab: tab) else { return nil }
+        let reply = activeReport(for: asked.task, tab: tab, worker: asked.worker).map(Self.transcriptReply)
+            ?? replies[id]?[tab]
+        guard let text = reply?.text else { return nil }
+        return WorkerTurn.suspectedQuestion(text)
+    }
+    /// App-owned question status for `OperatorDigest.WorkerLine`.
+    func questionStatus(_ id: UUID, tab: String) -> OperatorDigest.WorkerLine.QuestionStatus? {
+        if question(id, tab: tab) != nil { return .waiting }
+        if suspectedQuestion(id, tab: tab) != nil { return .suspected }
+        return nil
     }
     /// Whether `tab` may be asking a question this launch has not read yet: it stands as `question` needs, and its
     /// conversation's transcript has not been read since AiTerm started — or it is an uncorroborated restarted
@@ -240,7 +271,11 @@ import AiTermCore
         if let conversation {
             read[taskId, default: [:]][tabName] = conversation
         }
-        onTurn(taskId)
+        // Only wake the Operator once the worker has ended its turn (`settled`); an unsettled mid-turn report
+        // cannot be answered yet and will wake once the turn ends in `handleLiveSessionsChanged` or `refreshTurns`.
+        if settled {
+            onTurn(taskId)
+        }
         return true
     }
     private static func formattedReportText(_ report: WorkerReport) -> String? {
@@ -250,7 +285,10 @@ import AiTermCore
         case .summary:
             return trimmed
         case .question:
-            let hasMarker = trimmed.range(of: #"^question(?:\*\*)?\s*:"#, options: [.regularExpression, .caseInsensitive]) != nil
+            let bare = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "#*_~ "))
+            let startsWithNonAuthoritative = trimmed.first.map { "\"“'‘>`".contains($0) } == true
+            let hasMarker = !startsWithNonAuthoritative
+                && bare.range(of: #"^question(?:\*\*|__|\*|_|~)?\s*:"#, options: [.regularExpression, .caseInsensitive]) != nil
             var body = hasMarker ? trimmed : "Question: " + trimmed
             let choices = (report.choices ?? [])
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -315,8 +353,9 @@ import AiTermCore
         }
         guard enabled(), workspace.canChangeWorkspace else { return false }
         var clearedAny = false
-        var settledAny = false
-        for task in workspace.state.tasks where task.signalTask?.needsWorkerReads == true {
+        var settledTasks: Set<UUID> = []
+        let activeTasks = workspace.state.tasks.filter { $0.signalTask?.needsWorkerReads == true }
+        for task in activeTasks {
             guard let reports = task.signalTask?.workerReports, !reports.isEmpty else { continue }
             for (tab, saved) in reports {
                 guard let worker = task.workerTab(tab, in: live.sessions), worker.session != nil else { continue }
@@ -336,12 +375,47 @@ import AiTermCore
                         record.workerReports?[tab] = settledReport
                     } }
                     workspace.flush()
-                    onTurn(task.id)
-                    settledAny = true
+                    replies[task.id, default: [:]][tab] = Self.transcriptReply(settledReport)
+                    settledTasks.insert(task.id)
                 }
             }
         }
-        if settledAny { onReportSettled() }
+        let activeIds = Set(activeTasks.map(\.id))
+        let liveWork = Set(activeTasks.filter { hasLiveWork($0) }.map(\.id))
+        let newlyEnded = awaitingLiveWork.intersection(activeIds).subtracting(liveWork)
+        awaitingLiveWork = awaitingLiveWork.intersection(activeIds).union(liveWork).subtracting(newlyEnded)
+        pendingLiveWorkEnded.formIntersection(activeIds)
+        pendingLiveWorkEnded.subtract(liveWork)
+        // A task whose MCP report just settled here wakes via `onTurn` below; do not also queue a duplicate `ended` wake.
+        pendingLiveWorkEnded.formUnion(newlyEnded.subtracting(settledTasks))
+
+        // Track per-tab live work too, so an idle main or extra tab triggers an immediate edge reconcile even
+        // while a sibling tab of the same task is still working.
+        var liveTabsNow: Set<ReportSlot> = []
+        var endedTabs: Set<ReportSlot> = []
+        let now = ports.now()
+        for task in activeTasks {
+            for worker in task.workerTabs(in: live.sessions) {
+                let slot = ReportSlot(task: task.id, tab: worker.reference.name)
+                let tabLive = worker.isStillAtWork || worker.status == .needsInput
+                if tabLive {
+                    liveTabsNow.insert(slot)
+                    tabEndedAt[slot] = nil
+                } else if worker.status?.turnEnded == true, awaitingLiveTabs.contains(slot) {
+                    endedTabs.insert(slot)
+                    tabEndedAt[slot] = now
+                }
+            }
+        }
+        awaitingLiveTabs = awaitingLiveTabs.filter { activeIds.contains($0.task) }.union(liveTabsNow).subtracting(endedTabs)
+        tabEndedAt = tabEndedAt.filter { activeIds.contains($0.key.task) }
+        let unsettledTabEnded = endedTabs.contains { !settledTasks.contains($0.task) }
+
+        for task in activeTasks where settledTasks.contains(task.id) {
+            onTurn(task.id)
+        }
+        if !settledTasks.isEmpty { onReportSettled() }
+        else if !newlyEnded.isEmpty || unsettledTabEnded { onWorkerEdge() }
         return clearedAny
     }
     private func clearWorkerReport(taskId: UUID, tab: String) {
@@ -411,9 +485,20 @@ import AiTermCore
         let tasks = workspace.state.tasks.filter { $0.signalTask?.needsWorkerReads == true }
         let ids = Set(tasks.map(\.id))
         let liveWork = Set(tasks.filter { hasLiveWork($0) }.map(\.id))
-        let ended = awaitingLiveWork.intersection(ids).subtracting(liveWork)
+        let ended = awaitingLiveWork.union(pendingLiveWorkEnded).intersection(ids).subtracting(liveWork)
         awaitingLiveWork = liveWork
-        for id in ended { onTurn(id) }
+        var liveTabs: Set<ReportSlot> = []
+        for task in tasks {
+            for worker in task.workerTabs(in: live.sessions) where worker.isStillAtWork || worker.status == .needsInput {
+                liveTabs.insert(ReportSlot(task: task.id, tab: worker.reference.name))
+            }
+        }
+        awaitingLiveTabs = liveTabs
+        pendingLiveWorkEnded.subtract(ended)
+        pendingLiveWorkEnded.formIntersection(ids)
+        var woken: Set<UUID> = []
+        var waitingTranscriptFlush: Set<UUID> = []
+        var needsFlushRetry: Set<UUID> = []
         let uncorroboratedIds = Set(live.sessions.filter(\.isUncorroborated).map(\.sessionId))
         uncorroboratedSince = uncorroboratedSince.filter { uncorroboratedIds.contains($0.key) }
         for sid in uncorroboratedIds where uncorroboratedSince[sid] == nil {
@@ -455,7 +540,10 @@ import AiTermCore
                         clearWorkerReport(taskId: task.id, tab: key)
                     }
                 }
-                guard let session = worker.session, worker.status?.turnEnded == true, !worker.isStillAtWork else { continue }
+                guard let session = worker.session, worker.status?.turnEnded == true, !worker.isStillAtWork else {
+                    idlePendingSince[ReportSlot(task: task.id, tab: key)] = nil
+                    continue
+                }
                 if let stopped = session.stoppedOn {
                     workspace.mutate { state in
                         state.updateSignalTask(task.id) { record in
@@ -528,14 +616,25 @@ import AiTermCore
                         let reply = Self.transcriptReply(saved)
                         let replyChanged = replies[task.id]?[key]?.fingerprint != reply.fingerprint
                         replies[task.id, default: [:]][key] = reply
-                        if (!wasSettled || replyChanged) && !ended.contains(task.id) {
-                            onTurn(task.id)
+                        if !wasSettled || replyChanged {
+                            woken.insert(task.id)
                         }
                         rememberConversation(session.conversationId, taskId: task.id, key: key, agent: worker.agent)
                         continue
                     }
                 }
                 guard let conversation = worker.conversation else { continue }
+                let slot = ReportSlot(task: task.id, tab: key)
+                let edgeDelaySeconds = Self.seconds(of: ports.workerEdgeDelay)
+                if edgeDelaySeconds > 0, let endedAt = tabEndedAt[slot],
+                   ports.now().timeIntervalSince(endedAt) < edgeDelaySeconds {
+                    // Honor the live-edge transcript flush debounce even when a minute tick or tool reply triggers
+                    // `refreshTurns()` milliseconds after the worker's Stop hook.
+                    waitingTranscriptFlush.insert(task.id)
+                    needsFlushRetry.insert(task.id)
+                    continue
+                }
+                tabEndedAt[slot] = nil
                 let locator = transcripts, agent = worker.agent
                 let reply = await BackgroundWork.run { locator.lastReply(agent: agent, conversation: conversation) }
                 guard claim.holds(in: workspace.state),
@@ -545,25 +644,70 @@ import AiTermCore
                 let pending = workspace.state.task(id: task.id)?.signalTask?.pendingReplies?[key]
                 if let pending {
                     if let reply, reply.fingerprint != pending.fingerprint {
-                        workspace.mutate { $0.updateSignalTask(task.id) { $0.pendingReplies?[key] = nil } }
-                    } else if ports.now().timeIntervalSince(pending.at) >= OperatorTiming.openingGrace {
+                        idlePendingSince[slot] = nil
                         workspace.mutate { $0.updateSignalTask(task.id) { record in
-                            if let next = try? SignalTransitions.apply(.block("Its worker has not replied to the saved message. Inspect its window before resuming."),
-                                                                       to: record, at: ports.now()) { record = next }
+                            record.pendingReplies?.removeValue(forKey: key)
+                            if record.pendingReplies?.isEmpty == true { record.pendingReplies = nil }
                         } }
-                    } else { continue }
+                        workspace.flush()
+                    } else {
+                        let now = ports.now()
+                        let firstIdle = idlePendingSince[slot] ?? now
+                        if idlePendingSince[slot] == nil { idlePendingSince[slot] = firstIdle }
+                        let pastOpeningGrace = now.timeIntervalSince(pending.at) >= OperatorTiming.openingGrace
+                        let pastFlushGrace = now.timeIntervalSince(firstIdle) >= Self.transcriptFlushGrace
+                        if pastOpeningGrace && pastFlushGrace {
+                            idlePendingSince[slot] = nil
+                            workspace.mutate { $0.updateSignalTask(task.id) { record in
+                                if let next = try? SignalTransitions.apply(.block("Its worker has not replied to the saved message. Inspect its window before resuming."),
+                                                                           to: record, at: now) { record = next }
+                            } }
+                            workspace.flush()
+                            onBlocked(task.id)
+                            break
+                        } else {
+                            waitingTranscriptFlush.insert(task.id)
+                            // Retry quickly only during the bounded flush-grace window; after that leave it to the minute tick.
+                            if !pastFlushGrace {
+                                needsFlushRetry.insert(task.id)
+                            }
+                            continue
+                        }
+                    }
+                } else {
+                    idlePendingSince[slot] = nil
                 }
                 // Recorded with the reply, before anything this pass wakes reads the question.
                 read[task.id, default: [:]][key] = conversation
                 if let reply, replies[task.id]?[key]?.fingerprint != reply.fingerprint {
                     replies[task.id, default: [:]][key] = reply
-                    onTurn(task.id)
+                    woken.insert(task.id)
                 }
                 rememberConversation(session.conversationId, taskId: task.id, key: key, agent: worker.agent)
             }
         }
+        // Wake each ended or newly replied task once, after its transcript and pendingReplies have been updated,
+        // so the Operator never wakes on a stale turn or receives duplicate wakes from one pass.
+        for id in ended where !waitingTranscriptFlush.contains(id) {
+            if let current = workspace.state.task(id: id), current.signalTask?.needsWorkerReads == true, !hasLiveWork(current) {
+                woken.insert(id)
+            }
+        }
         replies = replies.filter { ids.contains($0.key) }
         read = read.filter { ids.contains($0.key) }
+        idlePendingSince = idlePendingSince.filter { ids.contains($0.key.task) }
+        tabEndedAt = tabEndedAt.filter { ids.contains($0.key.task) }
+        for task in tasks where woken.contains(task.id) {
+            onTurn(task.id)
+        }
+        if !needsFlushRetry.isEmpty {
+            onFlushRetry()
+        }
+    }
+
+    private static func seconds(of duration: Duration) -> TimeInterval {
+        let (seconds, attoseconds) = duration.components
+        return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
     }
     /// Whether the Operator may still act on `task` as it read it: running, and its claim on the task allowed.
     func allows(_ task: TaskItem) -> Bool {
@@ -778,6 +922,7 @@ import AiTermCore
         } }
         guard workspace.flush() else { throw ActionUnavailable("The worker message intent could not be saved.") }
         pendingReads[ReportSlot(task: task.id, tab: tab)] = nil
+        idlePendingSince[ReportSlot(task: task.id, tab: tab)] = nil
     }
     /// The worker tab `tab` when it is idle, not holding its turn, and owes no reply yet.
     private func readyWorker(_ taskId: UUID, tab: String) -> (worker: WorkerTab, session: SessionInfo)? {
@@ -868,6 +1013,8 @@ import AiTermCore
         }
         let reportedEntries = collected
         let liveIds = liveReportIds
+        let isWorkingPhase = latestTask.signalTask?.phase == .working
+        let pendingTabs = Set(latestTask.signalTask?.pendingReplies?.keys.map { $0 } ?? [])
         return await BackgroundWork.run {
             var workers: [JSONValue] = []
             for tab in tabs {
@@ -880,8 +1027,25 @@ import AiTermCore
                 } else {
                     text = transcript?.text
                 }
-                workers.append(["tab": .string(tab.reference.name), "session": tab.session.map { .string($0.sessionId) } ?? .null,
-                                "state": tab.status.map { .string($0.rawValue) } ?? .null, "lastMessage": text.map(JSONValue.string) ?? .null])
+                var entry: [String: JSONValue] = [
+                    "tab": .string(tab.reference.name),
+                    "session": tab.session.map { .string($0.sessionId) } ?? .null,
+                    "state": tab.status.map { .string($0.rawValue) } ?? .null,
+                    "lastMessage": text.map(JSONValue.string) ?? .null,
+                ]
+                if isWorkingPhase, !pendingTabs.contains(tab.reference.name),
+                   tab.status?.turnEnded == true, !tab.isStillAtWork, tab.session?.stoppedOn == nil, let text {
+                    switch WorkerTurn.classify(text) {
+                    case .question:
+                        entry["questionStatus"] = "waiting"
+                    case .suspected(let excerpt):
+                        entry["questionStatus"] = "suspected"
+                        entry["suspectedQuestion"] = .string(excerpt)
+                    case .none:
+                        break
+                    }
+                }
+                workers.append(.object(entry))
             }
             return ["workers": .array(workers), "savedPrompt": snapshot.signalTask?.current.prompt.map(JSONValue.string) ?? .null]
         }

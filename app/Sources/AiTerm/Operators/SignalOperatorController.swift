@@ -54,6 +54,10 @@ import AiTermCore
     @ObservationIgnored private var reconciling = false
     /// A wake raised while a reconcile ran: one more attempt when it ends, in case it came after that pass's delivery.
     @ObservationIgnored private var deliverAfterReconcile = false
+    /// A worker turn-end or settled report observed while a reconcile ran: run one more reconcile when it ends.
+    @ObservationIgnored private var reconcileAfterReconcile = false
+    /// Debounced worker-edge reconcile timer (not tracked in `ports.work`, like `toolsDeadline`, when sleeping).
+    @ObservationIgnored private var workerEdgeTask: Task<Void, Never>?
     /// Whether the Operator's chat tab had ended its turn at the last session event: a pending wake goes out on the edge.
     @ObservationIgnored private var operatorTurnEnded = false
     @ObservationIgnored private var hostDue = Date.distantPast
@@ -247,6 +251,7 @@ import AiTermCore
         return SignalOperatorToolHandler(workspace: workspace, stages: stages, questions: questions, choices: choices,
         journal: journal, now: ports.now, ports: .init(oracleEnabled: { [weak self] in self?.oracle.isOn == true },
             workerQuestion: { [weak self] id, tab in self?.native.question(id, tab: tab) != nil },
+            workerQuestionStatus: { [weak self] id, tab in self?.native.questionStatus(id, tab: tab) },
             read: { [weak self] task in
                 guard let self else { throw ActionUnavailable("The Operator stopped.") }
                 let workers = try await self.native.read(task)
@@ -311,9 +316,11 @@ import AiTermCore
         host.enabled = { [weak self] in self?.isStopped == false }
         native.onBlocked = { [weak self] id in self?.waker.wake(.taskBlocked, id: id) }
         native.onTurn = { [weak self] id in self?.waker.wake(.workerEnded, id: id) }
-        native.onReportSettled = { [weak self] in
-            guard let self, self.tabsKnown else { return }
-            self.schedule { await self.reconcile() }
+        native.onReportSettled = { [weak self] in self?.reconcileSoon(delay: .zero) }
+        native.onWorkerEdge = { [weak self] in self?.reconcileSoon(delay: self?.ports.workerEdgeDelay ?? .zero) }
+        native.onFlushRetry = { [weak self] in
+            guard let self, self.ports.workerEdgeDelay > .zero else { return }
+            self.reconcileSoon(delay: self.ports.workerEdgeDelay)
         }
         native.whilePausing = { [weak activity] words, wait in
             if let activity { await activity.during(words, wait) } else { await wait() }
@@ -440,6 +447,27 @@ import AiTermCore
             guard let self, !self.isStopped, self.tabsKnown else { return }
             if self.reconciling { self.deliverAfterReconcile = true; return }
             await self.waker.deliver(counting: false)
+        }
+    }
+    /// Schedules one uncounted reconcile on a worker turn-end or settled-report edge, optionally debounced by `delay`
+    /// so batched CLI transcript writes land on disk before `refreshTurns()` reads them.
+    private func reconcileSoon(delay: Duration = .zero) {
+        guard !isStopped, tabsKnown else { return }
+        if delay > .zero {
+            workerEdgeTask?.cancel()
+            workerEdgeTask = Task { [weak self] in
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self, !self.isStopped, self.tabsKnown else { return }
+                self.workerEdgeTask = nil
+                self.reconcileSoon(delay: .zero)
+            }
+            return
+        }
+        if reconciling { reconcileAfterReconcile = true; return }
+        schedule { [weak self] in
+            guard let self, !self.isStopped, self.tabsKnown else { return }
+            if self.reconciling { self.reconcileAfterReconcile = true; return }
+            await self.reconcile(countingWakes: false)
         }
     }
     /// The chat's window is about to open: its wakes wait for its tools, or for the deadline. Not tracked as work: a test
@@ -585,6 +613,7 @@ import AiTermCore
         userDecisions.stop(); decisionPanel.close()
         isStopped = true; configuration = UUID(); loop?.cancel(); loop = nil; poller.stop(); stages.stop(); chat.stop(); watch.stop(); hostPass?.cancel(); hostPass = nil
         toolsDeadline?.cancel(); toolsDeadline = nil
+        workerEdgeTask?.cancel(); workerEdgeTask = nil
         projectWatchPass?.cancel(); projectWatchPass = nil
         projectSignals.stop()
         for job in jobs.values { job.cancel() }; jobs.removeAll()
@@ -656,7 +685,7 @@ import AiTermCore
                 guard let self else { return }
                 if await self.native.receiveReport(report) {
                     self.userDecisions.refresh()
-                    if self.tabsKnown { await self.reconcile() }
+                    if self.tabsKnown { await self.reconcile(countingWakes: false) }
                 }
             }
         default: break
@@ -700,12 +729,19 @@ import AiTermCore
             }
         }
     }
-    func reconcile() async {
+    func reconcile(countingWakes: Bool = true) async {
         guard !isStopped, !reconciling, workspace.canChangeWorkspace else { return }
         reconciling = true
         defer {
             reconciling = false; changed()
-            if deliverAfterReconcile { deliverAfterReconcile = false; deliverSoon() }
+            if reconcileAfterReconcile {
+                reconcileAfterReconcile = false
+                deliverAfterReconcile = false
+                reconcileSoon()
+            } else if deliverAfterReconcile {
+                deliverAfterReconcile = false
+                deliverSoon()
+            }
         }
         let now = ports.now()
         if now >= settingsDue {
@@ -763,7 +799,7 @@ import AiTermCore
         waker.dropWhenNoWork()
         // A wake raised before this step is this step's; only one raised after it gets another attempt when the tick ends.
         deliverAfterReconcile = false
-        await waker.deliver()
+        await waker.deliver(counting: countingWakes)
         await finishChatWhenNoWork()
         if workspace.state.operatorHasWork { await chat.freshIfDue() }
     }
