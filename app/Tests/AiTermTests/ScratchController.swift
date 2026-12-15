@@ -61,7 +61,8 @@ extension AppController {
                      backpackSecrets: any SecretStore = MemorySecretStore(),
                      openLocationSettings: @escaping @MainActor () -> Void = {},
                      machineSensor: any MachineSensor = InertMachineSensor(),
-                     resetsReaders: [AgentKind: any UsageResetsReader] = [:], usageCache: UsageCache = .none, ssh: SSHTunnelPorts = .inert,
+                     resetsReaders: [AgentKind: any UsageResetsReader] = [:], usageCache: UsageCache = .none, historyFolder: URL? = nil,
+                     ssh: SSHTunnelPorts = .inert,
                      peekDelay: Duration = .zero,
                      checkoutPollInterval: Duration = .seconds(2), toastLifetime: Duration = .seconds(10),
                      connectionGrace: Duration = .seconds(10),
@@ -87,7 +88,7 @@ extension AppController {
                              prompter: prompter, setBadge: setBadge, activateIterm: activateIterm, launchIterm: launchIterm,
                              itermRunning: itermRunning, backpackPorts: backpackPorts,
                              backpackSecrets: backpackSecrets, openLocationSettings: openLocationSettings, machineSensor: machineSensor,
-                             resetsReaders: resetsReaders, usageCache: usageCache, ssh: ssh,
+                             resetsReaders: resetsReaders, usageCache: usageCache, historyFolder: historyFolder, ssh: ssh,
                              git: git, scan: scan, operatorPorts: operatorPorts ?? .scratch(),
                              sessionBundles: sessionBundles)
         self.init(preferences: preferences, ports: ports,

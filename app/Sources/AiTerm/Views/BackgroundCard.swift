@@ -3,49 +3,116 @@ import AiTermUI
 import AiTermCore
 
 extension TaskRow {
-    var backgroundCard: BackgroundCard { BackgroundCard(jobs: background, reason: waitReason) }
+    /// A task's card always has a history to show once its file is read, whatever runs.
+    var backgroundCard: BackgroundCard { BackgroundCard(jobs: background, reason: waitReason, hasHistory: true) }
 }
 
 extension TerminalRow {
     var backgroundCard: BackgroundCard { BackgroundCard(jobs: background, reason: waitReason) }
 }
 
-/// The existing ordered work list, with native short descriptions when available. Raw commands
-/// remain on each job for fallback/help; the visual and spoken descriptions use the same label.
-/// Idle teammates (`BackgroundJob.idle`) are alive but run nothing: they follow the running work, each wearing a `zzz`
-/// corner on its avatar, and the count in the card's heading leaves them out (proposal Background work with vendor
-/// avatars, B2 without its heading, 26 Nov 2026).
+/// A row's work, grouped by what it means to you (proposal “Background work, now and history”, 1A, 15 Dec 2026): what
+/// works now first, each with how long it has run and the reviewers its tabs hold; then the servers left running, jobs
+/// that hold a port open; then the idle teammates (`BackgroundJob.idle`), alive but running nothing. Servers and
+/// teammates fold to one line each from two up and unfold on a click. Raw commands remain on each job for its line and
+/// help; the visual and spoken descriptions use the same label.
 struct BackgroundCard: Equatable {
     let jobs: [BackgroundJob]
     var reason: WaitReason? = nil
-    var isEmpty: Bool { jobs.isEmpty && reason == nil }
+    /// Whether its row keeps a history, which the card shows beside what runs now: a task's, not a terminal's.
+    var hasHistory = false
+    /// That history, resolved for the open card alone; nil for a card without tabs.
+    var timeline: TaskTimeline? = nil
+    var isEmpty: Bool { !hasNow && !hasHistory }
+    /// Whether Now has a line to show.
+    var hasNow: Bool { !jobs.isEmpty || reason != nil }
 
-    var running: [BackgroundJob] { jobs.filter { !$0.idle } }
-    var idle: [BackgroundJob] { jobs.filter(\.idle) }
-
-    var heading: String {
-        switch running.count {
-        case 0 where !idle.isEmpty: "Background work · none running"
-        case 0, 1: "Background work"
-        case let count: "Background work · \(count) jobs"
+    /// The card's tabs (2A, and 3C as the third).
+    enum Tab: Hashable, CaseIterable {
+        case now, history, timeline
+        var label: String {
+            switch self {
+            case .now: "Now"
+            case .history: "History"
+            case .timeline: "Timeline"
+            }
         }
     }
+    var tabs: [Tab] { timeline == nil ? [] : Tab.allCases }
+    /// The tab it opens on: what runs in the background or asks now while anything does, else History, whose last stop is the turn. A teammate that finished does neither.
+    var firstTab: Tab { timeline == nil || reason != nil || jobs.contains { !$0.idle } ? .now : .history }
 
-    /// The card's lines under its heading: the running jobs, then the idle ones.
-    var lines: [BackgroundJob] { running + idle }
+    /// Work that is neither a server nor idle; the reviewers of a stopped round close it.
+    var working: [BackgroundJob] {
+        let work = jobs.filter { !$0.idle && $0.port == nil }
+        return work.filter { !$0.isStoppedRound } + work.filter(\.isStoppedRound)
+    }
+    var servers: [BackgroundJob] { jobs.filter { !$0.idle && $0.port != nil } }
+    var idle: [BackgroundJob] { jobs.filter(\.idle) }
 
-    /// The agents at work as the task row's avatar group, from two up (C1): idle teammates and tools do not count.
+    /// A group the card folds to one line.
+    enum Fold: Hashable { case servers, teammates }
+
+    /// One row of the card, `Size.chip` tall whatever it holds.
+    enum Row: Equatable {
+        /// A group's name; one that folds its group on a click names it, and may say since when.
+        case heading(String, agents: AvatarGroup? = nil, folds: Fold? = nil, since: Double? = nil)
+        case reason(WaitReason)
+        case job(BackgroundJob)
+        /// The servers as one line: their ports, lowest first, and when the first of them started.
+        case servers(count: Int, ports: [Int], startedAt: Double?)
+        /// The idle teammates as one line, and when the last of them went idle.
+        case teammates(count: Int, since: Double?)
+        /// Nothing runs beside its turn, said under the tabs.
+        case nothing
+    }
+
+    /// The card's rows, top to bottom.
+    func rows(unfolded: Set<Fold> = []) -> [Row] {
+        var rows: [Row] = []
+        if let reason { rows += [.heading(TaskStatus.needsInput.label), .reason(reason)] }
+        if !working.isEmpty { rows += [.heading("Working", agents: agents)] + working.map(Row.job) }
+        switch servers.count {
+        case 0: break
+        case 1: rows += [.heading("Left running"), .job(servers[0])]
+        case let count where unfolded.contains(.servers):
+            rows += [.heading("Left running · \(count) servers", folds: .servers)] + servers.map(Row.job)
+        case let count:
+            rows += [.heading("Left running"), .servers(count: count, ports: servers.compactMap(\.port).sorted(),
+                                                       startedAt: servers.compactMap(\.startedAt).min())]
+        }
+        // Nobody has been idle longer than since the last of them stopped; unknown for one is unknown for the group.
+        let since = idle.allSatisfy { $0.idleSince != nil } ? idle.compactMap(\.idleSince).max() : nil
+        switch idle.count {
+        case 0: break
+        case 1: rows.append(.job(idle[0]))
+        case let count where unfolded.contains(.teammates):
+            rows += [.heading(Self.teammates(count), folds: .teammates, since: since)] + idle.map(Row.job)
+        case let count: rows.append(.teammates(count: count, since: since))
+        }
+        return rows.isEmpty && timeline != nil ? [.nothing] : rows
+    }
+
+    static func teammates(_ count: Int) -> String { "\(count) teammates finished" }
+
+    /// The agents at work as the task row's avatar group, from two up (C1): idle teammates, tools and the reviewers on
+    /// their job's own line do not count.
     var agents: AvatarGroup? {
-        let marks = running.filter(\.kind.isAgent).map(Self.mark)
+        let marks = working.filter { $0.kind.isAgent && !$0.isStoppedRound }.map(Self.mark)
         return marks.count < 2 ? nil : SidebarModel.avatars(of: marks)
     }
 
     /// The card in words, the row's value for VoiceOver: every job, which the card may scroll or cut short.
     var spoken: String {
-        let what = running.map(\.label).joined(separator: ", ")
+        let what = working.map { job in
+            let reviewers = job.isStoppedRound ? [] : job.reviewers.compactMap { $0.agentKind?.displayName }
+            return job.label + (reviewers.isEmpty ? "" : " with " + reviewers.sentenceList)
+        }.joined(separator: ", ")
+        let left = servers.map { $0.label + ($0.port.map { " on port \($0)" } ?? "") }.joined(separator: ", ")
         let waiting = idle.map(\.label).joined(separator: ", ")
         var parts: [String] = []
         if !what.isEmpty { parts.append("Background work: " + what) }
+        if !left.isEmpty { parts.append("Left running: " + left) }
         if !waiting.isEmpty { parts.append("Idle, can be messaged: " + waiting) }
         return parts.isEmpty ? TaskStatus.background.label : parts.joined(separator: ". ")
     }
@@ -98,21 +165,39 @@ struct BackgroundCard: Equatable {
 /// Whether a background mark's card is open. It opens once the pointer has rested on the mark for `openDelay`, so a
 /// pointer passing over the trailing column leaves the rows alone; it stays while the pointer is on the mark or the
 /// card, so the card can be scrolled; and it closes `closeDelay` after the pointer left both, time enough to cross
-/// the `Space.tight` between them.
+/// the `Space.tight` between them. It also holds what the open card shows, which a closed one forgets.
 @MainActor @Observable
 final class BackgroundCardHover {
     static let openDelay: Duration = .milliseconds(300)
     static let closeDelay: Duration = .milliseconds(150)
 
-    private(set) var isOpen = false
+    private(set) var isOpen = false {
+        didSet {
+            guard !isOpen else { return }
+            if !unfolded.isEmpty { unfolded = [] }
+            if !toggledStops.isEmpty { toggledStops = [] }
+            if tab != nil { tab = nil }
+        }
+    }
+    /// The groups the open card draws line by line.
+    private(set) var unfolded: Set<BackgroundCard.Fold> = []
+    /// The tab chosen by a click; nil is the one the card opened on.
+    private(set) var tab: BackgroundCard.Tab?
+    /// The stops of the history drawn the other way round than they open (`TaskHistoryRow.rows`).
+    private(set) var toggledStops: Set<String> = []
     @ObservationIgnored private var onMark = false
     @ObservationIgnored private var onCard = false
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private let sleep: @Sendable (Duration) async -> Void
 
-    init(isOpen: Bool = false, sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
-        self.isOpen = isOpen; self.sleep = sleep
+    init(isOpen: Bool = false, unfolded: Set<BackgroundCard.Fold> = [], tab: BackgroundCard.Tab? = nil,
+         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+        self.isOpen = isOpen; self.unfolded = unfolded; self.tab = tab; self.sleep = sleep
     }
+
+    func toggle(_ fold: BackgroundCard.Fold) { unfolded.formSymmetricDifference([fold]) }
+    func toggle(stop: String) { toggledStops.formSymmetricDifference([stop]) }
+    func select(_ tab: BackgroundCard.Tab) { if self.tab != tab { self.tab = tab } }
 
     func mark(_ hovering: Bool) { onMark = hovering; settle() }
     func card(_ hovering: Bool) { onCard = hovering; settle() }
@@ -133,11 +218,17 @@ final class BackgroundCardHover {
     }
 }
 
-/// The waiting reason stays above up to five visible jobs. If both headings, the reason and
-/// one job cannot fit, everything below “Needs input” scrolls together.
+/// The card: its tabs over a rule when its row keeps a history, then the open tab's rows, up to twelve of them before
+/// they scroll. Now scrolls under its first heading: “Needs input” with its reason while there is room for both and more,
+/// else the first group's name. History opens at its latest stop.
 struct BackgroundCardView: View {
     let card: BackgroundCard
+    var hover: BackgroundCardHover? = nil
+    /// The tab to draw; nil is the one chosen, else the one the card opens on.
+    var tab: BackgroundCard.Tab? = nil
     var availableHeight: CGFloat = .infinity
+    /// The card's own height when its presenter holds it (`BackgroundCardPlacement`); nil fits its rows.
+    var height: CGFloat? = nil
     @Environment(\.interfaceScale) private var scale
     #if DEBUG
     @Environment(\.motionStill) private var motionStill
@@ -151,72 +242,80 @@ struct BackgroundCardView: View {
         #endif
     }
 
-    /// A local item-count policy, not a new shared measurement token.
-    static let maximumVisibleJobs = 5
+    /// A local row-count policy, not a new shared measurement token.
+    static let maximumRows = 12
     static let cornerRadius = Radius.control
 
-    /// Every line's mark, agent or tool alike, at the size a vendor mark takes outside an avatar group (A).
-    private static let markSize = Size.vendorMark
-
-    /// One heading plus the lines beneath it. A mixed card also has a reason and a second heading.
+    /// The card's height around `rows` of its rows.
     static func height(rows: Int, scale: InterfaceScale) -> CGFloat {
-        2 * scale(Space.base) + scale(Size.chip) + CGFloat(rows) * (scale(Size.chip) + scale(Space.tight))
+        2 * scale(Space.base) + CGFloat(rows) * scale(Size.chip) + CGFloat(max(0, rows - 1)) * scale(Space.tight)
     }
 
-    static func visibleRows(_ card: BackgroundCard, availableHeight: CGFloat, scale: InterfaceScale) -> Int {
-        let jobs = min(maximumVisibleJobs, card.jobs.count)
-        let desired = jobs + (card.reason == nil ? 0 : jobs == 0 ? 1 : 2)
-        let room = availableHeight - height(rows: 0, scale: scale)
-        return Int(min(CGFloat(desired), max(0, floor(room / (scale(Size.chip) + scale(Space.tight))))))
+    /// What the tabs and their rule add to that; nothing for a card without them.
+    static func tabsHeight(_ card: BackgroundCard, scale: InterfaceScale) -> CGFloat {
+        card.tabs.isEmpty ? 0 : scale(Size.chip) + Hairline.thickness + 2 * scale(Space.tight)
+    }
+
+    /// How many rows `tab` has in all.
+    static func rowCount(_ card: BackgroundCard, tab: BackgroundCard.Tab, hover: BackgroundCardHover?) -> Int {
+        switch tab {
+        case .now: card.rows(unfolded: hover?.unfolded ?? []).count
+        case .history: card.timeline.map { TaskHistoryRow.rows($0, toggled: hover?.toggledStops ?? []).count } ?? 0
+        case .timeline: card.timeline.map { TaskTimelineView.rows($0.lanes) } ?? 0
+        }
+    }
+
+    /// The height `tab` asks for within `availableHeight`; nil when that holds no row under a heading.
+    static func height(_ card: BackgroundCard, tab: BackgroundCard.Tab, hover: BackgroundCardHover?, availableHeight: CGFloat,
+                       scale: InterfaceScale) -> CGFloat? {
+        let tabs = tabsHeight(card, scale: scale)
+        let visible = visibleRows(rowCount(card, tab: tab, hover: hover), availableHeight: availableHeight - tabs, scale: scale)
+        return visible == 0 ? nil : height(rows: visible, scale: scale) + tabs
+    }
+
+    /// How many of `total` rows the card shows at once; none when the room holds no row under its heading.
+    static func visibleRows(_ total: Int, availableHeight: CGFloat, scale: InterfaceScale) -> Int {
+        // A height made of whole rows holds them all, whatever its last decimal says.
+        let room = availableHeight - 2 * scale(Space.base) + scale(Space.tight) + 0.01
+        let fits = min(CGFloat(min(maximumRows, total)), max(0, floor(room / (scale(Size.chip) + scale(Space.tight)))))
+        return Int(fits) < min(2, total) ? 0 : Int(fits)
     }
 
     var body: some View {
-        let rows = Self.visibleRows(card, availableHeight: availableHeight, scale: scale)
+        let tab = tab ?? hover?.tab ?? card.firstTab, tabs = Self.tabsHeight(card, scale: scale)
+        let visible = Self.visibleRows(Self.rowCount(card, tab: tab, hover: hover), availableHeight: (height ?? availableHeight) - tabs, scale: scale)
         VStack(alignment: .leading, spacing: scale(Space.tight)) {
-            if let reason = card.reason {
-                HelpText(TaskStatus.needsInput.label, fixedVerticalSize: false)
-                    .lineLimit(1).frame(height: scale(Size.chip))
-                if !card.jobs.isEmpty && rows < 3 {
-                    // Too short to hold both sections and a job. Keep only the first heading fixed.
-                    scrollable(rows: rows, scroll: true) {
-                        VStack(alignment: .leading, spacing: scale(Space.tight)) {
-                            reasonLine(reason)
-                            jobsHeading
-                            lines
-                        }
-                    }
-                } else {
-                    reasonLine(reason)
-                    if !card.jobs.isEmpty { jobs(rows: rows - 2) }
+            if !card.tabs.isEmpty {
+                CardTabs(tabs: card.tabs, selected: tab, startedAt: card.timeline?.startedAt) { hover?.select($0) }
+                Hairline()
+            }
+            switch tab {
+            case .now: now(visible: visible)
+            case .history: history(visible: visible)
+            case .timeline:
+                if let lanes = card.timeline?.lanes {
+                    scrollable(rows: visible, scroll: visible < TaskTimelineView.rows(lanes)) { TaskTimelineView(lanes: lanes) }
                 }
-            } else { jobs(rows: rows) }
+            }
         }
-        .modifier(FloatingCardChrome(height: Self.height(rows: rows, scale: scale)))
+        .modifier(FloatingCardChrome(height: height ?? Self.height(rows: visible, scale: scale) + tabs))
     }
 
-    private func reasonLine(_ reason: WaitReason) -> some View {
-        HStack(spacing: scale(Space.inset)) {
-            VendorMark(agent: reason.agent, size: scale(Self.markSize))
-            Text(verbatim: reason.text).font(Typography.help).foregroundStyle(Palette.text)
-                .lineLimit(1).truncationMode(.tail)
-        }
-        .frame(height: scale(Size.chip))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .help(Text(verbatim: reason.text))
+    @ViewBuilder private func now(visible: Int) -> some View {
+        let rows = card.rows(unfolded: hover?.unfolded ?? [])
+        let fixed = visible == rows.count ? 0 : card.reason != nil && visible > 3 ? 2 : 1
+        if fixed > 0 { lines(rows.prefix(fixed)) }
+        scrollable(rows: visible - fixed, scroll: visible < rows.count) { lines(rows.dropFirst(fixed)) }
     }
 
-    private var jobsHeading: some View {
-        HStack(spacing: scale(Space.tight)) {
-            HelpText(card.heading, fixedVerticalSize: false).lineLimit(1)
-            Spacer(minLength: 0)
-            if let agents = card.agents { AvatarGroupView(group: agents, markSize: Size.vendorMark) }
+    @ViewBuilder private func history(visible: Int) -> some View {
+        let rows = card.timeline.map { TaskHistoryRow.rows($0, toggled: hover?.toggledStops ?? []) } ?? []
+        // A drawing without a native scroll view shows the end, where the scroll view opens.
+        let drawn = snapshotDrawing ? rows.suffix(visible) : rows[...]
+        scrollable(rows: visible, scroll: visible < rows.count) {
+            TaskHistoryLines(rows: Array(drawn)) { hover?.toggle(stop: $0) }
         }
-        .frame(height: scale(Size.chip))
-    }
-
-    @ViewBuilder private func jobs(rows: Int) -> some View {
-        jobsHeading
-        if rows > 0 { scrollable(rows: rows, scroll: card.jobs.count > rows) { lines } }
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
     }
 
     private func scrollable<Content: View>(rows: Int, scroll: Bool, @ViewBuilder content: () -> Content) -> some View {
@@ -225,46 +324,182 @@ struct BackgroundCardView: View {
             if scroll && !snapshotDrawing { ScrollView(.vertical) { content() } }
             else { content() }
         }
-        .frame(height: CGFloat(rows) * scale(Size.chip) + CGFloat(rows - 1) * scale(Space.tight),
-               alignment: .topLeading)
+        .frame(height: max(0, CGFloat(rows) * scale(Size.chip) + CGFloat(rows - 1) * scale(Space.tight)), alignment: .topLeading)
         .clipped()
     }
 
-    private var lines: some View {
+    private func lines(_ rows: ArraySlice<BackgroundCard.Row>) -> some View {
         VStack(alignment: .leading, spacing: scale(Space.tight)) {
-            ForEach(Array(card.lines.enumerated()), id: \.offset) { _, job in
-                let line = BackgroundCard.line(job)
-                // The mark `Space.inset` from its words, as the footer's lines with the same marks.
-                HStack(alignment: .center, spacing: scale(Space.inset)) {
-                    VendorMark(agent: BackgroundCard.mark(job), size: scale(Self.markSize))
-                        .overlay(alignment: .bottomTrailing) {
-                            if job.idle { IdleCorner().offset(x: scale(Space.hairline), y: scale(Space.hairline)) }
-                        }
-                    HStack(spacing: scale(Space.tight)) {
-                        if let kind = line.kind { Text(kind).font(Typography.help).fixedSize() }
-                        if line.isCommand { CommandChip(text: line.text) }
-                        else { Text(line.text).font(Typography.help).lineLimit(1).truncationMode(.tail) }
-                    }
-                    .foregroundStyle(job.idle ? Palette.muted : Palette.text)
-                    .help(line.help)
-                }
-                .frame(height: scale(Size.chip))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                BackgroundCardRow(row: row) { hover?.toggle($0) }
+                    .frame(height: scale(Size.chip))
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// A raw command in a background-work line: `Typography.monoChip` in the secondary ink on the badge wash, `Size.chip`
-/// tall, `Space.tight` inside, `Radius.chip`; it shrinks to the card and cuts its command at the end, never recasing it.
-private struct CommandChip: View {
+/// One row of the card: a mark `Space.inset` from its words, as the footer's lines with the same marks; what qualifies it
+/// (reviewers, ports) and its time at the trailing edge, never cut.
+private struct BackgroundCardRow: View {
+    let row: BackgroundCard.Row
+    let toggle: (BackgroundCard.Fold) -> Void
+    @Environment(\.interfaceScale) private var scale
+
+    /// How many ports the folded servers name before counting the rest.
+    private static let namedPorts = 2
+
+    var body: some View {
+        switch row {
+        case .heading(let text, let agents, let folds, let since):
+            let heading = HStack(spacing: scale(Space.tight)) {
+                HelpText(text, fixedVerticalSize: false).lineLimit(1)
+                Spacer(minLength: 0)
+                if let agents { AvatarGroupView(group: agents, markSize: Size.vendorMark) }
+                CardTime(since: since)
+            }
+            if let folds { folding(folds, help: "Fold") { heading } } else { heading }
+        case .nothing: HelpText("Nothing runs in the background.", fixedVerticalSize: false)
+        case .reason(let reason):
+            line(mark: reason.agent) {
+                Text(verbatim: reason.text).font(Typography.help).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.tail)
+            }
+            .help(Text(verbatim: reason.text))
+        case .job(let job): jobLine(job)
+        case .servers(let count, let ports, let startedAt):
+            folding(.servers, help: "Show each server") {
+                line(mark: .shell) {
+                    words("\(count) servers")
+                    Spacer(minLength: 0)
+                    ForEach(ports.prefix(Self.namedPorts), id: \.self) { CardChip(text: ":\($0)").fixedSize() }
+                    if ports.count > Self.namedPorts { CardChip(text: "+\(ports.count - Self.namedPorts)").fixedSize() }
+                    CardTime(running: startedAt)
+                }
+            }
+        case .teammates(let count, let since):
+            folding(.teammates, help: "Show each teammate") {
+                line(mark: AgentKind.defaultAgent.session) {
+                    words(BackgroundCard.teammates(count), ink: Palette.muted)
+                    Spacer(minLength: 0)
+                    CardTime(since: since)
+                }
+            }
+        }
+    }
+
+    private func jobLine(_ job: BackgroundJob) -> some View {
+        let line = BackgroundCard.line(job)
+        return HStack(spacing: scale(Space.inset)) {
+            if job.isStoppedRound { reviewers(job) }
+            else {
+                VendorMark(agent: BackgroundCard.mark(job), size: scale(Size.vendorMark))
+                    .overlay(alignment: .bottomTrailing) {
+                        if job.idle { IdleCorner().offset(x: scale(Space.hairline), y: scale(Space.hairline)) }
+                    }
+            }
+            HStack(spacing: scale(Space.tight)) {
+                if let kind = line.kind { Text(kind).font(Typography.help).fixedSize() }
+                if line.isCommand { CardChip(text: line.text, font: Typography.monoChip) } else { words(line.text) }
+                Spacer(minLength: 0)
+                if !job.isStoppedRound, !job.reviewers.isEmpty { reviewers(job) }
+                if let port = job.port { CardChip(text: ":\(port)").fixedSize() }
+                if job.idle { CardTime(since: job.idleSince) } else { CardTime(running: job.startedAt) }
+            }
+            .foregroundStyle(job.idle || job.isStoppedRound ? Palette.muted : Palette.text)
+            .help(line.help)
+        }
+    }
+
+    private func reviewers(_ job: BackgroundJob) -> some View {
+        AvatarGroupView(group: SidebarModel.avatars(of: job.reviewers), markSize: Size.vendorMark,
+                        alignment: job.isStoppedRound ? .leading : .trailing)
+    }
+
+    private func words(_ text: String, ink: Color? = nil) -> some View {
+        let words = Text(text).font(Typography.help).lineLimit(1).truncationMode(.tail)
+        return Group { if let ink { words.foregroundStyle(ink) } else { words } }
+    }
+
+    private func line<Content: View>(mark: SessionAgent, @ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: scale(Space.inset)) {
+            VendorMark(agent: mark, size: scale(Size.vendorMark))
+            HStack(spacing: scale(Space.tight), content: content)
+        }
+    }
+
+    private func folding<Content: View>(_ fold: BackgroundCard.Fold, help: String, @ViewBuilder _ label: () -> Content) -> some View {
+        Button { toggle(fold) } label: { label().contentShape(Rectangle()) }
+            .buttonStyle(.plain).help(help)
+    }
+}
+
+/// The card's tabs in the help size, the open one in the text ink and semibold, and how far back its history goes. Text
+/// alone, unlike a sheet's `TabBar`: the rule under them is the card's own.
+private struct CardTabs: View {
+    let tabs: [BackgroundCard.Tab], selected: BackgroundCard.Tab, startedAt: Double?
+    let select: (BackgroundCard.Tab) -> Void
+    @Environment(\.interfaceScale) private var scale
+
+    var body: some View {
+        HStack(spacing: scale(Space.gap)) {
+            ForEach(tabs, id: \.self) { tab in
+                Button { select(tab) } label: {
+                    Text(tab.label).font(tab == selected ? Typography.section : Typography.help)
+                        .foregroundStyle(tab == selected ? Palette.text : Palette.muted)
+                        .frame(height: scale(Size.chip)).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+            CardTime(running: startedAt)
+        }
+        .frame(height: scale(Size.chip))
+    }
+}
+
+/// A row's time in the muted ink with tabular digits: how long it has run or took, when it was, or since when it is over.
+/// Nothing while unknown.
+struct CardTime: View {
+    private enum Shows { case running, since, at, took(Double) }
+    private let at: Double?, shows: Shows
+    @Environment(\.footerClock) private var clock
+
+    init(running since: Double?) { at = since; shows = .running }
+    init(since: Double?) { at = since; shows = .since }
+    init(at: Double) { self.at = at; shows = .at }
+    init(took seconds: Double) { at = 0; shows = .took(seconds) }
+
+    var body: some View {
+        if case .took(let seconds) = shows { text(seconds < 60 ? "<1m" : SidebarModel.elapsed(seconds)) }
+        else if let at {
+            TimelineView(.periodic(from: Date(timeIntervalSince1970: at), by: 60)) { context in
+                let now = clock?.now ?? context.date, calendar = clock?.calendar ?? .autoupdatingCurrent
+                let when = SignalCard.when(Date(timeIntervalSince1970: at), now: now, calendar: calendar)
+                switch shows {
+                case .running: text(SidebarModel.elapsed(now.timeIntervalSince1970 - at))
+                case .since: text("since " + when)
+                default: text(when)
+                }
+            }
+        }
+    }
+
+    private func text(_ words: String) -> some View {
+        Text(words).font(Typography.help.tabular).foregroundStyle(Palette.muted).lineLimit(1).fixedSize()
+    }
+}
+
+/// A port or a raw command in a background-work line: the secondary ink on the badge wash, `Size.chip` tall, `Space.tight`
+/// inside, `Radius.chip`; a command in `Typography.monoChip` shrinks to the card and cuts at the end, never recased.
+struct CardChip: View {
     let text: String
+    var font = Typography.chip.tabular
     @Environment(\.interfaceScale) private var scale
     @Environment(\.surface) private var surface
 
     var body: some View {
-        Text(text).font(Typography.monoChip).foregroundStyle(surface.secondaryInk)
+        Text(text).font(font).foregroundStyle(surface.secondaryInk)
             .lineLimit(1).truncationMode(.tail)
             .padding(.horizontal, scale(Space.tight))
             .frame(height: scale(Size.chip))
@@ -305,7 +540,7 @@ struct FloatingCardChrome: ViewModifier {
         content
             .padding(.vertical, scale(Space.base)).padding(.horizontal, scale(Space.gap))
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .frame(height: height)
+            .frame(height: height, alignment: .top)
             .menuChrome(cornerRadius: scale(BackgroundCardView.cornerRadius))
             .surface(.menu)
             .accessibilityHidden(true)
@@ -372,6 +607,15 @@ private struct BackgroundCardOverlay: ViewModifier {
         return own
     }
 
+    #if DEBUG
+    /// The card with the history a standalone fixture gives it.
+    private var seeded: BackgroundCard {
+        var card = card
+        card.timeline = seededHover?.timeline
+        return card
+    }
+    #endif
+
     func body(content: Content) -> some View {
         content
             .environment(\.backgroundCardHover, card.isEmpty ? nil : hover)
@@ -386,7 +630,7 @@ private struct BackgroundCardOverlay: ViewModifier {
                 // same content directly. Real sidebar presentation is exclusively the presenter.
                 #if DEBUG
                 if presenter == nil, hover.isOpen, !card.isEmpty {
-                    BackgroundCardView(card: card)
+                    BackgroundCardView(card: seeded, hover: hover)
                         .onHover { hover.card($0) }
                         .onDisappear { hover.card(false) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)

@@ -22,6 +22,7 @@ from tests.builders import (
     teammate_task,
     teammate_task_stop as task_stop,
     teammate_terminated,
+    without_runs,
     write_transcript as write,
 )
 
@@ -172,7 +173,7 @@ A = "askin-a-0123456789abcdef"
      [{"kind": "subagent", "text": "Build skin A", "holdsTurn": True, "idle": False}]),
 ])
 def test_a_listed_teammate_shows_as_its_transcript_says(members, stopped, counted, expected):
-    assert [item.to_json() for item in work_items(ended_session(*members, stopped=stopped, counted=counted))] == expected
+    assert without_runs(item.to_json() for item in work_items(ended_session(*members, stopped=stopped, counted=counted))) == expected
 
 
 # -- end to end: Stop hook, transcript, engine, wire ----------------------------------------------------------------
@@ -199,7 +200,7 @@ def lead(tmp_path):
         assert plan.read is not None
         plan.apply(plan.read())
         session = reg.get("s1")
-        return session.state, session.to_json()["work"]
+        return session.state, without_runs(session.to_json()["work"])
 
     return engine, reg, tick
 

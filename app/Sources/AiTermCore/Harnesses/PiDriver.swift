@@ -4,7 +4,9 @@ import Foundation
 /// tool's. It is AiTerm's when its first line carries the schema marker.
 struct PiDriver: HarnessDriver {
     static let path = ".pi/agent/extensions/aiterm-status.ts"
-    static let schemaVersion = 9
+    static let schemaVersion = 10
+    /// The first schema whose global copy yields under `AITERM_SESSION_BUNDLE`, whatever schema came after it.
+    private static let yieldingSchema = 9
     private static let markerPrefix = "// AiTerm PI extension schema: "
     /// Replaced with the per-user socket path encoded as one JSON string literal.
     static let socketPlaceholder = "__AITERM_HOOK_SOCKET__"
@@ -25,12 +27,12 @@ struct PiDriver: HarnessDriver {
 
     /// True when `text` is an un-repaired legacy AiTerm Pi extension (schema < 9, which does not
     /// check `AITERM_SESSION_BUNDLE`) already targeting `endpoint`: launching without `-e` preserves
-    /// single-queue ordering until Repair upgrades the global copy to schema 9.
+    /// single-queue ordering until Repair upgrades the global copy.
     static func isLegacyOwned(_ text: String, targeting endpoint: HookEndpoint) -> Bool {
         guard let firstLine = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init),
               firstLine.hasPrefix(markerPrefix),
               let version = Int(firstLine.dropFirst(markerPrefix.count)),
-              version < schemaVersion else { return false }
+              version < yieldingSchema else { return false }
         let encodedEndpoint = String(decoding: try! JSONEncoder().encode(endpoint.socketPath), as: UTF8.self)
         return text.contains(encodedEndpoint)
     }

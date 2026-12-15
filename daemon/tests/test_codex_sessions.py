@@ -708,6 +708,31 @@ def test_a_cell_whose_command_cannot_be_told_shows_a_generic_line(tmp_path, sour
     assert terminals(CodexSessionFiles(tmp_path)) == polled + [(GENERIC, GENERIC, started(1))]
 
 
+def test_a_terminal_and_its_run_share_their_id_so_now_shows_its_start_and_port(tmp_path):
+    write_rollout(tmp_path, "t", [codex_cell("c1", ONE, at=0), codex_cell_output("c1", codex_running(4242), at=1)])
+    reading = CodexSessionFiles(tmp_path).reading("t")
+    assert [t.job.task_id for t in reading.terminals] == [run.id for run in reading.runs] == ["4242"]
+
+
+def test_a_rollout_read_from_its_tail_says_since_when_its_runs_are_known(tmp_path, monkeypatch):
+    from aitermd.agents import codex
+
+    early = [codex_cell("c1", ONE, at=0), codex_cell_output("c1", codex_running(4242), at=1)]
+    path = write_rollout(tmp_path, "t", early)
+    assert CodexSessionFiles(tmp_path).reading("t").runs_from is None
+    late = [{"type": "event_msg", "timestamp": codex_at(second), "payload": {"type": "task_started"}} for second in (50, 51, 52)]
+    with path.open("a") as stream:
+        stream.write("".join(json.dumps(line) + "\n" for line in late))
+    monkeypatch.setattr(codex, "READ_BYTES", 2 * len(json.dumps(late[0]) + "\n") + 5)
+    files = CodexSessionFiles(tmp_path)
+    reading = files.reading("t")
+    assert (reading.runs, reading.runs_from) == ((), started(51))
+    assert files.reading("t").runs_from == started(51)  # an unchanged file is still known only from there
+    known = codex.runs_known_from
+    assert known(reading) == started(51) and known(reading._replace(process_started=started(0))) == started(51)
+    assert known(reading._replace(process_started=started(51))) is None  # an earlier process's runs ended with it
+
+
 def test_a_finished_command_and_unrelated_session_ids_are_no_terminals(tmp_path):
     mcp = json.dumps({"session_id": 99, "status": "open"})
     write_rollout(tmp_path, "t", [codex_cell("c1", ONE), codex_cell_output("c1", codex_exited(0), mcp)])

@@ -269,7 +269,142 @@ enum SidebarSnapshots {
          ownTaskReview("sidebar-work-cards-own-review.png"),
          ownTaskReviewers("sidebar-work-cards-own-reviewers.png"),
          waitingCard("sidebar-waiting.png", withJobs: false),
-         waitingCard("sidebar-waiting-jobs.png", withJobs: true)]
+         waitingCard("sidebar-waiting-jobs.png", withJobs: true),
+         bigTask("sidebar-work-cards-big.png", scale: .standard),
+         bigTask("sidebar-work-cards-big-folded-large.png", scale: .extraLarge),
+         bigTask("sidebar-work-cards-big-servers.png", unfolded: [.servers], scale: .standard),
+         bigTask("sidebar-work-cards-big-large.png", unfolded: [.servers], scale: .extraLarge),
+         bigTask("sidebar-work-cards-history.png", tab: .history, scale: .standard),
+         bigTask("sidebar-work-cards-history-large.png", tab: .history, scale: .extraLarge),
+         bigTask("sidebar-work-cards-history-begun.png", tab: .history, story: begun, scale: .standard),
+         bigTask("sidebar-work-cards-history-begun-large.png", tab: .history, story: begun, scale: .extraLarge),
+         bigTask("sidebar-work-cards-history-driven.png", tab: .history, story: driven, scale: .standard),
+         bigTask("sidebar-work-cards-history-driven-large.png", tab: .history, story: driven, scale: .extraLarge),
+         bigTask("sidebar-work-cards-timeline.png", tab: .timeline, scale: .standard),
+         bigTask("sidebar-work-cards-timeline-large.png", tab: .timeline, scale: .extraLarge),
+         bigTask("sidebar-work-cards-timeline-driven.png", tab: .timeline, story: driven, scale: .standard),
+         bigTask("sidebar-work-cards-timeline-driven-large.png", tab: .timeline, story: driven, scale: .extraLarge)]
+    }
+
+    /// A two-day task behind the grouped card (1A, 15 Dec 2026): a review with its two reviewers, a driver that shows no
+    /// port, the reviewers of a round that was stopped, seven servers and twelve finished teammates.
+    private static func bigTask(_ file: String, unfolded: Set<BackgroundCard.Fold> = [], tab: BackgroundCard.Tab? = nil,
+                                story: [TaskEvent]? = nil, scale: InterfaceScale) -> Snapshot {
+        Snapshot(file) {
+            let fixture = Fixture(), controller = fixture.controller(), id = fixture.working.id
+            let now = Snapshots.clock.now.timeIntervalSince1970
+            func item(_ job: String, _ label: String, minutes: Double, port: Int? = nil) -> WorkItem {
+                WorkItem(kind: .shell, text: "npm run \(job)", holdsTurn: port == nil, displayLabel: label, id: job,
+                         startedAt: now - minutes * 60, port: port)
+            }
+            let servers = [("Local test proxy", 3443, 109.0), ("Second API, live mode off", 8081, 109), ("Appium server", 4723, 84),
+                           ("Production build", 3011, 62), ("Preview server", 3446, 32), ("Mock mail server", 8025, 31), ("Docs site", 4000, 12)]
+            let finished = now - 26 * 3600
+            var main = Fixture.session("big", "w1", id, "claude", "idle", 0, cwd: fixture.working.worktreePath, active: true)!
+            main.work = [item("review", "Run the second review round on the plan", minutes: 2)]
+                + servers.map { item("serve-\($0.1)", $0.0, minutes: $0.2, port: $0.1) }
+                + [item("driver", "Start the Safari WebDriver server", minutes: 96)]
+                + (1...12).map { WorkItem(kind: .subagent, text: "Build part \($0)", holdsTurn: false, idle: true, id: "t\($0)",
+                                          startedAt: finished - 900, idleSince: finished) }
+            let review = ParentJob(id: "review", startedAt: now - 120, live: true), stopped = ParentJob(id: "old", startedAt: now - 180, live: false)
+            let helpers = [("codex", review), ("agy", review), ("codex", stopped), ("agy", stopped)].enumerated().map { n, helper in
+                var tab = Fixture.session("h\(n)", "w1", id, helper.0, "working", n + 1, cwd: fixture.working.worktreePath, tabKey: "psg-review-\(n)")!
+                tab.parentJob = helper.1
+                return tab
+            }
+            controller.live.sessions.removeAll { $0.taskUUID == id }
+            controller.live.sessions += [main] + helpers
+            controller.focus.browse(.task(id))
+            controller.refreshRows()
+            let rows = controller.rows.sections.flatMap(\.tasks)
+            return SnapshotColumn(width: scale(Size.sidebarWidth) + 2 * scale(Space.inset), spacing: Space.base,
+                                  horizontalInset: scale(Space.inset), verticalInset: scale(Space.base)) {
+                VStack(spacing: scale(Space.base)) {
+                    TaskRowView(row: rows.first { $0.id == id }!, controller: controller)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .environment(\.seededHover, SeededHover(backgroundCard: BackgroundCardHover(isOpen: true, unfolded: unfolded, tab: tab),
+                                                                timeline: TaskTimeline(story ?? twoDays)))
+                        .zIndex(1)
+                    ForEach(rows.filter { $0.id != id }.prefix(3)) { row in TaskRowView(row: row, controller: controller) }
+                    // The unfolded card is taller than the rows it floats over.
+                    if !unfolded.isEmpty { Color.clear.frame(height: scale(Size.row)) }
+                }
+            }
+            .surface(.sidebar).interfaceScale(scale)
+        }
+    }
+
+    /// A history that began with an update, its task still at work.
+    private static var begun: [TaskEvent] {
+        let now = Snapshots.clock.now.timeIntervalSince1970
+        return [TaskEvent(.recordingBegan, at: now - 240), prompt("1", now - 200, "Check the totals on the order page")]
+    }
+
+    /// A task the Operator runs, waiting on your decision in its last stage.
+    private static var driven: [TaskEvent] {
+        let now = Snapshots.clock.now.timeIntervalSince1970
+        func event(_ kind: TaskEvent.Kind, _ minutes: Double, _ id: String? = nil, _ text: String? = nil, tab: String? = nil) -> TaskEvent {
+            TaskEvent(kind, at: now - minutes * 60, tab: tab, id: id, text: text)
+        }
+        func job(_ id: String, _ from: Double, _ to: Double, _ label: String, _ state: JobRun.State = .done) -> [TaskEvent] {
+            var start = event(.jobStarted, from, id, label, tab: "a"), end = event(.jobChanged, to, id, tab: "a")
+            start.job = .shell; start.startedAt = start.at; end.state = state
+            return [start, end]
+        }
+        func turn(_ id: String, _ from: Double, _ to: Double, _ text: String) -> [TaskEvent] {
+            var start = event(.turnBegan, from, id, text, tab: "a")
+            start.by = .prompt; start.driven = true
+            return [start, event(.turnEnded, to, id, tab: "a")]
+        }
+        var tab = event(.tabOpened, 239, tab: "a"), approved = event(.decided, 30, "d1")
+        tab.agent = .claude; approved.outcome = .approved
+        return [event(.taskOpened, 240, nil, "Started by “Review requests”"), event(.stageBegan, 240, "1", "Plan"), tab] + turn("1", 238, 216, "Plan the export")
+            + [event(.questionAsked, 215, "q1", "Keep the old export format?", tab: "a")] + turn("2", 214, 181, "Yes, keep it and add the new one next to it.")
+            + [event(.answered, 214, "q1", "Yes, keep it and add the new one next to it.", tab: "a"),
+               event(.stageEnded, 180, "1"), event(.stageBegan, 180, "2", "Implement")] + turn("3", 179, 60, "Build the plan")
+            + job("t1", 120, 112, "Run the test suite", .failed) + job("t2", 95, 88, "Run the test suite")
+            + [event(.decisionAsked, 50, "d1", "Add a migration to the release?"), approved,
+               event(.stageEnded, 20, "2"), event(.stageBegan, 20, "3", "Ship")] + turn("4", 19, 7, "Ship it")
+            + [event(.decisionAsked, 6, "d2", "Merge !42?")]
+    }
+
+    /// Two days of one task, told as its recorder tells them.
+    private static var twoDays: [TaskEvent] {
+        let now = Snapshots.clock.now.timeIntervalSince1970
+        func at(_ hours: Double) -> Double { now - hours * 3600 }
+        func job(_ id: String, _ from: Double, _ to: Double?, _ label: String, _ state: JobRun.State = .done, _ kind: BackgroundJob.Kind = .shell,
+                 port: Int? = nil) -> [TaskEvent] {
+            var start = TaskEvent(.jobStarted, at: at(from), tab: "a", id: id, text: "npm run \(id)")
+            start.label = label; start.job = kind; start.startedAt = at(from); start.port = port
+            guard let to else { return [start] }
+            var end = TaskEvent(.jobChanged, at: at(to), tab: "a", id: id)
+            end.state = state
+            return [start, end]
+        }
+        func helper(_ id: String, _ from: Double, _ to: Double) -> [TaskEvent] {
+            var opened = TaskEvent(.tabOpened, at: at(from), tab: id)
+            opened.agent = .codex; opened.helper = true
+            return [opened, TaskEvent(.tabClosed, at: at(to), tab: id)]
+        }
+        func ended(_ id: String, _ hours: Double) -> TaskEvent { TaskEvent(.turnEnded, at: at(hours), tab: "a", id: id) }
+        var tab = TaskEvent(.tabOpened, at: at(29.4), tab: "a")
+        tab.agent = .claude
+        return [TaskEvent(.taskOpened, at: at(29.5), text: "Task opened"), tab, prompt("1", at(29.3), "Remove the hybrid option")]
+            + ["Map the shop repository", "Map the API repository", "Read the pipelines", "Check the migrations"].enumerated().flatMap {
+                job("map\($0.offset)", 29.2, 29.1, $0.element, .done, .subagent)
+            }
+            + [TaskEvent(.inputAsked, at: at(29), tab: "a", id: "w", text: "Write the plan?"), TaskEvent(.waitOver, at: at(28.9), tab: "a", id: "w")]
+            + job("plan", 28.8, 28.4, "Three plan review rounds") + helper("r1", 28.8, 28.4)
+            + job("api", 27, 25.5, "Second API, live mode off", .stopped, port: 8081) + [ended("1", 26)]
+            + [prompt("2", at(5), "Deploy both branches to dev")] + job("deploy", 4.9, 4.6, "Migrate, then both pipelines") + helper("r2", 4.8, 4.7) + [ended("2", 4.5)]
+            + [prompt("3", at(2), "Rework the mobile sheets")] + job("build", 1.6, 1.5, "Serve the production build", .failed)
+            + job("round1", 0.2, 0.06, "Second review round", .stopped) + job("round2", 0.04, nil, "Second review round, corrected plan")
+    }
+
+    private static func prompt(_ id: String, _ at: Double, _ text: String) -> TaskEvent {
+        var event = TaskEvent(.turnBegan, at: at, tab: "a", id: id, text: text)
+        event.by = .prompt; event.agent = .claude
+        return event
     }
 
     /// One reason on its own and a longer reason above the same task's background work.

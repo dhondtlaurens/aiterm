@@ -35,6 +35,18 @@ public struct SessionInfo: Codable, Equatable, Identifiable, Sendable {
     /// then the subagents and shells read live that it did not list. Only an item that `holdsTurn` wakes the agent
     /// again; a turn ended with one is paused, not finished.
     public var work: [WorkItem] = []
+    /// The conversation's background jobs as runs, ended ones included, for the task's history alone: no status and no
+    /// Operator decision reads them. Nil until the daemon has read them from the agent's own record.
+    public var jobs: [JobRun]? = nil
+    /// A run that started before this may be missing from `jobs` without having ended: the daemon read the end of a large
+    /// record. Nil when `jobs` is complete.
+    public var jobsFrom: Double? = nil
+    /// The turn its agent runs or ran last, and what began it, for the task's history alone. Nil before its first, for a new
+    /// conversation, and for an agent whose posts do not say.
+    public var turn: TurnInfo? = nil
+    /// The background job a helper tab was opened from, such as a review its agent runs; nil for any other tab, and until
+    /// the daemon has looked for it.
+    public var parentJob: ParentJob? = nil
     /// The first line of the prompt you typed into this tab yourself, for the turn it started: not one AiTerm launched
     /// the agent with or delivered. Nil once that turn ends, for any other prompt.
     public var yourPrompt: String? = nil
@@ -117,19 +129,85 @@ public struct WorkItem: Codable, Equatable, Sendable {
     /// A Claude Code teammate that finished its turn and waits for a message: alive, but running nothing, so it never
     /// holds the turn. The daemon always sends it; one too old to send it is read as false.
     public var idle: Bool
-    public init(kind: BackgroundJob.Kind, text: String, holdsTurn: Bool, displayLabel: String? = nil, idle: Bool = false) {
+    /// Its live run's id and start (`JobRun`), when the daemon knows one.
+    public var id: String?
+    public var startedAt: Double?
+    /// The TCP port its processes listen on, when they do (`JobRun.port`).
+    public var port: Int?
+    /// When it went idle, while it is.
+    public var idleSince: Double?
+    public init(kind: BackgroundJob.Kind, text: String, holdsTurn: Bool, displayLabel: String? = nil, idle: Bool = false,
+                id: String? = nil, startedAt: Double? = nil, port: Int? = nil, idleSince: Double? = nil) {
         self.kind = kind; self.text = text; self.holdsTurn = holdsTurn; self.displayLabel = displayLabel; self.idle = idle
+        self.id = id; self.startedAt = startedAt; self.port = port; self.idleSince = idleSince
     }
-    private enum CodingKeys: String, CodingKey { case kind, text, displayLabel, holdsTurn, idle }
+    private enum CodingKeys: String, CodingKey { case kind, text, displayLabel, holdsTurn, idle, id, startedAt, port, idleSince }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(kind: try c.decode(BackgroundJob.Kind.self, forKey: .kind), text: try c.decode(String.self, forKey: .text),
                   holdsTurn: try c.decode(Bool.self, forKey: .holdsTurn),
                   displayLabel: try c.decodeIfPresent(String.self, forKey: .displayLabel),
-                  idle: try c.decodeIfPresent(Bool.self, forKey: .idle) ?? false)
+                  idle: try c.decodeIfPresent(Bool.self, forKey: .idle) ?? false,
+                  id: try c.decodeIfPresent(String.self, forKey: .id),
+                  startedAt: try c.decodeIfPresent(Double.self, forKey: .startedAt),
+                  port: try c.decodeIfPresent(Int.self, forKey: .port),
+                  idleSince: try c.decodeIfPresent(Double.self, forKey: .idleSince))
     }
     public var job: BackgroundJob { BackgroundJob(kind: kind, text: text) }
-    public var displayJob: BackgroundJob { BackgroundJob(kind: kind, text: text, displayLabel: displayLabel, idle: idle) }
+    public var displayJob: BackgroundJob {
+        BackgroundJob(kind: kind, text: text, displayLabel: displayLabel, idle: idle, id: id, startedAt: startedAt, port: port,
+                      idleSince: idleSince)
+    }
+}
+
+/// One turn of a tab's agent. A later reading may say what began it; its `id` stays.
+public struct TurnInfo: Codable, Equatable, Sendable {
+    public enum Origin: String, Codable, LenientRawDecodable, Sendable {
+        /// `continued`: the harness carried on by itself, for a finished job or a subagent's report.
+        case prompt, continued
+        static var unrecognized: Self { .continued }
+    }
+    public var id: String, at: Double
+    /// Nil until it is known.
+    public var by: Origin?
+    /// The first line of the prompt that began it.
+    public var text: String?
+    public init(id: String, at: Double, by: Origin?, text: String? = nil) { self.id = id; self.at = at; self.by = by; self.text = text }
+}
+
+/// The shell a helper tab was opened from: its run, when the daemon matched one, and whether it still lives.
+public struct ParentJob: Codable, Equatable, Sendable {
+    public var id: String?, startedAt: Double?, live: Bool
+    public init(id: String?, startedAt: Double?, live: Bool) { self.id = id; self.startedAt = startedAt; self.live = live }
+}
+
+/// One run of a background job (the daemon's `JobRun`), from its start to how it ended. Agents reuse ids, so a run is
+/// its id and its start together.
+public struct JobRun: Codable, Equatable, Sendable {
+    public enum State: String, Codable, LenientRawDecodable, Sendable {
+        /// `idle`: a teammate that waits for a message. `ended`: over, and nothing says how.
+        case running, idle, done, failed, stopped, ended
+        static var unrecognized: Self { .ended }
+        public var isLive: Bool { self == .running || self == .idle }
+    }
+    public struct Change: Codable, Equatable, Sendable {
+        public var state: State, at: Double
+        public init(state: State, at: Double) { self.state = state; self.at = at }
+    }
+    public var id: String, kind: BackgroundJob.Kind, text: String
+    public var displayLabel: String?
+    /// In seconds since 1970, as every time here.
+    public var startedAt: Double
+    /// The TCP port its processes listened on when last seen to: a server.
+    public var port: Int?
+    /// Each state it took since it started running.
+    public var changes: [Change]
+    public init(id: String, kind: BackgroundJob.Kind, text: String, displayLabel: String? = nil, startedAt: Double,
+                port: Int? = nil, changes: [Change] = []) {
+        self.id = id; self.kind = kind; self.text = text; self.displayLabel = displayLabel
+        self.startedAt = startedAt; self.port = port; self.changes = changes
+    }
+    public var state: State { changes.last?.state ?? .running }
 }
 
 /// A shell by its command, a monitor, a subagent, other agent work or any other task by its description.
@@ -150,8 +228,16 @@ public struct BackgroundJob: Equatable, Hashable, Sendable {
     /// The vendor of the tab it runs in, for the card's mark. Only `SidebarModel.displayJobs` names it; status and the
     /// Operator never read it.
     public var agent: SessionAgent?
-    public init(kind: Kind, text: String, displayLabel: String? = nil, idle: Bool = false, agent: SessionAgent? = nil) {
+    /// What only the card says of it, set by `SidebarModel.displayJobs` as its vendor is: its run (`JobRun`), the port a
+    /// server listens on, when an idle teammate went idle, and the agents of the helper tabs it opened.
+    public var id: String?, startedAt: Double?, port: Int?, idleSince: Double?
+    public var reviewers: [SessionAgent] = []
+    /// Helper tabs whose job is gone, on one line of their own: `reviewers` are theirs.
+    public var isStoppedRound = false
+    public init(kind: Kind, text: String, displayLabel: String? = nil, idle: Bool = false, agent: SessionAgent? = nil,
+                id: String? = nil, startedAt: Double? = nil, port: Int? = nil, idleSince: Double? = nil) {
         self.kind = kind; self.text = text; self.displayLabel = displayLabel; self.idle = idle; self.agent = agent
+        self.id = id; self.startedAt = startedAt; self.port = port; self.idleSince = idleSince
     }
     public var label: String {
         guard let displayLabel, !displayLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
@@ -283,6 +369,8 @@ public struct DaemonSnapshot: Decodable, Equatable, Sendable {
     /// Acknowledges the app-resolved Claude folder.
     public var claudeConfigDirectory: String? = nil
     public let connected: Bool
+    /// Whether the tabs have been read since iTerm2 connected. False: the list is empty or old, and says nothing of them.
+    public var tabsRead: Bool? = nil
     public let sessions: [SessionInfo]
     public let usage: UsageSnapshot
     /// Why iTerm2 is refusing the daemon's API connection, while it is. A refusal at startup comes

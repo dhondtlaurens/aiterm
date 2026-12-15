@@ -17,16 +17,16 @@ struct BackgroundCardTests {
     @Test func theWaitingReasonDoesNotCountAsWorkOrHideSpokenJobs() {
         let reason = WaitReason(agent: .claude, text: "Allow **npm run dev**?")
         let alone = BackgroundCard(jobs: [], reason: reason)
-        #expect(!alone.isEmpty && alone.lines.isEmpty && alone.agents == nil)
+        #expect(!alone.isEmpty && alone.agents == nil)
+        #expect(alone.rows() == [.heading("Needs input"), .reason(reason)])
         let mixed = BackgroundCard(jobs: [tests, server], reason: reason)
-        #expect(mixed.heading == "Background work · 2 jobs")
+        #expect(mixed.rows() == [.heading("Needs input"), .reason(reason), .heading("Working"), .job(tests), .job(server)])
         #expect(mixed.accessibilityValue(status: .needsInput)
             == "Needs input. Allow **npm run dev**?. Background work: scripts/test.sh all, npm run dev")
     }
 
     @Test func itDescribesWorkWithoutClaimingTheTurnEnded() {
-        #expect(BackgroundCard(jobs: [tests]).heading == "Background work")
-        #expect(BackgroundCard(jobs: [tests, server, ci]).heading == "Background work · 3 jobs")
+        #expect(BackgroundCard(jobs: [tests]).rows() == [.heading("Working"), .job(tests)])
         #expect(BackgroundCard(jobs: [tests, ci]).spoken
                 == "Background work: scripts/test.sh all, Watch CI on !45 until the pipeline ends")
     }
@@ -77,19 +77,53 @@ struct BackgroundCardTests {
         #expect(SidebarModel.backgroundJobs(of: [session]).isEmpty)
         #expect(SidebarModel.aggregate(tabs: [session]) == .done)
         let card = BackgroundCard(jobs: SidebarModel.displayJobs(of: [session]))
-        #expect(card.running.isEmpty && card.idle.count == 8)
-        #expect(card.heading == "Background work · none running")
-        #expect(card.lines.count == 8)
+        #expect(card.working.isEmpty && card.idle.count == 8)
+        #expect(card.rows() == [.teammates(count: 8, since: nil)])
     }
 
-    /// Running work keeps its count and comes first; idle teammates follow, under no heading of their own.
-    @Test func idleTeammatesFollowTheRunningWorkWithoutCounting() {
+    /// Running work comes first; an idle teammate follows, under no heading of its own.
+    @Test func idleTeammatesFollowTheRunningWork() {
         let reviewer = BackgroundJob(kind: .task, text: "Review the fix", idle: true)
         let card = BackgroundCard(jobs: [reviewer, tests, server])
-        #expect(card.heading == "Background work · 2 jobs")
-        #expect(card.lines == [tests, server, reviewer])
+        #expect(card.rows() == [.heading("Working"), .job(tests), .job(server), .job(reviewer)])
         #expect(card.spoken == "Background work: scripts/test.sh all, npm run dev. Idle, can be messaged: Review the fix")
-        #expect(BackgroundCard(jobs: [tests, reviewer]).heading == "Background work")
+    }
+
+    /// The case behind 1A: servers and finished teammates fold to a line each, and a review carries its reviewers.
+    @Test func serversAndTeammatesFoldAndUnfoldOnTheirOwn() {
+        let review = { var job = tests; job.startedAt = 900; job.reviewers = [.codex, .agy]; return job }()
+        let stopped = { var job = BackgroundJob(kind: .agent, text: "Reviewers of a stopped round"); job.isStoppedRound = true
+                        job.reviewers = [.codex, .agy]; return job }()
+        let servers = [(3443, 200.0), (8081, 100), (3011, 300)].map { BackgroundJob(kind: .shell, text: "serve", startedAt: $0.1, port: $0.0) }
+        let teammates = [50.0, 70].map { at in var job = BackgroundJob(kind: .subagent, text: "Build", idle: true); job.idleSince = at; return job }
+        let card = BackgroundCard(jobs: [servers[0], stopped] + teammates + [servers[1], review, servers[2]])
+        let top: [BackgroundCard.Row] = [.heading("Working"), .job(review), .job(stopped)]
+        #expect(card.rows() == top + [.heading("Left running"), .servers(count: 3, ports: [3011, 3443, 8081], startedAt: 100),
+                                      .teammates(count: 2, since: 70)])
+        #expect(card.rows(unfolded: [.servers]) == top + [.heading("Left running · 3 servers", folds: .servers)]
+                + servers.map { .job($0) } + [.teammates(count: 2, since: 70)])
+        #expect(card.rows(unfolded: [.teammates]).suffix(3)
+                == [.heading("2 teammates finished", folds: .teammates, since: 70), .job(teammates[0]), .job(teammates[1])])
+        #expect(card.agents == nil, "the reviewers stand on their job's line")
+        #expect(card.spoken.hasPrefix("Background work: scripts/test.sh all with Codex and Antigravity, Reviewers of a stopped round. "
+                                      + "Left running: serve on port 3443, serve on port 8081"))
+        #expect(BackgroundCard(jobs: [servers[0]]).rows() == [.heading("Left running"), .job(servers[0])], "one server is its own line")
+        var unknown = teammates[0]; unknown.idleSince = nil
+        #expect(BackgroundCard(jobs: [unknown, teammates[1]]).rows() == [.teammates(count: 2, since: nil)])
+    }
+
+    /// Folding is the open card's alone: a closed one opens folded again.
+    @Test func aClosedCardForgetsItsFolds() async {
+        let hover = BackgroundCardHover(sleep: { _ in })
+        hover.mark(true)
+        await settle()
+        hover.toggle(.servers)
+        #expect(hover.unfolded == [.servers])
+        hover.toggle(.teammates); hover.toggle(.servers)
+        #expect(hover.unfolded == [.teammates])
+        hover.mark(false)
+        await settle()
+        #expect(!hover.isOpen && hover.unfolded.isEmpty)
     }
 
     /// A teammate a message woke holds the turn again: the row is back in the background, its card counts it.
@@ -99,7 +133,7 @@ struct BackgroundCardTests {
             #"[{"kind":"subagent","text":"Build skin A","holdsTurn":true},{"kind":"subagent","text":"Build skin B","holdsTurn":false,"idle":true}]"#.utf8))
         #expect(SidebarModel.aggregate(tabs: [session]) == .background)
         #expect(SidebarModel.backgroundJobs(of: [session]) == [BackgroundJob(kind: .subagent, text: "Build skin A")])
-        #expect(BackgroundCard(jobs: SidebarModel.displayJobs(of: [session])).heading == "Background work")
+        #expect(BackgroundCard(jobs: SidebarModel.displayJobs(of: [session])).working.map(\.text) == ["Build skin A"])
     }
 
     @Test func nativeDisplayLabelsLeaveWorkerTextAndReadinessAlone() throws {
@@ -232,13 +266,13 @@ struct BackgroundCardTests {
         #expect(Set(labelStarts).count == 1, "label ink starts at \(labelStarts)")
     }
 
-    @Test(arguments: [1, 3, 5, 7], InterfaceScale.all)
-    func itGrowsToFiveSingleLineJobsBeforeScrolling(count: Int, scale: InterfaceScale) {
+    @Test(arguments: [1, 5, 11, 14], InterfaceScale.all)
+    func itGrowsToTwelveRowsBeforeScrolling(count: Int, scale: InterfaceScale) {
         let jobs = (0..<count).map { BackgroundJob(kind: .shell, text: "command-\($0)") }
         let size = NSHostingController(rootView: BackgroundCardView(card: BackgroundCard(jobs: jobs)).interfaceScale(scale))
             .sizeThatFits(in: CGSize(width: 300, height: 1000))
-        let rows = CGFloat(min(count, 5))
-        let height = 2 * scale(Space.base) + scale(Size.chip) + rows * (scale(Size.chip) + scale(Space.tight))
+        let rows = CGFloat(min(count + 1, 12))
+        let height = 2 * scale(Space.base) + rows * scale(Size.chip) + (rows - 1) * scale(Space.tight)
         #expect(size == CGSize(width: 300, height: height))
     }
 
@@ -448,5 +482,86 @@ struct BackgroundCardTests {
                 .sizeThatFits(in: CGSize(width: 320, height: 400))
         }
         #expect(size(true) == size(false), "the open card leaves the row its size")
+    }
+}
+
+/// The card's tabs, the history's lines and where the card stands while it is open.
+@MainActor struct BackgroundCardHistoryTests {
+    private func prompt(_ id: String, _ at: Double) -> TaskEvent {
+        var event = TaskEvent(.turnBegan, at: at, tab: "s", id: id, text: "prompt \(id)")
+        event.by = .prompt
+        return event
+    }
+    private func job(_ id: String, _ at: Double) -> TaskEvent { TaskEvent(.jobStarted, at: at, tab: "s", id: id, text: "run \(id)") }
+
+    @Test func theCardOpensOnNowWhileAnythingRunsAndElseOnHistory() {
+        let timeline = TaskTimeline([prompt("1", 1)]), tests = BackgroundJob(kind: .shell, text: "make test")
+        #expect(BackgroundCard(jobs: [tests], hasHistory: true, timeline: timeline).firstTab == .now)
+        #expect(BackgroundCard(jobs: [], reason: WaitReason(agent: .claude, text: "Sign in"), hasHistory: true, timeline: timeline).firstTab == .now)
+        var finished = BackgroundJob(kind: .subagent, text: "Map the code"); finished.idle = true
+        #expect(BackgroundCard(jobs: [finished], hasHistory: true, timeline: timeline).firstTab == .history, "finished teammates run nothing")
+        let idle = BackgroundCard(jobs: [], hasHistory: true, timeline: timeline)
+        #expect(idle.firstTab == .history && idle.rows() == [.nothing] && !idle.isEmpty)
+        #expect(BackgroundCard(jobs: [tests]).tabs.isEmpty, "a terminal's card keeps no history")
+        #expect(BackgroundCard(jobs: []).isEmpty)
+    }
+
+    /// The third tab has a line per lane that held anything and the axis under them, or one line that says nothing ran.
+    @Test func theTimelineTakesALinePerLaneAndItsAxis() {
+        func card(_ events: [TaskEvent]) -> BackgroundCard { BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline(events)) }
+        let busy = card([prompt("1", 1), job("a", 2)]), begun = card([TaskEvent(.recordingBegan, at: 1)])
+        #expect(busy.tabs == [.now, .history, .timeline])
+        #expect(BackgroundCardView.rowCount(busy, tab: .timeline, hover: nil) == 4, "agents, jobs, you and the axis")
+        #expect(BackgroundCardView.rowCount(begun, tab: .timeline, hover: nil) == 1)
+        let bar = TaskLanes.Bar(x: 0, width: 4, look: .work, texts: (1...14).map { "run \($0)" })
+        let help = TaskTimelineView.help(bar).split(separator: "\n")
+        #expect(help.count == 13 && help.first == "Run 1" && help.last == "2 more")
+    }
+
+    @Test func earlierTurnsFoldAndAClickTurnsAStopTheOtherWay() {
+        let timeline = TaskTimeline([prompt("1", 1), job("a", 2), job("b", 3), TaskEvent(.turnEnded, at: 4, tab: "s", id: "1"), prompt("2", 5), job("c", 6)])
+        func texts(_ toggled: Set<String> = []) -> [String] {
+            TaskHistoryRow.rows(timeline, toggled: toggled).map {
+                switch $0 {
+                case .stop(let stop, let folded): folded == 0 ? stop.text : "\(stop.text) +\(folded)"
+                case .item(let item, _): "· " + item.text
+                }
+            }
+        }
+        #expect(texts() == ["prompt 1 +2", "prompt 2", "· run c"])
+        #expect(texts([timeline.stops[0].id]) == ["prompt 1", "· run a", "· run b", "prompt 2", "· run c"])
+        #expect(texts([timeline.stops[1].id]) == ["prompt 1 +2", "prompt 2 +1"])
+    }
+
+    @Test func theHistoryIsSpokenLatestFirst() {
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
+        let timeline = TaskTimeline([prompt("1", 60), job("a", 70), TaskEvent(.turnEnded, at: 80, tab: "s", id: "1"), prompt("2", 3600)])
+        #expect(timeline.spoken(now: Date(timeIntervalSince1970: 7200), calendar: utc)
+                == "01:00, Prompt 2, running. 00:01, Prompt 1, done: run a, running")
+    }
+
+    @Test func closingTheCardForgetsItsTabAndFolds() async {
+        let hover = BackgroundCardHover(isOpen: true, sleep: { _ in })
+        hover.select(.history); hover.toggle(stop: "s")
+        hover.close()
+        #expect(hover.tab == nil && hover.toggledStops.isEmpty)
+    }
+
+    /// With room below, the top edge stays, the card grows down and never shrinks.
+    @Test func aHighRowsCardGrowsDownward() {
+        let available = NSRect(x: 0, y: 0, width: 300, height: 600)
+        var place = BackgroundCardPlacement(tab: .now, top: 508, from: 500, tallest: 250, available: available)
+        #expect(place.span(80, row: 500, available: available) == 428..<508)
+        #expect(place.span(250, row: 500, available: available) == 258..<508)
+        #expect(place.span(80, row: 500, available: available) == 258..<508, "back on the shorter tab")
+        #expect(place.span(900, row: 500, available: available) == 0..<508, "no further than the list's end")
+    }
+
+    /// Without it, the tallest tab's height is taken at once, so no click moves the tabs from under the pointer.
+    @Test func aLowRowsCardOpensAtItsTallest() {
+        let available = NSRect(x: 0, y: 0, width: 300, height: 600)
+        var place = BackgroundCardPlacement(tab: .now, top: 108, from: 100, tallest: 250, available: available)
+        for wanted in [80.0, 250, 80, 400] { #expect(place.span(wanted, row: 100, available: available) == 0..<250) }
+        #expect(place.span(80, row: 160, available: available) == 60..<310, "it follows its row")
     }
 }

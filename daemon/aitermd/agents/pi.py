@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ..events import HookEvent, SessionReason
+from ..events import HookEvent, SessionReason, TurnStart
 from .adapter import Adapter
 from ..models import ITERM_SESSION_FIELD, SessionInfo, Transition, Usage
 from .harnesses import HARNESS_BY_AGENT
@@ -53,6 +53,7 @@ def parse_pi_hook(p: dict[str, Any]) -> HookEvent | None:
         kind = None if reason == "compact" else "sessionStart"
     return HookEvent(
         agent="pi",
+        turn=_turn(p) if kind == "working" else None,
         kind=kind,
         session_id=nonempty_string(p.get("session_id")),
         cwd=nonempty_string(p.get("cwd")),
@@ -61,6 +62,14 @@ def parse_pi_hook(p: dict[str, Any]) -> HookEvent | None:
         reason=reason,
         outcome="done" if kind == "done" else None,
     )
+
+
+def _turn(p: dict[str, Any]) -> TurnStart | None:
+    """The run a post belongs to, which the extension names on each from schema 10: one a prompt started, or one another
+    extension did. Older extensions say neither, and their runs go unnamed."""
+    if (run := nonempty_string(p.get("run_id"))) is None:
+        return None
+    return TurnStart("prompt", nonempty_string(p.get("prompt")), run) if p.get("run_by") == "prompt" else TurnStart("continued", key=run)
 
 
 # The vendors whose account a PI provider spends, by the PI provider that reports its rate limits.

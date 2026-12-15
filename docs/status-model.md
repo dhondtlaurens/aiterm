@@ -305,9 +305,9 @@ live teammates with one description are idle only once both are. Only teammate e
 shell the Stop listed still holds the turn once it completed, until the next hook, because Claude
 Code hands the completion to the agent as its next prompt. The reading is positive evidence only. While the transcript is not read to its end or a gap leaves it unknown,
 and for a teammate spawned before this daemon saw the conversation start, an entry stays as the
-Stop listed it. Only items that hold the turn spin the mark. The card's heading counts every item
-that is not idle, shown work that holds nothing included, and lists idle teammates after the running
-work, muted, each avatar wearing a `zzz` corner.
+Stop listed it. Only items that hold the turn spin the mark. The card groups the items by what they mean to you: Working, then the servers Left running (a shell whose
+processes listen on a port), then the teammates that finished, muted, each avatar wearing a `zzz`
+corner. Two servers or more, and two teammates or more, fold to one line until clicked.
 
 Within a conversation, a Claude child can also die without a `SubagentStop`. Claude Code's stream
 watchdog kills a background child that has made no progress for 600 s ("Agent stalled"), and sends
@@ -497,3 +497,28 @@ all reported the repository root while their processes were inside `.worktrees/*
 - **No window open** — e.g. `main`. The row whose window you closed, or that has not opened one
   yet. A task falls back to its own branch, a terminal to the project's checkout. The row still
   says something true rather than going blank.
+
+## Task history
+
+The card's History and Timeline tabs need facts that status does not, so the helper reads them apart and
+nothing here changes a status, `holdsTurn` or `yourPrompt`.
+
+- **What began a turn** (`TurnStart`): Claude and Codex say it in their prompt hook, where a finished
+  job's or a subagent's notice is a continuation, and PI through its extension. Antigravity's hook repeats
+  the last prompt on a continuation, so a changed text is a prompt at once and a repeated one is unknown
+  until its transcript is read. A later reading amends the same turn and never opens another.
+- **How a job ended** (`job_runs.py`): only on evidence, its agent's own record or the agent's process
+  gone. Leaving `work` is none, since a new turn clears what the last Stop listed. A run is its id and its
+  start, because agents reuse ids; a teammate that idles and wakes is the same run, and so are its hook's
+  and its transcript's report of it, whose starts differ by a moment. A large Codex rollout is first read
+  from its end, so `jobsFrom` says since when the runs are known: one from before stays as it was, and a later
+  poll of it is the same run. Its exit is missed when Codex never polled it again; it then ends with its agent.
+  A job only a Stop names, such as a monitor, runs from the first Stop that lists it to the first that does
+  not. Subagents are counted by hooks alone, so one from before a helper restart ends with its turn. An end
+  nobody explained is told as ended, never as stopped.
+- **Which process a shell is** (`shell_processes.py`): matched once, by start time and command, off the
+  event loop and only while a shell or a linked helper tab needs it. No unique match means no port and no
+  link. Command lines are compared and dropped, never sent, kept or logged.
+- **Which job a helper tab belongs to**: the shell that opened it, kept as process id and start time in
+  the tab's `aiterm_parent` variable, so it survives the reviewer starting and a helper restart. Once that
+  process is gone, the tab belongs to a round that ended.

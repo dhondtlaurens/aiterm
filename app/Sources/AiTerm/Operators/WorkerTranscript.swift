@@ -113,6 +113,9 @@ final class TranscriptLocator: Sendable {
         return read?.reply
     }
 
+    /// Whether the last `lastReply` of the conversation could read its file: only then does no reply mean it has none.
+    func hasRead(agent: AgentKind, conversation: String) -> Bool { replies.withLock { $0[agent.rawValue + "/" + conversation] != nil } }
+
     private static func stamp(of file: URL) -> Stamp? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
               let device = attributes[.systemNumber] as? NSNumber, let number = attributes[.systemFileNumber] as? NSNumber,

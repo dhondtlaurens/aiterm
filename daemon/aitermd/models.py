@@ -1,6 +1,6 @@
 from __future__ import annotations
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -81,6 +81,8 @@ TERMINAL_TAG = "aiterm_terminal"
 # The key of an Operator's extra worker tab (open_tab), on that one tab beside its task tag: it tells
 # the tab apart from its task's first worker and from the task's other extra tabs. Never inherited.
 TAB_TAG = "aiterm_tab"
+# The shell a helper tab was opened from, as `<pid>@<start>`: it outlives the tab's own processes and this daemon's.
+PARENT_TAG = "aiterm_parent"
 # The tab's user variable an AiTerm branch title is kept in; the tab's title interpolates it.
 TITLE_TAG = "aiterm_title"
 
@@ -139,6 +141,68 @@ class RawSession:
     status_detail: str | None = field(default=None, repr=False)
 
 
+JobKind = Literal["shell", "monitor", "task", "agent", "subagent"]
+# `ended`: it is over, and nothing says how.
+JobState = Literal["running", "idle", "done", "failed", "stopped", "ended"]
+# The most of a job's command or description a run sends: a history line shows its start.
+JOB_TEXT_LIMIT = 200
+
+
+@dataclass(frozen=True, slots=True)
+class JobRun:
+    """One run of a background job (job_runs): its agent's id for it, reused by a later run, so the start tells them
+    apart; `changes` each state it took since it started running, with when."""
+    id: str
+    kind: JobKind
+    text: str
+    started_at: float
+    label: str | None = None
+    changes: tuple[tuple[JobState, float], ...] = ()
+    # The TCP port its processes listen on (shell_processes): a server. Kept once seen.
+    port: int | None = None
+
+    @property
+    def state(self) -> JobState:
+        return self.changes[-1][0] if self.changes else "running"
+
+    @property
+    def live(self) -> bool:
+        return self.state in ("running", "idle")
+
+    def to_json(self) -> dict[str, Any]:
+        return {"id": self.id, "kind": self.kind, "text": self.text[:JOB_TEXT_LIMIT], "startedAt": self.started_at, "port": self.port,
+                "changes": [{"state": state, "at": at} for state, at in self.changes]} | (
+            {"displayLabel": self.label} if self.label else {})
+
+
+# What began a turn: a prompt, or the harness carrying on by itself.
+TurnOrigin = Literal["prompt", "continued"]
+
+
+@dataclass(frozen=True, slots=True)
+class TurnInfo:
+    """A tab's current or last turn, for the task's history alone. `by` is None until it is known; `text` is the first
+    line of the prompt that began it."""
+    id: str
+    at: float
+    by: TurnOrigin | None
+    text: str | None
+
+    def to_json(self) -> dict[str, Any]:
+        return {"id": self.id, "at": self.at, "by": self.by, "text": self.text}
+
+
+@dataclass(frozen=True, slots=True)
+class ParentJob:
+    """The shell a helper tab was opened from: its run, when it is one this daemon matched, and whether it still lives."""
+    id: str | None
+    started_at: float | None
+    live: bool
+
+    def to_json(self) -> dict[str, Any]:
+        return {"id": self.id, "startedAt": self.started_at, "live": self.live}
+
+
 @dataclass(frozen=True, slots=True)
 class BackgroundJob:
     """One piece of work running beside a Claude or Antigravity turn: a `shell` by its command, a `monitor`, a `subagent`, an `agent`
@@ -160,15 +224,22 @@ class BackgroundJob:
 @dataclass(frozen=True, slots=True)
 class WorkItem:
     """One line of a session's work list (work_items). `holds_turn`: the last Stop listed it, so the agent takes the
-    turn up again once it ends. `idle`: a teammate that finished its turn and waits for a message; it holds nothing."""
+    turn up again once it ends. `idle`: a teammate that finished its turn and waits for a message; it holds nothing.
+    `id`, `started_at`, `port` and when it went idle are its live run's (JobRun), when one is known."""
     kind: Literal["shell", "monitor", "task", "agent", "subagent"]
     text: str
     holds_turn: bool
     display_label: str | None = None
     idle: bool = False
+    id: str | None = None
+    started_at: float | None = None
+    port: int | None = None
+    idle_since: float | None = None
 
     def to_json(self) -> dict[str, Any]:
-        return {"kind": self.kind, "text": self.text, "holdsTurn": self.holds_turn, "idle": self.idle} | (
+        return {"kind": self.kind, "text": self.text, "holdsTurn": self.holds_turn, "idle": self.idle,
+                "id": self.id, "startedAt": self.started_at, "port": self.port,
+                "idleSince": self.idle_since} | (
             {"displayLabel": self.display_label} if self.display_label else {})
 
 
@@ -231,6 +302,16 @@ def work_items(session: SessionInfo) -> tuple[WorkItem, ...]:
     ended = session.state in ("idle", "done")
     shells = {job.task_id: job for job in session.shown_shells or () if job.task_id is not None}
     items: list[WorkItem] = []
+    live = {run.id: run for run in session.jobs or () if run.live}
+
+    def item(job: BackgroundJob, text: str, holds: bool, label: str | None, *, kind: JobKind | None = None,
+             idle: bool = False, agent: str | None = None) -> WorkItem:
+        run = live.get(agent or job.agent_id or job.task_id or "")
+        shown = WorkItem(kind or job.kind, text, holds, label, idle)
+        return shown if run is None else replace(
+            shown, id=run.id, started_at=run.started_at, port=run.port,
+            idle_since=run.changes[-1][1] if idle and run.state == "idle" else None)
+
     listed_agents = {job.agent_id for job in session.stop_work if job.agent_id is not None}
     for job in session.stop_work:
         if job.teammate:
@@ -238,22 +319,22 @@ def work_items(session: SessionInfo) -> tuple[WorkItem, ...]:
             if fate == "ended":
                 continue
             if fate == "idle":
-                items.append(WorkItem("subagent", job.text, False, job.display_label, idle=True))
+                items.append(item(job, job.text, False, job.display_label, kind="subagent", idle=True, agent=agent))
                 continue
             # A running teammate is a counted subagent too: one line for it, where its Stop entry stands.
             if ended and agent is not None:
                 listed_agents.add(agent)
             if ended:
-                items.append(WorkItem("subagent", job.text, True, job.display_label))
+                items.append(item(job, job.text, True, job.display_label, kind="subagent", agent=agent))
             continue
         shown = shells.get(job.task_id) if job.kind == "shell" and job.task_id is not None else None
         if job.kind == "subagent" or ended or shown is not None:
-            items.append(WorkItem(job.kind, shown.text if shown is not None else job.text, True,
-                                  job.display_label or (shown.display_label if shown is not None else None)))
+            items.append(item(job, shown.text if shown is not None else job.text, True,
+                              job.display_label or (shown.display_label if shown is not None else None)))
     listed_tasks = {job.task_id for job in session.stop_work if job.task_id is not None}
-    items += [WorkItem(job.kind, job.text, False, job.display_label)
+    items += [item(job, job.text, False, job.display_label)
               for job in session.shown_subagents or () if job.agent_id not in listed_agents]
-    items += [WorkItem(job.kind, job.text, False, job.display_label) for job in session.shown_shells or ()
+    items += [item(job, job.text, False, job.display_label) for job in session.shown_shells or ()
               if job.task_id is None or job.task_id not in listed_tasks]
     return tuple(items)
 
@@ -334,6 +415,12 @@ class SessionInfo:
     cli_version: str | None = field(default=None, compare=False, metadata={"process": True})
     # The key of the Operator's extra worker tab this is (TAB_TAG), None for any other tab.
     tab_key: str | None = None
+    # The turn its agent runs or ran last, as its own posts say; None before the first and for a new conversation.
+    turn: TurnInfo | None = field(default=None, metadata={"process": True})
+    # The shell a helper tab was opened from: its tag, and what is known of it now (shell_processes). Both are the tab's,
+    # whatever runs in it.
+    parent_tag: str | None = field(default=None, compare=False)
+    parent_job: ParentJob | None = None
     # What its agent's last Stop listed as still running (Claude's `background_tasks`, or what an Antigravity Stop's
     # transcript names when it says work runs), which wakes it again: a turn ended with
     # this is paused, not finished. Empty once a new turn starts. A subagent stays on it while the status engine counts it.
@@ -347,6 +434,12 @@ class SessionInfo:
     # one, and those it shows ended. None while that reading is unavailable. It decides only how work_items shows them
     # and whether they hold the turn, never the state.
     transcript_work: TranscriptWork | None = field(default=None, metadata={"process": True})
+    # The conversation's jobs as runs, each with its start and how it ended (job_runs), for the app's task history; None
+    # until its agent's record has been read. Nothing here decides a status or holds a turn.
+    jobs: tuple[JobRun, ...] | None = field(default=None, metadata={"process": True})
+    # When `jobs` was read from the tail of a large record: a run that started before this may be missing from it without
+    # having ended. None when `jobs` is complete.
+    jobs_from: float | None = field(default=None, metadata={"process": True})
     # The first line of the prompt you typed into this tab yourself, for the turn it started: AiTerm neither launched
     # the agent with it nor delivered it (HookRouter). None once that turn ends, and for every other prompt.
     your_prompt: str | None = field(default=None, metadata={"process": True})
@@ -370,6 +463,11 @@ class SessionInfo:
             "contextTokens": self.context_tokens,
             "conversationId": self.conversation_id, "terminalId": self.terminal_id, "tabKey": self.tab_key,
             "work": [item.to_json() for item in work_items(self)], "yourPrompt": self.your_prompt,
+            "turn": self.turn.to_json() if self.turn else None,
+            "parentJob": self.parent_job.to_json() if self.parent_job else None,
+            # A shell has no agent, so no jobs to wait for.
+            "jobs": [run.to_json() for run in self.jobs] if self.jobs is not None else [] if self.agent == "shell" else None,
+            "jobsFrom": self.jobs_from,
             "stoppedOn": self.stopped_on.to_json() if self.stopped_on else None,
             "testActivity": self.test_activity.to_json() if self.test_activity else None,
         }

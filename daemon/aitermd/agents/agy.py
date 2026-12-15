@@ -19,9 +19,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from .. import corroboration
-from ..events import HookEvent, StatusLine, TickState
+from ..events import HookEvent, StatusLine, TickState, TurnStart
 from .adapter import Adapter, AdapterContext, PostRole, StatuslinePrep, TickPhase, TickRead, TurnState
-from ..models import (ITERM_SESSION_FIELD, AgentKind, BackgroundJob, SessionInfo, State, Transition,
+from ..job_runs import JobRuns
+from ..models import (ITERM_SESSION_FIELD, AgentKind, BackgroundJob, JobRun, JobState, SessionInfo, State, Transition,
                       Usage, UsageWindow)
 from .harnesses import HARNESS_BY_AGENT
 from ..text import iso_seconds, nonempty_string
@@ -269,6 +270,11 @@ class AgyReading:
     tasks: tuple[AgyTask, ...] = ()
     subagents: tuple[AgySubagent, ...] = ()
     asking: bool = False
+    # The tasks as runs, ended ones included, by the times the transcript gives.
+    runs: tuple[JobRun, ...] = field(default=(), compare=False)
+    # When the person's last prompt and its last record were written, in whole seconds.
+    prompted_at: float = field(default=float("-inf"), compare=False)
+    written_at: float = field(default=float("-inf"), compare=False)
 
 
 # How agy 1.5.18-1.5.24 writes a task that went to the background, its cancellation/completion, and subagent creation.
@@ -278,6 +284,7 @@ _TASK_DESC_FULL = re.compile(r"^Task Description: (.*?)(?=\n(?:Task logs are ava
 _TASK_CANCELLED = re.compile(r'^Task "(\S+)" cancelled\.$', re.M)
 _MESSAGE_SENDER = re.compile(r"\[Message\][^\n]*?\bsender=(\S+)[^\n]*?\bcontent=([^\n]*)")
 _TASK_MESSAGE_DONE = re.compile(r'^Task id "([^"]+)" (?:finished|was cancell?ed)\b')
+_EXIT_CODE = re.compile(r"^Command exited with code (-?\d+)", re.M)
 _SUBAGENT_CREATED = "Created the following subagent:"
 
 
@@ -302,6 +309,9 @@ class _Cursor:
     # True while the latest PLANNER_RESPONSE called `ask_question` and its GENERIC result has not arrived yet.
     asking: bool = False
     asking_remaining: int = 0
+    runs: JobRuns = field(default_factory=JobRuns)
+    prompted_at: float = float("-inf")
+    written_at: float = float("-inf")
 
 
 class AgyTranscripts:
@@ -333,7 +343,8 @@ class AgyTranscripts:
             now = self._clock()
             for line in lines:
                 _take(cursor, line, now)
-            return AgyReading(tuple(cursor.tasks.values()), tuple(cursor.subagents.values()), asking=cursor.asking)
+            return AgyReading(tuple(cursor.tasks.values()), tuple(cursor.subagents.values()), asking=cursor.asking,
+                              runs=cursor.runs.all(), prompted_at=cursor.prompted_at, written_at=cursor.written_at)
 
     def read_all(self, paths: set[str]) -> dict[str, AgyReading | None]:
         self._cursors = {path: cursor for path, cursor in self._cursors.items() if path in paths}
@@ -389,6 +400,10 @@ def _take(cursor: _Cursor, line: bytes, now: float) -> None:
     # A model response's calls are answered before the next response: what an earlier one asked and never created (a
     # launch that failed) is never a later subagent's or task's.
     kind = record.get("type")
+    if (written := iso_seconds(record.get("created_at"))) is not None:
+        cursor.written_at = max(cursor.written_at, written)
+        if kind == "USER_INPUT":
+            cursor.prompted_at = written
     if kind == "PLANNER_RESPONSE":
         cursor.asked = []
         cursor.launched = []
@@ -421,6 +436,7 @@ def _take(cursor: _Cursor, line: bytes, now: float) -> None:
             desc = nonempty_string(args.get("Description")) or ""
             cursor.launched.append(_Launched("agent", desc, False))
     content = record.get("content")
+    at = iso_seconds(record.get("created_at")) or now
     if kind == "GENERIC" and cursor.asking:
         cursor.asking_remaining -= 1
         answered = isinstance(content, str) and (content.startswith("A1:") or "\nA1:" in content)
@@ -437,6 +453,7 @@ def _take(cursor: _Cursor, line: bytes, now: float) -> None:
         task_kind, is_daemon, one_shot_timer = _match_launched(cursor.launched, match_desc)
         cursor.tasks[started[1]] = AgyTask(started[1], command, now, kind=task_kind, is_daemon=is_daemon,
                                            one_shot_timer=one_shot_timer)
+        cursor.runs.start(started[1], task_kind, command, at)
     elif kind == "GENERIC" and _SUBAGENT_CREATED in content:
         try:
             created = json.loads(content[content.index("{", content.index(_SUBAGENT_CREATED)):content.rindex("}") + 1])
@@ -449,6 +466,7 @@ def _take(cursor: _Cursor, line: bytes, now: float) -> None:
     elif kind == "GENERIC" and record.get("status") == "DONE":
         for cancelled in _TASK_CANCELLED.findall(content):
             cursor.tasks.pop(cancelled, None)
+            cursor.runs.change(cancelled, "stopped", at)
     elif kind == "SYSTEM_MESSAGE":
         for sender, said in _MESSAGE_SENDER.findall(content):
             if (task := cursor.tasks.get(sender)) is not None and (
@@ -456,12 +474,23 @@ def _take(cursor: _Cursor, line: bytes, now: float) -> None:
                 or ((done := _TASK_MESSAGE_DONE.match(said)) is not None and done[1] == sender)
             ):
                 del cursor.tasks[sender]
+                cursor.runs.change(sender, _outcome(said, content), at)
+
+
+def _outcome(said: str, content: str) -> JobState:
+    """How a task its message ends came out: by the command's exit code, when the message gives one."""
+    if re.match(r'^Task id "[^"]+" was cancell?ed\b', said):
+        return "stopped"
+    code = _EXIT_CODE.search(content)
+    return "failed" if code is not None and int(code[1]) != 0 else "done"
 
 
 # -- the turn state the engine holds ---------------------------------------------------------------------
 # How long Antigravity's status line can take to count a command after it went to the background: agy 1.5.18 took
 # about two seconds (docs/research/2026-11-26-antigravity-background-work.md).
 AGY_COUNT_LAG_SECONDS = 5.0
+# How long before a turn's first model call its prompt can have been written, when nothing says when the last turn ended.
+AGY_PROMPT_LAG_SECONDS = 5.0
 # Antigravity's status line runs on the same change of state as its hooks and can land after them.
 STATUSLINE_RULES = EvidenceRules(settle_window=True)
 # Sentinel task_ids for status-line / Stop(fullyIdle=False) fallback jobs that hold the turn when the transcript has
@@ -490,6 +519,10 @@ class AgyTurn:
     asking: bool = False
     transcript_read: bool = False
     read_started_at: float = float("-inf")
+    # The prompt its posts last named, and when the turn before the current one ended: a post repeats the last prompt on a
+    # turn a finished command started, so a repeated one is told apart by the transcript (`begun`, `settle_origin`).
+    said: str | None = None
+    turn_after: float | None = None
 
 
 def agy_turn(turn: Turn) -> AgyTurn:
@@ -682,6 +715,31 @@ class AgyTurns(TurnState):
             engine.ensure_turn(session_id)
         return list(dict.fromkeys(changed))
 
+    # -- what began the turn ---------------------------------------------------------------------------
+    def begun(self, session_id: str, said: str | None) -> TurnStart | None:
+        """The turn a model call begins, read before the call is applied: None within a turn already under way. A prompt
+        other than the last one began it; the same one, or the first seen of a conversation already going, may not have."""
+        s = self.engine.reg.get(session_id)
+        if s is None or not said:
+            return None
+        agy = agy_turn(self.engine.ensure_turn(session_id))
+        last, agy.said = agy.said, said
+        if said == last and s.turn is not None and s.state in ("working", "needsInput"):
+            return None
+        agy.turn_after = agy.stop_at if agy.stop_at > float("-inf") else None
+        return TurnStart("prompt", said) if last is not None and said != last else TurnStart(None)
+
+    def settle_origin(self, session_id: str, agy: AgyTurn, reading: AgyReading) -> bool:
+        """Says what began a turn its posts could not tell, once the transcript reaches it: a prompt written since the
+        turn before it ended, or none. The transcript's times are whole seconds, rounded down."""
+        s = self.engine.reg.get(session_id)
+        if s is None or s.turn is None or s.turn.by is not None:
+            return False
+        after = agy.turn_after if agy.turn_after is not None else s.turn.at - AGY_PROMPT_LAG_SECONDS
+        if reading.prompted_at + 1 > after:
+            return self.engine.settle_turn(session_id, "prompt", agy.said)
+        return reading.written_at + 1 > s.turn.at and self.engine.settle_turn(session_id, "continued", None)
+
     # -- the turn's work -------------------------------------------------------------------------------
     def mark_missed_stop_unreadable(self, session_id: str) -> None:
         """Records that a direct missed-Stop status-line transition could not read the transcript in time, so
@@ -776,6 +834,13 @@ class AgyTurns(TurnState):
         return tuple(BackgroundJob(task.kind, task.command, task_id=task.task_id)
                      for task in reading.tasks if task.seen_at > agy.ended_before)
 
+    @staticmethod
+    def known_runs(agy: AgyTurn, reading: AgyReading) -> tuple[JobRun, ...]:
+        """The transcript's runs, with those a later count of none ended, which it never recorded."""
+        gone = {task.task_id for task in reading.tasks if task.seen_at <= agy.ended_before}
+        return tuple(replace(run, changes=(*run.changes, ("ended", max(agy.ended_before, run.started_at))))
+                     if run.live and run.id in gone else run for run in reading.runs)
+
     def stop_work(self, session_id: str, reading: AgyReading) -> tuple[BackgroundJob, ...]:
         """What an Antigravity Stop that says work still runs (`fullyIdle: false`) waits on: the transcript's
         non-daemon running tasks, then its subagents, each by the prompt it was given and its role. Only a subagent
@@ -810,6 +875,8 @@ class AgyTurns(TurnState):
         agy.asking = reading.asking
         shells = self.running_commands(session_id, reading)
         changed = reg.set_shown_shells(session_id, shells)
+        changed = bool(engine.apply_job_runs(session_id, self.known_runs(agy, reading))) or changed
+        changed = self.settle_origin(session_id, agy, reading) or changed
         if reading.asking and agy.stop_fully_idle is None:
             engine.drop_held(session_id)
             changed = reg.set_state(session_id, "needsInput") or changed
@@ -1015,6 +1082,8 @@ class AgyAdapter(Adapter):
         return turns(self.context.status).apply_statusline_work(session_id, task_count, running_subagents)
 
     async def before_event(self, session_id: str, ev: HookEvent) -> HookEvent:
+        if ev.kind == "working":
+            return replace(ev, turn=turns(self.context.status).begun(session_id, _user_input(ev)))
         # An Antigravity Stop names no work; its transcript says what still runs when the Stop says something does.
         if ev.explicit and ev.more_work is True and ev.transcript:
             if (reading := await self.read_transcript(ev.transcript)) is not None:

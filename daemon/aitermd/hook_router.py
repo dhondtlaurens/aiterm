@@ -11,6 +11,7 @@ from .events import HookEvent, TickState
 from .publisher import Publisher
 from .resolver import SessionResolver
 from .status import StatusEngine
+from .text import first_line
 from .usage import UsageStore
 
 log = logging.getLogger(__name__)
@@ -22,12 +23,6 @@ RETICK_SECONDS = 1.0
 # classified as its agent. iTerm2 can take a few polls to name the job a launch typed: PI runs its
 # launch prompt the moment it starts, and its `agent_start` would otherwise be lost for the turn.
 PLACE_SECONDS = 5.0
-
-
-def _first_line(prompt: str | None) -> str:
-    """A prompt as run_status names it: its first line with text, cut to 200 characters."""
-    line = next((line.strip() for line in (prompt or "").splitlines() if line.strip()), "")
-    return line[:200] or "a prompt you typed"
 
 
 class HookRouter:
@@ -234,6 +229,9 @@ class HookRouter:
                 self._prompted.discard(sid)
         if ev.submitted:
             changed += self._note_prompt(sid, ev.prompt)
+        # Only the tab's own agent says what its turn answers: a sibling in the same directory has turns of its own.
+        if own and not held and ev.turn is not None:
+            changed += self.status.begin_turn(sid, ev.turn)
         return changed
 
     def forget_session(self, sid: str) -> None:
@@ -244,7 +242,7 @@ class HookRouter:
         of its conversation, which AiTerm launched it with, even right after a Return (a folder-trust dialog's)."""
         first = sid not in self._prompted
         self._prompted.add(sid)
-        yours = None if first or not self.typed_by_you(sid) else _first_line(prompt)
+        yours = None if first or not self.typed_by_you(sid) else first_line(prompt) or "a prompt you typed"
         return [sid] if self.status.reg.set_your_prompt(sid, yours) else []
 
     async def _tick_for_unplaced(self) -> bool:

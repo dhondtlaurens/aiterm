@@ -26,13 +26,13 @@ from .caller_identity import (
     WORKER_PREFIX,
     CallerIdentityError,
     is_helper,
-    resolve_tab_caller,
+    locate_tab_caller,
 )
 from .iterm_port import ItermPort, TerminalOwner
 from .models import SessionInfo
 from .offload import run_detached
 from .agents.registry import REPORTED_USAGE_PARSERS
-from .process_agents import Process, read_processes
+from .process_agents import Process, read_process_start, read_processes
 from .rpc_auth import Caller
 from .rpc_params import guard, param, require_iterm
 from .rpc_server import RpcError
@@ -63,15 +63,16 @@ def _only(p: Any, allowed: set[str]) -> dict[str, Any]:
 
 class HelperTabs:
     def __init__(self, iterm: ItermPort, registry: SessionRegistry, tick: Callable[[], Awaitable[None]],
-                 create_tab: Callable[[str, str, str, str, str], Awaitable[dict[str, Any]]],
+                 create_tab: Callable[[str, str, str, str, str, str | None], Awaitable[dict[str, Any]]],
                  processes: Callable[[], list[Process]] = read_processes,
-                 report_usage: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None):
+                 report_usage: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
+                 process_start: Callable[[int], float | None] = read_process_start):
         self.iterm, self.registry, self.tick = iterm, registry, tick
         # HookRouter.report_usage: (vendor, reading), stored as a reading of that vendor's account.
         self._report_usage = report_usage
-        # WindowManager.create_helper_tab: (window, task, cwd, key, command) -> its reply.
+        # WindowManager.create_helper_tab: (window, task, cwd, key, command, the caller's shell) -> its reply.
         self._create_tab = create_tab
-        self.processes = processes
+        self.processes, self.process_start = processes, process_start
         # taskId -> its worktree, as the app last sent them; None until the app has sent any.
         self.worktrees: dict[str, str] | None = None
         self._project_ids: dict[str, str] = {}
@@ -114,7 +115,9 @@ class HelperTabs:
             raise RpcError(protocol.BAD_PARAMS, "cwd must be an absolute path")
         require_iterm(self.iterm)
         await guard(self.tick())
-        owner, task, worktree = await self._owner(caller)
+        owner, task, worktree, shell = await self._owner(caller)
+        started = await run_detached(lambda: self.process_start(shell)) if shell is not None else None
+        parent = f"{shell}@{int(started)}" if started is not None else None
         async with self._opening:
             # Check against the latest grant after waiting for another reviewer. Hand exactly
             # the resolved path we checked to iTerm, always in the originating task's window.
@@ -128,7 +131,7 @@ class HelperTabs:
                 raise RpcError(protocol.BAD_PARAMS, f"this task already has {MAX_HELPER_TABS} helper tabs open")
             key = HELPER_PREFIX + str(uuid4())
             # `; exit` closes the tab when its command ends, so a helper never stays behind as a free shell.
-            reply = await self._create_tab(owner.window_id, task, directory, key, f"{command}; exit")
+            reply = await self._create_tab(owner.window_id, task, directory, key, f"{command}; exit", parent)
         session_id = reply["sessionId"]
         if (failure := reply.get("tagError") or reply.get("commandError")) is not None:
             # The tab opened, but unmarked as this task's helper (nothing was typed), or its command may not
@@ -149,7 +152,7 @@ class HelperTabs:
             await self.tick()
         except Exception:  # answered from the last known registry
             log.exception("tick failed")
-        _, task, _ = await self._owner(caller)
+        _, task, _, _ = await self._owner(caller)
         session = self.registry.get(session_id)
         return {"exists": bool(session and session.task_id == task and is_helper(session))}
 
@@ -167,8 +170,8 @@ class HelperTabs:
             await self._report_usage(vendor, reading)
         return {}
 
-    async def _owner(self, caller: Caller, *, from_helper_tab: bool = False) -> tuple[SessionInfo, str, str]:
-        """The task tab the caller runs in, its task and that task's worktree, or `unauthorized`. A tab is
+    async def _owner(self, caller: Caller, *, from_helper_tab: bool = False) -> tuple[SessionInfo, str, str, int | None]:
+        """The task tab the caller runs in, its task, that task's worktree and the caller's shell, or `unauthorized`. A tab is
         known by its job and by the runner iTerm2 named: for a piped review, `resolve_agents` makes the
         reviewer CLI the job, and the script that asks is that CLI's parent."""
         if caller.uid != os.geteuid():
@@ -176,7 +179,7 @@ class HelperTabs:
         if self.worktrees is None:
             raise _unauthorized("AiTerm has not named its tasks' worktrees yet")
         try:
-            session, task = await resolve_tab_caller(
+            session, task, shell = await locate_tab_caller(
                 caller, self.registry, self.processes, from_helper_tab=from_helper_tab
             )
         except CallerIdentityError as exc:
@@ -184,4 +187,4 @@ class HelperTabs:
         worktree = self.worktrees.get(task)
         if worktree is None:
             raise _unauthorized("the caller's tab is not a task with a checkout")
-        return session, task, worktree
+        return session, task, worktree, shell

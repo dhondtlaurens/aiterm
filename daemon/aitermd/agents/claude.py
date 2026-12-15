@@ -16,9 +16,10 @@ from typing import Any, Literal
 from .. import corroboration, protocol
 from ..events import HookEvent, NeedsInputKind, ShellReading, ShellTask, StatusLine, TranscriptTail
 from .hook_payloads import SIMPLE_EVENTS, session_start, simple_event, subagent_event
+from ..job_runs import JobRuns
 from ..jsonl import JsonlCursor, records_newest_first
 from .adapter import Adapter, AdapterContext, TickPhase, TickRead
-from ..models import (ITERM_SESSION_FIELD, BackgroundJob, SessionInfo, Teammate, TranscriptWork, Usage,
+from ..models import (ITERM_SESSION_FIELD, BackgroundJob, JobRun, JobState, SessionInfo, Teammate, TranscriptWork, Usage,
                       UsageWindow)
 from .harnesses import HARNESS_BY_AGENT
 from ..rpc_params import param
@@ -496,6 +497,8 @@ READ_BYTES = 8 * 1024 * 1024
 MAX_TRACKED = 4096
 # Descriptions have their own budget; overflowing it cannot invalidate shell evidence.
 MAX_LABELS = 4096
+# How each way Claude Code says a task ended reads in its run (CLAUDE_TERMINAL_TASK_STATUSES).
+_OUTCOMES: dict[str, JobState] = {"completed": "done", "failed": "failed", "killed": "stopped", "stopped": "stopped"}
 _TASK_ID = re.compile(r"<task-id>([^<]+)</task-id>")
 _STATUS = re.compile(r"<status>([^<]+)</status>")
 # A message from a teammate, or from Claude Code's team bookkeeping (`teammate_id="system"`), as the lead's transcript
@@ -513,6 +516,8 @@ class BackgroundReading:
     child_labels: tuple[tuple[str, str], ...] = ()
     # What it says of the Stop's work, None while the transcript is not read to its end or a gap leaves it unknown.
     transcript_work: TranscriptWork | None = None
+    # Its shells and teammates as runs, None on the same terms.
+    runs: tuple[JobRun, ...] | None = None
 
 
 @dataclass(slots=True)
@@ -542,6 +547,7 @@ class _Transcript:
     message_calls: dict[str, tuple[str, float]] = field(default_factory=dict)
     team: dict[str, _Member] = field(default_factory=dict)
     stopped_teammates: set[str] = field(default_factory=set)
+    runs: JobRuns = field(default_factory=JobRuns)
     caught_up: bool = False
     # A gap a Stop's shell list recovered: the shells are known again, but nothing a Stop says restores an idle
     # notification or a wake the gap may have swallowed, so the team stays unknown for the rest of the conversation.
@@ -618,8 +624,9 @@ class _Transcript:
                     elif task not in self.ended:
                         self.tasks.setdefault(task, ShellTask(BackgroundJob("shell", value, task_id=task,
                             display_label=label if label != value else None), at))
+                        self.runs.start(task, "shell", value, at, label if label != value else None)
                 elif name == "TaskStop" and native.get("task_id") == value and native.get("task_type") == "local_bash":
-                    self.finish(value)
+                    self.finish(value, "stopped", at)
                 elif name == "TaskStop" and native.get("task_type") == "in_process_teammate":
                     self.teammate_stopped(value, native, at)
                 elif name == "TaskStop" and value in self.tasks:
@@ -653,12 +660,13 @@ class _Transcript:
             name, agent = nonempty_string(native.get("name")), nonempty_string(native.get("agent_id"))
             if name is not None and agent is not None:
                 self.team[name] = _Member(agent, spawned[0], "running", spawned[1])
+                self.runs.start(agent, "subagent", spawned[0], spawned[1])
                 self.child_labels[agent] = spawned[0]
         if sent is not None and native.get("success") is True:
             to, when = sent
             for name, member in self.team.items():
                 if member.state != "ended" and to in ("*", name):
-                    member.state, member.at = "running", when
+                    self.settle(member, "running", when)
 
     def teammate_stopped(self, value: str, native: dict[str, Any], at: float) -> None:
         """A TaskStop that stopped a teammate, by its name, its agent id or its task id. Its result names the task id,
@@ -670,7 +678,12 @@ class _Transcript:
             said = " ".join(said.split())
             named = [m for m in self.team.values() if m.state != "ended" and m.description == said]
         if len(named) == 1:
-            named[0].state, named[0].at = "ended", at
+            self.settle(named[0], "ended", at)
+
+    def settle(self, member: _Member, state: Literal["running", "idle", "ended"], at: float) -> None:
+        member.state, member.at = state, at
+        # Every way a teammate ends is someone stopping it: one that finishes its work goes idle.
+        self.runs.change(member.agent_id, "stopped" if state == "ended" else state, at)
 
     def team_notice(self, value: object, at: float) -> None:
         """The teammate messages a user record delivers: an idle notification makes its sender idle unless a message
@@ -686,7 +699,7 @@ class _Transcript:
                 written = _MESSAGE_TIME.search(body)
                 when = iso_seconds(written[1]) if written is not None else None
                 if member.state == "running" and (when if when is not None else at) >= member.at:
-                    member.state, member.at = "idle", at
+                    self.settle(member, "idle", at)
             elif kind[1] == "teammate_terminated":
                 try:
                     said = json.loads(body).get("message")
@@ -694,7 +707,11 @@ class _Transcript:
                     continue
                 gone = _SHUT_DOWN.match(said.strip()) if isinstance(said, str) else None
                 if gone is not None and (member := self.team.get(gone[1])) is not None:
-                    member.state, member.at = "ended", at
+                    self.settle(member, "ended", at)
+
+    def known_runs(self) -> tuple[JobRun, ...] | None:
+        """The shells and teammates as runs, on the terms `work` gives its reading."""
+        return None if self.gap_at is not None or self.team_gap or not self.caught_up else self.runs.all()
 
     def work(self) -> TranscriptWork | None:
         """The team and the tasks seen ended, once the transcript is read to its end without a gap. Unlike the shell
@@ -711,12 +728,13 @@ class _Transcript:
         if task_match is None:
             return  # Artifact-watch notices carry no shell identity.
         if status_match is not None and status_match[1] in CLAUDE_TERMINAL_TASK_STATUSES:
-            self.finish(task_match[1])
+            self.finish(task_match[1], _OUTCOMES[status_match[1]], at)
         elif task_match[1] in self.tasks:
             # Monitor events and other task notices say nothing about unrelated shells.
             self.uncertain[task_match[1]] = at
 
-    def finish(self, task: str) -> None:
+    def finish(self, task: str, outcome: JobState, at: float) -> None:
+        self.runs.change(task, outcome, at)
         self.tasks.pop(task, None)
         self.ended.add(task)
         self.uncertain.pop(task, None)
@@ -739,7 +757,7 @@ class BackgroundTranscripts:
                          recoveries: Mapping[str, float] | None = None) -> dict[str, BackgroundReading]:
         shells = self.read_all(requests, recoveries)
         return {sid: BackgroundReading(shells.get(sid), tuple(value.child_labels.items()) if value else (),
-                                       value.work() if value else None)
+                                       value.work() if value else None, value.known_runs() if value else None)
                 for sid in requests for value in [self._read.get(sid)]}
 
     def _one(self, sid: str, path: str, since: float, recovery_at: float | None) -> ShellReading | None:
@@ -928,6 +946,7 @@ def background_plan(status: StatusEngine, reader: BackgroundTranscripts,
         for sid, reading in readings.items():
             changed += status.apply_shell_reading(sid, reading.shells if reading else None)
             changed += status.apply_transcript_work(sid, reading.transcript_work if reading else None)
+            changed += status.apply_job_runs(sid, reading.runs if reading else None)
             if reading is not None:
                 changed += status.apply_child_labels(sid, reading.child_labels, generations[sid])
         return changed

@@ -10,8 +10,8 @@ from dataclasses import replace as dc_replace
 import pytest
 
 from aitermd.helper_tabs import HELPER_PREFIX, MAX_HELPER_TABS
-from aitermd.models import TAB_TAG, TASK_TAG, Frame, Usage, UsageWindow
-from aitermd.process_agents import Process
+from aitermd.models import PARENT_TAG, TAB_TAG, TASK_TAG, Frame, Usage, UsageWindow
+from aitermd.process_agents import Process, read_process_start
 from aitermd.rpc_auth import AUTHENTICATE, DIAGNOSTICS, HELPERS, Caller
 from aitermd.rpc_server import RpcError
 from tests.conftest import app_connection, call
@@ -129,7 +129,8 @@ async def test_reviewers_in_a_sibling_worktree_open_behind_the_calling_task(make
             sid, key = reply["result"]["sessionId"], reply["result"]["tabKey"]
             tab = svc.iterm.sessions[sid]
             assert tab.cwd == str(review.resolve()) and tab.window_id == window
-            assert key.startswith(HELPER_PREFIX) and tab.user_vars == {TASK_TAG: "t1", TAB_TAG: key}
+            assert key.startswith(HELPER_PREFIX) and tab.user_vars == {
+                TASK_TAG: "t1", TAB_TAG: key, PARENT_TAG: f"{os.getpid()}@{int(read_process_start(os.getpid()))}"}
             assert (sid, f" {command}; exit\n") in svc.iterm.sent
             assert (await call(reader, writer, "helper.tabExists", {"sessionId": sid}))["result"] == {"exists": True}
             return sid
@@ -518,3 +519,14 @@ async def test_a_helper_tab_still_cannot_open_helper_tabs(make_service, worktree
     svc = make_service()
     runner = await review_tab(svc, worktree)
     assert await refused(svc.helpers.open_tab({"command": "true"}, Caller(runner, ME))) == "unauthorized"
+
+
+async def test_a_helper_tab_keeps_the_shell_its_caller_ran_in(make_service, worktree):
+    svc = make_service()
+    window, main = await ready(svc, worktree)
+    svc.helpers.process_start = {TOOL: 1765800000.0}.get
+
+    reply = await svc.helpers.open_tab({"command": "node review.mjs --here"}, Caller(SCRIPT, ME))
+
+    assert svc.iterm.sessions[reply["sessionId"]].user_vars[PARENT_TAG] == f"{TOOL}@1765800000"
+    assert svc.registry.get(reply["sessionId"]).parent_tag == f"{TOOL}@1765800000"

@@ -1,4 +1,4 @@
-// AiTerm PI extension schema: 9
+// AiTerm PI extension schema: 10
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { request } from "node:http";
@@ -103,13 +103,28 @@ async function post(body: Record<string, unknown>) {
 export default function (pi: ExtensionAPI) {
 	// A global install yields to AiTerm's per-session -e copy in AiTerm-launched tabs (including across /reload).
 	if (!isSessionBundle && process.env.AITERM_SESSION_BUNDLE === "1") return;
+	// What started the run under way, on every post that says it works: the tab may not be placed yet when the run's first
+	// one leaves. A prompt by its first line, or another extension's own message.
+	let run: Record<string, unknown> = {};
+	let runs = 0;
+	pi.on("before_agent_start", (event) => {
+		const { messageType, prompt } = event as { messageType?: unknown; prompt?: unknown };
+		const text = typeof prompt === "string" ? prompt : "";
+		const line = text.split("\n").map((each) => each.trim()).find((each) => each !== "") ?? null;
+		runs += 1;
+		run = {
+			run_id: `${process.pid}-${Date.now()}-${runs}`,
+			run_by: messageType === "custom" ? "extension" : "prompt",
+			prompt: line && line.slice(0, 200),
+		};
+	});
 	// The reason tells the daemon whether a new conversation began or the extensions merely reloaded.
 	pi.on("session_start", (event, ctx) => settle(report("session_start", ctx, { reason: event.reason })));
-	pi.on("agent_start", (_event, ctx) => settle(report("agent_start", ctx)));
+	pi.on("agent_start", (_event, ctx) => settle(report("agent_start", ctx, run)));
 	pi.on("agent_settled", (_event, ctx) => settle(report("agent_settled", ctx)));
 	// Each turn of a run says the agent is at work, so a run whose `agent_start` the daemon could not
 	// place -- PI starts its launch prompt before iTerm2 names the tab's job -- still shows working.
-	pi.on("turn_start", (_event, ctx) => settle(report("turn_start", ctx)));
+	pi.on("turn_start", (_event, ctx) => settle(report("turn_start", ctx, run)));
 	pi.on("turn_end", (_event, ctx) => settle(report("turn_end", ctx)));
 	pi.on("ui_prompt_start", (_event, ctx) => settle(report("ui_prompt_start", ctx)));
 	pi.on("ui_prompt_end", (_event, ctx) => settle(report("ui_prompt_end", ctx)));

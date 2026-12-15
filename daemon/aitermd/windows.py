@@ -9,7 +9,7 @@ from typing import Any
 
 from . import protocol
 from .iterm_port import ItermPort, ItermUnavailable
-from .models import PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG, SessionInfo
+from .models import PARENT_TAG, PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG, SessionInfo
 from .rpc_params import frame_param, guard, optional_param, param, require_iterm
 from .rpc_server import RpcError
 from .sessions import SessionRegistry
@@ -175,13 +175,14 @@ class WindowManager:
                 return {"sessionId": existing.session_id}
             return await self._create_tab(wid, cmd, cwd, self._window_tags(wid) | {TAB_TAG: tab_key}, background)
 
-    async def create_helper_tab(self, wid: str, task: str, cwd: str, key: str, cmd: str) -> dict[str, Any]:
+    async def create_helper_tab(self, wid: str, task: str, cwd: str, key: str, cmd: str,
+                                parent: str | None = None) -> dict[str, Any]:
         """A task's helper tab (helper_tabs): always in the background, keyed as the helper chose. The key
         is new each time, so there is no earlier tab to dedupe against. Tagged with the caller's task, not
         the window's: a tab dragged into another task's window keeps its own task, and so do its helpers.
         The command is typed only once both tags are read back: the bridge keeps a tab whose tagging failed,
         and a command running there would be a helper nothing can see. Such a tab answers `tagError` instead."""
-        tags = {TASK_TAG: task, TAB_TAG: key}
+        tags = {TASK_TAG: task, TAB_TAG: key} | ({PARENT_TAG: parent} if parent else {})
         reply = await self._create_tab(wid, None, cwd, tags, True)  # ticks once made
         sid = reply["sessionId"]
         made = self.registry.get(sid)

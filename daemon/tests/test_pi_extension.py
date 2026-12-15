@@ -57,6 +57,13 @@ def test_a_child_session_reports_nothing(phases):
     assert _events(phases["startup"]) == [("session_start", "root", None), ("agent_start", "root", None)]
 
 
+def test_every_working_post_names_its_run_and_what_started_it(phases):
+    started, turned, settled, extension = phases["runs"]
+    assert (started["run_by"], started["prompt"]) == ("prompt", "Fix the total")
+    assert (turned["run_id"], turned["run_by"]) == (started["run_id"], "prompt") and "run_id" not in settled
+    assert (extension["run_by"], extension["prompt"]) == ("extension", None) and extension["run_id"] != started["run_id"]
+
+
 def test_a_subagent_packages_bus_announcements_are_not_relayed(phases):
     assert phases["bus"] == []
 
@@ -116,8 +123,8 @@ def test_global_extension_yields_under_session_bundle_while_session_extension_su
 
 
 def test_handlers_do_not_hand_pi_the_network_promise(phases):
-    # Against a daemon that never answers, each of the ten handlers returned at once.
-    assert phases["returned"] == ["nothing"] * 10
+    # Against a daemon that never answers, each of the eleven handlers returned at once.
+    assert phases["returned"] == ["nothing"] * 11
 
 
 def test_the_driver_test_still_gets_the_promise_it_waits_on(phases):

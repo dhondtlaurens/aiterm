@@ -17,6 +17,8 @@ import AiTermCore
     /// The conversation each worker tab's transcript was last read in since AiTerm started, by task and tab. `replies`
     /// starts empty at launch, so until a tab is read a missing question there says nothing (`questionUnread`).
     private var read: [UUID: [String: String]] = [:]
+    /// The conversations among them whose file could not be read: no reply there says nothing (`workerFacts`).
+    private var unreadable: [UUID: [String: String]] = [:]
     /// Report IDs accepted during this running launch of AiTerm. Unsettled reports from a previous launch
     /// (AiTerm quit before turn end) are never resurrected across restart because no decision could bind them
     /// and offline turns may have completed since.
@@ -67,6 +69,8 @@ import AiTermCore
     var additionalContext: @MainActor (TaskItem) async throws -> String = { _ in "" }
     var onBlocked: @MainActor (UUID) -> Void = { _ in }
     var onTurn: (UUID) -> Void = { _ in }
+    /// Every pass of `refreshTurns`, before it wakes anyone: the tasks' histories read the replies it found.
+    var onReplies: @MainActor () -> Void = {}
     /// Fired on the live session-event edge when an unsettled MCP report's turn finishes, so the
     /// controller reconciles and anchors its transcript fingerprint right away instead of waiting for the tick.
     var onReportSettled: @MainActor () -> Void = {}
@@ -128,6 +132,18 @@ import AiTermCore
               WorkerTurn.endsWithQuestion(reply.text) else { return nil }
         return .init(session: asked.session.sessionId, tab: tab, text: WorkerTurn.question(reply.text), message: reply.text,
                      conversation: asked.worker.conversation, fingerprint: reply.fingerprint)
+    }
+    /// The task's worker tabs as its history compares them: the reply each was last read with, and what it asks.
+    func workerFacts(_ task: TaskItem) -> [DrivenFacts.Worker] {
+        guard let record = task.signalTask, record.phase == .working else { return [] }
+        return task.workerTabs(in: live.sessions).map { worker in
+            let tab = worker.reference.name
+            let report = activeReport(for: task, tab: tab, worker: worker)?.fingerprint
+            let known = worker.conversation != nil && read[task.id]?[tab] == worker.conversation && unreadable[task.id]?[tab] != worker.conversation
+            let transcript = known ? replies[task.id]?[tab]?.fingerprint ?? "" : nil
+            return .init(tab: tab, session: worker.session?.sessionId, conversation: worker.conversation, pending: record.pendingReplies?[tab],
+                         reply: report ?? transcript, question: question(task.id, tab: tab).map { .init(id: $0.identity, text: $0.text) })
+        }
     }
     /// An uncertain question-like signal on an idle worker tab that has no confirmed `question(id, tab:)`.
     /// Surfaces for Operator inspection only; never implies authorization or binds `answer_worker`.
@@ -657,7 +673,9 @@ import AiTermCore
                 }
                 tabEndedAt[slot] = nil
                 let locator = transcripts, agent = worker.agent
-                let reply = await BackgroundWork.run { locator.lastReply(agent: agent, conversation: conversation) }
+                let (reply, readable) = await BackgroundWork.run {
+                    (locator.lastReply(agent: agent, conversation: conversation), locator.hasRead(agent: agent, conversation: conversation))
+                }
                 guard claim.holds(in: workspace.state),
                       workspace.state.task(id: task.id)?.signalTask?.workerReports?[key] == nil,
                       let latest = workspace.state.task(id: task.id)?.workerTab(key, in: live.sessions),
@@ -700,6 +718,7 @@ import AiTermCore
                 }
                 // Recorded with the reply, before anything this pass wakes reads the question.
                 read[task.id, default: [:]][key] = conversation
+                unreadable[task.id, default: [:]][key] = readable ? nil : conversation
                 if let reply, replies[task.id]?[key]?.fingerprint != reply.fingerprint {
                     replies[task.id, default: [:]][key] = reply
                     woken.insert(task.id)
@@ -716,8 +735,10 @@ import AiTermCore
         }
         replies = replies.filter { ids.contains($0.key) }
         read = read.filter { ids.contains($0.key) }
+        unreadable = unreadable.filter { ids.contains($0.key) }
         idlePendingSince = idlePendingSince.filter { ids.contains($0.key.task) }
         tabEndedAt = tabEndedAt.filter { ids.contains($0.key.task) }
+        onReplies()
         for task in tasks where woken.contains(task.id) {
             onTurn(task.id)
         }

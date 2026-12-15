@@ -432,7 +432,11 @@ import Darwin
         try Data("// AiTerm PI extension schema: 8\nconst socketPath = \"/elsewhere/hooks.sock\";\n".utf8).write(to: globalURL)
         #expect(try Harness.pi.prepareSessionBundle(context(home: home, endpoint: endpoint)) == bundle)
 
-        // Schema-9 global install → injects -e normally (schema-9 global yields under AITERM_SESSION_BUNDLE=1).
+        // A schema-9 global copy yields under AITERM_SESSION_BUNDLE=1, so it is no legacy one after a newer schema ships.
+        try Data("// AiTerm PI extension schema: 9\nconst socketPath = \(encodedSocket);\n".utf8).write(to: globalURL)
+        #expect(try Harness.pi.prepareSessionBundle(context(home: home, endpoint: endpoint)) == bundle)
+
+        // The current global install → injects -e normally.
         try PiDriver(home: home, endpoint: endpoint, source: try #require(resources[.pi])).install()
         #expect(try Harness.pi.prepareSessionBundle(context(home: home, endpoint: endpoint)) == bundle)
     }

@@ -28,7 +28,7 @@ request; see [Helper tabs](#helper-tabs-a-tasks-own-process-calls).
 | Command | What it does |
 |---|---|
 | `connection.authenticate` | the launch credential, checked with the accepted socket's app PID and user before any management bootstrap; a reply on another connection confers no authority |
-| `workspace.snapshot` | the connection's own: asked when the app connects and when it reads iTerm2 afresh, never by code that only wants the tabs. Accepts the app-resolved `claudeConfigDirectory`, applies it before the tick, and echoes it as sent; the bootstrap: protocol version, whether iTerm2 is connected, `itermVersion`, `itermAuthError`, `itermCookieRequest` (a cookie request made before the app attached), every session, usage — written before any later event |
+| `workspace.snapshot` | the connection's own: asked when the app connects and when it reads iTerm2 afresh, never by code that only wants the tabs. Accepts the app-resolved `claudeConfigDirectory`, applies it before the tick, and echoes it as sent; the bootstrap: protocol version, whether iTerm2 is connected, `itermVersion`, `itermAuthError`, `itermCookieRequest` (a cookie request made before the app attached), every session, usage, and `tabsRead`: whether iTerm2's tabs have been read since it connected, as a first read can fail — written before any later event. The app asks again every 2 s while that is false, and its task histories wait for it |
 | `window.createTask` | new window in a worktree, launching the agent command; a retry returns the existing window. Once iTerm2 has made a window it is returned, even if tagging it, typing the command or the tick after fails — that is logged, since an error would make the app open a second one. The new window is found through the same locked refresh as every tick, never one that overlaps a tick's. Only a window whose shell ended at once is answered `iterm_unavailable`. A restored window passes the first remembered conversation's resume command, or none. With `background`, the window is placed and tagged but never activated: iTerm2 makes a brand-new window key and orders it front even unselected, so the window that had keyboard focus is activated again before the command is typed, also when iTerm2 is not the active app (activating a window does not activate iTerm2; switching back then finds your window key). Only that window goes back in front; others the new one covers stay covered. A task the Operator starts and the Operator's chat open behind your work, and the app asks for them only after you pause (`PauseGate`) |
 | `window.createTerminal` | new window in the project folder, no agent. The optional `terminalId` tags it `aiterm_terminal`, which the app adopts the window by; the sessions carry it back as `terminalId` |
 | `window.activate` | bring it forward when its row is clicked |
@@ -110,12 +110,25 @@ Session payloads carry `work`, one ordered list of what runs beside the agent's 
 `kind`, `text`, `holdsTurn` and `idle`, plus an optional `displayLabel` containing a verified native short
 description. The card uses that label when available; raw `text` remains the command or existing
 task text consumed by status and the Operator. Missing labels preserve the existing fallback.
+An item also names its run, by `id` and `startedAt`, the TCP `port` a server of it listens on, and `idleSince` for an
+idle teammate; each is null while unknown.
 `holdsTurn` marks what the last Stop listed, which wakes the agent
 again; the items after it are subagents and shells read live. `idle` marks a Claude Code teammate
 that finished its turn and waits for a message: it never holds the turn, and the card lists it
 apart (`docs/status-model.md`, Teammates). The app reads a missing `idle` as false. The sidebar's card draws the whole
 list, the row's status and the Operator read only the `holdsTurn` items, and a change to the list
 publishes `session.changed` even when the state stays the same.
+
+Three nullable session fields exist for the app's card and task history alone, and no status, Signal or
+Operator decision reads them (`docs/status-model.md`, Task history):
+- `turn`: the turn the agent runs or ran last, as `{id, at, by, text}`. `by` is `prompt`, `continued`
+  or null while unknown; `text` is a prompt's first line.
+- `jobs`: the conversation's background jobs as runs, each with `id`, `kind`, `text`, `startedAt`,
+  `port` and `changes`, the states it took since with their times (`running`, `idle`, `done`, `failed`,
+  `stopped`, `ended`). Null until the agent's record has been read. An ended run stays for a while, so a
+  run and its end both reach an app that was away for a moment. `jobsFrom` beside it is null unless a
+  large record was read from its end: a run that started before that time may be missing without having ended.
+- `parentJob`: the shell a helper tab was opened from, as `{id, startedAt, live}`.
 
 Session payloads carry nullable `contextTokens`: this conversation's current input context,
 including input, cache creation and cache read tokens, excluding output and lifetime billing totals.

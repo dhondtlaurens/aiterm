@@ -234,3 +234,8 @@ def adapters_for(registry, *, status=None, iterm=None, clock=lambda: 1000.0, cla
     options = {"claude": {"files": claude_files} if claude_files is not None else {},
                "codex": {"threads": codex_threads} if codex_threads is not None else {}}
     return build_adapters(AdapterContext(registry, status or StatusEngine(registry, clock), iterm, clock), options)
+
+
+def without_runs(work):
+    """A session's work items as sent, without the run each names (`test_job_runs.py` covers those)."""
+    return [{key: value for key, value in item.items() if key not in ("id", "startedAt", "port", "idleSince")} for item in work]

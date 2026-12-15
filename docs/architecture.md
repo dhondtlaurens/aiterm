@@ -60,6 +60,21 @@ polling passes run from the Operator's tick, one per host and none while that ho
 reads, and `DebouncedSearch` keeps the latest search after a pause for the pickers and the ticket
 field. These lifetimes are deliberately different.
 
+### Task histories
+
+`TaskHistory` (`@MainActor`) owns what each open task's history says. Its feed is `LiveSessions.onReading`, which
+also hears changes that redraw nothing, such as a waiting text that arrives after its wait. The pure
+`TaskHistoryRecorder` compares a reading with the events already written, so a relaunch or a reconnect
+carries on from the file and the same reading twice adds nothing. Nothing is compared until the tabs have
+been read (`tabsRead`). Quitting writes until when an unfinished task was seen: what the next launch finds over
+ended then, so the time away is never told as work. `DrivenFacts` is the Operator's side of it: the stage, the workers' replies and the
+decisions, read from the saved record and never from the Signal journal. `TaskTimeline` folds the events into
+stops and `TaskLanes` into lanes.
+
+Nothing waits for a history and nothing rests on it: a failed write changes no task, Signal or teardown.
+Histories start with the first build that keeps them, without a backfill. Launch deletes the files of tasks the
+workspace no longer has, open or archived, and never when the workspace did not load.
+
 ## Task and window operations
 
 Git work that changes a repository runs on that repository's lane (`GitLanes`), keyed by its git
@@ -88,7 +103,7 @@ eventually blocks for inspection. Checkout work uses repository lanes while sepa
 open concurrently. An extra tab's daemon key is `worker:<key>` (`WorkerTab.daemonKey`); a tab of a
 task keyed without that prefix is a helper (`TaskItem.isHelper`), on a driven task and on one of your
 own alike: every worker reader leaves it out, it leaves its row's status and avatars alone, and the
-card shows it as "Background task".
+card shows its agent's mark on the job that opened it, or as "Background task" without one.
 Creation over RPC belongs to the authenticated app. External skills cannot call `sessions.list`
 or `tab.create`; a process running in a task's own tab may instead open a helper tab of that task
 with `helper.openTab` (`helper_tabs.py`), which the kernel-reported caller, not the request, aims.
@@ -307,6 +322,7 @@ an old launch file cannot give that client a newer generation's authority.
 | Data | Owner/location |
 | --- | --- |
 | Workspace, recovery and logs | `~/Library/Application Support/AiTerm/`; `StateStore`, `WorkspaceStore`, logging and daemon supervisor. |
+| Task histories | `~/Library/Application Support/AiTerm/history/<task id>.jsonl` (`TaskHistoryFile`): prompts' first lines, jobs, questions and decisions, one event per line, appended by `TaskHistory` and trimmed by whole stops past 3,000 events. They never leave this Mac. |
 | Credentials | Keychain service `com.laurensdhondt.aiterm`, account `secrets`: service credentials, hotspot password, and each password SSH connection's password under `ssh.password.<connection id>`, written on Edit Project's Save and deleted when the connection, its project or its password auth goes. JiraSettings and GitLabSettings store each token with its approved scheme, normalized host and effective port in one protected record; preferences cannot rebind it. Token-only, invalid and mismatched records yield no configured client. A token-only key becomes usable only through Settings: Use Saved Key… asks natively for the displayed origin, binds the approval to that origin and the stored bytes' fingerprint, rechecks both after the Keychain read, before each test and before Save, and Save writes the protected record. Settings prepares editing metadata off the main actor, clears tokens on origin changes, validates before sending or saving, and restores complete records/preferences after failed changes. Unavailable snapshot reads stop Save before writing. |
 | Task worktrees | `<repo>/.worktrees/<slug>`; task operations reserve archived paths and check branch/worktree ownership before deletion. A folder git still lists counts as taken, and cleanup prunes git's record of a worktree deleted outside AiTerm. `.worktreeinclude` copies selected ignored files. |
 | Agent drivers | Optional global installs in Claude's resolved config directory, `~/.codex/`, `~/.pi/agent/extensions/`, and Antigravity's `~/.gemini/config/hooks.json` (the `aiterm` named hook) and `~/.gemini/antigravity-cli/settings.json` (its status line); explicit Install/Repair keeps backups and foreign entries. Hook resources ship in the app bundle. |

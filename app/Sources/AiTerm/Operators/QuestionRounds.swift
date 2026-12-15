@@ -28,6 +28,8 @@ import AiTermCore
     private let activity: OperatorActivityTracker
     let decisions: OperatorUserDecisions
     var changed: () -> Void = {}
+    /// A reply reached its worker, and whether you approved it: for the task's history alone.
+    var answered: (_ task: UUID, _ question: Question, _ reply: String, _ person: Bool) -> Void = { _, _, _, _ in }
     init(workspace: WorkspaceStore, journal: SignalJournal, now: @escaping () -> Date, oracle: OracleConsult, ports: Ports,
          effects: OperatorInFlight = OperatorInFlight(), activity: OperatorActivityTracker = OperatorActivityTracker(),
          decisions: OperatorUserDecisions? = nil) {
@@ -149,6 +151,7 @@ import AiTermCore
                     }
                     defer { if humanAnswer { decisions.finishEffect(scope: candidate.scope) } }
                     try await ports.deliver(current, question, proposal)
+                    answered(id, question, proposal, humanAnswer)
                     guard claim.allows(in: workspace), workspace.state.operatorSession?.id == operatorID,
                           workspace.state.operatorSession?.generation == operatorGeneration else { oracle.clear(readyID); throw ActionUnavailable("The task changed while its answer was delivered.") }
                     if let fromQuestion {

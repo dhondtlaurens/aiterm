@@ -365,6 +365,29 @@ extension DaemonConnectionControllerTests {
         #expect(snapshots.last?.claudeConfigDirectory == directory)
     }
 
+    /// iTerm2 connected and its first read failed: only a later snapshot says when the tabs have been read.
+    @Test func aSnapshotWithUnreadTabsIsAskedForAgainUntilTheyAreRead() async throws {
+        let server = FakeSocketServer(path: "/tmp/aiterm-test-\(UUID().uuidString.prefix(8)).sock")
+        let asked = Mutex(0)
+        server.handler = { request in
+            guard request["method"] as? String == "workspace.snapshot" else { return ["id": request["id"]!, "result": [:]] }
+            let count = asked.withLock { $0 += 1; return $0 }
+            return ["id": request["id"]!, "result": ["protocolVersion": 1, "connected": true, "tabsRead": count > 2,
+                                                     "sessions": [], "usage": ["readings": []]]]
+        }
+        server.start()
+        var read: [Bool?] = []
+        let connection = DaemonConnection(socketPath: server.path,
+            authority: DaemonAuthority(pid: getpid(), credential: String(repeating: "a", count: 64)),
+            onClient: { _ in }, onStatus: { _ in }, onEvent: { if case .snapshot(let snapshot) = $0 { read.append(snapshot.tabsRead) } },
+            rereadAfter: .milliseconds(10))
+        defer { connection.stop(); server.stop() }
+        connection.start()
+        await eventually { read.count == 3 }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(read == [false, false, true], "and no longer once they are")
+    }
+
     @Test func anOlderHelperCannotSilentlyIgnoreTheClaudeDirectory() async throws {
         let server = try await PythonSocketServer.start(authenticates: true, script: """
 import json,socket,sys

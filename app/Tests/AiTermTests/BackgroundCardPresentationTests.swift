@@ -69,7 +69,7 @@ import AiTermUI
         controller.helper.itermConnection = .helperUnreachable
         settle(host) { panel.frame.height == height }
         #expect(presenter.panel === panel && presenter.card?.reason == nil)
-        #expect(presenter.card?.lines.count == 1)
+        #expect(presenter.card?.jobs.count == 1)
         tab.work = []
         controller.live.handle(.sessionChanged(tab))
         settle(host) { presenter.panel == nil }
@@ -194,6 +194,70 @@ import AiTermUI
         #expect(controller.focus.selection == source)
     }
 
+    /// A click on a fold unfolds its group in the same panel and does not choose the row.
+    @Test func aClickOnAFoldUnfoldsItWithoutChoosingTheRow() async throws {
+        let (controller, task, original) = try fixture(jobs: 0)
+        defer { controller.shutdown() }
+        var tab = original
+        tab.work = [3000, 3001, 3002].map { WorkItem(kind: .shell, text: "serve \($0)", holdsTurn: false, port: $0) }
+        controller.live.handle(.sessionChanged(tab))
+        let (host, window) = HostedSidebar.make(controller)
+        defer { window.close() }
+        settle(host) { !host.descendants(BackgroundCardAnchor.Probe.self).isEmpty }
+        let anchor = try #require(host.descendants(BackgroundCardAnchor.Probe.self).first { $0.source == .task(task.id) })
+        let selected = controller.focus.selection
+        let hover = try await open(anchor, in: host)
+        let panel = try #require(anchor.presenter?.panel), content = try #require(panel.contentView)
+        let folded = BackgroundCardView.height(rows: 2, scale: .standard), unfolded = BackgroundCardView.height(rows: 4, scale: .standard)
+        #expect(panel.frame.height == folded)
+        // The second row, under "Left running".
+        let y = Space.base + Size.chip * 1.5 + Space.tight
+        let point = content.convert(NSPoint(x: content.bounds.midX, y: content.isFlipped ? y : content.bounds.maxY - y), to: nil)
+        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            panel.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
+        }
+        settle(host, timeout: 1) { panel.frame.height == unfolded }
+        #expect(hover.unfolded == [.servers] && panel.frame.height == unfolded)
+        #expect(anchor.presenter?.panel === panel && controller.focus.selection == selected && controller.focus.selection != .task(task.id))
+    }
+
+    /// An idle task's ring opens on its history; a click on a tab switches it, keeps the top edge and chooses no row.
+    @Test func aTabSwitchesInPlaceWithoutChoosingTheRow() async throws {
+        let (controller, task, original) = try fixture(jobs: 0)
+        defer { controller.shutdown() }
+        controller.history.start()
+        await controller.history.settled()
+        var tab = original
+        tab.state = .idle
+        controller.helper.handle(.snapshot(DaemonSnapshot(protocolVersion: 1, connected: true, sessions: [tab], usage: .empty)))
+        for turn in 0..<4 {
+            tab.state = .working; tab.turn = TurnInfo(id: "\(turn)", at: Date().timeIntervalSince1970, by: .prompt, text: "Prompt \(turn)")
+            controller.live.handle(.sessionChanged(tab))
+            tab.state = .idle
+            controller.live.handle(.sessionChanged(tab))
+        }
+        let (host, window) = HostedSidebar.make(controller)
+        defer { window.close() }
+        settle(host) { !host.descendants(BackgroundCardAnchor.Probe.self).isEmpty }
+        let anchor = try #require(host.descendants(BackgroundCardAnchor.Probe.self).first { $0.source == .task(task.id) })
+        let selected = controller.focus.selection
+        let hover = try await open(anchor, in: host)
+        let panel = try #require(anchor.presenter?.panel), content = try #require(panel.contentView)
+        let card = try #require(anchor.presenter?.card), frame = panel.frame
+        #expect(card.firstTab == .history && card.timeline?.stops.count == 5 && hover.tab == nil)
+        #expect(frame.height == BackgroundCardView.height(card, tab: .history, hover: hover, availableHeight: .infinity, scale: .standard))
+        let y = Space.base + Size.chip / 2
+        let point = content.convert(NSPoint(x: Space.gap + 8, y: content.isFlipped ? y : content.bounds.maxY - y), to: nil)
+        for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+            panel.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
+        }
+        settle(host, timeout: 1) { hover.tab == .now }
+        #expect(hover.tab == .now && panel.frame == frame, "the shorter tab keeps the card's place and height")
+        #expect(anchor.presenter?.panel === panel && controller.focus.selection == selected && controller.focus.selection != .task(task.id))
+    }
+
     @Test(arguments: [false, true])
     func innerTrackingHoldsTheCardAndListScrollingClosesIt(waiting: Bool) async throws {
         let (controller, task, original) = try fixture(jobs: 7)
@@ -212,7 +276,7 @@ import AiTermUI
         let index = table.row(for: initialAnchor)
         #expect(index >= 0)
         let viewport = try #require(host.firstDescendant(BackgroundCardViewport.Probe.self))
-        let target = BackgroundCardView.height(rows: 2, scale: .standard)
+        let target = BackgroundCardView.height(rows: 3, scale: .standard)
         let contentHeight = try #require(window.contentView).bounds.height
         window.setContentSize(NSSize(width: 400, height: contentHeight - viewport.bounds.height + target))
         settle(host)
@@ -226,7 +290,7 @@ import AiTermUI
         let presenter = try #require(anchor.presenter)
         let hover = try await open(anchor, in: host)
         let content = try #require(presenter.panel?.contentView as? BackgroundCardHostingView)
-        #expect(try #require(presenter.panel).frame.height < BackgroundCardView.height(rows: 5, scale: .standard))
+        #expect(try #require(presenter.panel).frame.height < BackgroundCardView.height(rows: 6, scale: .standard))
         let event = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
             timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
         // Direct native tracking delivery is meaningful even though the test hook hides windows.
@@ -282,7 +346,7 @@ import AiTermUI
 
     @Test(arguments: InterfaceSize.allCases, [false, true])
     func thePanelFitsItsViewportAndOnlyItsJobsScroll(size: InterfaceSize, waiting: Bool) async throws {
-        let (controller, task, original) = try fixture(jobs: 7)
+        let (controller, task, original) = try fixture(jobs: 14)
         if waiting {
             controller.helper.itermConnection = .connected(version: nil)
             var tab = original
@@ -302,7 +366,7 @@ import AiTermUI
         func available() -> NSRect { window.convertToScreen(viewport.convert(viewport.bounds, to: nil)) }
         #expect(available().contains(panel.frame))
         let scale = size.scale
-        #expect(panel.frame.height <= BackgroundCardView.height(rows: waiting ? 7 : 5, scale: scale))
+        #expect(panel.frame.height <= BackgroundCardView.height(rows: 12, scale: scale))
         let content = try #require(panel.contentView)
         settle(content) { content.firstDescendant(NSScrollView.self)?.documentView != nil }
         let scroll = try #require(content.firstDescendant(NSScrollView.self))

@@ -72,6 +72,29 @@ import Testing
         #expect(effects == 1)
     }
 
+    /// A job's run is the history's alone: it wakes no effect owner and redraws no row.
+    @Test func aJobRunAndATurnReachNeitherTheRowsNorTheEffectOwners() throws {
+        let c = try controller()
+        defer { c.shutdown() }
+        var tab = SessionInfo.make("s1", task: UUID(), state: .working)
+        c.live.handle(.sessionOpened(tab))
+        var effects = 0, rows = 0
+        c.live.onSessionsChanged { _ in effects += 1 }
+        c.live.onRowSessionsChanged { rows += 1 }
+        tab.jobs = [JobRun(id: "job1", kind: .shell, text: "npm test", startedAt: 100)]
+        tab.turn = TurnInfo(id: "t1", at: 100, by: .prompt, text: "Fix the total")
+        c.live.handle(.sessionChanged(tab))
+        #expect(c.live.sessions.last?.jobs?.count == 1 && c.live.sessions.last?.turn?.id == "t1")
+        tab.turn?.text = "Fix the total again"
+        c.live.handle(.sessionChanged(tab))
+        tab.jobsFrom = 90
+        c.live.handle(.sessionChanged(tab))
+        #expect(c.live.sessions.last?.jobsFrom == 90 && (effects, rows) == (0, 0), "nor does either alone")
+        tab.jobs = []; tab.state = .done
+        c.live.handle(.sessionChanged(tab))
+        #expect((effects, rows) == (1, 1))
+    }
+
     @Test func terminalReasonsStayInTheirOwnWindowAndExpireOnDisconnect() throws {
         let c = try controller()
         defer { c.shutdown() }
