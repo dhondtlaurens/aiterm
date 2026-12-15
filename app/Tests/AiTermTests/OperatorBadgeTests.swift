@@ -129,6 +129,9 @@ struct OperatorBadgeTests {
         #expect(OperatorBadge.box(.needsYou, surface: .accent) == .init(fill: Surface.accent.badgeWash, stroke: nil))
         #expect(OperatorBadge.ink(.needsYou, surface: .sidebar) == Palette.text)
         #expect(OperatorBadge.ink(.needsYou, surface: .accent) == Surface.accent.ink)
+        #expect(OperatorBadge.box(.issue, surface: .sidebar) == nil)
+        #expect(OperatorBadge.ink(.issue, surface: .sidebar) == Palette.amber)
+        #expect(OperatorBadge.ink(.issue, surface: .accent) == Surface.accent.ink)
         for surface in [Surface.sidebar, .selected, .accent] {
             #expect(OperatorBadge.box(.quiet, surface: surface) == nil)
             #expect(OperatorBadge.box(.acting, surface: surface) == nil, "acting has no box")

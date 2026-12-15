@@ -15,12 +15,18 @@ public struct OperationIssue: Equatable, Sendable {
         case openSignals(signal: UUID)
         /// Settings › Integrations, where a source's connection is set.
         case openSettings
+        /// Opens or focuses the Operator's chat window so the person can inspect or clear a wake blocker.
+        case openOperatorChat
+        /// Immediately retries a blocked or pending Operator wake without waiting for the next minute tick.
+        case retryOperatorWake
 
         public var title: String {
             switch self {
             case .rebaseDefault: "Rebase"
             case .openSignals: "Open Signals"
             case .openSettings: "Settings…"
+            case .openOperatorChat: "Open Operator Chat"
+            case .retryOperatorWake: "Retry Wake"
             }
         }
 
@@ -29,7 +35,7 @@ public struct OperationIssue: Equatable, Sendable {
         public var answers: Bool {
             switch self {
             case .rebaseDefault: true
-            case .openSignals, .openSettings: false
+            case .openSignals, .openSettings, .openOperatorChat, .retryOperatorWake: false
             }
         }
     }
@@ -72,6 +78,9 @@ public struct OperationIssue: Equatable, Sendable {
         self.init(title: title, reason: Self.reason(of: error), actions: actions, subject: subject, detail: detail)
     }
 
+    /// Whether this banner reports a persistent Operator wake failure.
+    public var isOperatorWake: Bool { title == Self.operatorWakeTitle }
+
     /// Whether the issue names a task or a project that `state` no longer has: the question has
     /// gone with it, and its actions would find nothing to act on.
     public func isStale(in state: AppState) -> Bool {
@@ -81,6 +90,7 @@ public struct OperationIssue: Equatable, Sendable {
             case .rebaseDefault(let id): state.project(id: id) == nil
             case .openSignals(let id): state.signal(id: id) == nil
             case .openSettings: false
+            case .openOperatorChat, .retryOperatorWake: state.operatorSession == nil && !state.operatorHasWork
             }
         }
     }
@@ -118,6 +128,20 @@ public struct OperationIssue: Equatable, Sendable {
     public static func signalRead(signal: UUID, name: String, source: String, reason: String, retry: String) -> OperationIssue {
         OperationIssue(title: SignalReadIssues.sentence(name: name, source: source), reason: SignalReadIssues.reason(reason, retry: retry),
                        actions: [.openSignals(signal: signal), .openSettings])
+    }
+
+    public static let operatorWakeTitle = "Couldn’t wake the Operator."
+
+    /// A persistent Operator wake failure: names the actual blocker and any waiting worker questions, with
+    /// actionable recovery buttons to inspect the chat or (when retryable) retry waking immediately.
+    public static func operatorWake(reason: String, waitingWorkerQuestions: Int = 0,
+                                    canRetry: Bool = true) -> OperationIssue {
+        let suffix: String
+        if waitingWorkerQuestions == 1 { suffix = " 1 worker question is waiting." }
+        else if waitingWorkerQuestions > 1 { suffix = " \(waitingWorkerQuestions) worker questions are waiting." }
+        else { suffix = "" }
+        let actions: [Action] = canRetry ? [.openOperatorChat, .retryOperatorWake] : [.openOperatorChat]
+        return OperationIssue(title: operatorWakeTitle, reason: reason + suffix, actions: actions)
     }
 
     /// What a Rebase offered for a diverged branch does, said after how far apart the two are — the

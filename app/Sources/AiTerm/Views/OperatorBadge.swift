@@ -4,8 +4,10 @@ import AiTermUI
 import AiTermCore
 
 /// The Operator row’s activity caption. Its words morph only when they change, always drawn by one view of
-/// their own (`DecodeWords`); a repeated event, a new ink or a new layout moves nothing. Every word is in the
-/// surface’s secondary ink; only needs-you stands out, in its box. Reduce Motion and snapshots show the words still.
+/// their own (`DecodeWords`); a repeated event, a new ink or a new layout moves nothing. Ordinary words are in
+/// the surface’s secondary ink; application issues use unboxed `Palette.amber` (or `surface.ink` on accent);
+/// only pending user decisions/prompts (`needsYou`) stand out in the boxed attention chip. Reduce Motion and
+/// snapshots show the words still.
 struct OperatorBadge: View {
     let line: OperatorLine
     @Environment(\.surface) private var surface
@@ -22,10 +24,14 @@ struct OperatorBadge: View {
     /// another; under Reduce Motion or in a snapshot they are SwiftUI's text, still.
     static func decodes(motionStill: MotionStill?) -> Bool { motionStill == nil }
 
-    /// One ink for every word, the surface's secondary ink, so a change never switches it; needs-you, in its box,
-    /// alone stands out.
+    /// Secondary ink for ordinary status, warning ink for application issues, and text ink inside the boxed
+    /// attention chip for pending user decisions/prompts.
     static func ink(_ look: OperatorLine.Look, surface: Surface) -> Color {
-        look == .needsYou ? (surface.isOnAccent ? surface.ink : Palette.text) : surface.secondaryInk
+        switch look {
+        case .needsYou: surface.isOnAccent ? surface.ink : Palette.text
+        case .issue: surface.isOnAccent ? surface.ink : Palette.amber
+        case .quiet, .ended, .acting: surface.secondaryInk
+        }
     }
 
     /// Only needs-you has a box: the attention chip's fill and edge, or on the accent its wash alone.

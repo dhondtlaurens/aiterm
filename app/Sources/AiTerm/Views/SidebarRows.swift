@@ -234,7 +234,7 @@ struct TaskRowView: View {
         let selected = controller.focus.isSelected(row.id)
         let missing = controller.checkouts.isMissing(row.id)
         let removal = controller.teardown.state(of: row.id), removing = removal?.inProgress == true
-        let caption = TaskRowCaption(removal: removal, missing: missing)
+        let caption = TaskRowCaption(removal: removal, missing: missing, operatorLine: row.operatorLine)
         let badges = TaskRowBadges(row: row, details: controller.preferences.badgeDetails,
                                    threads: controller.reviewThreads.threads(of: row.id),
                                    ticketDone: controller.ticketsDone.isDone(row.id))

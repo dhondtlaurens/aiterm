@@ -620,8 +620,250 @@ def test_what_claudes_input_holds_is_read_inside_its_frame(screen, expected):
     assert delivery.input_text("claude", screen, screen) == expected
 
 
-def test_only_claudes_ruled_input_is_read():
+def test_unframed_codex_input_remains_unread():
     assert delivery.input_text("codex", CODEX_IDLE, CODEX_IDLE) is None
+
+
+CAPTURED_CODEX_IDLE = captured_screens.lines(captured_screens.CODEX_IDLE)
+
+
+def codex_drafted(text: str) -> str:
+    """Codex's ruled idle screen with `text` typed in its input, not sent."""
+    return f"────────────────\n› {text}\n────────────────\n  ? for shortcuts"
+
+
+def show_captured_codex_idle(rig) -> None:
+    rig.iterm.screens[rig.sid] = captured_screens.text(CAPTURED_CODEX_IDLE)
+    rig.iterm.typed_screens[rig.sid] = "\n".join(iterm_bridge.typed_line(line) for line in CAPTURED_CODEX_IDLE)
+
+
+async def use_codex_session(rig) -> None:
+    await rig.iterm.user_runs(rig.sid, "codex", job_pid=4343)
+    rig.registry.apply_snapshot(await rig.iterm.snapshot())
+    rig.registry.set_cli_version(rig.sid, "0.177.3")
+
+
+def test_the_captured_codex_idle_input_reads_empty_with_faint_placeholder_blanked():
+    text = captured_screens.text(CAPTURED_CODEX_IDLE)
+    typed = "\n".join(iterm_bridge.typed_line(line) for line in CAPTURED_CODEX_IDLE)
+    assert delivery.input_text("codex", text, text) == "Ask Codex to do anything"
+    assert delivery.input_text("codex", text, typed) == ""
+
+
+@pytest.mark.parametrize("screen,expected", [
+    pytest.param(codex_drafted("hold deploy"), "hold deploy", id="single line draft"),
+    pytest.param("────────────────\n› hold deploy\n  verify staging first\n────────────────\n  ? for shortcuts",
+                 "hold deploy\n  verify staging first", id="multiline draft"),
+    pytest.param("────────────────\n› 1. First step\n  2. Second step\n────────────────",
+                 "1. First step\n  2. Second step", id="numbered draft"),
+    pytest.param("› previous sent message\n• Completed reply.\n────────────────\n›\x20\n────────────────\n  ? for shortcuts",
+                 "", id="completed message above empty frame"),
+    pytest.param("────────────────\n›\x20\u200b\u00a0\ufeff\n────────────────\n  ? for shortcuts",
+                 "", id="zero-width and nbsp artifacts"),
+    pytest.param("────────────────\n› quoted block\n────────────────\n• Reply\n› Ask Codex to do anything",
+                 None, id="quoted ruled block above unframed composer"),
+    pytest.param(CODEX_PERMISSION, None, id="permission prompt"),
+    pytest.param(CODEX_HOOKS_REVIEW, None, id="hooks menu"),
+    pytest.param(CODEX_TRUST, None, id="trust prompt"),
+])
+def test_what_codexs_input_holds_is_read_inside_its_ruled_frame(screen, expected):
+    assert delivery.input_text("codex", screen, screen) == expected
+
+
+@pytest.mark.parametrize("history", ["unknown after reconnect", "stale keystroke"])
+async def test_an_idle_codex_chat_recovers_and_delivers_wakes_after_reconnect_or_stale_keys(rig, history):
+    await use_codex_session(rig)
+    show_captured_codex_idle(rig)
+    if history == "unknown after reconnect":
+        rig.guard.forget(rig.sid)
+    else:
+        rig.guard.note_key(rig.sid, rig.clock.now - 600, "\x0f")
+    result = await rig.deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert result == DeliveryResult("delivered", None)
+    assert rig.iterm.sent == [(rig.sid, pasted(SNAG_WAKE)), (rig.sid, "\r")]
+    assert not rig.guard.has_unsent_input(rig.sid)
+
+
+async def test_codex_genuine_user_draft_is_preserved_and_recovers_once_cleared(rig):
+    await use_codex_session(rig)
+    rig.guard.forget(rig.sid)
+    rig.iterm.screens[rig.sid] = codex_drafted("wait before production")
+    rig.iterm.typed_screens.pop(rig.sid, None)
+    blocked = await rig.deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert (blocked.result, blocked.code) == ("refused", "unsentInput")
+    assert blocked.reason == "unsent text waits in its input"
+    assert rig.iterm.sent == [], "genuine draft must never be cleared or submitted"
+
+    # Once the user clears the draft (even via Backspace, without Ctrl-U/Enter), the queued wake recovers.
+    show_captured_codex_idle(rig)
+    recovered = await rig.deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert recovered == DeliveryResult("delivered", None)
+    assert rig.iterm.sent == [(rig.sid, pasted(SNAG_WAKE)), (rig.sid, "\r")]
+
+
+async def test_menu_pasted_draft_without_keystroke_is_still_preserved(rig):
+    await use_codex_session(rig)
+    rig.guard.note_key(rig.sid, rig.clock.now - 600, "\r")  # guard believes input is empty
+    rig.iterm.screens[rig.sid] = codex_drafted("pasted via menu")
+    rig.iterm.typed_screens.pop(rig.sid, None)
+    result = await rig.deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert (result.result, result.code) == ("refused", "unsentInput")
+    assert rig.iterm.sent == []
+    assert rig.guard.has_unsent_input(rig.sid)
+
+
+async def test_codex_completed_messages_and_reconnect_epoch_reset_still_deliver(rig):
+    await use_codex_session(rig)
+    epoch = [object()]
+    guard = TypingGuard(lambda: epoch[0])
+    deliverer = Deliverer(rig.iterm, rig.registry, lambda: rig.policy, guard, monotonic=rig.clock, sleep=rig.pauses)
+    completed = (
+        f"› {SNAG_WAKE}\n"
+        "• Checked the task and reported status.\n"
+        + captured_screens.text(CAPTURED_CODEX_IDLE)
+    )
+    completed_typed = (
+        f"› {SNAG_WAKE}\n"
+        "• Checked the task and reported status.\n"
+        + "\n".join(iterm_bridge.typed_line(line) for line in CAPTURED_CODEX_IDLE)
+    )
+    rig.iterm.screens[rig.sid] = completed
+    rig.iterm.typed_screens[rig.sid] = completed_typed
+    guard.note_key(rig.sid, rig.clock.now - 600, "\r")
+    # Simulate iTerm2 keystroke monitor reconnect (new epoch drops _known).
+    epoch[0] = object()
+    assert guard.has_unsent_input(rig.sid)
+    result = await deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert result == DeliveryResult("delivered", None)
+    assert not guard.has_unsent_input(rig.sid)
+
+
+async def test_unframed_codex_distinguishes_unverified_reconnect_from_observed_unsent_keys(rig):
+    await use_codex_session(rig)
+    rig.iterm.screens[rig.sid] = CODEX_IDLE
+    # On an unframed Codex idle screen, the placeholder is faint (blanked in typed_screens), yet without a ruled
+    # frame the daemon still refuses to mark an unknown reconnect session empty — distinguishing unverified history
+    # from observed typed keys.
+    rig.iterm.typed_screens[rig.sid] = "›\x20\n\n  ? for shortcuts"
+    rig.guard.forget(rig.sid)
+    unverified = await rig.deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert (unverified.result, unverified.code) == ("refused", "unsentInput")
+    assert "could not be verified empty" in (unverified.reason or "")
+
+    rig.guard.note_key(rig.sid, rig.clock.now - 600, "x")
+    typed = await rig.deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert (typed.result, typed.code) == ("refused", "unsentInput")
+    assert typed.reason == "unsent text waits in its input"
+
+
+async def test_unframed_codex_menu_pasted_draft_after_return_is_refused_and_preserved(rig):
+    await use_codex_session(rig)
+    rig.guard.note_key(rig.sid, rig.clock.now - 600, "\r")
+    rig.iterm.screens[rig.sid] = "› wait before production\n\n  ? for shortcuts"
+    rig.iterm.typed_screens.pop(rig.sid, None)
+    result = await rig.deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert (result.result, result.code) == ("refused", "unsentInput")
+    assert result.reason == "unsent text waits in its input"
+    assert rig.iterm.sent == []
+    assert rig.guard.typed_unsent(rig.sid)
+
+
+@pytest.mark.parametrize("draft_screen", [
+    pytest.param("› \n  Do not deploy yet\n\n  ? for shortcuts", id="one leading newline"),
+    pytest.param("› \n\n  Do not deploy yet\n\n  ? for shortcuts", id="two leading newlines"),
+])
+async def test_unframed_codex_multiline_draft_starting_on_second_line_is_refused(rig, draft_screen):
+    await use_codex_session(rig)
+    rig.guard.note_key(rig.sid, rig.clock.now - 600, "\r")
+    rig.iterm.screens[rig.sid] = draft_screen
+    rig.iterm.typed_screens.pop(rig.sid, None)
+    result = await rig.deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert (result.result, result.code) == ("refused", "unsentInput")
+    assert rig.iterm.sent == []
+    assert rig.guard.typed_unsent(rig.sid)
+
+
+async def test_long_codex_prompt_collapsed_to_pasted_content_chip_and_zwj_emoji_still_deliver(rig):
+    await use_codex_session(rig)
+    rig.registry.set_cli_version(rig.sid, "0.160.0")
+    show_captured_codex_idle(rig)
+    rig.guard.note_key(rig.sid, rig.clock.now - 600, "\r")
+    long_prompt = "Review the migration carefully. " * 45
+
+    def codex_collapses_paste():
+        screen = codex_drafted("[Pasted Content 1440 chars]")
+        rig.iterm.screens[rig.sid] = screen
+        rig.iterm.typed_screens[rig.sid] = screen
+
+    rig.pauses.during.append(codex_collapses_paste)
+    result = await rig.deliverer.deliver(rig.sid, long_prompt, 1, guard_input=True)
+    assert result == DeliveryResult("delivered", None)
+
+    # Joined emoji (containing U+200D ZWJ) matches identically after invisible-artifact normalisation.
+    show_captured_codex_idle(rig)
+    rig.pauses.during.clear()
+    zwj_prompt = "Pair with 👩‍💻 on the release"
+
+    def codex_echoes_zwj():
+        screen = codex_drafted(zwj_prompt)
+        rig.iterm.screens[rig.sid] = screen
+        rig.iterm.typed_screens[rig.sid] = screen
+
+    rig.pauses.during.append(codex_echoes_zwj)
+    result2 = await rig.deliverer.deliver(rig.sid, zwj_prompt, 1, guard_input=True)
+    assert result2 == DeliveryResult("delivered", None)
+
+
+async def test_menu_paste_during_submit_delay_holds_enter_and_marks_unsent(rig):
+    await use_codex_session(rig)
+    show_captured_codex_idle(rig)
+    rig.guard.note_key(rig.sid, rig.clock.now - 600, "\r")
+
+    def user_menu_pastes_during_settle():
+        screen = codex_drafted(f"{SNAG_WAKE} wait before production")
+        rig.iterm.screens[rig.sid] = screen
+        rig.iterm.typed_screens[rig.sid] = screen
+
+    rig.pauses.during.append(user_menu_pastes_during_settle)
+    result = await rig.deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert (result.result, result.code) == ("partial", "unsentInput")
+    assert rig.iterm.sent == [(rig.sid, pasted(SNAG_WAKE))]
+    assert rig.guard.typed_unsent(rig.sid)
+
+
+async def test_wake_echoed_and_wrapped_during_submit_delay_still_delivers(rig):
+    await use_codex_session(rig)
+    show_captured_codex_idle(rig)
+    rig.guard.note_key(rig.sid, rig.clock.now - 600, "\r")
+    half = len(SNAG_WAKE) // 2
+
+    def terminal_echoes_wrapped_wake():
+        screen = f"────────────────\n› {SNAG_WAKE[:half]}\n  {SNAG_WAKE[half:]}\n────────────────\n  ? for shortcuts"
+        rig.iterm.screens[rig.sid] = screen
+        rig.iterm.typed_screens[rig.sid] = screen
+
+    rig.pauses.during.append(terminal_echoes_wrapped_wake)
+    result = await rig.deliverer.deliver(rig.sid, SNAG_WAKE, 1, wake=True)
+    assert result == DeliveryResult("delivered", None)
+    assert rig.iterm.sent == [(rig.sid, pasted(SNAG_WAKE)), (rig.sid, "\r")]
+
+
+async def test_agy_idle_hint_is_not_mistaken_for_unsent_input_in_guarded_delivery(rig):
+    # Antigravity styles its idle mode hint with bright black (SGR 90) rather than SGR 2 faint, so `typed_line`
+    # does not blank it. Guarded delivery must not mistake that hint for unsent user text once keys cleared it.
+    await rig.iterm.user_runs(rig.sid, "agy", job_pid=5454)
+    rig.registry.apply_snapshot(await rig.iterm.snapshot())
+    rig.registry.set_cli_version(rig.sid, "1.5.18")
+    rig.policy["agy"] = ("auto", "1.5.18")
+    rule = "─" * 60
+    idle = f"probe-status\n{rule}\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n{rule}\nprobe-status\n"
+    rig.iterm.screens[rig.sid] = idle
+    rig.iterm.typed_screens.pop(rig.sid, None)
+    assert delivery.input_text("agy", idle, idle) is None
+    assert delivery.input_text("agy", idle, idle, require_frame=False) is None
+    rig.guard.note_key(rig.sid, rig.clock.now - 600, "\r")
+    result = await rig.deliverer.deliver(rig.sid, "Continue the review.", 1, guard_input=True)
+    assert result == DeliveryResult("delivered", None)
 
 
 async def test_text_typed_in_the_input_still_holds_the_wake_line(rig):

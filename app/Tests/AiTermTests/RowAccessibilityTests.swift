@@ -347,6 +347,11 @@ import Testing
         var world = SignalWorld(); world.signal()
         controller.workspace.mutate { $0.signals = world.state.signals }
         expectCommands(SectionHeading(controller: controller, kind: .operator).addCommands(), titles: add)
-        expectCommands(SignalOperatorRow.commands, titles: [])
+        expectCommands(SignalOperatorRow.commands(value: controller.rows.signalOperator, controller: controller),
+                       titles: [["Open Operator Chat"]])
+        var retryable = controller.rows.signalOperator
+        retryable.canRetryWake = true
+        expectCommands(SignalOperatorRow.commands(value: retryable, controller: controller),
+                       titles: [["Open Operator Chat", "Retry Wake"]])
     }
 }

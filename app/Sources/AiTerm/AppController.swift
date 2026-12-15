@@ -207,6 +207,10 @@ final class AppController {
         signalController.readIssueBanner = .init(raise: { [weak notices] in notices?.report($0, background: true) },
                                                  refresh: { [weak notices] in notices?.refresh($0) },
                                                  drop: { [weak notices] in notices?.dropIssue(aboutSignal: $0) })
+        // A persistent wake failure raises an actionable recovery banner (Open Operator Chat / Retry Wake) in the background.
+        signalController.wakeIssueBanner = .init(raise: { [weak notices] in notices?.report($0, background: true) },
+                                                 refresh: { [weak notices] in notices?.refresh($0) },
+                                                 drop: { [weak notices] in notices?.dropIssue(titled: OperationIssue.operatorWakeTitle) })
         signalController.archive = { [teardown] task, allowed in try await teardown.archive(task, consent: .refuse(stillAllowed: allowed)) }
         signalController.remove = { [teardown] task, allowed in try await teardown.remove(task, consent: .refuse(stillAllowed: allowed)) }
         signalController.restore = { [launcher] id in
@@ -293,8 +297,12 @@ final class AppController {
             guard let self else { return }
             switch target {
             case .operatorWindow:
-                if self.signalController.userDecisions.decisions.contains(where: \.needsYou) { self.reviewOperatorDecisions() }
-                else { self.choose(.operatorChat) }
+                let decisions = self.signalController.userDecisions
+                if decisions.decisions.contains(where: { $0.needsYou && !decisions.available.contains($0.id) }) {
+                    self.reviewOperatorDecisions()
+                } else {
+                    self.choose(.operatorChat)
+                }
             case .task(let id): self.choose(.task(id))
             }
         }
@@ -310,6 +318,8 @@ final class AppController {
         }
         // Rows read the Operator's current activity and issues from its controller; a change derives the rows again.
         rows.operatorIssue = { [weak self] in self?.signalController.statusIssue }
+        rows.operatorWakeBlocked = { [weak self] in self?.signalController.wakeBlocked ?? false }
+        rows.operatorCanRetryWake = { [weak self] in self?.signalController.canRetryWake ?? false }
         rows.readIssues = { [weak self] in self?.signalController.readIssues ?? SignalReadIssues() }
         rows.leaving = { [weak teardown] in teardown?.leaving ?? [] }
         rows.operatorActivity = { [weak self] in self?.signalController.activity.event }
@@ -320,6 +330,7 @@ final class AppController {
         rows.operatorWaking = { [weak self] in self?.signalController.activity.waking ?? [] }
         rows.approvedDecisions = { [weak self] in self?.signalController.userDecisions.available ?? [] }
         rows.mergeWaits = { [weak self] in self?.signalController.watch.mergeWaits ?? [:] }
+        rows.workerQuestions = { [weak self] in self?.signalController.unreferredWorkerQuestions() ?? [:] }
         signalController.onChange { [weak self] in self?.refreshRows() }
         refreshRows()
     }
@@ -499,6 +510,11 @@ final class AppController {
             presentSignals(signal.isProject ? .projects : .operator)
         case .openSettings:
             sheets.presentSettings(tab: .integrations)
+        case .openOperatorChat:
+            reveal(.operatorChat)
+            _ = choose(.operatorChat)
+        case .retryOperatorWake:
+            await signalController.retryWake()
         }
     }
 
