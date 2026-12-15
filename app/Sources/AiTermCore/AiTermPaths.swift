@@ -35,6 +35,11 @@ public enum AiTermPaths {
         supportDirectory(home: home).appendingPathComponent("usage.json")
     }
 
+    /// Each task's history, one file per task (`TaskHistoryFile`).
+    public static func historyDirectory(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        supportDirectory(home: home).appendingPathComponent("history")
+    }
+
     public static var socketPath: String { supportDirectory().appendingPathComponent("aitermd.sock").path }
     public static var daemonLogURL: URL { supportDirectory().appendingPathComponent("aitermd.log") }
 

@@ -8,6 +8,7 @@
     "itermVersion": null,
     "protocolVersion": 1,
     "sessions": [],
+    "tabsRead": false,
     "usage": {
       "readings": []
     }

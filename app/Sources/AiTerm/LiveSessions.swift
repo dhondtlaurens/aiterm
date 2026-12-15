@@ -16,10 +16,11 @@ final class LiveSessions {
                 rowSessions = rows
                 rowSessionsHooks()
             }
-            // The ring can change without waking the Operator or triggering checkout scans.
+            // The ring and the history can change without waking the Operator or triggering checkout scans.
             if oldValue.count == sessions.count,
-               zip(oldValue, sessions).contains(where: { $0.statusDetail != $1.statusDetail }),
-               clearingWaits(oldValue) == clearingWaits(sessions) { return }
+               zip(oldValue, sessions).contains(where: { $0.statusDetail != $1.statusDetail || $0.jobs != $1.jobs || $0.jobsFrom != $1.jobsFrom
+                   || $0.turn != $1.turn }),
+               oldValue.map(\.withoutDisplayOnly) == sessions.map(\.withoutDisplayOnly) { return }
             refreshContexts()
             sessionsHooks(sessions)
         }
@@ -39,6 +40,9 @@ final class LiveSessions {
     private let workspace: WorkspaceStore
     @ObservationIgnored private let sessionsHooks = HookList<[SessionInfo]>()
     @ObservationIgnored private let rowSessionsHooks = HookList<Void>()
+    @ObservationIgnored private let readingHooks = HookList<[SessionInfo]>()
+    /// Whether `sessions` is what iTerm2 shows: read since it last connected, and still connected.
+    @ObservationIgnored private(set) var tabsAreRead = false
     @ObservationIgnored private let usageCache: UsageCache
 
     /// `usage` starts from the readings `usageCache` kept, so a restart does not empty the footer.
@@ -48,7 +52,7 @@ final class LiveSessions {
         usage = usageCache.load()
     }
 
-    /// Sends session changes to effect owners, except for changes to waiting text alone.
+    /// Sends session changes to effect owners, except for changes to waiting text, job runs or what began a turn alone.
     @discardableResult
     func onSessionsChanged(_ hook: @escaping @MainActor ([SessionInfo]) -> Void) -> HookList<[SessionInfo]>.Token {
         sessionsHooks.add(hook)
@@ -61,8 +65,23 @@ final class LiveSessions {
         rowSessionsHooks.add(hook)
     }
 
+    /// Adds `hook` to what hears every change to the tabs, waiting texts, jobs and turns included, and only while they are
+    /// really read (`tabsAreRead`): the tasks' histories.
+    func onReading(_ hook: @escaping @MainActor ([SessionInfo]) -> Void) { readingHooks.add(hook) }
+
     /// The session and usage events; every other event is someone else's and is ignored.
     func handle(_ event: DaemonEvent) {
+        let before = sessions, wasRead = tabsAreRead
+        switch event {
+        case .snapshot(let snapshot): tabsAreRead = snapshot.connected && snapshot.tabsRead != false
+        case .itermConnected, .itermDisconnected, .itermAuthFailed: tabsAreRead = false
+        default: break
+        }
+        apply(event)
+        if tabsAreRead, !wasRead || sessions != before { readingHooks(sessions) }
+    }
+
+    private func apply(_ event: DaemonEvent) {
         switch event {
         case .snapshot(let snapshot):
             sessions = snapshot.connected ? snapshot.sessions : clearingWaits(snapshot.sessions)
@@ -142,6 +161,18 @@ final class LiveSessions {
         var next = contexts
         change(&next)
         if next != contexts { contexts = next }
+    }
+}
+
+private extension SessionInfo {
+    /// The tab without what only the card and the history show.
+    var withoutDisplayOnly: SessionInfo {
+        var tab = self
+        tab.statusDetail = nil
+        tab.jobs = nil
+        tab.jobsFrom = nil
+        tab.turn = nil
+        return tab
     }
 }
 

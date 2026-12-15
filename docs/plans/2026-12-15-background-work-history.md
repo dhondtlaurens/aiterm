@@ -23,7 +23,7 @@ task; the card draws them.
   asked of you: when it was asked, and whether you approved, declined or it was withdrawn.
 - **History starts at the update.** A task's file opens with the moment recording began. Nothing that
   ended before it is recorded, though the helper's readers still see it. Time while AiTerm was closed is
-  a gap.
+  a gap: quitting writes until when unfinished work was seen, and what the next launch finds over ended then.
 - **The Operator's journal is not read.** It notes a question on each consultation and an answer before
   delivery, and holds activity from before the update. The same moments are recorded where they are
   confirmed instead. The journal and the Signal contracts stay as they are.
@@ -45,12 +45,13 @@ task; the card draws them.
   another. A turn that ends still unknown is a stop named "New turn". `yourPrompt` guards teardown and
   Signals and is not touched.
 - On a driven task a stage is a stop. A delivered answer reaches the worker as a prompt, and folds into
-  that answer.
+  that answer. Any other message AiTerm typed into a worker is said as the Operator's, never as your prompt.
 - **A job ends only on evidence**: its agent's own record says so, or the agent's process is gone.
   Leaving `work` is not evidence, since a new turn clears what the last Stop listed. The helper keeps a
   separate, bounded list of job changes for this, each with its time, so a job that wakes and goes idle
   within one reading keeps both. A job is one run, known by its id and start: agents reuse ids, and a
-  resumed subagent is a new run. A teammate going idle and waking is the same run.
+  resumed subagent is a new run. A teammate going idle and waking is the same run. A large Codex rollout is first
+  read from its end; `jobsFrom` then says since when its runs are known, and an older one is not called over.
 - **Nothing is compared without a real reading.** A snapshot lists no tabs while iTerm2 is away, and can
   say connected after its first read failed. The snapshot says whether the tabs have been read since it
   connected, and the app asks for it again until they have. Recording pauses until then, then reconciles
@@ -68,11 +69,11 @@ task; the card draws them.
 
 **How the card behaves**
 
-- It opens on Now while anything runs, otherwise on History. History shows up to twelve lines, then
+- It opens on Now while anything runs in the background or asks, otherwise on History, whose last stop is the turn. History shows up to twelve lines, then
   scrolls, opens at the latest stop and folds earlier turns. Timeline squeezes quiet stretches, marked
-  as breaks.
-- The card stays hidden from VoiceOver, as today. The row carries Now and every stop, latest first, as
-  custom content instead. Timeline redraws the same events and adds nothing to say.
+  as breaks. Now shows up to twelve lines too.
+- The card stays hidden from VoiceOver, as today. The row speaks Now as its value and the
+  history as one custom-content entry, every stop latest first. Timeline redraws the same events and adds nothing to say.
 - Its top edge never moves while open. With room below for the tallest tab it grows downward and does
   not shrink. Without, as on the sidebar's lower rows, it opens at the tallest tab's height at once.
 
@@ -84,7 +85,8 @@ update script. Terminals get the new Now and no history.
 
 Helper (`daemon/aitermd/`):
 
-- `models.py`, `sessions.py`, `status.py`, `events.py` (modify): a work item's id, start time and port;
+- `job_runs.py` (create): one conversation's jobs as runs, bounded.
+- `models.py`, `sessions.py`, `status.py`, `events.py`, `text.py`, `process_agents.py` (modify): a work item's id, start time and port;
   the current turn; the job changes and whether their reader has read; a helper tab's parent.
 - `agents/claude.py`, `codex.py`, `agy.py`, `pi.py`, `agents/hook_payloads.py`, `hook_router.py`
   (modify): what began each turn, and the ids, times and outcomes the readers see today and drop. An
@@ -94,7 +96,7 @@ Helper (`daemon/aitermd/`):
   tab runs. Command lines are compared here and never sent or stored.
 - `helper_tabs.py`, `caller_identity.py`, `windows.py`, `iterm_bridge.py` (modify): the caller's shell
   found when a reviewer tab opens, and kept in its tab variable.
-- `service.py`, `connection.py` (modify): schedule that read, say in the snapshot whether the tabs have
+- `service.py` (modify): schedule that read, say in the snapshot whether the tabs have
   been read, forget a closed session. No new event.
 
 PI's extension:
@@ -110,7 +112,10 @@ App core (`app/Sources/AiTermCore/`):
 - `History/TaskEvent.swift`, `TaskHistoryRecorder.swift` (create): the event, and the pure comparison.
 - `History/TaskHistoryFile.swift` (create): appends through `JSONLines`, with its own reader that skips
   corrupt and unknown lines, and an atomic trim by whole stops. `JSONLines.read` keeps failing closed.
-- `History/TaskTimeline.swift` (create): events as stops, and as lanes with squeezed gaps.
+- `History/TaskTimeline.swift`, `TaskLanes.swift` (create): events as stops, and as lanes with squeezed gaps.
+- `History/DrivenFacts.swift` (create): the Operator's side of a task at one moment, which the recorder compares as it
+  compares the tabs.
+- `AiTermPaths.swift` (modify): the history folder.
 - `Sidebar/SidebarModel.swift` (modify): the grouped Now; `rowRelevant` drops the history-only fields;
   `backgroundJobs` unchanged.
 
@@ -123,11 +128,10 @@ App (`app/Sources/AiTerm/`):
   one and no removal that failed to save. It never sweeps when the workspace did not load.
 - `AppPorts.swift`, `AppController.swift` (modify): the history folder, injected so tests and snapshots
   never touch the real one, and the wiring.
-- `Operators/SignalOperatorController.swift`, `QuestionRounds.swift`, `OperatorUserDecisions.swift`
-  (modify): report a confirmed question, a delivered answer, and a decision asked, taken or withdrawn,
-  each with an identity so a retry records once. No change to what they decide or send.
-- `SidebarProjection.swift`, `Views/BackgroundCard.swift`, `Views/BackgroundCardPresenter.swift`,
-  `Views/SidebarRows.swift`, `SidebarRowValues.swift` (modify): tabs, groups, folds, placement, the ring
+- `Operators/QuestionRounds.swift`, `SignalWorkerIO.swift` (modify): say when a reply was delivered and when the
+  workers' replies were read. Stages, questions and decisions are read from the saved record instead of reported, each
+  with its identity so a retry records once. No change to what the Operator code decides or sends.
+- `Views/BackgroundCard.swift`, `Views/BackgroundCardPresenter.swift`, `Views/SidebarRows.swift` (modify): tabs, groups, folds, placement, the ring
   opening with history alone.
 - `Views/TaskHistoryView.swift`, `Views/TaskTimelineView.swift` (create): the rail and the lanes.
 - `Snapshots/SidebarSnapshots.swift` (modify): every state below.
@@ -163,13 +167,13 @@ Docs: `docs/daemon-protocol.md`, `docs/status-model.md`, `docs/architecture.md`,
 
 ## To-dos
 
-- [ ] The helper sends job ids, start times and job changes with outcomes; the app decodes them.
-- [ ] The helper matches shells to processes: ports, and reviewer tabs linked to their job.
-- [ ] Now is grouped, with times, ports, reviewers' marks and folds.
-- [ ] The helper says what began each turn, for every agent, PI's extension included.
-- [ ] The recorder turns the history feed into events, pure and tested.
-- [ ] Events are stored, reconciled after a launch or reconnect, and swept at launch.
-- [ ] History is the card's second tab, with the placement rule.
-- [ ] Driven tasks record stages, questions, delivered answers and your decisions.
-- [ ] Timeline is the third tab.
-- [ ] Docs and README are current, the proposal is removed and the design page synced.
+- [x] The helper sends job ids, start times and job changes with outcomes; the app decodes them.
+- [x] The helper matches shells to processes: ports, and reviewer tabs linked to their job.
+- [x] Now is grouped, with times, ports, reviewers' marks and folds.
+- [x] The helper says what began each turn, for every agent, PI's extension included.
+- [x] The recorder turns the history feed into events, pure and tested.
+- [x] Events are stored, reconciled after a launch or reconnect, and swept at launch.
+- [x] History is the card's second tab, with the placement rule.
+- [x] Driven tasks record stages, questions, delivered answers and your decisions.
+- [x] Timeline is the third tab.
+- [x] Docs and README are current, the proposal is removed and the design page synced.

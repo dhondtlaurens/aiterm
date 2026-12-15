@@ -113,6 +113,17 @@ worker`) or its line; on a project signal's task it is `Waiting for your pause t
 `Waiting for its worker to be idle` (hover it for why), its status, or `Done · kept` or `Done ·
 archived`. VoiceOver reads the row as started by its signal.
 
+### The task's history
+
+Rest the pointer on a task's status ring for its card: **Now**, what runs; **History**, what happened; and
+**Timeline**, the same side by side over time. On a task the Operator runs, each stage is a stop, with
+the worker's questions, the replies that reached it, and what you were asked and decided under it. A
+reply counts once it was delivered, and one you approved says **Reply sent**. Any other message the Operator
+typed into a worker says **Operator wrote** and is not counted as a prompt of yours. A wait that ended without
+either says nothing more. A question the worker had asked before AiTerm started is not told again, so one
+asked while AiTerm was closed is missing. Histories start with the first version that keeps them and stay
+on this Mac, with the task: removing the task deletes its history at the next launch.
+
 ### The status line
 
 A line runs down the status column from the Operator's mark through the mark of each task it runs,
@@ -485,8 +496,8 @@ Existing keyed tabs still have the helper behavior below, and app-owned Signal w
 continues through its authenticated connection.
 
 The signal prompt can ask a worker to run a skill, obtain a review or publish its work. An existing
-background tab with a workflow key remains a helper, as on a task of your own: the task's card shows it as
-**Background task**, and it holds no worker's turn, wakes no Operator and is not reopened with the
+background tab with a workflow key remains a helper, as on a task of your own: the task's card shows its
+agent's mark on the job that opened it, and it holds no worker's turn, wakes no Operator and is not reopened with the
 task. Workers may commit, push their own task branch, open a draft request and perform host actions authorised
 through Operator/Oracle judgment. AiTerm's worker guard, for Claude, Codex and Antigravity, refuses a push that
 forces or replaces remote history, skips the push hook (`--no-verify`, a `core.hooksPath` override),

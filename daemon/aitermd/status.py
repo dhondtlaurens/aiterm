@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
-from .events import HookEvent, ShellReading, TranscriptTail
-from .models import AgentKind, BackgroundJob, State, StoppedOn, TranscriptWork
+from .events import HookEvent, ShellReading, TranscriptTail, TurnStart
+from .job_runs import JobRuns
+from .models import AgentKind, BackgroundJob, JobRun, State, StoppedOn, TranscriptWork, TurnInfo, TurnOrigin
 from .screens import shows_trust_prompt as shows_trust_prompt
 from .sessions import SessionRegistry
+from .text import first_line
 
 if TYPE_CHECKING:
     from .agents.adapter import Adapter, TurnState
@@ -101,6 +103,13 @@ class Turn:
     shell_snapshot: tuple[BackgroundJob, ...] | None = None
     shell_snapshot_at: float = float("-inf")
     shell_snapshot_valid: bool = True
+    # The conversation's jobs as runs: what its agent's record says, None until read, and the counted subagents.
+    read_runs: tuple[JobRun, ...] | None = None
+    child_runs: JobRuns = field(default_factory=JobRuns)
+    # Since when `read_runs` is complete (SessionInfo.jobs_from).
+    read_from: float | None = None
+    # The port each run's processes listen on, by its id and start: no agent's record knows it.
+    ports: dict[tuple[str, float], int] = field(default_factory=dict)
     # What the tab's adapter keeps of this turn beside the engine's (`TurnState`), forgotten with it.
     adapter: Any = None
 
@@ -113,6 +122,7 @@ class StatusEngine:
         # `monotonic` orders SubagentStop against the transcript read's start.
         self._clock, self._monotonic = clock, monotonic
         self._turns: dict[str, Turn] = {}
+        self._turns_begun = 0
         # First observation of a process whose adapter adopts the work it started before naming its conversation
         # (`Adapter.adopts_work`), while still eligible. A SessionStart or a switch away from its initial conversation
         # retires this fallback.
@@ -177,7 +187,7 @@ class StatusEngine:
         turn = self._turn(session_id)
         if turn.work_since == started_at:
             return []
-        turn.work_since = started_at
+        turn.work_since, turn.read_runs = started_at, None
         return [session_id] if self._hide_work(session_id) else []
 
     def apply_event(self, session_id: str, ev: HookEvent) -> list[str]:
@@ -228,6 +238,8 @@ class StatusEngine:
         hooks.work_noted(session_id, ev, turn, work)
         if work is not None:
             released += [session_id] if self.reg.set_stop_work(session_id, work) else []
+        if kind == "done" and ev.background_work is not None:
+            self._note_listed(turn, ev.background_work)
         if kind == "done" and (running_subagents := ev.running_subagents) is not None:
             # A child the Stop no longer lists is gone, SubagentStop or not; the last one lands a
             # completion an earlier turn deferred, before this one lands its own.
@@ -240,6 +252,37 @@ class StatusEngine:
         if kind == "done" and hooks.state_landed(session_id):
             changed.append(session_id)
         return list(dict.fromkeys(changed + ([session_id] if self._show_children(session_id) else [])))
+
+    def _note_listed(self, turn: Turn, work: tuple[BackgroundJob, ...]) -> None:
+        """The jobs only a Stop names, such as a monitor, as runs: from the first Stop that lists one to the first that does
+        not, since a Stop lists everything that runs. Shells and agents have records of their own."""
+        listed = {job.task_id: job for job in work
+                  if job.task_id is not None and job.kind not in ("shell", "subagent") and not job.teammate}
+        for job_id, job in listed.items():
+            turn.child_runs.start(job_id, job.kind, job.text, self._clock(), job.display_label)
+        for run in turn.child_runs.all():
+            if run.live and run.kind not in ("shell", "subagent") and run.id not in listed:
+                turn.child_runs.change(run.id, "ended", self._clock())
+
+    def begin_turn(self, session_id: str, start: TurnStart) -> list[str]:
+        """A turn its agent's own post says began (SessionInfo.turn). A post naming the turn already under way by the
+        agent's id changes nothing."""
+        s = self.reg.get(session_id)
+        if s is None or (start.key is not None and s.turn is not None and s.turn.id == start.key):
+            return []
+        at = self._clock()
+        self._turns_begun += 1
+        # The time keeps it apart from the turns an earlier run of the helper named, the count from one at the same time.
+        self.reg.set_turn(session_id, TurnInfo(start.key or f"{int(at * 1000)}-{self._turns_begun}", at, start.by,
+                                               first_line(start.text) if start.by == "prompt" else None))
+        return [session_id]
+
+    def settle_turn(self, session_id: str, by: TurnOrigin, text: str | None) -> bool:
+        """What began the tab's turn, read after a post that could not tell. A turn already known stays as it is."""
+        s = self.reg.get(session_id)
+        if s is None or s.turn is None or s.turn.by is not None:
+            return False
+        return self.reg.set_turn(session_id, replace(s.turn, by=by, text=first_line(text) if by == "prompt" else None))
 
     def apply_evidence(self, session_id: str, evidence: Evidence) -> list[str]:
         """What a corroborating source read on the tick says of the session's turn (Evidence), so a
@@ -344,6 +387,7 @@ class StatusEngine:
                 self._observed_at.pop(session_id, None)
                 if (turn := self._turns.get(session_id)) is not None:
                     turn.work_since, turn.shell_snapshot = None, None
+                    turn.read_runs, turn.child_runs = None, JobRuns()
             self._hide_work(session_id)
             changed.append(session_id)
         if transcript and (since := self._observed_at.get(session_id)) is not None:
@@ -422,11 +466,13 @@ class StatusEngine:
         would otherwise hold the row at working for good."""
         self._turns.pop(session_id, None)
         self._observed_at.pop(session_id, None)
+        self.reg.set_turn(session_id, None)
         self._hide_work(session_id)
 
     def _hide_work(self, session_id: str) -> bool:
         """Marks the live sources of the session's work unavailable; says whether that changed it."""
         hidden = self.reg.set_shown_subagents(session_id, None)
+        hidden = self.reg.set_jobs(session_id, None) or hidden
         hidden = self.reg.set_transcript_work(session_id, None) or hidden
         return self.reg.set_shown_shells(session_id, None) or hidden
 
@@ -477,6 +523,7 @@ class StatusEngine:
         turn.children[subagent_id] = _Child(transcript, self._clock(),
                                           label=label or "Subagent", conversation=s.conversation_id,
                                           generation=turn.child_generation, accepts_labels=accepts_labels)
+        turn.child_runs.start(subagent_id, "subagent", label or "Subagent", self._clock())
         shown = self._show_children(session_id)
         # An input request must stay visible; every other state means the
         # task is actively progressing while this child is alive.
@@ -506,6 +553,8 @@ class StatusEngine:
         turn = self._turns.get(session_id)
         if turn is None or turn.children.pop(subagent_id, None) is None:
             return []
+        # What ended it is not known here: a SubagentStop, an interruption and a Stop that leaves it out all do.
+        turn.child_runs.change(subagent_id, "ended", self._clock())
         shown = self._show_children(session_id)
         if turn.children or not turn.deferred_done:
             return [session_id] if shown else []
@@ -539,7 +588,38 @@ class StatusEngine:
                 child.label = descriptions[child_id]
         shown = tuple(BackgroundJob("subagent", child.label, agent_id=child_id, display_label=child.display_label)
                       for child_id, child in children.items() if child.conversation == s.conversation_id)
+        if turn is not None:
+            for child_id, child in children.items():
+                turn.child_runs.rename(child_id, child.label, child.display_label)
+        changed = self._show_jobs(session_id) or changed
         return self.reg.set_shown_subagents(session_id, shown) or changed
+
+    def _show_jobs(self, session_id: str) -> bool:
+        """Puts the conversation's runs on the session once its agent's record has been read. A teammate is in both,
+        and its record knows more of it than its hooks do."""
+        turn = self._turns.get(session_id)
+        if turn is None or turn.read_runs is None:
+            return False
+        read = {run.id for run in turn.read_runs}
+        runs = (*turn.read_runs, *(run for run in turn.child_runs.all() if run.id not in read))
+        runs = tuple(replace(run, port=turn.ports.get((run.id, run.started_at))) for run in runs)
+        return self.reg.set_jobs(session_id, tuple(sorted(runs, key=lambda run: run.started_at)), turn.read_from)
+
+    def apply_port(self, session_id: str, job: str, started_at: float, port: int) -> list[str]:
+        """A run's processes listen on `port`: it is a server, and stays one once it has ended."""
+        if (turn := self._turns.get(session_id)) is None:
+            return []
+        turn.ports[job, started_at] = port
+        return [session_id] if self._show_jobs(session_id) else []
+
+    def apply_job_runs(self, session_id: str, runs: tuple[JobRun, ...] | None, since: float | None = None) -> list[str]:
+        """The runs the agent's record holds, without those from before `since` when it was read from there.
+        None, a record that cannot be read now, ends nothing and leaves the last reading standing. Neither the turn's
+        state nor the Operator reads them."""
+        if runs is None or self.reg.get(session_id) is None or (turn := self._turns.get(session_id)) is None:
+            return []
+        turn.read_runs, turn.read_from = runs, since
+        return [session_id] if self._show_jobs(session_id) else []
 
     def child_generations(self, session_id: str) -> dict[str, int]:
         turn = self._turns.get(session_id)

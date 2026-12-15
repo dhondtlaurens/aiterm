@@ -18,6 +18,9 @@ final class DaemonConnection {
     private let backoff: @Sendable (_ attempt: Int) -> TimeInterval
     /// How long a connection must hold after its snapshot for its end to start the backoff over.
     private let steadyAfter: Duration
+    /// The pause before iTerm2 is read again after a snapshot whose tabs were not read: the helper's own poll.
+    private let rereadAfter: Duration
+    private var rereading = false
     private var lifetime: Task<Void, Never>?
     private var client: DaemonClient?
     var helperPID: Int32 { authority.pid }
@@ -26,7 +29,7 @@ final class DaemonConnection {
          claudeConfigDirectory: String? = nil, onClient: @escaping @MainActor (DaemonClient?) -> Void,
          onStatus: @escaping @MainActor (ItermConnection) -> Void, onEvent: @escaping @MainActor (DaemonEvent) -> Void,
          backoff: @escaping @Sendable (_ attempt: Int) -> TimeInterval = { Backoff.delay(attempt: $0) },
-         steadyAfter: Duration = .seconds(5),
+         steadyAfter: Duration = .seconds(5), rereadAfter: Duration = .seconds(2),
          requestCookie: @escaping () async -> ItermCookieAnswer = ItermCookie.request) {
         self.socketPath = socketPath
         self.authority = authority
@@ -38,6 +41,7 @@ final class DaemonConnection {
         self.requestCookie = requestCookie
         self.backoff = backoff
         self.steadyAfter = steadyAfter
+        self.rereadAfter = rereadAfter
     }
 
     /// The retry loop holds this connection for as long as it runs, so releasing the connection
@@ -61,6 +65,18 @@ final class DaemonConnection {
         guard let client else { return }
         do { _ = try await client.snapshot(claudeConfigDirectory: claudeConfigDirectory) }
         catch { client.disconnect() }
+    }
+
+    /// Asks for the snapshot again after a while: iTerm2 is connected and its first read failed, and only a snapshot says
+    /// when the tabs have been read.
+    private func reread(on connection: DaemonClient) {
+        guard !rereading else { return }
+        rereading = true
+        Task {
+            try? await Task.sleep(for: rereadAfter)
+            rereading = false
+            if client === connection { await refresh() }
+        }
     }
 
     private func run() async {
@@ -114,6 +130,7 @@ final class DaemonConnection {
                         bootstrapped = true
                         onStatus(ItermConnection.forSnapshot(current))
                         answer(current.itermCookieRequest)
+                        if current.connected, current.tabsRead == false { reread(on: connection) }
                     }
                     // Earlier buffered events must not overwrite the bootstrap snapshot.
                     guard bootstrapped else { continue }

@@ -4,8 +4,8 @@ from dataclasses import dataclass, field, fields
 
 from .agents.harnesses import classify_agent
 from .program_status import program_status_class
-from .models import (PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG, AgentKind, BackgroundJob, RawSession,
-                     SessionInfo, State, StoppedOn, TranscriptWork)
+from .models import (PARENT_TAG, PROJECT_TAG, TAB_TAG, TASK_TAG, TERMINAL_TAG, AgentKind, BackgroundJob, JobRun,
+                     ParentJob, RawSession, TurnInfo, SessionInfo, State, StoppedOn, TranscriptWork)
 
 
 _PROCESS_FIELDS = tuple(f.name for f in fields(SessionInfo) if f.metadata.get("process"))
@@ -76,6 +76,7 @@ class SessionRegistry:
                 diff.replaced.append(r.session_id)
             # The state is the status engine's to settle (an exited agent's `done` stays unseen).
             info.state = old.state
+            info.parent_job = old.parent_job
             # Everything else the agent reported belongs to its conversation, not the iTerm tab.
             # A tab reused for another agent or another process must not keep the old one's model
             # or context, nor send Cmd+T into the worktree an exited Claude had entered.
@@ -125,7 +126,7 @@ class SessionRegistry:
             project_id=r.user_vars.get(PROJECT_TAG) or self._window_project.get(r.window_id),
             terminal_id=r.user_vars.get(TERMINAL_TAG) or self._window_terminal.get(r.window_id),
             # The tab's own: a tab beside an extra worker's is not that worker.
-            tab_key=r.user_vars.get(TAB_TAG),
+            tab_key=r.user_vars.get(TAB_TAG), parent_tag=r.user_vars.get(PARENT_TAG),
             agent=classify_agent(r.command_line), state="idle",
             title=r.title or "", cwd=r.cwd or "", job_pid=r.job_pid,
             iterm_job_pid=r.iterm_job_pid if r.iterm_job_pid is not None else r.job_pid,
@@ -238,6 +239,20 @@ class SessionRegistry:
     def set_transcript_work(self, session_id: str, work: TranscriptWork | None) -> bool:
         """What the tab's transcript says of its Stop's work (SessionInfo.transcript_work); None while unavailable."""
         return self._set(session_id, "transcript_work", work)
+
+    def set_jobs(self, session_id: str, jobs: tuple[JobRun, ...] | None, since: float | None = None) -> bool:
+        """The conversation's jobs as runs (SessionInfo.jobs), complete from `since` on when it is given (jobs_from);
+        None until its agent's record has been read."""
+        changed = self._set(session_id, "jobs_from", since)
+        return self._set(session_id, "jobs", jobs) or changed
+
+    def set_turn(self, session_id: str, turn: TurnInfo | None) -> bool:
+        """The tab's turn and what began it (SessionInfo.turn)."""
+        return self._set(session_id, "turn", turn)
+
+    def set_parent_job(self, session_id: str, parent: ParentJob) -> bool:
+        """What is known now of the shell a helper tab was opened from (SessionInfo.parent_job)."""
+        return self._set(session_id, "parent_job", parent)
 
     def set_context(self, session_id: str, percent: int | None) -> bool:
         return self._set(session_id, "context_percent", percent)

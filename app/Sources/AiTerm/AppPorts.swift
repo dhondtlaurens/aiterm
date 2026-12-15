@@ -13,6 +13,7 @@ import AiTermCore
 /// once macOS will not ask. `machineSensor` reads the Mac's load for the footer; the battery is `backpackPorts.power`.
 /// `resetsReaders` reads the usage-limit resets each reporting harness holds: a test's is empty.
 /// `usageCache` keeps the last usage readings for the next launch (`usage.json`): a test's and a snapshot's keep nothing.
+/// `historyFolder` holds a file per task (`TaskHistory`): a test's and a snapshot's is nil.
 /// `ssh` is how a project's SSH connections run (`SSHTunnels`): a test's and a snapshot's start nothing and end nothing.
 /// `launchIterm` starts iTerm2 when AiTerm starts while `itermRunning` says it is not, and when a row is chosen while it is away.
 /// `operatorPorts` are what the Operator reaches: its folder, the agents' home, notifications;
@@ -41,6 +42,8 @@ struct AppPorts {
     var machineSensor: any MachineSensor
     var resetsReaders: [AgentKind: any UsageResetsReader]
     var usageCache: UsageCache
+    /// Where each task's history is kept; nil keeps none on disk.
+    var historyFolder: URL? = nil
     /// The SSH connections' tunnels: their passwords, how ssh starts, and the record a crash leaves.
     var ssh: SSHTunnelPorts
     var git: any GitRunning

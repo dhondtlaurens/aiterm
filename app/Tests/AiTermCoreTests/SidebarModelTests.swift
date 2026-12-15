@@ -128,6 +128,34 @@ import Synchronization
         #expect(SidebarModel.aggregate(tabs: [second, first]) == .background)
     }
 
+    /// A helper tab joins the job that opened it, by that job's id and start; helpers whose job is gone share one line;
+    /// one whose job is not known stays a "Background task".
+    @Test func aHelperJoinsTheJobThatOpenedIt() {
+        let task = TaskItem.make(project: UUID(), title: "Work", windowId: "w")
+        var main = SessionInfo.make("main", window: "w", task: task.id, state: .done)
+        main.work = [WorkItem(kind: .shell, text: "review", holdsTurn: true, id: "b1", startedAt: 100),
+                     WorkItem(kind: .shell, text: "serve", holdsTurn: false, id: "b2", startedAt: 90, port: 3000),
+                     WorkItem(kind: .subagent, text: "Build", holdsTurn: false, idle: true, id: "t1", startedAt: 10, idleSince: 60)]
+        func helper(_ name: String, _ agent: SessionAgent, _ index: Int, parent: ParentJob?) -> SessionInfo {
+            var tab = SessionInfo.make(name, window: "w", task: task.id, agent: agent, state: .working)
+            tab.tabIndex = index; tab.tabKey = "psg-review-\(name)"; tab.parentJob = parent
+            return tab
+        }
+        let tabs = [main, helper("a", .codex, 1, parent: ParentJob(id: "b1", startedAt: 100, live: true)),
+                    helper("b", .agy, 2, parent: ParentJob(id: "b1", startedAt: 100, live: true)),
+                    helper("c", .codex, 3, parent: ParentJob(id: "b1", startedAt: 40, live: false)),
+                    helper("d", .agy, 4, parent: ParentJob(id: nil, startedAt: nil, live: true))]
+        let jobs = SidebarModel.displayJobs(of: tabs, task: task)
+        #expect(jobs.map(\.text) == ["review", "serve", "Build", "Background task", "Reviewer of a stopped round"])
+        #expect(jobs.map(\.reviewers) == [[.codex, .agy], [], [], [], [.codex]])
+        #expect(jobs.map(\.port) == [nil, 3000, nil, nil, nil] && jobs[2].idleSince == 60)
+        #expect(jobs[4].isStoppedRound && jobs[4].startedAt == 40)
+        #expect(SidebarModel.backgroundJobs(of: tabs) == [BackgroundJob(kind: .shell, text: "review")], "status reads none of it")
+    }
+
+    @Test(arguments: [(0.0, "now"), (59, "now"), (60, "1m"), (3540, "59m"), (3600, "1h"), (6540, "1h 49m"), (86_400, "1d"), (97_200, "1d 3h"), (-5, "now")])
+    func aDurationSaysItsTwoLargestParts(seconds: Double, text: String) { #expect(SidebarModel.elapsed(seconds) == text) }
+
     /// A review a task of your own runs in a tab of its own (the psg script's `psg-review-…` key) is a helper, as on a
     /// driven task: whatever state the reviewer's tab reports, the row follows its main tab, so a turn that ended on the
     /// review's shell is in the background, and the card lists that shell and one "Background task" with the reviewer's

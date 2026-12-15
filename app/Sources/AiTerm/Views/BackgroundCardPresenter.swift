@@ -18,13 +18,16 @@ import AiTermUI
     private(set) var kind = Kind.jobs
     private var hover: BackgroundCardHover?
     private var observation = 0
+    private var placed: BackgroundCardPlacement?
 
     static func eligible(_ card: BackgroundCard, source: RowSelection, controller: AppController) -> BackgroundCard {
         if leaving(source, controller: controller) { return BackgroundCard(jobs: []) }
         guard card.reason != nil else { return card }
         // The socket may be down while the sidebar still has the last sessions.
-        guard case .connected = controller.helper.itermConnection else { return BackgroundCard(jobs: card.jobs) }
-        if case .task(let id) = source, controller.checkouts.isMissing(id) { return BackgroundCard(jobs: card.jobs) }
+        var withoutReason = card
+        withoutReason.reason = nil
+        guard case .connected = controller.helper.itermConnection else { return withoutReason }
+        if case .task(let id) = source, controller.checkouts.isMissing(id) { return withoutReason }
         return card
     }
 
@@ -37,8 +40,12 @@ import AiTermUI
     /// The open background-work card; nil while a signal card is open.
     var card: BackgroundCard? {
         guard kind == .jobs, let source, let controller, let card = controller.rows.backgroundCard(for: source) else { return nil }
-        let eligible = Self.eligible(card, source: source, controller: controller)
-        return eligible.isEmpty ? nil : eligible
+        var eligible = Self.eligible(card, source: source, controller: controller)
+        if eligible.hasHistory, case .task(let id) = source {
+            let timeline = controller.history.timeline(id)
+            if !timeline.isEmpty { eligible.timeline = timeline }
+        }
+        return eligible.hasNow || eligible.timeline != nil ? eligible : nil
     }
 
     /// The open signal card, as the projection has it now; nil while a background-work card is open.
@@ -66,7 +73,7 @@ import AiTermUI
     func close() {
         observation += 1
         let oldHover = hover
-        hover = nil; source = nil; anchor = nil; kind = .jobs
+        hover = nil; source = nil; anchor = nil; kind = .jobs; placed = nil
         if let panel {
             panel.parent?.removeChildWindow(panel)
             panel.orderOut(nil)
@@ -105,12 +112,25 @@ import AiTermUI
             let width = min(available.width, row.width + scale(Space.base)
                             - SidebarRowLayout.trailingSlot(scale) - scale(Space.tight))
             guard width > 0 else { return nil }
-            let rows = BackgroundCardView.visibleRows(card, availableHeight: available.height, scale: scale)
-            guard rows > 0 else { return nil }
-            let height = BackgroundCardView.height(rows: rows, scale: scale)
-            let frame = NSRect(x: max(available.minX, min(row.minX - scale(Space.base), available.maxX - width)),
-                               y: top(height), width: width, height: height)
-            return (frame, AnyView(BackgroundCardView(card: card, availableHeight: available.height)))
+            let x = max(available.minX, min(row.minX - scale(Space.base), available.maxX - width))
+            guard !card.tabs.isEmpty else {
+                placed = nil
+                guard let height = BackgroundCardView.height(card, tab: .now, hover: hover, availableHeight: available.height, scale: scale) else { return nil }
+                return (NSRect(x: x, y: top(height), width: width, height: height),
+                        AnyView(BackgroundCardView(card: card, hover: hover, availableHeight: available.height)))
+            }
+            // A card with tabs keeps its top edge while it is open, so a click on one tab leaves the others where they are.
+            let tab = hover?.tab ?? placed?.tab ?? card.firstTab
+            let heights = card.tabs.compactMap {
+                BackgroundCardView.height(card, tab: $0, hover: hover, availableHeight: available.height, scale: scale)
+            }
+            guard let tallest = heights.max(),
+                  let wanted = BackgroundCardView.height(card, tab: tab, hover: hover, availableHeight: available.height, scale: scale) else { return nil }
+            var place = placed ?? BackgroundCardPlacement(tab: tab, top: row.maxY + scale(Space.base), from: row.maxY, tallest: tallest, available: available)
+            let span = place.span(wanted, row: row.maxY, available: available)
+            placed = place
+            return (NSRect(x: x, y: span.lowerBound, width: width, height: span.upperBound - span.lowerBound),
+                    AnyView(BackgroundCardView(card: card, hover: hover, tab: tab, height: span.upperBound - span.lowerBound)))
         case .signal:
             guard let card = signalCard else { return nil }
             // The disc, on the avatar column's first mark, has to be in view; the card starts after the column, so it
@@ -184,6 +204,33 @@ import AiTermUI
     }
 
     isolated deinit { close() }
+}
+
+/// Where a card with tabs stands while it is open: its top edge never moves against its row. With room under it for the
+/// tallest tab it starts at its own tab's height, grows downward and never shrinks; without, it takes the tallest tab's
+/// height at once, moved up to fit, and what grows after that scrolls.
+struct BackgroundCardPlacement {
+    /// The tab the card opened on.
+    let tab: BackgroundCard.Tab
+    /// The top edge over the row's own, and the height reached so far.
+    private let offset: CGFloat
+    private var height: CGFloat
+
+    init(tab: BackgroundCard.Tab, top: CGFloat, from row: CGFloat, tallest: CGFloat, available: NSRect) {
+        self.tab = tab
+        let top = min(top, available.maxY), fits = top - available.minY >= tallest
+        offset = (fits ? top : min(available.minY + tallest, available.maxY)) - row
+        height = fits ? 0 : tallest
+    }
+
+    /// The card's bottom and top edge for a tab that asks for `wanted`, with its row's top edge now at `row`.
+    mutating func span(_ wanted: CGFloat, row: CGFloat, available: NSRect) -> Range<CGFloat> {
+        let top = row + offset
+        height = min(available.height, max(height, min(wanted, top - available.minY)))
+        // A row scrolled out from under its card moves it, as it moves any other.
+        let bottom = max(available.minY, min(top - height, available.maxY - height))
+        return bottom..<(bottom + height)
+    }
 }
 
 final class BackgroundCardPanel: NSPanel {

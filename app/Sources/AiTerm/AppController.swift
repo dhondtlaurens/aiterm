@@ -51,6 +51,8 @@ final class AppController {
     /// The tabs, usage and context fills the helper reports.
     let live: LiveSessions
     private let usageWriter: UsageWriter
+    /// What happened on each open task, for its status ring's card.
+    let history: TaskHistory
     /// The branches, missing checkouts and diffs on disk, read by a pass every two seconds.
     let checkouts: CheckoutMonitor
     /// The sidebar's rows, derived from the three above once per change to what they draw: the
@@ -166,6 +168,7 @@ final class AppController {
         self.notices = notices
         self.helper = helper
         self.live = live
+        history = TaskHistory(folder: ports.historyFolder, workspace: workspace, live: live)
         self.tiling = tiling
         self.checkouts = checkouts
         self.teardown = teardown
@@ -231,6 +234,17 @@ final class AppController {
                 return try await daemon.deliver(sessionId: session, text: text, ownership: 0, wake: false, guardInput: true, requireIdle: true, worktree: worktree)
             },
             defaultBranch: { [git] project in await BackgroundWork.run { Repository(project.path, git: git).defaultBranch() } })
+        // The tasks' histories read the Operator's side and never act on it.
+        history.driven = { [weak signalController, weak workspace] task in
+            guard let signalController, let workspace, task.isUnderOperator || task.takenOver else { return nil }
+            return DrivenFacts(task, session: workspace.state.operatorSession, approved: signalController.userDecisions.available,
+                               workers: signalController.native.workerFacts(task))
+        }
+        signalController.onChange { [weak history] in history?.observeDriven() }
+        signalController.native.onReplies = { [weak history] in history?.observeDriven() }
+        signalController.questions.answered = { [weak history] task, question, reply, person in
+            history?.answered(question.identity, task: task, session: question.session, text: reply, person: person)
+        }
         launcher.connections = { [weak signalController] in await signalController?.connections() ?? SignalConnections() }
         // After the operators, whose openers it calls; its event hook right after the live sessions' own.
         windows = RowWindows(helper: helper, workspace: workspace, work: work, live: live, checkouts: checkouts, focus: focus,
@@ -242,6 +256,7 @@ final class AppController {
         // After the live sessions and the rows' windows: the operators read the Operator's tab from the sessions.
         helper.onEvent { [weak signalController] in signalController?.handle($0) }
         helper.onAttach { [weak signalController] in signalController?.daemonAttached() }
+        helper.onAttach { [weak history] in history?.helperAttached() }
         // Where each task's own helper tabs may open: the daemon learns it on each attach and on each change.
         helper.onAttach { [weak helper, weak workspace] in
             if let workspace { helper?.sendWorktrees(workspace.state.taskWorktrees) }
@@ -355,6 +370,7 @@ final class AppController {
         let agents = self.agents
         // A login shell costing the better part of a second, as the helper's Python lookup is; neither waits on the other.
         agentProbe = Task { await agents.probe() }
+        history.start()
         helper.start()
         signalController.start()
         // Starting AiTerm is the person asking for iTerm2: it is started here, without waiting for
@@ -381,6 +397,7 @@ final class AppController {
         windows.stop()
         signalController.stop()
         helper.shutdown()
+        history.stop()
         usageWriter.flush()
     }
 
@@ -649,6 +666,7 @@ extension AppController {
                      machineSensor: any MachineSensor = LiveMachineSensor(),
                      resetsReaders: [AgentKind: any UsageResetsReader] = Harness.defaultUsageResetsReaders(),
                      usageCache: UsageCache = .file(AiTermPaths.usageCacheURL()),
+                     historyFolder: URL? = AiTermPaths.historyDirectory(),
                      ssh: SSHTunnelPorts? = nil,
                      scan: @escaping CheckoutMonitor.Scanner = {
                          WorkspaceScan.run(cwds: $0, projects: $1, tasks: $2, branches: $3, remotes: $4, diffs: $5)
@@ -665,7 +683,7 @@ extension AppController {
                              openLocationSettings: {
                                  NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!)
                              },
-                             machineSensor: machineSensor, resetsReaders: resetsReaders, usageCache: usageCache,
+                             machineSensor: machineSensor, resetsReaders: resetsReaders, usageCache: usageCache, historyFolder: historyFolder,
                              ssh: ssh ?? .live(bundledResourcesURL: bundledResourcesURL), git: git, scan: scan,
                              operatorPorts: nil)
         return AppController(preferences: preferences, ports: ports, timings: .live)

@@ -37,12 +37,15 @@ public enum TaskStatus: Equatable, Hashable, Sendable, CaseIterable {
 }
 
 public extension SessionInfo {
-    /// The tab without the context fill and conversation id that no row draws.
+    /// The tab without the context fill, conversation id, job runs and turn that no row draws.
     var rowRelevant: SessionInfo {
         var row = self
         row.contextPercent = nil
         row.contextTokens = nil
         row.conversationId = nil
+        row.jobs = nil
+        row.jobsFrom = nil
+        row.turn = nil
         return row
     }
 }
@@ -390,20 +393,45 @@ public enum SidebarModel {
     }
 
     /// A row's work card: every tab's whole work list in tab order, whatever holds a turn, each job naming its tab's
-    /// vendor, then the active test runs of the tabs that ended their turn, as in `backgroundJobs`. A helper of `task`
-    /// (`TaskItem.isHelper`) is one "Background task", never its key.
+    /// vendor, then `task`'s helper tabs (`TaskItem.isHelper`), then the active test runs of the tabs that ended their
+    /// turn, as in `backgroundJobs`. A helper's agent joins the job that opened it; the helpers whose job is gone share
+    /// one line; one whose job is not known is a "Background task", never its key.
     public static func displayJobs(of tabs: [SessionInfo], task: TaskItem? = nil) -> [BackgroundJob] {
-        let isHelper = { (tab: SessionInfo) in task?.isHelper(tab) == true }
-        let jobs = tabs.sorted { $0.tabIndex < $1.tabIndex }.flatMap { tab -> [BackgroundJob] in
-            if isHelper(tab) { return [BackgroundJob(kind: .agent, text: "Background task", agent: tab.agent)] }
-            return tab.work.map { item in
+        let ordered = tabs.sorted { $0.tabIndex < $1.tabIndex }
+        let helpers = ordered.filter { task?.isHelper($0) == true }, own = ordered.filter { task?.isHelper($0) != true }
+        var jobs = own.flatMap { tab in
+            tab.work.map { item -> BackgroundJob in
                 var job = item.displayJob
                 job.agent = tab.agent
                 return job
             }
         }
-        let tests = tabs.filter { !isHelper($0) && $0.state.turnEnded }.compactMap(\.testActivity).filter(\.isActive)
+        var stopped: [SessionAgent] = [], unknown: [BackgroundJob] = []
+        for helper in helpers {
+            if let parent = helper.parentJob, !parent.live { stopped.append(helper.agent) }
+            else if let id = helper.parentJob?.id, let start = helper.parentJob?.startedAt,
+                    let index = jobs.firstIndex(where: { $0.id == id && $0.startedAt == start }) {
+                if helper.agent != .shell { jobs[index].reviewers.append(helper.agent) }
+            } else { unknown.append(BackgroundJob(kind: .agent, text: "Background task", agent: helper.agent)) }
+        }
+        jobs += unknown
+        if !stopped.isEmpty {
+            var round = BackgroundJob(kind: .agent, text: stopped.count == 1 ? "Reviewer of a stopped round" : "Reviewers of a stopped round")
+            round.isStoppedRound = true; round.reviewers = stopped
+            round.startedAt = helpers.compactMap { $0.parentJob.flatMap { $0.live ? nil : $0.startedAt } }.min()
+            jobs.append(round)
+        }
+        let tests = own.filter(\.state.turnEnded).compactMap(\.testActivity).filter(\.isActive)
         return jobs + tests.map { BackgroundJob(kind: .shell, text: $0.detail) }
+    }
+
+    /// How long something runs or ran: "now" under a minute, then "8m", "1h 49m", "2d 3h", its smaller part left out at zero.
+    public static func elapsed(_ seconds: Double) -> String {
+        let minutes = Int(max(0, seconds) / 60)
+        let (large, small): ((Int, String), (Int, String)) = minutes < 60 ? ((minutes, "m"), (0, ""))
+            : minutes < 24 * 60 ? ((minutes / 60, "h"), (minutes % 60, "m")) : ((minutes / 1440, "d"), (minutes % 1440 / 60, "h"))
+        guard large.0 > 0 else { return "now" }
+        return "\(large.0)\(large.1)" + (small.0 > 0 ? " \(small.0)\(small.1)" : "")
     }
 
     /// The order the chips are drawn in: a task's life, left to right. Not the urgency order

@@ -12,7 +12,8 @@ def test_first_snapshot_opens_sessions_with_agent_and_tag():
         "sessionId": "s1", "windowId": "w1", "tabIndex": 0, "taskId": "t1", "projectId": None,
         "agent": "claude", "state": "idle", "cwd": "/home",
         "agentCwd": None, "active": False, "contextPercent": None, "contextTokens": None, "conversationId": None, "terminalId": None,
-        "tabKey": None, "work": [], "yourPrompt": None, "stoppedOn": None, "testActivity": None, "statusDetail": None})
+        "tabKey": None, "work": [], "turn": None, "parentJob": None, "jobs": None, "jobsFrom": None, "yourPrompt": None, "stoppedOn": None,
+        "testActivity": None, "statusDetail": None})
 
 
 def test_untagged_session_in_tagged_window_inherits_task():

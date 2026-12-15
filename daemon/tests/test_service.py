@@ -35,6 +35,7 @@ from tests.builders import (
     write_rollout,
     shell_completed,
     shell_launch,
+    without_runs,
     write_claude_session,
 )
 
@@ -188,7 +189,7 @@ async def adopted_claude(make_service, tmp_path):
 
     async def listed():
         [row] = (await call(r, w, "sessions.list"))["result"]
-        return row["state"], row["work"]
+        return row["state"], without_runs(row["work"])
 
     try:
         yield svc, sid, now, path, post, listed
@@ -308,7 +309,7 @@ async def test_background_shell_lifecycle_is_published_without_changing_state(ma
     write(path, launch())
     await svc.tick()
     assert svc.registry.get(sid).state == "working" and svc.registry.get(sid).stop_work == ()
-    assert events[-1][1]["work"] == [{"kind": "shell", "text": "npm run test", "holdsTurn": False, "idle": False}]
+    assert without_runs(events[-1][1]["work"]) == [{"kind": "shell", "text": "npm run test", "holdsTurn": False, "idle": False}]
     with path.open("a") as f:
         f.write(json.dumps(completed()) + "\n")
     await svc.tick()
@@ -329,7 +330,7 @@ async def test_native_descriptions_are_published_for_existing_children_and_shell
     monkeypatch.setattr(svc.publisher, "broadcast", broadcast)
     write_transcript(path, child_launch() + shell_launch(at=104, description="Run validation"))
     await svc.tick()
-    assert published[-1]["work"] == [
+    assert without_runs(published[-1]["work"]) == [
         {"kind": "subagent", "text": "general-purpose", "holdsTurn": False, "idle": False, "displayLabel": "Review checkout"},
         {"kind": "shell", "text": "npm run test", "holdsTurn": False, "idle": False, "displayLabel": "Run validation"}]
     svc.status.apply_event(sid, HookEvent("claude", "subagentStop", None, None, subagent_id="child"))
@@ -820,7 +821,7 @@ async def test_a_codex_background_terminal_is_on_the_tabs_work_while_it_runs(sta
             stream.write(json.dumps(record) + "\n")
     await svc.tick()
     session = svc.registry.get(sid)
-    assert session.to_json()["work"] == [{"kind": "shell", "text": "npm test", "holdsTurn": False, "idle": False}]
+    assert without_runs(session.to_json()["work"]) == [{"kind": "shell", "text": "npm test", "holdsTurn": False, "idle": False}]
     assert session.state == state and asked == [104]
 
     with path.open("a") as stream:
@@ -1921,7 +1922,7 @@ async def test_a_turn_that_ends_with_background_work_says_what_still_runs(stack,
     session = svc.registry.get(sid)
     assert (session.state, session.stop_work) == (
         "done", (BackgroundJob("shell", "npm run test:run", task_id="b1", display_label="the gate"),))
-    assert session.to_json()["work"] == [{"kind": "shell", "text": "npm run test:run", "holdsTurn": True, "idle": False,
+    assert without_runs(session.to_json()["work"]) == [{"kind": "shell", "text": "npm run test:run", "holdsTurn": True, "idle": False,
                                           "displayLabel": "the gate"}]
     await svc.hook_router.handle_hook("/hook/claude", {**base, "hook_event_name": "UserPromptSubmit"})
     assert svc.registry.get(sid).stop_work == ()
@@ -3488,3 +3489,19 @@ async def test_wait_detail_cannot_drive_a_turn_or_outlive_its_hook(stack, monkey
     await svc.tick()
     mismatch = await next_event(r, "session.changed")
     assert mismatch["statusDetail"] is None and mismatch["state"] == "needsInput"
+
+
+async def test_the_snapshot_says_whether_the_tabs_were_read_since_iterm2_connected(stack):
+    """A first read that failed leaves the list as it was: the app waits for a good one before it compares tabs."""
+    svc, it, files, r, w = stack
+    await call(r, w, "window.createTask", {"taskId": "t1", "cwd": "/wt", "title": "x", "frame": FRAME})
+    assert (await call(r, w, "workspace.snapshot", id_=2))["result"]["tabsRead"] is True
+    await it.disconnect()
+    assert (await call(r, w, "workspace.snapshot", id_=3))["result"]["tabsRead"] is False
+    it.snapshot_error = ItermUnavailable("iTerm2 did not answer within 10s")
+    await it.reconnect()
+    unread = (await call(r, w, "workspace.snapshot", id_=4))["result"]
+    assert unread["connected"] is True and unread["tabsRead"] is False
+    it.snapshot_error = None
+    read = (await call(r, w, "workspace.snapshot", id_=5))["result"]
+    assert read["tabsRead"] is True and len(read["sessions"]) == 1

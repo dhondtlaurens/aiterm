@@ -300,6 +300,7 @@ struct TaskRowView: View {
         }
         .accessibilityLabel(voiceOver.label)
         .accessibilityValue(voiceOver.value)
+        .modifier(TaskHistoryContent(history: controller.history, task: row.id))
         .modifier(RowCommandActions(groups: commands))
         .accessibilityHint(Text(voiceOver.hint))
         .modifier(RowHelp(text: voiceOver.help))
@@ -472,6 +473,8 @@ struct SeededHover {
     var row: UUID? = nil
     var backgroundCard: BackgroundCardHover? = nil
     var signalCard: BackgroundCardHover? = nil
+    /// The history that card shows, which the sidebar's presenter reads from `TaskHistory`.
+    var timeline: TaskTimeline? = nil
     /// The SSH connection whose heading badge is hovered, its hover chip up (`badgeHoverSeeded`).
     var tunnel: UUID? = nil
 }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..events import NeedsInputKind, SessionReason
+from ..events import NeedsInputKind, SessionReason, TurnStart
 from ..models import Transition
 from ..text import nonempty_string
 
@@ -35,9 +35,21 @@ def submitted_prompt(name: str, p: dict[str, Any]) -> str | None:
     return nonempty_string(p.get("prompt")) if name == "UserPromptSubmit" else None
 
 
+# How a prompt the harness submits itself begins: a background job's or a teammate's notice, a subagent's hand-back.
+_NOTICES = ("<task-notification>", "<agent-message", "<teammate-message", "<subagent_notification>")
+
+
+def turn_start(prompt: str | None) -> TurnStart:
+    """What a UserPromptSubmit says began its turn."""
+    if prompt is not None and prompt.lstrip().startswith(_NOTICES):
+        return TurnStart("continued")
+    return TurnStart("prompt", prompt)
+
+
 def simple_event(name: str, p: dict[str, Any]) -> dict[str, Any]:
     """A SIMPLE_EVENTS event as the AiTerm event's fields: its kind, and what it says beside: a UserPromptSubmit
     submitted a prompt, a PermissionRequest waits on a permission, a Stop is the agent's own end of its turn."""
     kind = SIMPLE_EVENTS[name]
     return {"kind": kind, "prompt": submitted_prompt(name, p), "submitted": name == "UserPromptSubmit",
+            "turn": turn_start(submitted_prompt(name, p)) if name == "UserPromptSubmit" else None,
             "needs": NEEDS.get(name), "outcome": "done" if kind == "done" else None, "explicit": kind == "done"}

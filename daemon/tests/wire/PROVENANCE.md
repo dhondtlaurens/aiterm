@@ -88,3 +88,14 @@ On 14 Dec 2026 the synthetic capture above added nullable `statusDetail` to sess
 `session.opened`, `session.changed`, `sessions.list` and `workspace.snapshot`. These sessions
 have no waiting reason. The only change in each session is the new null field. Separate tests
 cover nonempty text and older helpers that omit the key.
+
+On 15 Dec 2026, `docs/plans/2026-12-15-background-work-history.md` deliberately added nullable `jobs` to every
+session: its background jobs as runs, for the app's task history, null until the agent's record has been read and
+empty for a shell. Every work item names its run by `id` and `startedAt` and the `port` a server
+listens on and `idleSince`, each null while unknown, as for the scripted one; and every session has nullable `parentJob`, the job a
+helper tab was opened from, nullable `turn`, the turn its agent runs and what began it, and nullable `jobsFrom`, since
+when `jobs` is complete for a large record read from its end. Re-recorded with `AITERM_UPDATE_WIRE_FIXTURES=1 .venv/bin/pytest tests/test_wire_contract.py` through
+the synthetic Service and FakeIterm; no live account or iTerm2 used. These fields are the only change, in
+`session.opened`, `session.changed`, `sessions.list` and `workspace.snapshot`. `tests/test_job_runs.py` covers
+sessions that have runs. The snapshot itself gained `tabsRead`, whether iTerm2's tabs have been read since it
+connected: true in `reply.workspace.snapshot.json`, false in its refused twin, and covered in `tests/test_service.py`.

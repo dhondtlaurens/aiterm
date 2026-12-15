@@ -107,6 +107,15 @@ await phase("startup", async () => {
 	await child("session_start", childCtx, { reason: "startup" });
 	await child("agent_start", childCtx);
 });
+// What started each run goes with every post that says it works; a prompt by its first line.
+await phase("runs", async () => {
+	await root("before_agent_start", rootCtx, { messageType: "user", prompt: "\n  Fix the total \nand its test" });
+	await root("agent_start", rootCtx);
+	await root("turn_start", rootCtx);
+	await root("agent_settled", rootCtx);
+	await root("before_agent_start", rootCtx, { messageType: "custom", message: {} });
+	await root("agent_start", rootCtx);
+});
 // A subagent package's announcements on the shared bus: AiTerm follows PI's own events only.
 await phase("bus", async () => {
 	bus.emit("subagents:started", { id: "a1", type: "Explore", description: "x" });
@@ -175,7 +184,7 @@ const returned = async (steps) => {
 };
 stalled = true;
 const handlerCtx = context("root", true);
-const handlers = ["session_start", "agent_start", "agent_settled", "ui_prompt_start", "ui_prompt_end", "turn_start", "turn_end"];
+const handlers = ["session_start", "before_agent_start", "agent_start", "agent_settled", "ui_prompt_start", "ui_prompt_end", "turn_start", "turn_end"];
 phases.returned = await returned(handlers.map((name) => () => root(name, handlerCtx, { reason: "startup" })));
 phases.returned.push(...await returned([
 	() => root("provider_stream_event", handlerCtx, { provider: "openai-codex", data: { type: "codex.rate_limits", rate_limits: {} } }),

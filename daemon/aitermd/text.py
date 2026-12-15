@@ -7,6 +7,11 @@ def nonempty_string(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def first_line(text: str | None) -> str | None:
+    """The first line of `text` with words on it, cut to 200 characters; None when it has none."""
+    return next((line.strip()[:200] for line in (text or "").splitlines() if line.strip()), None)
+
+
 def shows(screen: str, phrases: tuple[str, ...]) -> bool:
     """Ignore whitespace: terminals wrap lines and can draw spaces as cursor moves."""
     text = "".join(screen.split())

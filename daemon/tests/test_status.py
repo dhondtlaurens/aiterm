@@ -7,6 +7,7 @@ from aitermd.events import HookEvent
 from aitermd.models import BackgroundJob, RawSession, StoppedOn
 from aitermd.sessions import SessionRegistry
 from aitermd.status import Evidence, StatusEngine
+from tests.builders import without_runs
 
 
 class Clock:
@@ -91,7 +92,7 @@ def test_hook_signal_transitions(eng, sequence, expected):
 
 
 def work(reg, session_id="s1"):
-    return reg.get(session_id).to_json()["work"]
+    return without_runs(reg.get(session_id).to_json()["work"])
 
 
 def item(kind, text, holds_turn):

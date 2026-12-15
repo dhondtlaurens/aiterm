@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import KW_ONLY, dataclass
 from typing import Any, Literal, NamedTuple
 
-from .models import AgentKind, BackgroundJob, Transition, Usage
+from .models import AgentKind, BackgroundJob, Transition, TurnOrigin, Usage
 
 # Why a session started: a new conversation (`new`, `resume`, `fork`), one the person cleared to start again (`clear`),
 # or the same conversation compacted or reloaded in the middle of a turn (`compact`), which carries metadata only.
@@ -16,6 +16,16 @@ SessionReason = Literal["new", "resume", "fork", "clear", "compact"]
 NeedsInputKind = Literal["permission", "question", "elicitation", "other"]
 # How a turn ended.
 TurnOutcome = Literal["done", "error", "interrupted"]
+
+
+@dataclass(frozen=True, slots=True)
+class TurnStart:
+    """A turn a hook post says began: by a prompt (`text` is it), by the harness carrying on (a finished job's notice, a
+    subagent's hand-back), or None when the post cannot tell. `key` is the agent's own id for the turn, which several
+    posts of it may name."""
+    by: TurnOrigin | None
+    text: str | None = None
+    key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +58,8 @@ class HookEvent:
     reason: SessionReason | None = None
     # A working post that submitted a prompt (`prompt` is what it submitted, when the agent says).
     submitted: bool = False
+    # The turn this post began, for the task's history alone.
+    turn: TurnStart | None = None
     # What a needs-input post waits on. Carried, not stored.
     needs: NeedsInputKind | None = None
     # How the turn a done post ends ended, and for an error, the agent's name for it (`rate_limit`, `billing_error`,

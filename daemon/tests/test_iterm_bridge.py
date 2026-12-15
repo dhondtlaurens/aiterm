@@ -1297,7 +1297,8 @@ def _variables_bridge(monkeypatch, windows: dict[str, list[list[str]]], closed: 
         if status == "OK":
             values = {"commandLine": "-zsh", "jobPid": 123, "autoName": session_id, "path": "/x",
                       "user.aiterm_task": "t1", "user.aiterm_project": None, "user.aiterm_terminal": None,
-                      "user.aiterm_tab": None, "user.aiterm_codex_thread": None, "status": None, "statusDetail": None}
+                      "user.aiterm_tab": None, "user.aiterm_codex_thread": None,
+                      "user.aiterm_parent": None, "status": None, "statusDetail": None}
             values.update((session_values or {}).get(session_id, {}))
             reply.variable_response.values.extend(json.dumps(values[name]) for name in gets)
         return reply
@@ -1996,7 +1997,8 @@ def closing_sdk(monkeypatch):
             raise state.fail
         values = {'commandLine': '-zsh', 'jobPid': 123, 'autoName': sid, 'path': '/synthetic',
                   'user.aiterm_task': state.tags.get(sid), 'user.aiterm_project': state.projects.get(sid),
-                  'user.aiterm_terminal': state.terminals.get(sid), 'user.aiterm_tab': None, 'user.aiterm_codex_thread': None,
+                  'user.aiterm_terminal': state.terminals.get(sid), 'user.aiterm_tab': None,
+                  'user.aiterm_codex_thread': None, 'user.aiterm_parent': None,
                   'status': None, 'statusDetail': None}
         result = iterm2.api_pb2.ServerOriginatedMessage()
         result.variable_response.status = iterm2.api_pb2.VariableResponse.Status.Value('OK')

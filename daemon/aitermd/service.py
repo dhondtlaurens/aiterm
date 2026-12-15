@@ -30,6 +30,7 @@ from .rpc_params import frame_param, guard, optional_param, param, require_iterm
 from .rpc_server import RpcServer
 from .models import AgentKind, RawSession, SessionInfo, work_items
 from .sessions import SessionRegistry, SnapshotDiff
+from .shell_processes import ShellProcesses
 from .status import StatusEngine
 from .test_activity import TestActivityReader
 from .usage import UsageReadFailure, UsageStore
@@ -88,7 +89,9 @@ class Service:
         # Background tabs a task's own process opens for its helpers, with no management authority.
         self.helpers = HelperTabs(iterm, self.registry, self.tick, self.windows.create_helper_tab,
                                   report_usage=self.hook_router.report_usage)
-        self.supervisor.on_connected = self.windows.forget_titles
+        # Whether the tabs have been read since iTerm2 connected: until then an empty list says nothing of them.
+        self._tabs_read = False
+        self.supervisor.on_connected = self._connected
         self.supervisor.on_launched_connected = self.windows.capture_startup_window
         # The delivery adapter, and when you last typed in each session, which
         # holds back an operator's wake line. The policy is read on every delivery, so the
@@ -98,6 +101,7 @@ class Service:
         self.deliverer = Deliverer(iterm, self.registry, delivery_policy or read_policy, self.typing,
                                    monotonic=monotonic, process_refusal=self.status.process_refusal)
         self.hook_router.typed_by_you = self._typed_by_you
+        self.shell_processes = ShellProcesses(self.registry, self.status, clock)
         self.readers = CorroboratingReaders(self.registry, self.status, iterm, clock)
         # The operator's MCP server, on the hook server's port: its tool calls
         # are forwarded to the attached app, which answers them over this socket.
@@ -145,6 +149,10 @@ class Service:
         await self.supervisor.stop()
         await self.rpc.stop()
         await self.program_status.writer.close()
+
+    def _connected(self) -> None:
+        self._tabs_read = False
+        self.windows.forget_titles()
 
     async def _poll_forever(self) -> None:
         while True:
@@ -195,6 +203,7 @@ class Service:
         # No await between reading state and returning it. RpcServer writes the reply
         # before yielding, making it a barrier between earlier and later events.
         return {"protocolVersion": protocol.VERSION, **self.supervisor.snapshot_fields(), **self.adapters.snapshot_fields(),
+                "tabsRead": self._tabs_read and self.iterm.is_connected(),
                 "sessions": [s.to_json() for s in self.registry.all()],
                 "usage": self.usage.snapshot()}
 
@@ -305,6 +314,7 @@ class Service:
         self.typing.note_key(session_id, self._monotonic(), characters, modifiers)
 
     async def _clear_wait_details(self) -> None:
+        self._tabs_read = False
         await self.publisher.session_changed(self.registry.clear_wait_details())
 
     async def _on_session_closed(self, session_id: str) -> None:
@@ -362,6 +372,7 @@ class Service:
                 changed += self.registry.clear_wait_details()
                 raise
             diff = self.registry.apply_snapshot(raw)
+            self._tabs_read = True
             changed += diff.changed
             await self._after_snapshot(raw, diff, before, changed)
             changed += self.registry.update_wait_details(raw, generations)
@@ -441,6 +452,10 @@ class Service:
         for name, observe in observations:
             with _logged(name):
                 changed += await observe()
+        # After the agents' records: a run is matched once its record has named it.
+        if (plan := self.shell_processes.plan(sessions)) is not None:
+            with _logged("reading the background shells' processes"):
+                changed += await self.observe(plan)
         changed += self.status.settle_held_ticks(require_read=True)
         # Once the tick has settled the engine's state, held agy transitions included: it reads what the tick read, and
         # changes nothing.

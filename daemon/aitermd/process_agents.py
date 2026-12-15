@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
+import time
 from dataclasses import dataclass, replace
 
 from .agents.harnesses import AGENT_BINARIES, classify_agent
@@ -30,6 +31,22 @@ def read_processes() -> list[Process]:
         if len(fields) == 4 and all(value.isdecimal() for value in fields[:3]):
             processes.append(Process(int(fields[0]), int(fields[1]), int(fields[2]), fields[3]))
     return processes
+
+
+def read_process_start(pid: int) -> float | None:
+    """When process `pid` started (epoch seconds, to the second), as `ps` reports it; None when it cannot say."""
+    try:
+        result = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                                errors="replace", env=os.environ | {"LC_ALL": "C"}, timeout=1, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = " ".join(result.stdout.split())
+    if result.returncode != 0 or not text:
+        return None
+    try:
+        return time.mktime(time.strptime(text, "%a %b %d %H:%M:%S %Y"))
+    except (ValueError, OverflowError):
+        return None
 
 
 def resolve_agents(sessions: list[RawSession]) -> list[RawSession]:

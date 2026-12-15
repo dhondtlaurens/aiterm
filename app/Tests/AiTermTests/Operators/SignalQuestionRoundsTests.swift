@@ -25,6 +25,28 @@ import Testing
         #expect(deliveries == 0)
     }
 
+    /// Only a reply that reached its worker is an answer: a failed delivery is none, and the one that follows is.
+    @Test func onlyADeliveredReplyIsReportedAsAnAnswer() async throws {
+        var world = SignalWorld(); let signal = world.signal(), task = world.workingTask(signal: signal)
+        let h = try SignalHarness(world); defer { h.cleanUp() }
+        var fails = true, told: [String] = []
+        let oracle = ScriptedOracle(h.workspace, folder: h.folder, now: { world.now }, on: false)
+        let rounds = QuestionRounds(workspace: h.workspace, journal: h.journal, now: { world.now }, oracle: oracle.consult,
+            ports: .init(question: { _, _ in question }, deliver: { _, _, _ in if fails { throw ActionUnavailable("Not delivered.") } }))
+        rounds.answered = { _, asked, reply, person in told.append("\(asked.session) \(reply) \(person)") }
+        func approve() async throws {
+            let key = try #require(try await rounds.answer(task: task, proposal: "Use A.")["questionKey"]?.stringValue)
+            try #require(rounds.decisions.presentation(for: key)).respond(.approve)
+        }
+        try await approve()
+        await #expect(throws: (any Error).self) { try await rounds.answer(task: task, proposal: "Use A.") }
+        #expect(told.isEmpty)
+        fails = false
+        try await approve()
+        #expect(try await rounds.answer(task: task, proposal: "Use A.")["status"] == "answered")
+        #expect(told == ["s1 Use A. true"])
+    }
+
     @Test(arguments: [false, true], [false, true])
     func referredWorkerAndCompletionObligationsSurviveWithdrawalDeclineAndChatPruning(completion: Bool, decline: Bool) async throws {
         var world = SignalWorld()

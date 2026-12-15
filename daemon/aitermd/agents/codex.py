@@ -8,7 +8,6 @@ import json
 import logging
 import os
 import re
-import subprocess
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
@@ -20,12 +19,14 @@ from .. import corroboration
 from ..events import HookEvent
 from .hook_payloads import SIMPLE_EVENTS, session_start, simple_event, subagent_event
 from ..iterm_port import ItermPort
+from ..job_runs import JobRuns
 from ..jsonl import JsonlCursor, records_newest_first
 from .adapter import Adapter, AdapterContext, McpHook, TickPhase, TickRead, UsageCheck
-from ..models import ITERM_SESSION_FIELD, BackgroundJob, RawSession, SessionInfo, Usage
+from ..models import ITERM_SESSION_FIELD, BackgroundJob, JobRun, JobState, RawSession, SessionInfo, Usage
 from .harnesses import HARNESS_BY_AGENT
 from ..sessions import SessionRegistry
 from ..status import Evidence, EvidenceRules, StatusEngine
+from ..process_agents import read_process_start
 from ..text import iso_seconds, nonempty_string
 from ..usage import clamped_percent, finite_number, usage_window
 
@@ -109,9 +110,14 @@ class CodexReading(NamedTuple):
     child_labels: tuple[tuple[str, str], ...] = ()
     # The thread's running background terminals; None when the rollout could not be read.
     terminals: tuple[CodexTerminal, ...] | None = None
+    # The same terminals as runs, ended ones included; None on the same terms.
+    runs: tuple[JobRun, ...] | None = None
     # When the tab's Codex process started (epoch seconds), read beside the rollout only when it shows terminals;
     # None when unknown or not read.
     process_started: float | None = None
+    # The time of the first record read, when a large rollout was read from its tail: a run that started before it may be
+    # missing from `runs`. None when the whole rollout was read.
+    runs_from: float | None = None
 
 
 # -- background terminals in a rollout -----------------------------------------------------------
@@ -245,9 +251,10 @@ def _cell_label(source: str) -> str | None:
     return command if isinstance(command, str) and command.strip() else None
 
 
-def _job(label: str | None) -> BackgroundJob:
-    return (BackgroundJob("shell", label) if label is not None
-            else BackgroundJob("shell", GENERIC_TERMINAL, display_label=GENERIC_TERMINAL))
+def _job(process: str, label: str | None) -> BackgroundJob:
+    """Background terminal `process` as a job, under the id its run has, so the two find each other (`work_items`)."""
+    return (BackgroundJob("shell", label, task_id=process) if label is not None
+            else BackgroundJob("shell", GENERIC_TERMINAL, task_id=process, display_label=GENERIC_TERMINAL))
 
 
 def _texts(output: Any) -> list[str]:
@@ -278,10 +285,11 @@ class _Terminals:
     completions: int = 0
     # A process id a cell's output printed alone: that cell's command when it is known exactly, and when it opened.
     named: dict[str, tuple[str | None, int]] = field(default_factory=dict)
+    runs: JobRuns = field(default_factory=JobRuns)
 
     def copy(self) -> _Terminals:
         return _Terminals(dict(self.running), dict(self.ended), dict(self.cells), dict(self.cell_ids), dict(self.waits),
-                          self.completions, dict(self.named))
+                          self.completions, dict(self.named), self.runs.copy())
 
     def take(self, record: dict[str, Any], payload: dict[str, Any]) -> None:
         at = iso_seconds(record.get("timestamp"))
@@ -293,7 +301,7 @@ class _Terminals:
             item = payload.get("item")
             if isinstance(item, dict) and item.get("type") == "CommandExecution":
                 if (process := _process_id(item.get("process_id"))) is not None:
-                    self.end(process)
+                    self.end(process, at, _outcome(item))
         elif call is None:
             return
         elif kind == "custom_tool_call" and payload.get("name") == "exec" and isinstance(source := payload.get("input"), str):
@@ -314,7 +322,13 @@ class _Terminals:
                     self.report(match.group(1), cell, at)
         self.trim()
 
-    def end(self, process: str) -> None:
+    def run(self, process: str, label: str | None, at: float) -> None:
+        self.running[process] = CodexTerminal(job := _job(process, label), at)
+        self.runs.start(process, job.kind, job.text, at)
+
+    def end(self, process: str, at: float | None, outcome: JobState) -> None:
+        if at is not None:
+            self.runs.change(process, outcome, at)
         self.completions += 1
         self.ended[process] = self.completions
         self.ended[process] = self.ended.pop(process)
@@ -330,12 +344,13 @@ class _Terminals:
                 continue
             status = entry.get("status")
             if status == "Exited":
-                self.end(process)
+                # The list gives no exit code; the completion that does can come after it, too late to say more.
+                self.end(process, at, "ended")
             elif status == "Running" and at is not None and process not in self.running:
                 label, opened = self.named.get(process, (None, None))
                 ended = self.ended.get(process)
                 if ended is None or (opened is not None and ended <= opened):
-                    self.running[process] = CodexTerminal(_job(label), at)
+                    self.run(process, label, at)
 
     def function_call(self, call: str, payload: dict[str, Any], at: float | None) -> None:
         name = payload.get("name")
@@ -380,11 +395,11 @@ class _Terminals:
         ended = self.ended.get(process)
         if ended is not None and (cell is None or ended > cell.opened):
             return
-        self.running[process] = CodexTerminal(_job(cell.label if cell is not None else None), at)
+        self.run(process, cell.label if cell is not None else None, at)
 
     def infer(self, process: str, at: float | None) -> None:
         if at is not None and process not in self.running and process not in self.ended:
-            self.running[process] = CodexTerminal(_job(None), at)
+            self.run(process, None, at)
 
     def trim(self) -> None:
         for cache, bound in ((self.running, MAX_TERMINALS), (self.ended, MAX_ENDED), (self.cells, MAX_CELLS),
@@ -393,25 +408,25 @@ class _Terminals:
                 del cache[next(iter(cache))]
 
 
+def _outcome(item: dict[str, Any]) -> JobState:
+    """How a command Codex recorded as completed ended: by its exit code, when it gives one."""
+    code = item.get("exit_code")
+    if not isinstance(code, int) or isinstance(code, bool):
+        return "failed" if item.get("status") == "failed" else "ended"
+    return "done" if code == 0 else "failed"
+
+
 def _process_id(value: Any) -> str | None:
     text = str(value) if isinstance(value, int) and not isinstance(value, bool) else value
     return text if isinstance(text, str) and text.isdecimal() else None
 
 
-def read_process_start(pid: int) -> float | None:
-    """When process `pid` started (epoch seconds, to the second), as `ps` reports it; None when it cannot say."""
+def _written(line: bytes) -> float | None:
     try:
-        result = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
-                                errors="replace", env=os.environ | {"LC_ALL": "C"}, timeout=1, check=False)
-    except (OSError, subprocess.SubprocessError):
+        record = json.loads(line)
+    except ValueError:
         return None
-    text = " ".join(result.stdout.split())
-    if result.returncode != 0 or not text:
-        return None
-    try:
-        return time.mktime(time.strptime(text, "%a %b %d %H:%M:%S %Y"))
-    except (ValueError, OverflowError):
-        return None
+    return iso_seconds(record.get("timestamp")) if isinstance(record, dict) else None
 
 
 @dataclass(slots=True)
@@ -423,6 +438,8 @@ class _RolloutCursor(JsonlCursor):
     terminals: _Terminals = field(default_factory=_Terminals)
     # Whether the first clipped tail line still needs dropping once it is complete.
     clipped: bool = False
+    # When the first record of such a tail was written (CodexReading.runs_from).
+    read_from: float | None = None
 
     def running(self) -> tuple[CodexTerminal, ...]:
         return tuple(self.terminals.running.values())
@@ -548,7 +565,8 @@ class CodexSessionFiles:
                     cursor.clipped = True
             else:
                 if old.offset == stat.st_size:
-                    return CodexReading(old.context, old.version, old.turn, tuple(old.child_labels.items()), old.running())
+                    return CodexReading(old.context, old.version, old.turn, tuple(old.child_labels.items()), old.running(),
+                                        old.terminals.runs.all(), runs_from=old.read_from)
                 cursor = replace(old, child_labels=dict(old.child_labels), terminals=old.terminals.copy())
             lines = cursor.read_lines(path, stat.st_size)
         except OSError:
@@ -558,9 +576,11 @@ class CodexSessionFiles:
         if cursor.clipped and lines:
             lines = lines[1:]
             cursor.clipped = False
+            cursor.read_from = next((at for line in lines if (at := _written(line)) is not None), None)
         cursor.consume(lines, thread_id)
         self._rollouts[path] = cursor
-        return CodexReading(cursor.context, cursor.version, cursor.turn, tuple(cursor.child_labels.items()), cursor.running())
+        return CodexReading(cursor.context, cursor.version, cursor.turn, tuple(cursor.child_labels.items()), cursor.running(),
+                            cursor.terminals.runs.all(), runs_from=cursor.read_from)
 
     def rate_limits(self) -> tuple[dict[str, Any], int | None] | None:
         """The newest `rate_limits` block any Codex session has written, with the record's own
@@ -827,6 +847,21 @@ def current_terminals(reading: CodexReading) -> tuple[BackgroundJob, ...] | None
     return tuple(t.job for t in reading.terminals if started is not None and t.started_at >= started)
 
 
+def current_runs(reading: CodexReading) -> tuple[JobRun, ...] | None:
+    """The runs of the tab's current Codex process, as `current_terminals` tells them."""
+    if not reading.runs or reading.process_started is None:
+        return () if reading.runs == () else None
+    return tuple(run for run in reading.runs if run.started_at >= reading.process_started)
+
+
+def runs_known_from(reading: CodexReading) -> float | None:
+    """Since when `current_runs` is complete, when it may not be: a rollout read from its tail does not show what the tab's
+    current process started before that. An earlier process's runs ended with it, so a tail that holds all of this one's
+    is complete."""
+    started = reading.process_started
+    return None if reading.runs_from is not None and started is not None and started >= reading.runs_from else reading.runs_from
+
+
 def rollout_plan(registry: SessionRegistry, status: StatusEngine, threads: CodexThreads, files: CodexSessionFiles,
                  tabs: dict[str, str]) -> corroboration.ReadPlan[dict[str, CodexReading | None]]:
     """Each tab's rollout, by the thread `tabs` names: its context fill, version, last turn boundary and running
@@ -854,7 +889,8 @@ def rollout_plan(registry: SessionRegistry, status: StatusEngine, threads: Codex
         found: dict[str, CodexReading | None] = {}
         for sid, thread in captured.items():
             reading = readings[thread]
-            if reading is not None and reading.terminals and (pid := pids.get(sid)) is not None:
+            if (reading is not None and (reading.terminals or reading.runs or reading.runs_from is not None)
+                    and (pid := pids.get(sid)) is not None):
                 reading = reading._replace(process_started=files.process_started(pid))
             found[sid] = reading
         return found
@@ -870,6 +906,7 @@ def rollout_plan(registry: SessionRegistry, status: StatusEngine, threads: Codex
             changed += status.apply_child_labels(sid, value.child_labels, generations[sid])
             if reading is not None:
                 changed += status.apply_shown_shells(sid, current_terminals(value))
+                changed += status.apply_job_runs(sid, current_runs(value), runs_known_from(value))
         return changed
 
     return corroboration.ReadPlan(CODEX_READ, read, dict.fromkeys(captured), apply, keys, key)

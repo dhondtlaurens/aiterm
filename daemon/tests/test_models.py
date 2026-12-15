@@ -84,7 +84,8 @@ def test_session_info_json_is_camel_case_and_drops_job_pid():
         "agent": "claude",
         "state": "working", "statusDetail": None, "cwd": "/repo",
         "agentCwd": "/repo/.worktrees/x", "active": False, "contextPercent": None, "contextTokens": None,
-        "conversationId": None, "terminalId": None, "tabKey": None, "work": [], "yourPrompt": None,
+        "conversationId": None, "terminalId": None, "tabKey": None, "work": [],
+        "turn": None, "parentJob": None, "jobs": None, "jobsFrom": None, "yourPrompt": None,
         "stoppedOn": {"error": "rate_limit", "resetsAt": 1793017200},
         "testActivity": None,
     }
@@ -103,11 +104,12 @@ def test_usage_json():
 
 def test_display_labels_do_not_replace_raw_work_or_its_readiness():
     from aitermd.models import BackgroundJob, work_items
+    from tests.builders import without_runs
     session = SessionInfo("s", "w", 0, None, None, "claude", "done", "", "/wt", 1)
     session.stop_work = (BackgroundJob("shell", "scripts/test.sh", task_id="gate", display_label="Run the gate"),)
     session.shown_shells = (BackgroundJob("shell", "scripts/test.sh", task_id="gate"),)
     session.shown_subagents = (BackgroundJob("subagent", "default", agent_id="child", display_label="Review checkout"),)
-    assert [item.to_json() for item in work_items(session)] == [
+    assert without_runs(item.to_json() for item in work_items(session)) == [
         {"kind": "shell", "text": "scripts/test.sh", "holdsTurn": True, "idle": False, "displayLabel": "Run the gate"},
         {"kind": "subagent", "text": "default", "holdsTurn": False, "idle": False, "displayLabel": "Review checkout"},
     ]

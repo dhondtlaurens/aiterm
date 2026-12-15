@@ -31,6 +31,22 @@ import Testing
         #expect(session.work == [WorkItem(kind: .subagent, text: "Review", holdsTurn: true),
                                  WorkItem(kind: .shell, text: "npm test", holdsTurn: false)])
     }
+    /// A job is a run with its start and what became of it; a work item names its own, and an older helper names none.
+    @Test func aSessionReadsItsJobsAsRuns() throws {
+        func session(_ extra: String) throws -> SessionInfo {
+            try JSONDecoder().decode(SessionInfo.self, from: Data("""
+                {"sessionId":"s","windowId":"w","active":false,"tabIndex":0,"agent":"claude","state":"working","cwd":"/",
+                 "work":[{"kind":"shell","text":"npm test","holdsTurn":false\(extra.isEmpty ? "" : #","id":"j","startedAt":102.5,"port":3000,"idleSince":8"#)}]\(extra)}
+                """.utf8))
+        }
+        #expect(try session("").jobs == nil && session("").work[0].startedAt == nil)
+        let read = try session(#","jobs":[{"id":"j","kind":"shell","text":"npm test","startedAt":102.5,"port":3000,"changes":[{"state":"idle","at":103},{"state":"melted","at":104}]}],"parentJob":{"id":"b","startedAt":7,"live":false},"turn":{"id":"t","at":5,"by":"prompt","text":"Fix it"}"#)
+        #expect(try session("").turn == nil && read.turn == TurnInfo(id: "t", at: 5, by: .prompt, text: "Fix it"))
+        #expect(try session("").parentJob == nil && read.parentJob == ParentJob(id: "b", startedAt: 7, live: false))
+        #expect(read.jobs == [JobRun(id: "j", kind: .shell, text: "npm test", startedAt: 102.5, port: 3000,
+                                     changes: [.init(state: .idle, at: 103), .init(state: .ended, at: 104)])])
+        #expect(read.work[0].id == "j" && read.work[0].startedAt == 102.5 && read.work[0].port == 3000 && read.work[0].idleSince == 8)
+    }
     /// A terminal's tab names its row, which adopts a window iTerm2 renumbered.
     @Test func aSessionReadsItsTerminalTag() throws {
         let id = UUID()
