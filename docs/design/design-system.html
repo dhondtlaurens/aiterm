@@ -2793,7 +2793,111 @@
 
 
 
-    <p class="no-proposals">No open proposals.</p>
+    <!-- proposal: background work, now and history -->
+    <style>
+      #proposals .tl-card { width: 376px; max-width: 100%; box-sizing: border-box; background: var(--menu); border: 1px solid var(--border-strong); border-radius: var(--radius-control); padding: 8px 12px; font: 11px/16px var(--font); color: var(--text); overflow: hidden; }
+      #proposals .tl-l { display: flex; align-items: center; gap: 10px; height: 16px; margin-top: 4px; min-width: 0; }
+      #proposals .tl-l:first-child { margin-top: 0; }
+      #proposals .tl-x { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #proposals .tl-r { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+      #proposals .tl-h { color: var(--muted); gap: 4px; }
+      #proposals .tl-q, #proposals .tl-q .tl-x { color: var(--muted); }
+      #proposals .tl-m { flex: none; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; }
+      #proposals .tl-m svg { width: 10px; height: 10px; }
+      #proposals .tl-m.cl { background: var(--claude); color: #fff; } #proposals .tl-m.ox { background: #fff; color: #000; }
+      #proposals .tl-m.ag { background: #fff; color: #3186FF; font: 600 9px/1 var(--font); }
+      #proposals .tl-m.sh { background: #000; color: #30D158; font: 600 8px/1 var(--mono); }
+      #proposals .tl-g { display: flex; flex: none; } #proposals .tl-g .tl-m + .tl-m { margin-left: -5px; box-shadow: 0 0 0 1.5px var(--menu); }
+      #proposals .tl-s { flex: none; width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 1.6px solid var(--idle-ring); margin: 0 3px; background: var(--menu); position: relative; z-index: 1; }
+      #proposals .tl-s.done { border-color: var(--accent); } #proposals .tl-s.ask { border-color: var(--amber); }
+      #proposals .tl-s.run { border-color: var(--text); border-style: dashed; }
+      #proposals .tl-s.ok { border: 0; background: var(--green); } #proposals .tl-s.bad { border: 0; background: var(--destructive); } #proposals .tl-s.off { border: 0; background: var(--idle-ring); }
+      #proposals .tl-s.ok::after { content: ""; position: absolute; left: 3.5px; top: 1.8px; width: 2px; height: 4px; border: solid #fff; border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); }
+      #proposals .tl-s.ev { width: 4px; height: 4px; border: 0; margin: 0 6px; background: var(--idle-ring); }
+      #proposals .tl-rail { position: relative; }
+      #proposals .tl-rail::before { content: ""; position: absolute; left: 7.5px; top: 8px; bottom: 8px; width: 1px; background: var(--border-strong); }
+      #proposals .tl-in { padding-left: 20px; }
+      #proposals .tl-tabs { display: flex; gap: 12px; flex: 1; } #proposals .tl-tabs span { color: var(--muted); } #proposals .tl-tabs .on { color: var(--text); font-weight: 600; }
+      #proposals .tl-chip { flex: none; font: 500 10px/16px var(--font); padding: 0 4px; border-radius: var(--radius-chip); background: var(--badge); color: var(--muted); font-variant-numeric: tabular-nums; }
+      #proposals .tl-rule { height: 1px; background: var(--border); margin: 4px 0; }
+      #proposals .tl-lane { position: relative; flex: 1; height: 8px; } #proposals .tl-lane i { position: absolute; top: 0; height: 8px; border-radius: 2px; background: var(--idle-ring); min-width: 2px; } #proposals .tl-lane i.ask { background: var(--amber); } #proposals .tl-lane i.you { background: var(--accent); }
+    </style>
+    <div class="section" id="tl-intro">
+      <p class="eyebrow proposal-flag">Proposal · Background work, now and history · 15 Dec 2026</p>
+      <h2>What runs, and what happened</h2>
+      <p class="why">Drawn from a real two-day task. Its card holds 25 lines and shows five. Eight are servers left running from a test; the one job being waited on is line nine. Four reviewers all read “Background task”, and two of those belong to a round that was already stopped. Twelve teammates finished hours ago. Nothing says how long anything has run, or what came before.</p>
+      <div class="figs"><figure class="fig"><div data-tl="today"></div><figcaption>Today: the first five of 25 lines.</figcaption></figure></div>
+    </div>
+    <div class="section"><h2>1 · What Now shows</h2>
+      <div class="options">
+        <div class="option pick"><header><span class="letter">1A</span><h3>Grouped by what it means for you</h3><span class="rec">Recommended</span></header>
+          <p><b>Working</b> comes first, with its running time, and a review carries its reviewers' marks instead of a line each. <b>Servers</b> are jobs holding a port open: one line, unfolding on click. Idle teammates become one count. A reviewer whose round was stopped says so. Safari's driver opens its port through macOS, so it stays under Working; its time gives it away.</p>
+          <div class="figs"><figure class="fig"><div data-tl="1a"></div><figcaption>The same 25 lines.</figcaption></figure><figure class="fig"><div data-tl="1a2"></div><figcaption>Servers unfolded.</figcaption></figure></div></div>
+        <div class="option"><header><span class="letter">1B</span><h3>Today's list, reordered</h3></header>
+          <p>One line per job as now, work first, then servers, with times and ports. Idle teammates move to History. Smaller change, but this task still scrolls.</p>
+          <div class="figs"><figure class="fig"><div data-tl="1b"></div></figure></div></div>
+      </div></div>
+    <div class="section"><h2>2 · Where History lives</h2>
+      <div class="options">
+        <div class="option pick"><header><span class="letter">2A</span><h3>Two tabs in the same card</h3><span class="rec">Recommended</span></header>
+          <p>Resting on a task's ring opens the card on <b>Now</b>, or on <b>History</b> when nothing runs, so every ring has something to say. A click switches. History may grow to twelve lines, then scrolls.</p>
+          <div class="figs"><figure class="fig"><div data-tl="2a"></div></figure></div></div>
+        <div class="option"><header><span class="letter">2B</span><h3>A sheet from the task's menu</h3></header>
+          <p>The card stays as 1A with the last three events under a rule. <b>Task History…</b> opens the whole story in a sheet, with room for full text and search. More room, one more step.</p>
+          <div class="figs"><figure class="fig"><div data-tl="2b"></div></figure></div></div>
+      </div></div>
+    <div class="section"><h2>3 · How History reads</h2>
+      <div class="options">
+        <div class="option pick"><header><span class="letter">3A</span><h3>A rail, one stop per turn</h3><span class="rec">Recommended</span></header>
+          <p>Every prompt is a stop, wearing how its turn ended: blue done, amber waiting on you, dashed still running. Its work hangs under it; jobs started together share a line. Tabs, questions and the task's own start are stops too. Oldest on top, opened at the latest. Earlier turns fold to their own line.</p>
+          <div class="figs"><figure class="fig"><div data-tl="3a"></div><figcaption>Your own task.</figcaption></figure><figure class="fig"><div data-tl="3op"></div><figcaption>A task the Operator runs: the worker's questions and the Operator's answers.</figcaption></figure></div></div>
+        <div class="option"><header><span class="letter">3B</span><h3>A flat log</h3></header>
+          <p>One line per event with its time. Simplest, but 81 jobs bury the few moments that matter.</p>
+          <div class="figs"><figure class="fig"><div data-tl="3b"></div></figure></div></div>
+        <div class="option"><header><span class="letter">3C</span><h3>Lanes over time</h3></header>
+          <p>Shows what ran in parallel and where it waited on you. Says little about what each piece was, and two days squeeze into 300 points.</p>
+          <div class="figs"><figure class="fig"><div data-tl="3c"></div></figure></div></div>
+      </div></div>
+    <script>
+      (function () {
+        var V = { cl: '<svg><use href="#p-claude"/></svg>', ox: '<svg><use href="#p-openai"/></svg>', ag: 'A', sh: '$|' };
+        function m(v) { return '<span class="tl-g">' + v.split(',').map(function (k) { return '<span class="tl-m ' + k + '">' + V[k] + '</span>'; }).join('') + '</span>'; }
+        function l(lead, text, right, cls) { return '<div class="tl-l ' + (cls || '') + '">' + lead + '<span class="tl-x">' + text + '</span>' + (right || '') + '</div>'; }
+        function r(t) { return '<span class="tl-r">' + t + '</span>'; }
+        function c(t) { return '<span class="tl-chip">' + t + '</span>'; }
+        function s(k) { return '<span class="tl-s ' + k + '"></span>'; }
+        function h(t, right) { return l('', t, right, 'tl-h'); }
+        function e(k, t, at, deep) { return l(s(k), t, r(at), deep ? 'tl-in' : ''); }
+        function tabs(on) { return '<div class="tl-l"><span class="tl-tabs"><span class="' + (on ? '' : 'on') + '">Now</span><span class="' + (on ? 'on' : '') + '">History</span></span>' + r('2 days') + '</div><div class="tl-rule"></div>'; }
+        var work = l(m('sh'), 'Run the second review round on the plan', m('ox,ag') + r('2m'));
+        var lost = l(m('ox,ag'), 'Reviewers of a stopped round', r('3m'), 'tl-q');
+        var idle = l(m('cl'), '12 teammates finished', r('since 14 Dec'), 'tl-q');
+        var ports = [['Local test proxy', 3443, '1h 49m'], ['Second API, live mode off', 8081, '1h 49m'], ['Appium server', 4723, '1h 24m'], ['Production build', 3011, '1h 2m'], ['Preview server', 3446, '32m']];
+        function srv(p) { return l(m('sh'), p[0], c(':' + p[1]) + r(p[2])); }
+        var drv = l(m('sh'), 'Start the Safari WebDriver server', r('1h 36m'));
+        var now = h('Working') + work + drv + lost + h('Left running') + l(m('sh'), '7 servers', c(':3443') + c(':8081') + c('+5') + r('1h 49m')) + idle;
+        var rail = '<div class="tl-rail">' +
+          e('ev', 'Task opened on an existing branch', '14 Dec 10:13') + e('ev', 'Claude tab opened', '11:42') +
+          e('done', 'Remove the hybrid option', '11:42') + e('ok', '4 subagents mapped both repositories', '8m', 1) + e('ask', 'Asked you: write the plan?', '12:00', 1) + e('ok', '3 plan review rounds', '22m', 1) + e('ok', '4 teammates built it', '1h 40m', 1) +
+          e('done', 'Deploy both branches to dev', '15 Dec 10:30') + e('ok', 'Migrate, then both pipelines', '19m', 1) +
+          e('run', 'Rework the mobile sheets', '13:28') + e('bad', 'Serve the production build', 'failed', 1) + e('off', 'Second review round', 'stopped', 1) + e('run', 'Second review round, corrected plan', '2m', 1) + '</div>';
+        var D = {
+          today: h('Background work · 13 jobs', m('ox,ag')) + ['Write and start the local test proxy', 'Start a second API with live mode off', 'Start the Safari WebDriver server', 'Start the Appium server on port 4723', 'Start the HTTPS proxy for the production build'].map(function (t) { return l(m('sh'), t); }).join(''),
+          '1a': now,
+          '1a2': h('Working') + work + drv + lost + h('Left running · 7 servers') + ports.map(srv).join('') + l('', '2 more', '', 'tl-q') + idle,
+          '1b': h('Background work · 2 jobs, 7 servers') + work + drv + lost + ports.slice(0, 2).map(srv).join(''),
+          '2a': tabs(0) + now,
+          '2b': now + '<div class="tl-rule"></div>' + e('ask', 'Asked you: round two?', '15:13') + e('off', 'Second review round stopped', '15:17') + e('run', 'Second review round, corrected plan', '15:17'),
+          '3a': tabs(1) + rail,
+          '3op': '<div class="tl-l"><span class="tl-tabs"><span>Now</span><span class="on">History</span></span>' + r('3h') + '</div><div class="tl-rule"></div><div class="tl-rail">' +
+            e('ev', 'Started by “Review requests”', '09:02') + e('done', 'Plan', '09:02') + e('ask', 'Worker asked: keep the old endpoint?', '09:20', 1) + e('ok', 'Operator answered: yes, until 4.0', '09:21', 1) + e('done', 'Implement', '09:40') + e('ok', 'Test suite passed', '6m', 1) + e('ask', 'Waited on you: merge !42', '10:55', 1) + e('ok', 'You approved', '11:30', 1) + e('run', 'Ship', '11:31') + '</div>',
+          '3b': tabs(1) + e('ok', 'Both deploys finished', '11:06') + e('ev', 'Claude tab opened', '13:28') + e('ok', 'Install the simulator runtime', '13:43') + e('bad', 'Serve the production build', '14:15') + e('off', 'Second review round stopped', '15:17') + e('run', 'Second review round started', '15:17'),
+          '3c': tabs(1) + [['Agents', [[4, 3], [14, 18], [36, 5], [44, 14]]], ['Reviews', [[8, 5], [40, 9], [60, 4], [94, 6]]], ['Servers', [[30, 22], [84, 16]]], ['You', [[7, 1, 'ask'], [52, 1, 'ask'], [70, 2, 'you'], [92, 2, 'ask']]]].map(function (a) { return '<div class="tl-l"><span style="width:48px;flex:none;color:var(--muted)">' + a[0] + '</span><span class="tl-lane">' + a[1].map(function (b) { return '<i class="' + (b[2] || '') + '" style="left:' + b[0] + '%;width:' + b[1] + '%"></i>'; }).join('') + '</span></div>'; }).join('') + l('<span style="width:48px;flex:none"></span>', '14 Dec 10:00', r('15 Dec 15:20'), 'tl-q')
+        };
+        document.querySelectorAll('[data-tl]').forEach(function (n) { n.className = 'tl-card'; n.innerHTML = D[n.dataset.tl]; });
+      })();
+    </script>
+    <!-- /proposal: background work -->
 
   </section>
 
