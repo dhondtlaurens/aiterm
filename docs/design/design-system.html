@@ -717,6 +717,47 @@
   .native-reference { display:block; max-width:none; height:auto; }
 
 
+  /* Proposal only. Each example uses the same card width as the supplied 2× captures.
+     FloatingCardChrome, CardTabs and TaskTimelineView at standard scale. */
+  #timeline-proposal .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
+  #timeline-proposal .tlp-stage { display: flex; padding: var(--space-block) var(--space-tight); overflow-x: auto;
+    background: var(--sidebar); margin-top: var(--space-gap); border-radius: var(--radius-control); }
+  #timeline-proposal .tlp-panel { flex: 0 0 281px; margin: auto; box-sizing: border-box;
+    background: var(--menu); border-radius: var(--radius-control); box-shadow: inset 0 0 0 1px var(--border-strong);
+    padding: var(--space-base) var(--space-gap); font: 11px/var(--size-chip) var(--font); color: var(--muted);
+    font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #timeline-proposal .tlp-head, #timeline-proposal .tlp-axis, #timeline-proposal .tlp-key,
+  #timeline-proposal .tlp-readout { display: flex; align-items: center; gap: var(--space-gap); }
+  #timeline-proposal .tlp-head { border-bottom: 1px solid var(--border); padding-bottom: var(--space-tight); }
+  #timeline-proposal .tlp-head strong { color: var(--text); font-weight: 600; }
+  #timeline-proposal .tlp-head span:last-child { margin-left: auto; }
+  #timeline-proposal .tlp-plot { display: grid; grid-template-columns: max-content 1fr; position: relative;
+    gap: var(--space-tight) var(--space-base); margin-top: var(--space-tight); }
+  #timeline-proposal .tlp-track { position: relative; height: var(--size-chip); }
+  #timeline-proposal .tlp-mark { position: absolute; height: 100%; display: flex; align-items: center; }
+  #timeline-proposal .tlp-mark::before, #timeline-proposal .tlp-key span::before { content: ""; display: block;
+    width: 100%; height: 10px; background: var(--idle-ring); border-radius: var(--space-hairline); }
+  #timeline-proposal .tlp-mark.tlp-input::before, #timeline-proposal .tlp-key .tlp-input::before { background: var(--accent); }
+  #timeline-proposal .tlp-mark.tlp-wait::before, #timeline-proposal .tlp-key .tlp-wait::before { background: var(--amber); }
+  #timeline-proposal .tlp-axis { grid-column: 2; justify-content: space-between; }
+  #timeline-proposal .tlp-gaps { grid-area: 1 / 2 / -2 / 3; position: absolute; inset: 0; pointer-events: none; }
+  #timeline-proposal .tlp-break { position: absolute; height: 100%; display: grid; place-items: center; pointer-events: auto; }
+  #timeline-proposal .tlp-break::before, #timeline-proposal .tlp-symbol { content: ""; width: 1px; height: 100%;
+    background: repeating-linear-gradient(var(--muted) 0 var(--space-hairline), transparent var(--space-hairline) var(--space-tight)); }
+  #timeline-proposal .tlp-symbol { margin-inline: var(--space-tight); height: var(--space-gap); }
+  #timeline-proposal .tlp-key { margin-top: var(--space-tight); }
+  #timeline-proposal .tlp-key span { display: flex; align-items: center; gap: var(--space-tight); }
+  #timeline-proposal .tlp-key .tlp-input::before { width: var(--space-hairline); }
+  #timeline-proposal .tlp-key .tlp-wait::before { width: var(--space-inset); }
+  #timeline-proposal .tlp-readout { height: var(--size-chip); gap: var(--space-tight); margin-top: var(--space-tight); position: relative; }
+  #timeline-proposal .tlp-readout::before { content: ""; position: absolute; inset-inline: 0;
+    top: calc(-1 * var(--space-hairline)); height: 1px; background: var(--border); }
+  #timeline-proposal .tlp-readout span { overflow: hidden; text-overflow: ellipsis; }
+  #timeline-proposal .tlp-readout time { margin-left: auto; }
+  #timeline-proposal .tlp-readout:has(time) span, #timeline-proposal [data-info]:hover { color: var(--text); }
+  #timeline-proposal [data-info] { cursor: help; }
+  #timeline-proposal .tlp-mark:hover::before { outline: 1px solid var(--text); }
+  #timeline-proposal .tlp-break:hover::before { background: var(--text); }
 </style>
 </head>
 <body>
@@ -2808,13 +2849,181 @@
 
 
 
-    <p class="no-proposals">No open proposals.</p>
+    <div class="section" id="timeline-proposal">
+      <p class="eyebrow proposal-flag">Proposal · Background work · 16 Dec 2026</p>
+      <h2>Reading the Timeline</h2>
+      <p class="why">“Jobs” mixes commands, monitors and other tools. “Reviews” records how long helper tabs were open.
+        “You” mixes your actions with time spent waiting for you. The dotted lines shorten long quiet periods without saying so.</p>
+      <p class="why"><strong>Try hovering over a row name, a bar or a dotted line.</strong> The last line shows what happened and when.
+        Each pair uses the same example. Time runs left to right. The total covers the displayed interval, including quiet time,
+        and stops at the last event when nothing is running or waiting.</p>
+
+      <h3 class="group">1 · What ran while you worked?</h3>
+      <div class="options">
+        <div class="option pick">
+          <header><span class="letter">1A</span><h3>Name each kind of work</h3><span class="rec">Recommended</span></header>
+          <div class="tlp-stage" data-example="detail"></div>
+          <p>Start with your prompts and decisions, then waits for your input. Group agents with their helper tabs.
+            Put commands, monitors and other tools next, then servers. <b>Only rows with activity appear.</b></p>
+        </div>
+        <div class="option">
+          <header><span class="letter">1B</span><h3>Keep five rows and add a key</h3></header>
+          <div class="tlp-stage" data-example="compact"></div>
+          <p>“Tools” groups commands, monitors and other background runs. The shorter labels leave more room for bars.
+            A prompt and a short wait can still overlap on the same row.</p>
+        </div>
+      </div>
+
+      <h3 class="group">2 · What happened overnight?</h3>
+      <p class="why">Both charts use 1A. The first prompt came at 22:26 on Tuesday and the last event at 14:11 on Wednesday.
+        That’s <strong>15h 45m elapsed</strong>. The current header keeps counting after the last event and shows 16h 7m at 14:33.</p>
+      <div class="options">
+        <div class="option pick">
+          <header><span class="letter">2A</span><h3>Explain each shortened gap</h3><span class="rec">Recommended</span></header>
+          <div class="tlp-stage" data-example="gaps"></div>
+          <p>The dotted key appears only when a gap exceeds 30 minutes. <b>Hover over the first line</b> to see the overnight gap.
+            A server can keep running or a question can stay open across a gap.</p>
+        </div>
+        <div class="option">
+          <header><span class="letter">2B</span><h3>Keep time to scale</h3></header>
+          <div class="tlp-stage" data-example="linear"></div>
+          <p>Equal distances always represent equal amounts of time. The long blank stretch shows the night at a glance,
+            but short runs cluster together and become harder to inspect.</p>
+        </div>
+      </div>
+    </div>
 
   </section>
 
 </div>
 
 <script>
+  // Local Timeline proposal. Each specimen uses minutes from its first event.
+  (function () {
+    const live = {
+      input: [[0, 0, 'Build a preview'], [26, 26, 'Add a search field'], [74, 74, 'You approved'],
+              [116, 116, 'Check the layout'], [178, 178, 'Fix the spacing'], [220, 220, 'Run the checks']],
+      wait: [[58, 74, 'Start the preview server?']],
+      agents: [[0, 15, 'Build a preview'], [26, 58, 'Add search'], [74, 98, 'Start the preview'],
+               [116, 145, 'Check the layout'], [151, 166, 'Compare sizes'], [178, 207, 'Fix the spacing'], [220, 251, 'Run the checks']],
+      helpers: [[32, 49, 'Review search changes'], [125, 141, 'Review the layout'], [229, 244, 'Review the tests']],
+      commands: [[5, 14, 'Build the site'], [32, 51, 'Run the review'], [90, 97, 'Test search'],
+                 [125, 143, 'Check screenshots'], [183, 197, 'Build the site'], [229, 247, 'Run tests']],
+      monitors: [[76, 115, 'Watch for build errors'], [201, 218, 'Watch for changes']],
+      servers: [[75, 251, 'Preview server · port 3000']]
+    };
+    const night = {
+      input: [[0, 0, 'Check the build'], [530, 530, 'Fix the tests'], [620, 620, 'Try again'],
+              [715, 715, 'Review the changes'], [870, 870, 'Check the patch'], [911, 911, 'You approved']],
+      wait: [[898, 911, 'Apply the fix?']],
+      agents: [[0, 20, 'Check the build'], [530, 560, 'Fix the tests'], [620, 645, 'Try again'],
+               [715, 732, 'Review the changes'], [742, 760, 'Check results'], [870, 898, 'Check the patch'],
+               [911, 925, 'Apply the fix'], [932, 945, 'Verify the fix']],
+      helpers: [[716, 729, 'Review the changes'], [884, 896, 'Review the patch']],
+      commands: [[536, 550, 'Run tests'], [716, 730, 'Start the review'], [884, 897, 'Start the review'], [934, 941, 'Run tests']]
+    };
+    const names = {
+      input: ['Your input', 'Prompts you sent and decisions you made'],
+      wait: ['Waiting for you', 'Waiting for your reply or approval'],
+      agents: ['Agents', 'Agent turns and background agents'],
+      helpers: ['Helper tabs', 'Time that helper tabs were open'],
+      commands: ['Commands', 'Shell commands run in the background'],
+      monitors: ['Monitors', 'Tools watching for changes or output'],
+      servers: ['Servers', 'Background processes listening on a port'],
+      you: ['You', 'Your prompts, decisions and waits for input'],
+      tools: ['Tools', 'Background commands, monitors and other tools']
+    };
+    const duration = n => [n >= 60 && Math.floor(n / 60) + 'h', n % 60 && n % 60 + 'm'].filter(Boolean).join(' ');
+    const element = (parent, name, words = '') => {
+      const el = document.createElement('div');
+      el.className = 'tlp-' + name;
+      el.textContent = words;
+      parent.append(el);
+      return el;
+    };
+    document.querySelectorAll('#timeline-proposal .tlp-stage').forEach(stage => {
+      const mode = stage.dataset.example, compact = mode === 'compact', running = compact || mode === 'detail';
+      const rows = running ? live : night, total = running ? 251 : 945;
+      const groups = compact ? {you: ['wait', 'input'], agents: ['agents'], helpers: ['helpers'],
+        tools: ['commands', 'monitors'], servers: ['servers']} : Object.fromEntries(Object.keys(rows).map(id => [id, [id]]));
+      const gaps = mode === 'gaps' ? [[20, 530], [560, 620], [645, 715], [760, 870]] : [];
+      const clock = minute => {
+        const n = (running ? 621 : 1346) + minute;
+        return [Math.floor(n / 60) % 24, n % 60].map(v => String(v).padStart(2, '0')).join(':');
+      };
+      const panel = element(stage, 'panel');
+      element(panel, 'head').innerHTML = '<span>Now</span><span>History</span><strong>Timeline</strong><span>' +
+        duration(total) + ' elapsed</span>';
+      const plot = element(panel, 'plot');
+      plot.style.gridTemplateRows = 'repeat(' + (Object.keys(groups).length + 1) + ', var(--size-chip))';
+      const gapKey = '<i class="tlp-symbol"></i><span>4 quiet gaps shortened (over 30 min each)</span>';
+      const hint = gaps.length ? gapKey : '<span>Hover over a row or bar for details</span>';
+      function explain(target, what, when) {
+        target.dataset.info = what;
+        target.setAttribute('aria-label', [what, when].filter(Boolean).join(' · '));
+        target.onmouseenter = () => {
+          readout.replaceChildren();
+          const label = document.createElement('span');
+          label.textContent = what;
+          readout.append(label);
+          if (when) {
+            const time = document.createElement('time');
+            time.textContent = when;
+            readout.append(time);
+          }
+        };
+        target.onmouseleave = () => { readout.innerHTML = hint; };
+      }
+      const tracks = [];
+      for (const [id, kinds] of Object.entries(groups)) {
+        explain(element(plot, 'name', names[id][0]), names[id][1]);
+        tracks.push([element(plot, 'track'), kinds]);
+      }
+      element(plot, 'axis').innerHTML = '<span>' + (running ? '10:21' : 'Tue 22:26') + '</span><span>' +
+        (running ? 'now' : 'Wed 14:11') + '</span>';
+      const breaks = element(plot, 'gaps');
+      if (compact) element(panel, 'key').innerHTML =
+        '<span class="tlp-input">Prompts &amp; decisions</span><span class="tlp-wait">Waiting for you</span>';
+      const readout = element(panel, 'readout');
+      readout.innerHTML = hint;
+
+      // The panel starts hidden on the other tabs. Measure the plot once it becomes visible.
+      new ResizeObserver(() => {
+        const width = breaks.getBoundingClientRect().width;
+        if (!width) return;
+        const tokens = getComputedStyle(panel);
+        const gap = parseFloat(tokens.getPropertyValue('--space-gap'));
+        const min = parseFloat(tokens.getPropertyValue('--space-hairline'));
+        const active = total - gaps.reduce((sum, [a, b]) => sum + b - a, 0);
+        function position(t) {
+          const past = gaps.filter(([, end]) => end <= t);
+          const worked = t - past.reduce((sum, [a, b]) => sum + b - a, 0);
+          return worked / active * (width - gap * gaps.length) + gap * past.length;
+        }
+        function place(el, x, size) {
+          el.style.left = Math.min(x, width - size) + 'px';
+          el.style.width = size + 'px';
+        }
+        for (const [track, kinds] of tracks) {
+          track.replaceChildren();
+          for (const kind of kinds) for (const [a, b, text] of rows[kind]) {
+            const mark = element(track, 'mark');
+            mark.classList.add('tlp-' + kind);
+            place(mark, position(a), Math.max(min, position(b) - position(a)));
+            const end = running && b === total ? 'now' : clock(b);
+            explain(mark, text, a === b ? clock(a) : clock(a) + '–' + end);
+          }
+        }
+        breaks.replaceChildren();
+        for (const [a, b] of gaps) {
+          const line = element(breaks, 'break');
+          place(line, position(a), gap);
+          explain(line, duration(b - a) + ' quiet', clock(a) + '–' + clock(b));
+        }
+      }).observe(breaks);
+    });
+  })();
+
   (function () {
     var row = document.getElementById('scale-row');
     var buttons = document.querySelectorAll('.scale-switch button');
