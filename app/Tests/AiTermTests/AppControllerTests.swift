@@ -566,6 +566,58 @@ import Testing
         #expect(controller.state.canMove(id: rule.id, .up))
     }
 
+    /// Through the rows' own commands: the ends are the whole list's, the rows under a project stay as they were, and
+    /// a command kept from an earlier menu rechecks the edge and the lock.
+    @Test func movingAProjectOrADividerToEitherEndThroughItsCommandPersists() throws {
+        let controller = AppController(preferences: .scratch())
+        try controller.workspace.load()
+        defer { controller.shutdown() }
+        let first = Project.make(name: "First"), moved = Project.make(name: "Moved", collapsed: true), last = Project.make(name: "Last")
+        let work = SidebarDivider(id: UUID(), name: "Work"), later = SidebarDivider(id: UUID(), name: "Later")
+        let child = TaskItem.make(project: moved.id)
+        let terminal = TerminalItem(id: UUID(), projectId: moved.id, name: "Shell", windowId: nil, createdAt: Build.epoch)
+        controller.workspace.mutate {
+            $0.items = [.project(first), .divider(work), .project(moved), .divider(later), .project(last)]
+            $0.tasks = [child]
+            $0.terminals = [terminal]
+        }
+        controller.focus.browse(.project(moved.id))
+        func command(_ id: UUID, _ title: String) throws -> RowCommand {
+            let entry = try #require(controller.rows.entries.first { $0.id == id })
+            let groups = switch entry {
+            case .project(let section): HeadingRow(value: HeadingValue(section), controller: controller).commands()
+            case .divider(let divider): DividerRow(entry: divider, controller: controller).commands()
+            }
+            return try #require(groups.flatMap { $0 }.first { $0.title == title })
+        }
+        func expectOrder(_ ids: [UUID], _ comment: Comment) throws {
+            #expect(controller.state.items.map(\.id) == ids, comment)
+            #expect(try controller.savedWorkspace() == controller.state, comment)
+        }
+
+        let top = try command(moved.id, "Move to Top")
+        top.action()
+        try expectOrder([moved.id, first.id, work.id, later.id, last.id], "above every divider")
+        top.action()
+        try expectOrder([moved.id, first.id, work.id, later.id, last.id], "a kept command does nothing at the edge")
+        try command(moved.id, "Move to Bottom").action()
+        try expectOrder([first.id, work.id, later.id, last.id, moved.id], "under the last divider")
+        try command(later.id, "Move to Top").action()
+        try expectOrder([later.id, first.id, work.id, last.id, moved.id], "a divider moves alone")
+        try command(work.id, "Move to Bottom").action()
+        try expectOrder([later.id, first.id, last.id, moved.id, work.id], "a divider may end the list")
+
+        #expect(controller.state.project(id: moved.id) == moved, "its fold is kept")
+        #expect(controller.state.tasks == [child] && controller.state.terminals == [terminal])
+        #expect(controller.focus.selection == .project(moved.id))
+
+        let kept = [try command(moved.id, "Move to Top"), try command(work.id, "Move to Top")]
+        let order = controller.state.items
+        try controller.breakSaving()
+        for command in kept { command.action() }
+        #expect(controller.state.items == order, "a locked workspace moves nothing")
+    }
+
     @Test func dividerActionsAreRefusedWhileTheWorkspaceIsLocked() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

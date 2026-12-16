@@ -277,14 +277,18 @@ import Testing
         }
     }
 
+    /// What a project heading and a divider offer, in the menu's order: tasks and signals have Move Up and Move Down alone.
+    private let itemMoves = ["Move to Top", "Move Up", "Move Down", "Move to Bottom"]
+
     @Test func dividerCommandsAtBothEndsAndWhileLocked() {
         for enabled in [false, true] {
             for first in [false, true] {
                 let entry = DividerEntry(divider: SidebarDivider(id: UUID(), name: "Work"),
                                          canMoveUp: !first, canMoveDown: first)
                 let view = DividerRow(entry: entry, enabled: enabled, rename: {}, move: { _ in }, delete: {})
-                expectCommands(view.commands(), titles: [["Rename…"], ["Move Up", "Move Down"], ["Remove Divider"]],
-                    disabled: enabled ? [first ? "Move Up" : "Move Down"] : ["Rename…", "Move Up", "Move Down", "Remove Divider"],
+                expectCommands(view.commands(), titles: [["Rename…"], itemMoves, ["Remove Divider"]],
+                    disabled: enabled ? (first ? Array(itemMoves.prefix(2)) : Array(itemMoves.suffix(2)))
+                        : ["Rename…"] + itemMoves + ["Remove Divider"],
                     destructive: ["Remove Divider"])
             }
         }
@@ -295,15 +299,16 @@ import Testing
         defer { controller.shutdown() }
         for unlocked in [false, true] {
             if unlocked { try controller.workspace.load() }
-            for provider in [Provider.gitlab, .github, .none] {
+            for (provider, first) in [(Provider.gitlab, true), (.github, false), (.none, true)] {
                 let project = Project.make(provider: provider)
-                let value = HeadingValue(ProjectSection(project: project, tasks: [], terminals: [], canMoveUp: false, canMoveDown: true))
+                let value = HeadingValue(ProjectSection(project: project, tasks: [], terminals: [], canMoveUp: !first, canMoveDown: first))
                 let view = HeadingRow(value: value, controller: controller)
                 let git = provider != .none
                 let titles = [["New Task…", "New Review…", "New Terminal…"], openTitles, ["Edit Project…"]]
-                    + (git ? [["Pull Default Branch"]] : []) + [["Move Up", "Move Down"], ["Remove Project…"]]
-                let disabled = unlocked ? ["Move Up"] + (git ? [] : ["New Task…", "New Review…"])
-                    : ["New Task…", "New Review…", "New Terminal…", "Edit Project…", "Move Up", "Move Down", "Remove Project…"]
+                    + (git ? [["Pull Default Branch"]] : []) + [itemMoves, ["Remove Project…"]]
+                let edge = first ? itemMoves.prefix(2) : itemMoves.suffix(2)
+                let disabled = unlocked ? edge + (git ? [] : ["New Task…", "New Review…"])
+                    : ["New Task…", "New Review…", "New Terminal…", "Edit Project…"] + itemMoves + ["Remove Project…"]
                 expectCommands(view.commands(), titles: titles, disabled: disabled, destructive: ["Remove Project…"])
             }
         }

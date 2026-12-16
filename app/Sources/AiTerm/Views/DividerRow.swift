@@ -16,7 +16,7 @@ struct DividerRow: View {
     let entry: DividerEntry
     let enabled: Bool
     let rename: () -> Void
-    let move: (MoveStep) -> Void
+    let move: (ItemMove) -> Void
     let delete: () -> Void
     /// Whether it offers Rename, Move and Remove: in the projects, not in the Operator's section.
     var commandsShown = true
@@ -51,8 +51,7 @@ struct DividerRow: View {
         guard commandsShown else { return [] }
         return [
             [RowCommand(title: "Rename…", enabled: enabled, action: rename)],
-            [RowCommand(title: "Move Up", enabled: enabled && entry.canMove(.up)) { move(.up) },
-             RowCommand(title: "Move Down", enabled: enabled && entry.canMove(.down)) { move(.down) }],
+            RowCommand.moves(enabled: enabled, up: entry.canMoveUp, down: entry.canMoveDown, perform: move),
             [RowCommand(title: "Remove Divider", role: .destructive, enabled: enabled, action: delete)]
         ]
     }

@@ -7,8 +7,15 @@ import CoreGraphics
 public enum Provider: String, Codable, Equatable, Sendable {
     case gitlab, github, git, none
 }
-/// One step of an item along the sidebar, from its context menu.
+/// One step of a task or a signal among its neighbours, from its context menu.
 public enum MoveStep: Sendable { case up, down }
+/// Where a project or a divider goes in the sidebar's top level: one slot, or to either end of the whole list.
+/// The cases are in the menu's order.
+public enum ItemMove: CaseIterable, Sendable {
+    case top, up, down, bottom
+    /// Whether it goes toward the first item, which is all that decides where it stops being possible.
+    public var isUpward: Bool { self == .top || self == .up }
+}
 public enum AgentKind: String, Codable, Equatable, Hashable, CaseIterable, Sendable { case claude, codex, agy, pi }
 
 /// What a tab runs: an agent — one case for each `AgentKind`, of the same name, so each is the
@@ -283,22 +290,27 @@ public struct AppState: Codable, Equatable, Sendable {
         items[i] = .divider(d)
     }
 
-    /// Whether `move` would do anything: the first item has no "up", the last no "down".
-    public func canMove(id: UUID, _ step: MoveStep) -> Bool { neighbour(of: id, step) != nil }
+    /// Whether `move` would do anything: the first item has no "up" or "top", the last no "down" or "bottom".
+    public func canMove(id: UUID, _ move: ItemMove) -> Bool { slots(of: id, move) != nil }
 
-    /// Moves an item past its neighbour in the combined list, so a project directly below a
-    /// divider moves above it on one press without reordering the projects around it.
+    /// Moves an item past its neighbour in the combined list, or to either end of it, so a project
+    /// directly below a divider moves above it on one press. Every other item keeps its relative order.
     @discardableResult
-    public mutating func move(id: UUID, _ step: MoveStep) -> Bool {
-        guard let i = items.firstIndex(where: { $0.id == id }), let n = neighbour(of: id, step) else { return false }
-        items.swapAt(i, n)
+    public mutating func move(id: UUID, _ move: ItemMove) -> Bool {
+        guard let (from, to) = slots(of: id, move) else { return false }
+        items.insert(items.remove(at: from), at: to)
         return true
     }
 
-    private func neighbour(of id: UUID, _ step: MoveStep) -> Int? {
-        guard let i = items.firstIndex(where: { $0.id == id }) else { return nil }
-        let n = i + (step == .up ? -1 : 1)
-        return items.indices.contains(n) ? n : nil
+    private func slots(of id: UUID, _ move: ItemMove) -> (from: Int, to: Int)? {
+        guard let from = items.firstIndex(where: { $0.id == id }) else { return nil }
+        let to = switch move {
+        case .top: 0
+        case .up: from - 1
+        case .down: from + 1
+        case .bottom: items.count - 1
+        }
+        return to != from && items.indices.contains(to) ? (from, to) : nil
     }
 
     /// Tasks and reviews move within their own project and kind group. Operator-owned rows belong

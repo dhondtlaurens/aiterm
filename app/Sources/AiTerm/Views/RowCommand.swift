@@ -1,4 +1,5 @@
 import SwiftUI
+import AiTermCore
 
 /// One command shared by a row's menu and its spoken actions.
 struct RowCommand {
@@ -19,6 +20,20 @@ struct RowCommand {
 
     static func accessible(in groups: [[Self]]) -> [Self] {
         groups.flatMap { $0 }.filter(\.enabled)
+    }
+
+    /// The moves of a project heading or a divider. `up` and `down` say whether anything lies that way: at an end,
+    /// the step and the jump toward it grey together.
+    static func moves(enabled: Bool, up: Bool, down: Bool, perform: @escaping (ItemMove) -> Void) -> [Self] {
+        ItemMove.allCases.map { move in
+            let title = switch move {
+            case .top: "Move to Top"
+            case .up: "Move Up"
+            case .down: "Move Down"
+            case .bottom: "Move to Bottom"
+            }
+            return Self(title: title, enabled: enabled && (move.isUpward ? up : down)) { perform(move) }
+        }
     }
 
     static func open(path: String) -> [Self] {
