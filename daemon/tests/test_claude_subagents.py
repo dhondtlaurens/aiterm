@@ -178,3 +178,65 @@ def test_a_nested_transcript_path_is_remembered_but_a_missing_target_is_retried(
     searches.clear()
     assert reader.read(str(requested)) is not None
     assert searches == [f"*/{requested.name}"]
+
+
+def test_a_delayed_assignment_also_names_the_confirmed_wake_and_its_next_shell(tmp_path):
+    from aitermd.agents.claude import BackgroundTranscripts
+    from aitermd.agents.claude_child_shells import ChildSources
+    from aitermd.models import JobRun
+    from tests.builders import child_launch, shell_completed, shell_launch, write_transcript
+    child, parent = tmp_path / "agent-a.jsonl", tmp_path / "parent.jsonl"
+    runs = (JobRun("a", "subagent", "Subagent", 100, changes=(("ended", 105),)), JobRun("a", "subagent", "Subagent", 111))
+    source = ChildSources(object(), "here", runs, {"a": str(child)})
+    records = shell_launch() + [shell_completed()] + shell_launch("second", at=112)
+    write_transcript(child, [dict(r, sessionId="here", agentId="a", isSidechain=True) for r in records])
+    reader = BackgroundTranscripts()
+    first = reader.child_readings({"s": source})["s"]
+    assert first.wakes == (("a", 111, ("a", 100), "Subagent"),)
+    write_transcript(parent, child_launch("a", description="Watch"))
+    reader.read_all({"s": (str(parent), 100)})
+    later = reader.child_readings({"s": source})["s"]
+    assert later.wakes == (("a", 111, ("a", 100), "Watch"),)
+    assert [s.owner_label for s in later.shells] == ["Watch", "Watch"]
+
+
+def test_each_delivered_notice_can_wake_the_same_watcher_after_intervening_runs(tmp_path):
+    from aitermd.agents.claude import BackgroundTranscripts
+    from aitermd.agents.claude_child_shells import ChildSources
+    from aitermd.models import JobRun
+    from tests.builders import shell_completed, shell_launch, write_transcript
+    child = tmp_path / "agent-a.jsonl"
+    runs = (JobRun("a", "subagent", "Watch", 70, changes=(("ended", 80),)),
+            JobRun("a", "subagent", "Subagent", 84, changes=(("ended", 88),)),
+            JobRun("a", "subagent", "Subagent", 94, changes=(("ended", 97),)),
+            JobRun("a", "subagent", "Subagent", 111))
+    source = ChildSources(object(), "here", runs, {"a": str(child)})
+    records = (shell_launch("first", at=71) + shell_launch("second", at=75) +
+               [shell_completed("first", at=93), shell_completed("second", at=110)] + shell_launch("third", at=112))
+    write_transcript(child, [dict(r, sessionId="here", agentId="a", isSidechain=True) for r in records])
+    reader = BackgroundTranscripts()
+    result = reader.child_readings({"s": source})["s"]
+    assert result.wakes == (("a", 94, ("a", 70), "Watch"), ("a", 111, ("a", 70), "Watch"))
+    assert [s.owner for s in result.shells if s.live] == [("a", 70)]
+    assert reader.child_readings({"s": source})["s"] == result
+
+
+def test_a_notification_cannot_wake_a_finished_run_or_be_used_twice(tmp_path):
+    from aitermd.agents.claude import BackgroundTranscripts
+    from aitermd.agents.claude_child_shells import ChildSources
+    from aitermd.models import JobRun
+    from tests.builders import shell_completed, shell_launch, write_transcript
+    child = tmp_path / "agent-a.jsonl"
+    records = shell_launch() + [shell_completed(at=110)]
+    write_transcript(child, [dict(r, sessionId="here", agentId="a", isSidechain=True) for r in records])
+    reader, identity = BackgroundTranscripts(), object()
+
+    def wakes(*runs):
+        jobs = tuple(JobRun("a", "subagent", "Watch", start, changes=(("ended", end),)) for start, end in runs)
+        source = ChildSources(identity, "here", jobs, {"a": str(child)})
+        return reader.child_readings({"s": source})["s"].wakes
+
+    assert not wakes((100, 103), (106, 107))
+    expected = (("a", 108, ("a", 100), "Watch"),)
+    assert wakes((100, 103), (106, 107), (108, 110)) == expected
+    assert wakes((100, 103), (106, 107), (108, 110), (111, 115)) == expected

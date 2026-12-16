@@ -238,6 +238,18 @@ bounded independently of shell evidence. PI retains its existing labels until it
 background extension's payload is verified. Codex and PI send no Stop list, so their work is their
 counted children, and for Codex also its running background terminals, holding nothing.
 
+A Claude child can leave a command running between turns. The helper keeps the transcript path
+from its start and follows only records for that child in the same conversation. A Bash call and
+its matching native background result establish the command. A terminal notice in either file or
+a successful TaskStop for the same local shell ends it. The parent's Stop can omit it, and the
+child can finish its turn while the command remains visible. Each extra shell holds no turn.
+A shell already on the parent's list keeps its place and holding behaviour.
+
+The helper parks a finished child's cursor once it has caught up and no commands remain.
+It keeps bounded checkpoints and terminal evidence across rereads. A shell notification
+delivered to the same child within five seconds of its next start links the resumed turn to
+the original assignment. Reusing an id alone leaves the generic label in place.
+
 A Codex background terminal is a command Codex left running past its yield. The rollout reader
 follows it by its process id:
 - **Start:** an exec result that names the running `session_id` and no `exit_code`. That is a
@@ -516,6 +528,11 @@ nothing here changes a status, `holdsTurn` or `yourPrompt`.
   A job only a Stop names, such as a monitor, runs from the first Stop that lists it to the first that does
   not. Subagents are counted by hooks alone, so one from before a helper restart ends with its turn. An end
   nobody explained is told as ended, never as stopped.
+- **Which prompt owns a watcher**. Its commands and confirmed continuations refer to the first
+  agent run by id and start within the tab. History puts them under that run's prompt or stage,
+  falling back to “Already running” when the original stop is gone. The running count on each
+  folded stop counts individual jobs before joining agents, excluding idle teammates and waits.
+  Timeline keeps each run's own start and end.
 - **Which process a shell is** (`shell_processes.py`): matched once, by start time and command, off the
   event loop and only while a shell or a linked helper tab needs it. No unique match means no port and no
   link. Command lines are compared and dropped, never sent, kept or logged.

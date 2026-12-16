@@ -253,8 +253,19 @@ import AiTermUI
             panel.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
                 windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
         }
-        settle(host, timeout: 1) { hover.tab == .now }
-        #expect(hover.tab == .now && panel.frame == frame, "the shorter tab keeps the card's place and height")
+        let short = BackgroundCardView.height(card, tab: .now, hover: hover, availableHeight: .infinity, scale: .standard)
+        settle(host, timeout: 1) { hover.tab == .now && panel.frame.height == short }
+        #expect(hover.tab == .now && panel.frame.maxY == frame.maxY && panel.frame.height == short)
+        #expect(panel.frame.height < frame.height)
+        hover.card(true)
+        hover.mark(false)
+        hover.select(.history)
+        settle(host) { panel.frame == frame }
+        #expect(panel.frame == frame)
+        hover.select(.now)
+        settle(host) { panel.frame.height == short }
+        try await Task.sleep(for: BackgroundCardHover.closeDelay + .milliseconds(50))
+        #expect(hover.isOpen && panel.frame.height == short)
         #expect(anchor.presenter?.panel === panel && controller.focus.selection == selected && controller.focus.selection != .task(task.id))
     }
 
@@ -402,6 +413,54 @@ import AiTermUI
         #expect(presenter.panel != nil, "changing interface size repositions an eligible open card")
         window.close()
         #expect(presenter.panel == nil)
+    }
+
+    @Test func oneRowHistoryLeavesRoomForLiveWorkAtTheBottom() async throws {
+        let (controller, _, original) = try fixture(jobs: 0)
+        defer { controller.shutdown() }
+        let task = try #require(controller.state.tasks.last)
+        controller.workspace.mutate { $0.tasks[$0.tasks.count - 1].windowId = "bottom" }
+        var tab = SessionInfo.make("bottom-worker", window: "bottom", task: task.id, state: .idle)
+        controller.history.start()
+        await controller.history.settled()
+        controller.helper.handle(.snapshot(DaemonSnapshot(protocolVersion: 1, connected: true, sessions: [original, tab], usage: .empty)))
+        let (host, window) = HostedSidebar.make(controller, size: CGSize(width: 400, height: 360))
+        defer { window.close() }
+        settle(host) { host.firstDescendant(NSTableView.self) != nil }
+        let table = try #require(host.firstDescendant(NSTableView.self))
+        let list = try #require(table.enclosingScrollView)
+        let viewport = try #require(host.firstDescendant(BackgroundCardViewport.Probe.self))
+        table.scrollRowToVisible(table.numberOfRows - 1)
+        settle(host)
+        func anchor() throws -> BackgroundCardAnchor.Probe {
+            try #require(host.descendants(BackgroundCardAnchor.Probe.self).first { $0.source == .task(task.id) })
+        }
+        let row = try anchor()
+        let bottom = window.convertToScreen(viewport.convert(viewport.bounds, to: nil)).minY
+        let mark = window.convertToScreen(row.convert(row.bounds, to: nil)).midY
+        list.contentView.scroll(to: NSPoint(x: 0, y: list.contentView.bounds.minY - (mark - bottom) + Space.tight))
+        list.reflectScrolledClipView(list.contentView)
+        settle(host)
+        let source = try anchor()
+        let hover = try await open(source, in: host)
+        let panel = try #require(source.presenter?.panel)
+        let frame = panel.frame
+        let one = BackgroundCardView.height(rows: 1, scale: .standard) + BackgroundCardView.tabsHeight(scale: .standard)
+        let two = BackgroundCardView.height(rows: 2, scale: .standard) + BackgroundCardView.tabsHeight(scale: .standard)
+        #expect(frame.height == one && hover.crossingGap != nil)
+        hover.mark(false)
+        hover.card(true)
+        tab.work = [WorkItem(kind: .shell, text: "sleep 60", holdsTurn: false)]
+        controller.live.handle(.sessionChanged(tab))
+        settle(host) { source.presenter?.card?.jobs.count == 1 }
+        #expect(panel.frame == frame)
+        hover.select(.now)
+        settle(host) { panel.frame.height == two }
+        #expect(panel.frame.maxY == frame.maxY && panel.frame.height == two && panel.frame.minY >= bottom)
+        hover.select(.history)
+        settle(host) { panel.frame == frame }
+        try await Task.sleep(for: BackgroundCardHover.closeDelay + .milliseconds(50))
+        #expect(hover.isOpen && panel.frame == frame && source.presenter?.panel === panel)
     }
 
     @Test func aBottomSourceMovesTheCardUpWithoutCoveringItsMark() async throws {

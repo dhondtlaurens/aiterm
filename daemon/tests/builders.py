@@ -238,4 +238,5 @@ def adapters_for(registry, *, status=None, iterm=None, clock=lambda: 1000.0, cla
 
 def without_runs(work):
     """A session's work items as sent, without the run each names (`test_job_runs.py` covers those)."""
-    return [{key: value for key, value in item.items() if key not in ("id", "startedAt", "port", "idleSince")} for item in work]
+    metadata = ("id", "startedAt", "port", "idleSince", "ownerLabel")
+    return [{key: value for key, value in item.items() if key not in metadata} for item in work]

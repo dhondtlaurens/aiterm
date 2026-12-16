@@ -283,13 +283,17 @@ enum SidebarSnapshots {
          bigTask("sidebar-work-cards-timeline.png", tab: .timeline, scale: .standard),
          bigTask("sidebar-work-cards-timeline-large.png", tab: .timeline, scale: .extraLarge),
          bigTask("sidebar-work-cards-timeline-driven.png", tab: .timeline, story: driven, scale: .standard),
-         bigTask("sidebar-work-cards-timeline-driven-large.png", tab: .timeline, story: driven, scale: .extraLarge)]
+         bigTask("sidebar-work-cards-timeline-driven-large.png", tab: .timeline, story: driven, scale: .extraLarge),
+         bigTask("sidebar-watcher.png", tab: .now, watcher: true, scale: .standard),
+         bigTask("sidebar-watcher-large.png", tab: .now, watcher: true, scale: .extraLarge),
+         bigTask("sidebar-watcher-history.png", tab: .history, watcher: true, scale: .standard),
+         bigTask("sidebar-watcher-history-large.png", tab: .history, watcher: true, scale: .extraLarge)]
     }
 
     /// A two-day task behind the grouped card (1A, 15 Dec 2026): a review with its two reviewers, a driver that shows no
     /// port, the reviewers of a round that was stopped, seven servers and twelve finished teammates.
     private static func bigTask(_ file: String, unfolded: Set<BackgroundCard.Fold> = [], tab: BackgroundCard.Tab? = nil,
-                                story: [TaskEvent]? = nil, scale: InterfaceScale) -> Snapshot {
+                                story: [TaskEvent]? = nil, watcher: Bool = false, scale: InterfaceScale) -> Snapshot {
         Snapshot(file) {
             let fixture = Fixture(), controller = fixture.controller(), id = fixture.working.id
             let now = Snapshots.clock.now.timeIntervalSince1970
@@ -313,17 +317,26 @@ enum SidebarSnapshots {
                 return tab
             }
             controller.live.sessions.removeAll { $0.taskUUID == id }
-            controller.live.sessions += [main] + helpers
+            if watcher {
+                main.work = [
+                    WorkItem(kind: .shell, text: "sleep 60", holdsTurn: false, displayLabel: "Wait for next check",
+                             id: "check", startedAt: now - 60, ownerLabel: "Watch release"),
+                    WorkItem(kind: .shell, text: "npm run test:integration", holdsTurn: false,
+                             id: "test", startedAt: now - 30, ownerLabel: "Check the build and integration tests"),
+                    WorkItem(kind: .subagent, text: "Check the build and integration tests", holdsTurn: false, id: "agent", startedAt: now - 35)
+                ]
+            }
+            controller.live.sessions += [main] + (watcher ? [] : helpers)
             controller.focus.browse(.task(id))
             controller.refreshRows()
             let rows = controller.rows.sections.flatMap(\.tasks)
-            return SnapshotColumn(width: scale(Size.sidebarWidth) + 2 * scale(Space.inset), spacing: Space.base,
+            return SnapshotColumn(width: scale(watcher ? Size.sidebarMinWidth : Size.sidebarWidth) + 2 * scale(Space.inset), spacing: Space.base,
                                   horizontalInset: scale(Space.inset), verticalInset: scale(Space.base)) {
                 VStack(spacing: scale(Space.base)) {
                     TaskRowView(row: rows.first { $0.id == id }!, controller: controller)
                         .fixedSize(horizontal: false, vertical: true)
                         .environment(\.seededHover, SeededHover(backgroundCard: BackgroundCardHover(isOpen: true, unfolded: unfolded, tab: tab),
-                                                                timeline: TaskTimeline(story ?? twoDays)))
+                                                                timeline: TaskTimeline(watcher ? watcherHistory : story ?? twoDays)))
                         .zIndex(1)
                     ForEach(rows.filter { $0.id != id }.prefix(3)) { row in TaskRowView(row: row, controller: controller) }
                     // The unfolded card is taller than the rows it floats over.
@@ -332,6 +345,28 @@ enum SidebarSnapshots {
             }
             .surface(.sidebar).interfaceScale(scale)
         }
+    }
+
+    private static var watcherHistory: [TaskEvent] {
+        let now = Snapshots.clock.now.timeIntervalSince1970
+        func start(_ id: String, _ ago: Double, _ text: String, agent: Bool = false) -> TaskEvent {
+            var event = TaskEvent(.jobStarted, at: now - ago, tab: "a", id: id, text: text)
+            event.job = agent ? .subagent : .shell
+            return event
+        }
+        func end(_ id: String, _ ago: Double) -> TaskEvent {
+            var event = TaskEvent(.jobChanged, at: now - ago, tab: "a", id: id)
+            event.state = .done
+            return event
+        }
+        return [prompt("1", now - 900, "Prepare the release"), start("plan", 850, "Check release notes"), end("plan", 730),
+                TaskEvent(.turnEnded, at: now - 720, tab: "a", id: "1"),
+                prompt("2", now - 120, "Watch the release"), start("watch", 110, "Watch release", agent: true),
+                start("check", 60, "Watch release · Wait for next check"), end("watch", 58),
+                TaskEvent(.turnEnded, at: now - 55, tab: "a", id: "2"),
+                prompt("3", now - 45, "Check the build"), start("agent", 35, "Check the build and integration tests", agent: true),
+                start("test", 30, "Run integration tests"), TaskEvent(.turnEnded, at: now - 22, tab: "a", id: "3"),
+                prompt("4", now - 15, "What changed?")]
     }
 
     /// A history that began with an update, its task still at work.

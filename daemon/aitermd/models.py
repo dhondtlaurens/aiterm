@@ -160,6 +160,9 @@ class JobRun:
     changes: tuple[tuple[JobState, float], ...] = ()
     # The TCP port its processes listen on (shell_processes): a server. Kept once seen.
     port: int | None = None
+    # The original agent run for a command it launched or a wake from that command.
+    owner: tuple[str, float] | None = None
+    owner_label: str | None = None
 
     @property
     def state(self) -> JobState:
@@ -170,9 +173,16 @@ class JobRun:
         return self.state in ("running", "idle")
 
     def to_json(self) -> dict[str, Any]:
-        return {"id": self.id, "kind": self.kind, "text": self.text[:JOB_TEXT_LIMIT], "startedAt": self.started_at, "port": self.port,
-                "changes": [{"state": state, "at": at} for state, at in self.changes]} | (
-            {"displayLabel": self.label} if self.label else {})
+        result: dict[str, Any] = {"id": self.id, "kind": self.kind, "text": self.text[:JOB_TEXT_LIMIT],
+                                  "startedAt": self.started_at, "port": self.port,
+                                  "changes": [{"state": state, "at": at} for state, at in self.changes]}
+        if self.owner:
+            result["owner"] = {"id": self.owner[0], "startedAt": self.owner[1]}
+        if self.label:
+            result["displayLabel"] = self.label
+        if self.owner_label:
+            result["ownerLabel"] = self.owner_label
+        return result
 
 
 # What began a turn: a prompt, or the harness carrying on by itself.
@@ -235,11 +245,12 @@ class WorkItem:
     started_at: float | None = None
     port: int | None = None
     idle_since: float | None = None
+    owner_label: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {"kind": self.kind, "text": self.text, "holdsTurn": self.holds_turn, "idle": self.idle,
                 "id": self.id, "startedAt": self.started_at, "port": self.port,
-                "idleSince": self.idle_since} | (
+                "idleSince": self.idle_since, "ownerLabel": self.owner_label} | (
             {"displayLabel": self.display_label} if self.display_label else {})
 
 
@@ -302,14 +313,16 @@ def work_items(session: SessionInfo) -> tuple[WorkItem, ...]:
     ended = session.state in ("idle", "done")
     shells = {job.task_id: job for job in session.shown_shells or () if job.task_id is not None}
     items: list[WorkItem] = []
-    live = {run.id: run for run in session.jobs or () if run.live}
+    live = {run.id: run for run in (session.jobs if session.jobs is not None else session.child_shells) if run.live}
 
     def item(job: BackgroundJob, text: str, holds: bool, label: str | None, *, kind: JobKind | None = None,
              idle: bool = False, agent: str | None = None) -> WorkItem:
         run = live.get(agent or job.agent_id or job.task_id or "")
+        if run and run.owner and run.kind == "shell":
+            text, label = run.text, run.label or label
         shown = WorkItem(kind or job.kind, text, holds, label, idle)
         return shown if run is None else replace(
-            shown, id=run.id, started_at=run.started_at, port=run.port,
+            shown, id=run.id, started_at=run.started_at, port=run.port, owner_label=run.owner_label,
             idle_since=run.changes[-1][1] if idle and run.state == "idle" else None)
 
     listed_agents = {job.agent_id for job in session.stop_work if job.agent_id is not None}
@@ -334,8 +347,16 @@ def work_items(session: SessionInfo) -> tuple[WorkItem, ...]:
     listed_tasks = {job.task_id for job in session.stop_work if job.task_id is not None}
     items += [item(job, job.text, False, job.display_label)
               for job in session.shown_subagents or () if job.agent_id not in listed_agents]
+    # The child may be the only one to receive completion for a shell both files listed.
+    ended_children = {run.id for run in session.child_shells if not run.live}
     items += [item(job, job.text, False, job.display_label) for job in session.shown_shells or ()
-              if job.task_id is None or job.task_id not in listed_tasks]
+              if job.task_id not in listed_tasks and job.task_id not in ended_children]
+    # A child shell can outlast the child and never reach the parent's Stop. It is
+    # display-only. A parent record for the same task retains its normal position and hold.
+    present = {entry.id for entry in items}
+    for run in live.values():
+        if run.kind == "shell" and run.owner and run.id not in present:
+            items.append(item(BackgroundJob("shell", run.text, task_id=run.id), run.text, False, run.label))
     return tuple(items)
 
 
@@ -434,6 +455,8 @@ class SessionInfo:
     # one, and those it shows ended. None while that reading is unavailable. It decides only how work_items shows them
     # and whether they hold the turn, never the state.
     transcript_work: TranscriptWork | None = field(default=None, metadata={"process": True})
+    # Confirmed Claude child commands, also available before the parent transcript is complete.
+    child_shells: tuple[JobRun, ...] = field(default=(), metadata={"process": True})
     # The conversation's jobs as runs, each with its start and how it ended (job_runs), for the app's task history; None
     # until its agent's record has been read. Nothing here decides a status or holds a turn.
     jobs: tuple[JobRun, ...] | None = field(default=None, metadata={"process": True})

@@ -49,6 +49,8 @@ public struct TaskEvent: Codable, Equatable, Sendable {
     public var replaces: String?
     /// The error that cut a turn short; nil for one that ended well.
     public var error: String?
+    /// The original agent run in this tab, for a shell it owns or a confirmed wake.
+    public var owner: String?
     public var job: BackgroundJob.Kind?
     public var state: JobRun.State?
     /// When the job began, which can be before recording did.

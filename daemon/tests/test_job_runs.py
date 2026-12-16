@@ -189,6 +189,10 @@ def test_a_teammate_is_its_transcripts_run_and_not_a_second_one_for_its_hooks():
     run = JobRun(AGENT, "subagent", "Build skin A", 101)
     status.apply_job_runs("s1", (run,))
     assert registry.get("s1").jobs == (run,)
+    shell = JobRun("task", "shell", "sleep 10", 102, owner=(AGENT, 100), owner_label="Build skin A")
+    status.apply_child_shells("s1", (shell,), ())
+    teammate, command = registry.get("s1").jobs
+    assert command.owner == (teammate.id, teammate.started_at)
 
 
 def test_another_conversation_waits_for_its_own_reading_and_an_exited_agent_has_none():
@@ -204,3 +208,13 @@ def test_a_run_on_the_wire_names_its_changes_and_bounds_its_text():
     run = JobRun("job1", "shell", "x" * 500, 102.5, label="Tests", changes=(("done", 110.0),))
     assert run.to_json() == {"id": "job1", "kind": "shell", "text": "x" * 200, "displayLabel": "Tests",
                              "startedAt": 102.5, "port": None, "changes": [{"state": "done", "at": 110.0}]}
+
+
+def test_late_watcher_assignment_only_updates_the_exact_continuation():
+    runs = JobRuns()
+    for start in [10, 20, 30]:
+        runs.start("a", "subagent", "Subagent", start)
+        runs.change("a", "ended", start + 1)
+    runs.attribute("a", 20, ("a", 10), "Watch")
+    assert [r.owner for r in runs.all()] == [None, ("a", 10), None]
+    assert [r.label for r in runs.all()] == [None, "Watch", None]

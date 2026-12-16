@@ -438,6 +438,18 @@ struct BackgroundCardTests {
         #expect(Set(durations) == [BackgroundCardHover.openDelay, BackgroundCardHover.closeDelay])
     }
 
+    @Test func aCrossingAboveTheBottomRingGetsOneExtraCloseDelay() async {
+        let slept = SleepLog()
+        let hover = BackgroundCardHover(isOpen: true, sleep: { await slept.record($0) })
+        // Exercise both branches without moving the real pointer.
+        hover.crossingGap = .infinite
+        hover.mark(false)
+        await eventually { !hover.isOpen }
+        let crossing = await slept.durations
+        #expect(crossing == [BackgroundCardHover.closeDelay, BackgroundCardHover.closeDelay])
+        #expect(hover.crossingGap == nil)
+    }
+
     private actor SleepLog {
         var durations: [Duration] = []
         func record(_ duration: Duration) { durations.append(duration) }
@@ -494,6 +506,19 @@ struct BackgroundCardTests {
     }
     private func job(_ id: String, _ at: Double) -> TaskEvent { TaskEvent(.jobStarted, at: at, tab: "s", id: id, text: "run \(id)") }
 
+    @Test func aWatcherOwnsItsCommandWithoutRecasingIt() throws {
+        let data = Data(#"{"kind":"shell","text":"sleep 60","ownerLabel":"Watch release","holdsTurn":false}"#.utf8)
+        let item = try JSONDecoder().decode(WorkItem.self, from: data)
+        let raw = item.displayJob
+        let line = BackgroundCard.line(raw)
+        #expect(line.isCommand && line.kind == "Watch release" && line.text == "sleep 60")
+        #expect(BackgroundCard(jobs: [raw]).spoken.contains("Watch release · sleep 60"))
+        var described = raw
+        described.displayLabel = "Wait for next check"
+        #expect(BackgroundCard.line(described).text == "Watch release · Wait for next check")
+        #expect(BackgroundCard.line(described).help == "sleep 60")
+    }
+
     @Test func theCardOpensOnNowWhileAnythingRunsAndElseOnHistory() {
         let timeline = TaskTimeline([prompt("1", 1)]), tests = BackgroundJob(kind: .shell, text: "make test")
         #expect(BackgroundCard(jobs: [tests], hasHistory: true, timeline: timeline).firstTab == .now)
@@ -537,7 +562,7 @@ struct BackgroundCardTests {
         var utc = Calendar(identifier: .gregorian); utc.timeZone = .gmt
         let timeline = TaskTimeline([prompt("1", 60), job("a", 70), TaskEvent(.turnEnded, at: 80, tab: "s", id: "1"), prompt("2", 3600)])
         #expect(timeline.spoken(now: Date(timeIntervalSince1970: 7200), calendar: utc)
-                == "01:00, Prompt 2, running. 00:01, Prompt 1, done: run a, running")
+                == "01:00, Prompt 2, running. 00:01, Prompt 1, done, 1 running: run a, running")
     }
 
     @Test func closingTheCardForgetsItsTabAndFolds() async {
@@ -547,21 +572,24 @@ struct BackgroundCardTests {
         #expect(hover.tab == nil && hover.toggledStops.isEmpty)
     }
 
-    /// With room below, the top edge stays, the card grows down and never shrinks.
-    @Test func aHighRowsCardGrowsDownward() {
+    @Test(arguments: InterfaceScale.all)
+    func tabsHoldTheirTopWithoutKeepingEmptyRows(scale: InterfaceScale) {
         let available = NSRect(x: 0, y: 0, width: 300, height: 600)
-        var place = BackgroundCardPlacement(tab: .now, top: 508, from: 500, tallest: 250, available: available)
-        #expect(place.span(80, row: 500, available: available) == 428..<508)
-        #expect(place.span(250, row: 500, available: available) == 258..<508)
-        #expect(place.span(80, row: 500, available: available) == 258..<508, "back on the shorter tab")
-        #expect(place.span(900, row: 500, available: available) == 0..<508, "no further than the list's end")
-    }
-
-    /// Without it, the tallest tab's height is taken at once, so no click moves the tabs from under the pointer.
-    @Test func aLowRowsCardOpensAtItsTallest() {
-        let available = NSRect(x: 0, y: 0, width: 300, height: 600)
-        var place = BackgroundCardPlacement(tab: .now, top: 108, from: 100, tallest: 250, available: available)
-        for wanted in [80.0, 250, 80, 400] { #expect(place.span(wanted, row: 100, available: available) == 0..<250) }
-        #expect(place.span(80, row: 160, available: available) == 60..<310, "it follows its row")
+        let card = BackgroundCard(jobs: [], timeline: TaskTimeline([prompt("one", 0)]))
+        let tabs = BackgroundCardView.tabsHeight(card, scale: scale)
+        func height(_ count: Int) -> CGFloat { BackgroundCardView.height(rows: count, scale: scale) + tabs }
+        let place = BackgroundCardPlacement(tab: .history, openingRows: 1)
+        let row = NSRect(x: 0, y: 450, width: 300, height: 36)
+        let top = place.top(row: row, available: available, scale: scale)
+        #expect(top == row.maxY + scale(Space.base))
+        let bottom = NSRect(x: 0, y: -17, width: 300, height: 36)
+        let low = place.top(row: bottom, available: available, scale: scale)
+        #expect(low == height(2))
+        #expect(BackgroundCardView.height(card, tab: .history, hover: nil, availableHeight: low, scale: scale) == height(1))
+        #expect(BackgroundCardView.height(card, tab: .timeline, hover: nil, availableHeight: low, scale: scale) == height(2))
+        let tall = BackgroundCardPlacement(tab: .history, openingRows: 12)
+        #expect(tall.top(row: bottom, available: available, scale: scale) == low)
+        let middle = row.offsetBy(dx: 0, dy: -350)
+        #expect(tall.top(row: middle, available: available, scale: scale) == middle.midY + height(1))
     }
 }

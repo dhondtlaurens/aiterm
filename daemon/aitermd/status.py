@@ -89,7 +89,7 @@ class Turn:
     children: dict[str, _Child] = field(default_factory=dict)
     # A repeated child id may still have cached metadata for its previous run: use its
     # native type/Stop fallback rather than guessing which assignment a label belongs to.
-    child_history: set[str] = field(default_factory=set)
+    child_history: dict[str, float] = field(default_factory=dict)
     child_generation: int = 0
     # A hook, title or session file said the foreground turn ended while a child still runs: the
     # last child to stop finishes the change.
@@ -106,6 +106,9 @@ class Turn:
     # The conversation's jobs as runs: what its agent's record says, None until read, and the counted subagents.
     read_runs: tuple[JobRun, ...] | None = None
     child_runs: JobRuns = field(default_factory=JobRuns)
+    # A short run can end before the background reader sees its transcript.
+    child_identity: object = field(default_factory=object, compare=False)
+    child_files: dict[str, str] = field(default_factory=dict)
     # Since when `read_runs` is complete (SessionInfo.jobs_from).
     read_from: float | None = None
     # The port each run's processes listen on, by its id and start: no agent's record knows it.
@@ -388,6 +391,9 @@ class StatusEngine:
                 if (turn := self._turns.get(session_id)) is not None:
                     turn.work_since, turn.shell_snapshot = None, None
                     turn.read_runs, turn.child_runs = None, JobRuns()
+                    turn.child_identity = object()
+                    turn.child_files.clear()
+                    turn.child_history.clear()
             self._hide_work(session_id)
             changed.append(session_id)
         if transcript and (since := self._observed_at.get(session_id)) is not None:
@@ -472,6 +478,7 @@ class StatusEngine:
     def _hide_work(self, session_id: str) -> bool:
         """Marks the live sources of the session's work unavailable; says whether that changed it."""
         hidden = self.reg.set_shown_subagents(session_id, None)
+        hidden = self.reg.set_child_shells(session_id, ()) or hidden
         hidden = self.reg.set_jobs(session_id, None) or hidden
         hidden = self.reg.set_transcript_work(session_id, None) or hidden
         return self.reg.set_shown_shells(session_id, None) or hidden
@@ -517,13 +524,18 @@ class StatusEngine:
         turn = self._turn(session_id)
         turn.child_generation += 1
         accepts_labels = subagent_id not in turn.child_history and len(turn.child_history) < 4096
-        if accepts_labels:
-            turn.child_history.add(subagent_id)
         # A resumed child starts again under the same id with fresh completion evidence.
         turn.children[subagent_id] = _Child(transcript, self._clock(),
                                           label=label or "Subagent", conversation=s.conversation_id,
                                           generation=turn.child_generation, accepts_labels=accepts_labels)
-        turn.child_runs.start(subagent_id, "subagent", label or "Subagent", self._clock())
+        started = turn.children[subagent_id].started_at
+        if accepts_labels:
+            turn.child_history[subagent_id] = started
+        turn.child_runs.start(subagent_id, "subagent", label or "Subagent", started)
+        if transcript:
+            turn.child_files[subagent_id] = transcript
+            keep = {run.id for run in turn.child_runs.all()}
+            turn.child_files = {key: path for key, path in turn.child_files.items() if key in keep}
         shown = self._show_children(session_id)
         # An input request must stay visible; every other state means the
         # task is actively progressing while this child is alive.
@@ -598,12 +610,36 @@ class StatusEngine:
         """Puts the conversation's runs on the session once its agent's record has been read. A teammate is in both,
         and its record knows more of it than its hooks do."""
         turn = self._turns.get(session_id)
-        if turn is None or turn.read_runs is None:
+        session = self.reg.get(session_id)
+        if turn is None or turn.read_runs is None or session is None:
             return False
         read = {run.id for run in turn.read_runs}
-        runs = (*turn.read_runs, *(run for run in turn.child_runs.all() if run.id not in read))
+        # A teammate's published start is the transcript's, even if its hook arrived later.
+        teammates = {run.id: run.started_at for run in turn.read_runs if run.kind == "subagent"}
+        nested = {}
+        for run in session.child_shells:
+            if run.owner and run.owner[0] in teammates:
+                run = replace(run, owner=(run.owner[0], teammates[run.owner[0]]))
+            nested[run.id] = run
+        # Only the child's record knows who requested a shell. Its terminal evidence
+        # includes notices in the parent, including when both files report the launch.
+        runs = (*(run for run in turn.read_runs if run.id not in nested),
+                *(run for run in turn.child_runs.all() if run.id not in read), *nested.values())
         runs = tuple(replace(run, port=turn.ports.get((run.id, run.started_at))) for run in runs)
         return self.reg.set_jobs(session_id, tuple(sorted(runs, key=lambda run: run.started_at)), turn.read_from)
+
+    def apply_child_shells(self, session_id: str, shells: tuple[JobRun, ...],
+                           wakes: tuple[tuple[str, float, tuple[str, float], str], ...]) -> list[str]:
+        turn = self._turns.get(session_id)
+        if turn is None:
+            return []
+        changed = self.reg.set_child_shells(session_id, shells)
+        for agent, started, owner, label in wakes:
+            turn.child_runs.attribute(agent, started, owner, label)
+            child = turn.children.get(agent)
+            if child is not None and child.started_at == started:
+                child.display_label = label
+        return [session_id] if self._show_children(session_id) or changed else []
 
     def apply_port(self, session_id: str, job: str, started_at: float, port: int) -> list[str]:
         """A run's processes listen on `port`: it is a server, and stays one once it has ended."""

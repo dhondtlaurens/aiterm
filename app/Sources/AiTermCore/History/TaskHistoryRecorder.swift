@@ -15,7 +15,7 @@ public struct TaskHistoryRecorder: Sendable {
 
     struct Turn: Equatable, Sendable { var id: String, at: Double, by: TurnInfo.Origin?, text: String?, open = true, unnamed = false, driven = false }
     struct Wait: Equatable, Sendable { var id: String, text: String? }
-    struct Run: Equatable, Sendable { var text: String?, label: String?, port: Int?, startedAt: Double?, kind: BackgroundJob.Kind?, changes = 0, changedAt: Double?, live = true }
+    struct Run: Equatable, Sendable { var text: String?, label: String?, owner: String?, port: Int?, startedAt: Double?, kind: BackgroundJob.Kind?, changes = 0, changedAt: Double?, live = true }
     struct Tab: Equatable, Sendable {
         var opened = TaskEvent(.tabOpened, at: 0)
         var helper: Bool { opened.helper == true }
@@ -286,17 +286,30 @@ public struct TaskHistoryRecorder: Sendable {
         let tab = session.sessionId, from = session.jobsFrom
         var events: [TaskEvent] = []
         let listed = Set(jobs.map(\.historyKey))
+        // An agent first seen at hook time keeps that key when the transcript supplies
+        // its true start. Resolve the same alias for the commands that reference it.
+        var aliases: [String: String] = [:]
+        for run in jobs where run.kind.isAgent {
+            aliases[run.historyKey] = key(of: run, among: jobs, from: from, tab: tab, listed: listed)
+        }
         var named = Set<String>()
         for run in jobs {
-            let key = key(of: run, among: jobs, from: from, tab: tab, listed: listed), known = tabs[tab]?.runs[key]
+            let key = aliases[run.historyKey] ?? key(of: run, among: jobs, from: from, tab: tab, listed: listed)
+            let known = tabs[tab]?.runs[key]
             named.insert(key)
             var run = run
             // A terminal found again by its id alone has lost its command.
             if let known, key != run.historyKey, run.kind == .shell { run.text = known.text ?? run.text; run.displayLabel = known.label }
             if known == nil, !run.state.isLive, (run.changes.last?.at ?? run.startedAt) < since { continue }
-            if known == nil || known?.text != run.text || known?.label != run.displayLabel || (run.port != nil && known?.port != run.port) {
+            let owner = run.owner.map {
+                let key = JobRun.historyKey($0.id, $0.startedAt)
+                return aliases[key] ?? key
+            } ?? known?.owner
+            let label = run.ownerLabel.map { $0 + " · " + (run.displayLabel ?? "Shell") } ?? run.displayLabel
+            if known == nil || known?.text != run.text || known?.label != label || known?.owner != owner || (run.port != nil && known?.port != run.port) {
                 var event = TaskEvent(.jobStarted, at: max(run.startedAt, since), tab: tab, id: key, text: run.text)
-                event.label = run.displayLabel; event.job = run.kind; event.startedAt = run.startedAt; event.port = run.port
+                event.owner = owner
+                event.label = label; event.job = run.kind; event.startedAt = run.startedAt; event.port = run.port
                 events += record([event])
             }
             // A run this recorder closed, because its agent no longer named it, stays closed.
@@ -381,7 +394,7 @@ public struct TaskHistoryRecorder: Sendable {
         case .jobStarted:
             guard let run = event.id else { break }
             var known = tab.runs[run] ?? Run()
-            known.text = event.text; known.label = event.label; known.port = event.port ?? known.port
+            known.text = event.text; known.label = event.label; known.owner = event.owner; known.port = event.port ?? known.port
             known.startedAt = event.startedAt ?? known.startedAt; known.kind = event.job ?? known.kind
             tab.runs[run] = known
         case .jobChanged:
@@ -416,5 +429,6 @@ public struct TaskHistoryRecorder: Sendable {
 
 public extension JobRun {
     /// The run's identity: agents reuse ids, so its start belongs to it.
-    var historyKey: String { "\(id)@\(Int(startedAt * 1000))" }
+    var historyKey: String { Self.historyKey(id, startedAt) }
+    fileprivate static func historyKey(_ id: String, _ startedAt: Double) -> String { "\(id)@\(Int(startedAt * 1000))" }
 }

@@ -242,3 +242,74 @@ def test_restore_background_transcript_read_budget(tmp_path, monkeypatch):
     assert result.tasks[0].job.task_id == "job1"
     assert len(parsed) == 1002
     assert sum(len(line) + 1 for line in parsed) == path.stat().st_size == 129_462
+
+
+def test_child_readers_bound_partial_reads_and_isolate_sessions_agents_and_task_ids(tmp_path):
+    from aitermd.agents.claude_child_shells import ChildSources
+    from aitermd.models import JobRun
+    files = {key: tmp_path / key for key in ("a", "b")}
+    runs = tuple(JobRun(key, "subagent", key, 100) for key in files)
+    source = ChildSources(object(), "here", runs, {key: str(path) for key, path in files.items()})
+    for key, path in files.items():
+        write(path, launch("parent") + [
+            dict(r, sessionId=session, agentId=agent, isSidechain=True)
+            for session, agent, job in [("elsewhere", key, "wrong"), ("here", "other", "other"), ("here", key, key + "1")]
+            for r in launch(job)])
+    reader = BackgroundTranscripts(read_bytes=256)
+    assert reader.child_readings({"s": source})["s"].shells == ()
+    for _ in range(25):
+        result = reader.child_readings({"s": source})["s"]
+    assert [(s.id, s.text, s.owner) for s in result.shells] == [
+        ("a1", "npm run test", ("a", 100)), ("b1", "npm run test", ("b", 100))]
+    files["a"].unlink()
+    files["b"].unlink()
+    assert reader.child_readings({"s": source})["s"] == result
+    assert reader.child_readings({"s": ChildSources(object(), "new", runs, source.paths)})["s"].shells == ()
+
+
+def test_parent_stop_survives_file_replacement_and_reuse_without_a_delivered_notice(tmp_path):
+    from aitermd.agents.claude_child_shells import ChildSources
+    from aitermd.models import JobRun
+    child, parent = tmp_path / "child", tmp_path / "parent"
+    first = JobRun("a", "subagent", "Watch", 100, changes=(("ended", 105),))
+    source = ChildSources(object(), "here", (first,), {"a": str(child)})
+
+    def replace_child(records):
+        new = tmp_path / "new"
+        write(new, [dict(r, sessionId="here", agentId="a", isSidechain=True) for r in records])
+        new.replace(child)
+
+    replace_child(launch())
+    write(parent, [record("assistant", [{"type": "tool_use", "name": "TaskStop", "id": "stop",
+                                         "input": {"task_id": "job1"}}], 109),
+                   record("user", [{"type": "tool_result", "tool_use_id": "stop"}], 110,
+                          toolUseResult={"task_id": "job1", "task_type": "local_bash"})])
+    reader = BackgroundTranscripts()
+    read(reader, parent)
+    assert reader.child_readings({"session": source})["session"].shells[0].state == "stopped"
+    replace_child(launch() + launch("new", at=112))
+    assert len(reader.child_readings({"session": source})["session"].shells) == 1
+    second = JobRun("a", "subagent", "Subagent", 111)
+    next_source = ChildSources(source.identity, "here", (first, second), source.paths)
+    result = reader.child_readings({"session": next_source})["session"]
+    assert not result.wakes
+    assert [(s.id, s.state, s.owner_label) for s in result.shells] == [
+        ("new", "running", "Subagent"), ("job1", "stopped", "Watch")]
+
+
+def test_a_missing_transcript_at_stop_is_not_a_final_read(tmp_path):
+    from dataclasses import replace
+    from aitermd.agents.claude_child_shells import ChildSources
+    from aitermd.models import JobRun
+    child = tmp_path / "child"
+    child.touch()
+    run = JobRun("a", "subagent", "Watch", 100)
+    source = ChildSources(object(), "here", (run,), {"a": str(child)})
+    reader = BackgroundTranscripts()
+    assert not reader.child_readings({"s": source})["s"].shells
+    child.unlink()
+    stopped = replace(source, runs=(replace(run, changes=(("ended", 109),)),))
+    assert not reader.child_readings({"s": stopped})["s"].shells
+    write(child, [dict(r, sessionId="here", agentId="a", isSidechain=True) for r in launch()])
+    [shell] = reader.child_readings({"s": stopped})["s"].shells
+    assert shell.live and shell.owner == ("a", 100)

@@ -125,3 +125,23 @@ def test_leaf_daemon_modules_import_cleanly_as_first_import(module: str):
     """Importing `agents.harnesses` must never eagerly import adapter modules and form a cycle."""
     result = subprocess.run([sys.executable, "-c", f"import {module}"], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_a_parent_listing_keeps_its_hold_and_the_child_command_is_shown_only_once():
+    from aitermd.models import BackgroundJob, JobRun, work_items
+    session = SessionInfo("s", "w", 0, None, None, "claude", "done", "", "/wt", 1)
+    session.stop_work = (BackgroundJob("shell", "sleep 60", task_id="a"),)
+    session.jobs = tuple(JobRun(key, "shell", "sleep 60", 5, label="Wait", owner=("agent", 1),
+                                owner_label="Watch") for key in ("a", "b"))
+    assert [(i.id, i.holds_turn, i.owner_label, i.display_label) for i in work_items(session)] == [
+        ("a", True, "Watch", "Wait"), ("b", False, "Watch", "Wait")]
+
+
+def test_completion_in_the_child_also_retires_a_duplicate_display_only_parent_shell():
+    from aitermd.models import BackgroundJob, JobRun, work_items
+    session = SessionInfo("s", "w", 0, None, None, "claude", "working", "", "/wt", 1)
+    session.shown_shells = tuple(BackgroundJob("shell", "sleep 60", task_id=key) for key in ("a", "b"))
+    session.jobs = session.child_shells = (JobRun("a", "shell", "sleep 60", 110, owner=("x", 109),
+                                                 changes=(("done", 120),)),)
+    [remaining] = work_items(session)
+    assert remaining.text == "sleep 60"

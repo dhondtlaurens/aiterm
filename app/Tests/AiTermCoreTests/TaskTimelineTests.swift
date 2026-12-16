@@ -57,6 +57,37 @@ struct TaskTimelineTests {
         #expect(named.stops.map(\.text) == ["Go"] && named.stops[0].mark == .done && named.stops[0].items.count == 1)
     }
 
+    @Test func runningCountPrecedesGroupingAndIgnoresWaitsAndLabelAmendments() {
+        let events = [prompt("1", 1), job("a", 2, "Watch", kind: .subagent), job("b", 3, "Check", kind: .subagent),
+                      job("c", 4, "Build", kind: .subagent), change("b", 5, .idle), job("a", 2, "Watcher", kind: .subagent),
+                      event(.jobStarted, 6, id: "server") { $0.port = 4000 }, event(.inputAsked, 7, id: "wait"),
+                      prompt("2", 8), event(.tabOpened, 9, tab: "h") { $0.helper = true }]
+        #expect(TaskTimeline(events).stops.map(\.runningCount) == [3, 1])
+        let later = events + [change("b", 10, .running), change("a", 11, .ended), change("c", 12, .failed),
+                              change("server", 13, .stopped), event(.tabClosed, 14, tab: "h")]
+        #expect(TaskTimeline(later).stops.map(\.runningCount) == [1, 0])
+        #expect(TaskTimeline(later + [change("b", 15, .done)]).stops[0].runningCount == 0)
+    }
+
+    @Test func aLateOwnerUsesTheOriginalStageAndAMissingOwnerDoesNotStealTheLatestPrompt() {
+        var shell = job("s", 4, "Wait")
+        shell.owner = "a"
+        let events = [event(.stageBegan, 1, tab: nil, id: "1", "Plan"), job("a", 2, "Watch", kind: .subagent),
+                      change("a", 3, .ended), event(.stageEnded, 4, tab: nil, id: "1"),
+                      event(.stageBegan, 5, tab: nil, id: "2", "Build"), shell]
+        #expect(TaskTimeline(events).stops.map(\.runningCount) == [1, 0])
+        let delayed = TaskTimeline([prompt("first", 1), prompt("later", 3), shell, job("a", 2, "Watch", kind: .subagent)])
+        #expect(delayed.stops.map(\.runningCount) == [2, 0])
+        #expect(TaskTimeline([shell]).stops.count == 1)
+        let missing = TaskTimeline([prompt("p", 3, "Other"), shell])
+        #expect(missing.stops.map(\.text) == ["Already running", "Other"])
+        #expect(missing.stops.first?.isTurn == true && missing.stops.first?.runningCount == 1)
+        #expect(missing.openStop == "turn-p")
+        let trimmed = TaskTimeline([TaskEvent(.earlierDropped, at: 3), prompt("p", 3, "Other"), shell])
+        #expect(trimmed.stops.map(\.text) == ["Earlier history is no longer kept", "Already running", "Other"])
+        #expect(missing.stops.first { $0.text == "Other" }?.items.isEmpty == true)
+    }
+
     @Test func agentsStartedTogetherShareALine() throws {
         let timeline = TaskTimeline([prompt("1", 1), job("a", 2, "Read the app", kind: .subagent), job("b", 3, "Read the helper", kind: .subagent),
                                      job("s", 4, "Run tests"), change("a", 10, .done), change("b", 30, .idle), job("c", 500, "Check", kind: .subagent)])

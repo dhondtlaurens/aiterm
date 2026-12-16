@@ -3,6 +3,18 @@ import Testing
 @testable import AiTermCore
 
 @Suite struct DaemonTypesTests {
+    @Test func nestedCommandsKeepTheirRawTextAndReferenceTheOriginalAgentRun() throws {
+        let run = try JSONDecoder().decode(JobRun.self, from: Data("""
+            {"id":"check","kind":"shell","text":"sleep 60","startedAt":3,"changes":[],
+             "owner":{"id":"a","startedAt":1},"ownerLabel":"Watch release"}
+            """.utf8))
+        #expect(run.owner?.id == "a" && run.owner?.startedAt == 1 && run.ownerLabel == "Watch release")
+        let item = try JSONDecoder().decode(WorkItem.self, from: Data("""
+            {"kind":"shell","text":"sleep 60","holdsTurn":false,"ownerLabel":"Watch release","displayLabel":"Wait"}
+            """.utf8))
+        #expect(item.displayJob.label == "Watch release · Wait" && item.job.text == "sleep 60")
+    }
+
     @Test func waitingDetailIsOptionalAndLiteral() throws {
         func decode(_ field: String) throws -> String? {
             let json = """

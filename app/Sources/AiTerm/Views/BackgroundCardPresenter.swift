@@ -121,16 +121,17 @@ import AiTermUI
             }
             // A card with tabs keeps its top edge while it is open, so a click on one tab leaves the others where they are.
             let tab = hover?.tab ?? placed?.tab ?? card.firstTab
-            let heights = card.tabs.compactMap {
-                BackgroundCardView.height(card, tab: $0, hover: hover, availableHeight: available.height, scale: scale)
-            }
-            guard let tallest = heights.max(),
-                  let wanted = BackgroundCardView.height(card, tab: tab, hover: hover, availableHeight: available.height, scale: scale) else { return nil }
-            var place = placed ?? BackgroundCardPlacement(tab: tab, top: row.maxY + scale(Space.base), from: row.maxY, tallest: tallest, available: available)
-            let span = place.span(wanted, row: row.maxY, available: available)
+            let place = placed ?? BackgroundCardPlacement(tab: tab, openingRows: BackgroundCardView.rowCount(card, tab: tab, hover: hover))
+            let edge = place.top(row: row, available: available, scale: scale)
+            guard let height = BackgroundCardView.height(card, tab: tab, hover: hover, availableHeight: edge - available.minY,
+                                                         scale: scale) else { return nil }
             placed = place
-            return (NSRect(x: x, y: span.lowerBound, width: width, height: span.upperBound - span.lowerBound),
-                    AnyView(BackgroundCardView(card: card, hover: hover, tab: tab, height: span.upperBound - span.lowerBound)))
+            let frame = NSRect(x: x, y: edge - height, width: width, height: height)
+            hover?.crossingGap = frame.minY > mark.y
+                ? NSRect(x: frame.maxX - scale(Radius.control), y: mark.y,
+                         width: mark.x - frame.maxX + scale(Radius.control), height: frame.minY - mark.y + scale(Radius.control))
+                : nil
+            return (frame, AnyView(BackgroundCardView(card: card, hover: hover, tab: tab, height: height)))
         case .signal:
             guard let card = signalCard else { return nil }
             // The disc, on the avatar column's first mark, has to be in view; the card starts after the column, so it
@@ -206,30 +207,21 @@ import AiTermUI
     isolated deinit { close() }
 }
 
-/// Where a card with tabs stands while it is open: its top edge never moves against its row. With room under it for the
-/// tallest tab it starts at its own tab's height, grows downward and never shrinks; without, it takes the tallest tab's
-/// height at once, moved up to fit, and what grows after that scrolls.
+/// Keep the menu fixed against the source row. Only the opening tab influences the anchor.
+/// A one-row card should reach the ring, except when the next tab would have no room for
+/// a heading and one job. Capacity below the menu is independent of the actual panel height.
 struct BackgroundCardPlacement {
-    /// The tab the card opened on.
     let tab: BackgroundCard.Tab
-    /// The top edge over the row's own, and the height reached so far.
-    private let offset: CGFloat
-    private var height: CGFloat
+    let openingRows: Int
 
-    init(tab: BackgroundCard.Tab, top: CGFloat, from row: CGFloat, tallest: CGFloat, available: NSRect) {
-        self.tab = tab
-        let top = min(top, available.maxY), fits = top - available.minY >= tallest
-        offset = (fits ? top : min(available.minY + tallest, available.maxY)) - row
-        height = fits ? 0 : tallest
-    }
-
-    /// The card's bottom and top edge for a tab that asks for `wanted`, with its row's top edge now at `row`.
-    mutating func span(_ wanted: CGFloat, row: CGFloat, available: NSRect) -> Range<CGFloat> {
-        let top = row + offset
-        height = min(available.height, max(height, min(wanted, top - available.minY)))
-        // A row scrolled out from under its card moves it, as it moves any other.
-        let bottom = max(available.minY, min(top - height, available.maxY - height))
-        return bottom..<(bottom + height)
+    @MainActor func top(row: NSRect, available: NSRect, scale: InterfaceScale) -> CGFloat {
+        func height(_ count: Int) -> CGFloat {
+            BackgroundCardView.height(rows: count, scale: scale) + BackgroundCardView.tabsHeight(scale: scale)
+        }
+        let natural = row.maxY + scale(Space.base)
+        let desired = available.minY + height(min(openingRows, BackgroundCardView.maximumRows))
+        let reachable = min(desired, row.midY + height(1))
+        return min(available.maxY, max(natural, reachable, available.minY + height(2)))
     }
 }
 

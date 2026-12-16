@@ -1079,3 +1079,20 @@ def test_rollout_start_clears_the_previous_turns_deferred_completion(eng):
     codex_rollout(engine, "s2", "working", 102.0)
     engine.apply_event("s2", hook("subagentStop", "child"))
     assert reg.get("s2").state == "working"
+
+
+def test_child_shell_keeps_its_label_when_the_parent_is_unread_or_lists_the_same_job(eng):
+    from aitermd.models import JobRun, work_items
+    engine, registry = eng
+    engine.apply_metadata("s1", conversation="initial")
+    engine.apply_event("s1", hook("working"))
+    shell = JobRun("task", "shell", "sleep 10", 120, owner=("watcher", 110), owner_label="Watch")
+    engine.apply_child_shells("s1", (shell,), ())
+    session = registry.get("s1")
+    assert session.jobs is None
+    assert [item.owner_label for item in work_items(session)] == ["Watch"]
+    engine.apply_job_runs("s1", (JobRun("task", "shell", "sleep 10", 120),))
+    assert session.jobs == (shell,)
+    assert [item.owner_label for item in work_items(session)] == ["Watch"]
+    engine.apply_metadata("s1", conversation="next")
+    assert not work_items(session) and not session.jobs
