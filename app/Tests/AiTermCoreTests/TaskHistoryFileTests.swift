@@ -32,6 +32,20 @@ struct TaskHistoryFileTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == [kept.uuidString + ".jsonl", "notes.txt"].sorted())
     }
 
+    @Test func trimmingKeepsAWatchersEndBesideItsLiveShell() throws {
+        var prompt = event(.turnBegan, 1, id: "p"); prompt.by = .prompt
+        var agent = event(.jobStarted, 2, id: "agent"); agent.job = .subagent
+        var done = event(.jobChanged, 3, id: "agent"); done.state = .ended
+        var next = event(.turnBegan, 5, id: "q"); next.by = .prompt; next.text = "Other"
+        var shell = event(.jobStarted, 6, id: "shell"); shell.owner = "agent"
+        let events = [event(.tabOpened, 0), prompt, agent, done, event(.turnEnded, 4, id: "p"), next, shell]
+        let kept = try #require(TaskHistoryFile.trimmed(events, limit: 6, kept: 2))
+        let stops = TaskTimeline(kept).stops
+        #expect(stops.map(\.text) == ["Earlier history is no longer kept", "Already running", "Other"])
+        #expect(stops.map(\.runningCount) == [0, 1, 0])
+        #expect(stops[1].items.map(\.mark) == [.ended, .running])
+    }
+
     /// Whole stops go, and what still runs keeps its start: the recorder made from the rest starts nothing again.
     @Test func aTrimDropsWholeStopsAndKeepsWhatIsStillOpen() throws {
         var events = [TaskEvent(.recordingBegan, at: 0), event(.tabOpened, 1), event(.tabOpened, 1, tab: "gone"), event(.tabClosed, 2, tab: "gone")]

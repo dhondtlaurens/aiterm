@@ -110,6 +110,9 @@ Session payloads carry `work`, one ordered list of what runs beside the agent's 
 `kind`, `text`, `holdsTurn` and `idle`, plus an optional `displayLabel` containing a verified native short
 description. The card uses that label when available; raw `text` remains the command or existing
 task text consumed by status and the Operator. Missing labels preserve the existing fallback.
+A Claude child command carries its assignment in the nullable `ownerLabel` field. The card
+shows it before the description or raw command. A child command absent from the parent's
+Stop has `holdsTurn` false. Older payloads can omit `ownerLabel`.
 An item also names its run, by `id` and `startedAt`, the TCP `port` a server of it listens on, and `idleSince` for an
 idle teammate; each is null while unknown.
 `holdsTurn` marks what the last Stop listed, which wakes the agent
@@ -126,7 +129,9 @@ Operator decision reads them (`docs/status-model.md`, Task history):
 - `jobs`: the conversation's background jobs as runs, each with `id`, `kind`, `text`, `startedAt`,
   `port` and `changes`, the states it took since with their times (`running`, `idle`, `done`, `failed`,
   `stopped`, `ended`). Null until the agent's record has been read. An ended run stays for a while, so a
-  run and its end both reach an app that was away for a moment. `jobsFrom` beside it is null unless a
+  run and its end both reach an app that was away for a moment. A child command or a confirmed
+  continuation can carry an `owner` object with the original agent run's `id` and `startedAt`
+  within the tab. A child shell can also carry `ownerLabel` beside its own `displayLabel`. `jobsFrom` beside it is null unless a
   large record was read from its end: a run that started before that time may be missing without having ended.
 - `parentJob`: the shell a helper tab was opened from, as `{id, startedAt, live}`.
 

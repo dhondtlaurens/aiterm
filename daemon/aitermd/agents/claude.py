@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from .. import corroboration, protocol
 from ..events import HookEvent, NeedsInputKind, ShellReading, ShellTask, StatusLine, TranscriptTail
+from .claude_child_shells import ChildReading, ChildShells, ChildSources
 from .hook_payloads import SIMPLE_EVENTS, session_start, simple_event, subagent_event
 from ..job_runs import JobRuns
 from ..jsonl import JsonlCursor, records_newest_first
@@ -456,7 +457,7 @@ class SubagentTranscripts:
         """The end of the transcript at `path`, or of the same file one or two directories below
         its own: Claude Code files some agents under `subagents/<subdir>/`, and a workflow's under
         `subagents/workflows/<run>/`. None while none exists."""
-        if (st := self._stat(path)) is None:
+        if (st := self.locate(path)) is None:
             return None
         real, stat = st
         identity = (real, stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size)
@@ -470,7 +471,7 @@ class SubagentTranscripts:
         self._cache[path] = (identity, tail)
         return tail
 
-    def _stat(self, path: str) -> tuple[str, os.stat_result] | None:
+    def locate(self, path: str) -> tuple[str, os.stat_result] | None:
         try:
             return path, os.stat(path)
         except (OSError, ValueError):
@@ -485,6 +486,8 @@ class SubagentTranscripts:
             for pattern in (f"*/{p.name}", f"*/*/{p.name}"):
                 for candidate in p.parent.glob(pattern):
                     stat = candidate.stat()
+                    if len(self._real_paths) >= MAX_TRACKED:
+                        del self._real_paths[next(iter(self._real_paths))]
                     self._real_paths[path] = str(candidate)
                     return str(candidate), stat
         except (OSError, ValueError):
@@ -518,6 +521,7 @@ class BackgroundReading:
     transcript_work: TranscriptWork | None = None
     # Its shells and teammates as runs, None on the same terms.
     runs: tuple[JobRun, ...] | None = None
+    children: ChildReading | None = None
 
 
 @dataclass(slots=True)
@@ -534,6 +538,9 @@ class _Transcript:
     path: str
     since: float
     cursor: JsonlCursor
+    child: tuple[str, str] | None = None
+    terminals: dict[str, tuple[JobState, float]] = field(default_factory=dict)
+    notices: dict[str, float] = field(default_factory=dict)
     calls: dict[str, tuple[str, str, str | None]] = field(default_factory=dict)
     agent_calls: dict[str, str] = field(default_factory=dict)
     child_labels: dict[str, str] = field(default_factory=dict)
@@ -559,7 +566,12 @@ class _Transcript:
         except (ValueError, UnicodeDecodeError):
             self.gap_at = observed_at
             return
-        if not isinstance(record, dict) or record.get("isSidechain") is True:
+        if not isinstance(record, dict):
+            return
+        if self.child is None:
+            if record.get("isSidechain") is True:
+                return
+        elif record.get("isSidechain") is not True or (record.get("sessionId"), record.get("agentId")) != self.child:
             return
         at = iso_seconds(record.get("timestamp"))
         if at is None or at < self.since:
@@ -585,13 +597,13 @@ class _Transcript:
                         label = args.get("description")
                         label = " ".join(label.split()) if isinstance(label, str) else None
                         self.calls[call] = (name, value, label or None)
-                elif call and isinstance(args, dict) and name == "Agent":
+                elif self.child is None and call and isinstance(args, dict) and name == "Agent":
                     label = args.get("description")
                     if isinstance(label, str) and (label := " ".join(label.split())):
                         self.agent_calls[call] = label
                         if nonempty_string(args.get("name")):
                             self.team_calls[call] = (label, at)
-                elif call and isinstance(args, dict) and name == "SendMessage":
+                elif self.child is None and call and isinstance(args, dict) and name == "SendMessage":
                     if (to := nonempty_string(args.get("to"))) is not None:
                         self.message_calls[call] = (to, at)
         elif record.get("type") == "user":
@@ -728,12 +740,19 @@ class _Transcript:
         if task_match is None:
             return  # Artifact-watch notices carry no shell identity.
         if status_match is not None and status_match[1] in CLAUDE_TERMINAL_TASK_STATUSES:
+            if self.child is not None:
+                self.notices.setdefault(task_match[1], at)
             self.finish(task_match[1], _OUTCOMES[status_match[1]], at)
         elif task_match[1] in self.tasks:
             # Monitor events and other task notices say nothing about unrelated shells.
             self.uncertain[task_match[1]] = at
 
     def finish(self, task: str, outcome: JobState, at: float) -> None:
+        self.terminals.setdefault(task, (outcome, at))
+        if len(self.terminals) > MAX_TRACKED:
+            oldest = next(iter(self.terminals))
+            self.terminals.pop(oldest)
+            self.notices.pop(oldest, None)
         self.runs.change(task, outcome, at)
         self.tasks.pop(task, None)
         self.ended.add(task)
@@ -747,6 +766,17 @@ class BackgroundTranscripts:
         self.read_bytes = read_bytes
         self.clock = clock
         self._read: dict[str, _Transcript] = {}
+        self._children: dict[str, ChildShells] = {}
+
+    def child_readings(self, sources: dict[str, ChildSources]) -> dict[str, ChildReading]:
+        self._children = {sid: value for sid, value in self._children.items()
+                          if sid in sources and value.identity is sources[sid].identity}
+        result = {}
+        for sid, source in sources.items():
+            if sid not in self._children:
+                self._children[sid] = ChildShells(source.identity)
+            result[sid] = self._children[sid].read(source, self._read.get(sid), self.read_bytes // len(sources), self.clock())
+        return result
 
     def read_all(self, requests: Mapping[str, tuple[str, float]],
                  recoveries: Mapping[str, float] | None = None) -> dict[str, ShellReading | None]:
@@ -937,8 +967,21 @@ def background_plan(status: StatusEngine, reader: BackgroundTranscripts,
                   for sid, (_, owner) in captured.items()
                   if owner is not None and owner.shell_snapshot_valid and owner.shell_snapshot is not None}
 
+    sources = {}
+    for session in sessions:
+        sid = session.session_id
+        if sid not in requests or not session.conversation_id:
+            continue
+        turn = captured[sid][1]
+        if turn and turn.child_files:
+            originals = frozenset((key, turn.child_history.get(key)) for key in turn.child_files)
+            sources[sid] = ChildSources(turn.child_identity, session.conversation_id, turn.child_runs.all(),
+                                        dict(turn.child_files), originals)
+
     def read() -> dict[str, BackgroundReading | None]:
         readings = reader.read_with_labels(requests, recoveries)
+        for sid, children in reader.child_readings(sources).items():
+            readings[sid] = replace(readings[sid], children=children)
         return {sid: readings.get(sid) for sid in captured}
 
     def apply(readings: dict[str, BackgroundReading | None]) -> list[str]:
@@ -949,6 +992,9 @@ def background_plan(status: StatusEngine, reader: BackgroundTranscripts,
             changed += status.apply_job_runs(sid, reading.runs if reading else None)
             if reading is not None:
                 changed += status.apply_child_labels(sid, reading.child_labels, generations[sid])
+                if (reading.children is not None and (current := status.turn(sid)) is not None
+                        and current.child_identity is sources[sid].identity and status.child_generations(sid) == generations[sid]):
+                    changed += status.apply_child_shells(sid, reading.children.shells, reading.children.wakes)
         return changed
 
     return corroboration.ReadPlan("the Claude background read", read, dict.fromkeys(captured), apply, keys, key)

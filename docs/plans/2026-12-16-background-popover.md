@@ -147,8 +147,8 @@ Modify unless marked create.
 
 ## To-dos
 
-- [ ] Show the folded running count and spoken summary with grouping tests.
-- [ ] Fit each tab dynamically and prove hover, click and scroll behaviour in a hosted panel.
-- [ ] Track child shells across stops and resumes and prove their visibility in Now.
-- [ ] Preserve the initiating prompt through new turns, recording and replay.
-- [ ] Compare snapshots, sync local documentation and run the gate.
+- [x] Show the folded running count and spoken summary with grouping tests.
+- [x] Fit each tab dynamically and prove hover, click and scroll behaviour in a hosted panel.
+- [x] Track child shells across stops and resumes and prove their visibility in Now.
+- [x] Preserve the initiating prompt through new turns, recording and replay.
+- [x] Compare snapshots, sync local documentation and run the gate.

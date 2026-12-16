@@ -32,6 +32,7 @@ extension TaskTimeline {
         stops.reversed().map { stop in
             let when = SignalCard.when(Date(timeIntervalSince1970: stop.at), now: now, calendar: calendar)
             let what = "\(when), \(BackgroundCard.sentence(stop.text))" + (stop.mark.word.map { ", " + $0 } ?? "")
+                + (stop.runningCount > 0 ? ", \(stop.runningCount) running" : "")
             let items = stop.items.map { $0.text + ($0.isMoment && $0.mark != .waiting ? "" : $0.mark.word.map { ", " + $0 } ?? "") }
             return items.isEmpty ? what : what + ": " + items.joined(separator: "; ")
         }.joined(separator: ". ")
@@ -88,7 +89,11 @@ private struct TaskHistoryLine: View {
                 HStack(spacing: scale(Space.tight)) {
                     words(stop.text, ink: stop.isTurn ? Palette.text : Palette.muted)
                     Spacer(minLength: 0)
-                    if folded > 0 { CardChip(text: "+\(folded)").fixedSize() }
+                    if folded > 0 {
+                        if stop.runningCount > 0 {
+                            CardChip(text: "\(stop.runningCount) running", running: true).fixedSize()
+                        } else { CardChip(text: "+\(folded)").fixedSize() }
+                    }
                     CardTime(at: stop.at)
                 }
             }

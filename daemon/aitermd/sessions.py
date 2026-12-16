@@ -240,6 +240,10 @@ class SessionRegistry:
         """What the tab's transcript says of its Stop's work (SessionInfo.transcript_work); None while unavailable."""
         return self._set(session_id, "transcript_work", work)
 
+    def set_child_shells(self, session_id: str, shells: tuple[JobRun, ...]) -> bool:
+        """A Claude child's commands can outlast the child and never appear in the parent's file."""
+        return self._set(session_id, "child_shells", shells)
+
     def set_jobs(self, session_id: str, jobs: tuple[JobRun, ...] | None, since: float | None = None) -> bool:
         """The conversation's jobs as runs (SessionInfo.jobs), complete from `since` on when it is given (jobs_from);
         None until its agent's record has been read."""

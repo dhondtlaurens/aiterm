@@ -58,6 +58,13 @@ public enum TaskHistoryFile {
             if let wait = tab.wait { subjects.insert(TaskEventSubject(tab: id, part: wait.id)) }
             for (run, state) in tab.runs where state.live { subjects.insert(TaskEventSubject(tab: id, part: run)) }
         }
+        // Preserve the original agent alongside any retained command or wake. Its
+        // terminal state must survive too, or replay would count it as still running.
+        for event in events where event.kind == .jobStarted {
+            if let tab = event.tab, let owner = event.owner, subjects.contains(TaskEventSubject(tab: tab, part: event.id)) {
+                subjects.insert(TaskEventSubject(tab: tab, part: owner))
+            }
+        }
         let from = events[cut].at
         let earlier = events[..<cut].filter { event in event.subjects.last.map(subjects.contains) == true }.map { event in
             // What still stands is told from where the history now begins. A job keeps its own start and changes beside that.

@@ -143,7 +143,7 @@ struct BackgroundCard: Equatable {
     /// A job's line: a raw command says "Shell" and its command; anything else says its description, its first letter
     /// raised, as every line of a card starts with a capital.
     static func line(_ job: BackgroundJob) -> Line {
-        if job.isCommand { return Line(kind: "Shell", text: job.text, isCommand: true, help: job.text) }
+        if job.isCommand { return Line(kind: job.ownerLabel.map(sentence) ?? "Shell", text: job.text, isCommand: true, help: job.text) }
         let text = sentence(job.label)
         return Line(kind: nil, text: text, isCommand: false, help: job.kind == .shell ? job.text : text)
     }
@@ -174,6 +174,7 @@ final class BackgroundCardHover {
     private(set) var isOpen = false {
         didSet {
             guard !isOpen else { return }
+            crossingGap = nil
             if !unfolded.isEmpty { unfolded = [] }
             if !toggledStops.isEmpty { toggledStops = [] }
             if tab != nil { tab = nil }
@@ -185,6 +186,8 @@ final class BackgroundCardHover {
     private(set) var tab: BackgroundCard.Tab?
     /// The stops of the history drawn the other way round than they open (`TaskHistoryRow.rows`).
     private(set) var toggledStops: Set<String> = []
+    /// Extra crossing time only for the gap above a partly visible bottom row.
+    @ObservationIgnored var crossingGap: NSRect?
     @ObservationIgnored private var onMark = false
     @ObservationIgnored private var onCard = false
     @ObservationIgnored private var pending: Task<Void, Never>?
@@ -212,6 +215,9 @@ final class BackgroundCardHover {
         guard wanted != isOpen else { return }
         pending = Task { [sleep] in
             await sleep(wanted ? Self.openDelay : Self.closeDelay)
+            if !wanted, !Task.isCancelled, crossingGap?.contains(NSEvent.mouseLocation) == true {
+                await sleep(Self.closeDelay)
+            }
             guard !Task.isCancelled, (onMark || onCard) == wanted else { return }
             isOpen = wanted
         }
@@ -253,7 +259,11 @@ struct BackgroundCardView: View {
 
     /// What the tabs and their rule add to that; nothing for a card without them.
     static func tabsHeight(_ card: BackgroundCard, scale: InterfaceScale) -> CGFloat {
-        card.tabs.isEmpty ? 0 : scale(Size.chip) + Hairline.thickness + 2 * scale(Space.tight)
+        card.tabs.isEmpty ? 0 : tabsHeight(scale: scale)
+    }
+
+    static func tabsHeight(scale: InterfaceScale) -> CGFloat {
+        scale(Size.chip) + Hairline.thickness + 2 * scale(Space.tight)
     }
 
     /// How many rows `tab` has in all.
@@ -399,7 +409,10 @@ private struct BackgroundCardRow: View {
                     }
             }
             HStack(spacing: scale(Space.tight)) {
-                if let kind = line.kind { Text(kind).font(Typography.help).fixedSize() }
+                if let kind = line.kind {
+                    if job.ownerLabel != nil { words(kind) }
+                    else { Text(kind).font(Typography.help).fixedSize() }
+                }
                 if line.isCommand { CardChip(text: line.text, font: Typography.monoChip) } else { words(line.text) }
                 Spacer(minLength: 0)
                 if !job.isStoppedRound, !job.reviewers.isEmpty { reviewers(job) }
@@ -445,8 +458,11 @@ private struct CardTabs: View {
         HStack(spacing: scale(Space.gap)) {
             ForEach(tabs, id: \.self) { tab in
                 Button { select(tab) } label: {
-                    Text(tab.label).font(tab == selected ? Typography.section : Typography.help)
-                        .foregroundStyle(tab == selected ? Palette.text : Palette.muted)
+                    // Reserve the selected width so neighbouring targets stay put.
+                    Text(tab.label).font(Typography.section).hidden().overlay {
+                        Text(tab.label).font(tab == selected ? Typography.section : Typography.help)
+                            .foregroundStyle(tab == selected ? Palette.text : Palette.muted)
+                    }
                         .frame(height: scale(Size.chip)).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -495,15 +511,19 @@ struct CardTime: View {
 struct CardChip: View {
     let text: String
     var font = Typography.chip.tabular
+    var running = false
     @Environment(\.interfaceScale) private var scale
     @Environment(\.surface) private var surface
 
     var body: some View {
-        Text(text).font(font).foregroundStyle(surface.secondaryInk)
-            .lineLimit(1).truncationMode(.tail)
-            .padding(.horizontal, scale(Space.tight))
-            .frame(height: scale(Size.chip))
-            .background(RoundedRectangle(cornerRadius: scale(Radius.chip)).fill(Palette.badge))
+        HStack(spacing: scale(Space.tight)) {
+            if running { StatusMark(status: .background, size: scale(Size.statusMarkSmall)) }
+            Text(text).font(font).foregroundStyle(running ? surface.ink : surface.secondaryInk)
+                .lineLimit(1).truncationMode(.tail)
+        }
+        .padding(.horizontal, scale(Space.tight))
+        .frame(height: scale(Size.chip))
+        .background(RoundedRectangle(cornerRadius: scale(Radius.chip)).fill(Palette.badge))
     }
 }
 

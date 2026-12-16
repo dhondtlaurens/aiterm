@@ -32,6 +32,8 @@ public struct TaskTimeline: Equatable, Sendable {
         public var id: String, mark: Mark, text: String
         public var at: Double, endedAt: Double? = nil
         public var items: [Item] = []
+        /// Individual jobs still running, including those sharing a line.
+        public fileprivate(set) var runningCount = 0
         /// A prompt's, rather than a moment of the task's own.
         public var isTurn = false
     }
@@ -65,6 +67,9 @@ private struct Builder {
     /// Each turn's stop, the stop each tab's work goes under, and the latest of them all, which a helper's goes under.
     private var stopOfTurn: [String: Int] = [:], stopOfTab: [String: Int] = [:], latest: Int?
     private var state: [Int: (open: Bool, waits: Set<String>, error: String?)] = [:]
+    /// An agent can first reach the app after the next prompt.
+    private var turnTabs: [Int: String] = [:]
+    private var owners: [String: String] = [:]
     /// Where each job, question and helper tab is.
     private var places: [String: (stop: Int, item: Int)] = [:]
     /// What you did: the prompts and the decisions.
@@ -124,8 +129,13 @@ private struct Builder {
             state[place.stop]?.waits.remove(id)
         case .jobStarted:
             guard let id = event.id else { return }
+            if let owner = event.owner { owners["job:\(tab):\(id)"] = "job:\(tab):\(owner)" }
             let text = event.label ?? event.text ?? "Background task"
-            let under = current(tab, event)
+            var under = current(tab, event)
+            if event.job?.isAgent == true, let start = event.startedAt, stops[under].at > start,
+               let prior = stops.indices.last(where: { stops[$0].at <= start && (turnTabs[$0] == tab || isStage($0)) }) {
+                under = prior
+            }
             let place = place("job:\(tab):\(id)", event, under: under, mark: .running, text: text)
             stops[place.stop].items[place.item].help = event.text ?? text
             stops[place.stop].items[place.item].at = event.startedAt ?? event.at
@@ -227,7 +237,39 @@ private struct Builder {
         for (index, state) in state {
             stops[index].mark = !state.waits.isEmpty ? .waiting : state.open ? .running : state.error != nil ? .failed : .done
         }
-        for index in stops.indices { stops[index].items = Self.joined(stops[index].items) }
+        // A shell's owner can arrive after the shell, even in a later reading. Move
+        // the final items once, before grouping, without changing the current turn.
+        if !owners.isEmpty {
+            let missing = stops.firstIndex { $0.id.hasPrefix("before-") }
+            var unplaced: [TaskTimeline.Item] = []
+            let original = stops
+            for index in stops.indices { stops[index].items.removeAll() }
+            for (index, stop) in original.enumerated() {
+                for item in stop.items {
+                    guard let owner = owners[item.id] else {
+                        stops[index].items.append(item)
+                        continue
+                    }
+                    if let origin = places[owner] {
+                        stops[origin.stop].items.append(item)
+                    } else if let missing {
+                        stops[missing].items.append(item)
+                    } else {
+                        unplaced.append(item)
+                    }
+                }
+            }
+            if let first = unplaced.first {
+                // Keep recording and trim markers first, even when they share the first turn's time.
+                let index = stops.firstIndex(where: \.isTurn) ?? stops.endIndex
+                stops.insert(.init(id: "before-owners", mark: .event, text: "Already running",
+                                   at: stops.first?.at ?? first.at, items: unplaced, isTurn: true), at: index)
+            }
+        }
+        for index in stops.indices {
+            stops[index].runningCount = stops[index].items.count { $0.mark == .running }
+            stops[index].items = Self.joined(stops[index].items)
+        }
         return stops.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
     }
 
@@ -328,6 +370,7 @@ private struct Builder {
     private mutating func turnStop(id: String, text: String, at: Double, tab: String) {
         stops.append(.init(id: id, mark: .event, text: text, at: at, isTurn: true))
         stopOfTab[tab] = stops.count - 1
+        turnTabs[stops.count - 1] = tab
         latest = stops.count - 1
     }
 

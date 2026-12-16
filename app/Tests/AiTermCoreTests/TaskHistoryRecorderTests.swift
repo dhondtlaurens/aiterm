@@ -56,6 +56,32 @@ struct TaskHistoryRecorderTests {
         #expect(kinds(working) == [.turnBegan] && working[0].at == 100, "the turn went on after all")
     }
 
+    @Test func aWatcherKeepsItsCommandAndResumeAcrossPromptsAndReplay() throws {
+        var recorder = begun()
+        let agent = JobRun(id: "a", kind: .subagent, text: "Watch", startedAt: 111, changes: [.init(state: .ended, at: 115)])
+        var events = recorder.observe([tab("s", .done, turn: turn("1", 110), jobs: [agent])], at: 116)
+        let json = """
+        [{"id":"wait","kind":"shell","text":"sleep 60","ownerLabel":"Watch","startedAt":112,
+          "owner":{"id":"a","startedAt":111},"changes":[]}]
+        """
+        var jobs = [agent] + (try JSONDecoder().decode([JobRun].self, from: Data(json.utf8)))
+        func next() -> [SessionInfo] { [tab("s", .working, turn: turn("2", 120), jobs: jobs)] }
+        events += recorder.observe(next(), at: 121)
+        let waiting = TaskTimeline(events)
+        #expect(waiting.stops.map(\.runningCount) == [1, 0])
+        #expect(waiting.stops[0].items.last?.text == "Watch · Shell")
+        #expect(waiting.stops[0].items.last?.help == "sleep 60")
+        jobs[1].changes = [.init(state: .done, at: 180)]
+        jobs.append(JobRun(id: "a", kind: .subagent, text: "Subagent", startedAt: 181))
+        events += recorder.observe(next(), at: 182)
+        jobs[2].owner = jobs[1].owner
+        jobs[2].displayLabel = "Watch"
+        events += recorder.observe(next(), at: 183)
+        let replay = try JSONDecoder().decode([TaskEvent].self, from: JSONEncoder().encode(events))
+        #expect(TaskTimeline(replay).stops.map(\.runningCount) == [1, 0])
+        #expect(recorder.observe(next(), at: 184).isEmpty)
+    }
+
     @Test func aTurnBeginsEndsAndIsAmendedInPlace() {
         var recorder = begun()
         let began = recorder.observe([tab("s", .working, turn: turn("1", 110, nil))], at: 110)
@@ -160,6 +186,16 @@ struct TaskHistoryRecorderTests {
 
     private func agent(_ id: String, at: Double, _ changes: (JobRun.State, Double)...) -> JobRun {
         JobRun(id: id, kind: .subagent, text: "Map", startedAt: at, changes: changes.map { .init(state: $0.0, at: $0.1) })
+    }
+
+    @Test func aTeammatesShellUsesTheRecordedKeyWhenTheTranscriptReplacesTheHook() {
+        var recorder = begun()
+        let hook = recorder.observe([tab(turn: turn("first", 105), jobs: [agent("a", at: 111.5)])], at: 112)
+        var shell = run("shell", at: 113)
+        shell.owner = .init(id: "a", startedAt: 110)
+        let next = recorder.observe([tab(turn: turn("next", 115), jobs: [agent("a", at: 110, (.idle, 114)), shell])], at: 116)
+        #expect(next.first { $0.job == .shell }?.owner == "a@111500")
+        #expect(TaskTimeline(hook + next).stops.map(\.runningCount) == [1, 0])
     }
 
     /// Its hook reports a teammate a moment before its transcript does, with a later start.

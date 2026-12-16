@@ -136,12 +136,13 @@ public struct WorkItem: Codable, Equatable, Sendable {
     public var port: Int?
     /// When it went idle, while it is.
     public var idleSince: Double?
+    public var ownerLabel: String?
     public init(kind: BackgroundJob.Kind, text: String, holdsTurn: Bool, displayLabel: String? = nil, idle: Bool = false,
-                id: String? = nil, startedAt: Double? = nil, port: Int? = nil, idleSince: Double? = nil) {
+                id: String? = nil, startedAt: Double? = nil, port: Int? = nil, idleSince: Double? = nil, ownerLabel: String? = nil) {
         self.kind = kind; self.text = text; self.holdsTurn = holdsTurn; self.displayLabel = displayLabel; self.idle = idle
-        self.id = id; self.startedAt = startedAt; self.port = port; self.idleSince = idleSince
+        self.id = id; self.startedAt = startedAt; self.port = port; self.idleSince = idleSince; self.ownerLabel = ownerLabel
     }
-    private enum CodingKeys: String, CodingKey { case kind, text, displayLabel, holdsTurn, idle, id, startedAt, port, idleSince }
+    private enum CodingKeys: String, CodingKey { case kind, text, displayLabel, holdsTurn, idle, id, startedAt, port, idleSince, ownerLabel }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(kind: try c.decode(BackgroundJob.Kind.self, forKey: .kind), text: try c.decode(String.self, forKey: .text),
@@ -151,12 +152,13 @@ public struct WorkItem: Codable, Equatable, Sendable {
                   id: try c.decodeIfPresent(String.self, forKey: .id),
                   startedAt: try c.decodeIfPresent(Double.self, forKey: .startedAt),
                   port: try c.decodeIfPresent(Int.self, forKey: .port),
-                  idleSince: try c.decodeIfPresent(Double.self, forKey: .idleSince))
+                  idleSince: try c.decodeIfPresent(Double.self, forKey: .idleSince),
+                  ownerLabel: try c.decodeIfPresent(String.self, forKey: .ownerLabel))
     }
     public var job: BackgroundJob { BackgroundJob(kind: kind, text: text) }
     public var displayJob: BackgroundJob {
         BackgroundJob(kind: kind, text: text, displayLabel: displayLabel, idle: idle, id: id, startedAt: startedAt, port: port,
-                      idleSince: idleSince)
+                      idleSince: idleSince, ownerLabel: ownerLabel)
     }
 }
 
@@ -194,6 +196,11 @@ public struct JobRun: Codable, Equatable, Sendable {
         public var state: State, at: Double
         public init(state: State, at: Double) { self.state = state; self.at = at }
     }
+    public struct Owner: Codable, Equatable, Sendable {
+        public var id: String, startedAt: Double
+    }
+    public var owner: Owner?
+    public var ownerLabel: String?
     public var id: String, kind: BackgroundJob.Kind, text: String
     public var displayLabel: String?
     /// In seconds since 1970, as every time here.
@@ -231,17 +238,18 @@ public struct BackgroundJob: Equatable, Hashable, Sendable {
     /// What only the card says of it, set by `SidebarModel.displayJobs` as its vendor is: its run (`JobRun`), the port a
     /// server listens on, when an idle teammate went idle, and the agents of the helper tabs it opened.
     public var id: String?, startedAt: Double?, port: Int?, idleSince: Double?
+    public var ownerLabel: String?
     public var reviewers: [SessionAgent] = []
     /// Helper tabs whose job is gone, on one line of their own: `reviewers` are theirs.
     public var isStoppedRound = false
     public init(kind: Kind, text: String, displayLabel: String? = nil, idle: Bool = false, agent: SessionAgent? = nil,
-                id: String? = nil, startedAt: Double? = nil, port: Int? = nil, idleSince: Double? = nil) {
+                id: String? = nil, startedAt: Double? = nil, port: Int? = nil, idleSince: Double? = nil, ownerLabel: String? = nil) {
         self.kind = kind; self.text = text; self.displayLabel = displayLabel; self.idle = idle; self.agent = agent
-        self.id = id; self.startedAt = startedAt; self.port = port; self.idleSince = idleSince
+        self.id = id; self.startedAt = startedAt; self.port = port; self.idleSince = idleSince; self.ownerLabel = ownerLabel
     }
     public var label: String {
-        guard let displayLabel, !displayLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
-        return displayLabel
+        let words = displayLabel.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? text
+        return (ownerLabel.map { $0 + " · " } ?? "") + words
     }
     public var isCommand: Bool {
         kind == .shell && (displayLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)

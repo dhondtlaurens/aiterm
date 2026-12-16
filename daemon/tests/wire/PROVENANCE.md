@@ -99,3 +99,8 @@ the synthetic Service and FakeIterm; no live account or iTerm2 used. These field
 `session.opened`, `session.changed`, `sessions.list` and `workspace.snapshot`. `tests/test_job_runs.py` covers
 sessions that have runs. The snapshot itself gained `tabsRead`, whether iTerm2's tabs have been read since it
 connected: true in `reply.workspace.snapshot.json`, false in its refused twin, and covered in `tests/test_service.py`.
+
+On 16 Dec 2026 the background card added nullable `ownerLabel` to each work item. The synthetic
+worker in `reply.workspace.snapshot` has no owner, so its work item gains only that null field.
+The synthetic producer and Swift consumer check the same frame. Watcher tests cover the
+populated label and optional job owner. Signal and Operator frames are unchanged.

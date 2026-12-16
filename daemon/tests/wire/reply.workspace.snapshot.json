@@ -65,6 +65,7 @@
             "idle": false,
             "idleSince": null,
             "kind": "subagent",
+            "ownerLabel": null,
             "port": null,
             "startedAt": null,
             "text": "Review the fix"

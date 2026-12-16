@@ -44,6 +44,17 @@ class JobRuns:
         if (run := self._latest.get(job)) is not None:
             self._latest[job] = replace(run, text=text, label=label)
 
+    def attribute(self, job: str, started: float, owner: tuple[str, float], label: str) -> None:
+        """A child resumed to answer its own shell. A delayed read may describe a previous run."""
+        run = self._latest.get(job)
+        if run and run.started_at == started:
+            self._latest[job] = replace(run, owner=owner, label=label)
+        else:
+            for index, past in enumerate(self._past):
+                if past.id == job and past.started_at == started:
+                    self._past[index] = replace(past, owner=owner, label=label)
+                    break
+
     def all(self) -> tuple[JobRun, ...]:
         return tuple(sorted((*self._past, *self._latest.values()), key=lambda run: run.started_at))
 

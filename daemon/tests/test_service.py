@@ -3505,3 +3505,56 @@ async def test_the_snapshot_says_whether_the_tabs_were_read_since_iterm2_connect
     it.snapshot_error = None
     read = (await call(r, w, "workspace.snapshot", id_=5))["result"]
     assert read["tabsRead"] is True and len(read["sessions"]) == 1
+
+
+@pytest.mark.parametrize("completion", ["child", "parent"])
+async def test_watcher_shell_remains_visible_between_runs(adopted_claude, completion):
+    from tests.builders import child_launch
+    svc, sid, now, path, post, listed = adopted_claude
+    child = path.with_suffix("") / "subagents" / "agent-a1.jsonl"
+    child.parent.mkdir(parents=True)
+    os.utime(svc.adapters["claude"].files.root / "400.json", (90, 90))
+    await post("UserPromptSubmit")
+    _append(path, *child_launch("a1", at=105, description="Watch release"))
+    now[0] = 106
+    await post("SubagentStart", agent_id="a1", agent_type="general-purpose")
+
+    def nested(*records):
+        _append(child, *(dict(r, sessionId=path.stem, isSidechain=True, agentId="a1") for r in records))
+
+    nested(*shell_launch(at=107, description="Wait for next check"), CHILD_STOPPED | {"timestamp": "1970-01-01T00:01:49Z"})
+    now[0] = 109
+    await post("SubagentStop", agent_id="a1")
+    if completion == "parent":
+        await post("Stop", background_tasks=[])  # A whole child run between reads.
+    state, _ = await listed()
+    session = svc.registry.get(sid)
+    assert state == ("done" if completion == "parent" else "working")
+    [job] = session.to_json()["work"]
+    assert job["ownerLabel"] == "Watch release" and job["displayLabel"] == "Wait for next check"
+    assert job["text"] == "npm run test" and not job["holdsTurn"]
+    assert [r["owner"] for r in session.to_json()["jobs"] if r["id"] == "job1"] == [{"id": "a1", "startedAt": 106}]
+    await post("UserPromptSubmit")
+    renamed = child.rename(child.with_suffix(".missing"))
+    await listed()
+    assert session.to_json()["work"] == [job]
+    renamed.rename(child)
+    if completion == "child":
+        nested(shell_completed(at=110))
+    else:
+        _append(path, shell_completed(at=110))
+    now[0] = 110
+    assert (await listed())[1] == []
+    await listed()
+    now[0] = 111
+    nested(shell_completed(at=110), *shell_launch("next", "call2", at=112))
+    await post("SubagentStart", agent_id="a1", agent_type="general-purpose")
+    await listed()
+    agent, next_job = session.to_json()["work"]
+    assert agent["displayLabel"] == "Watch release"
+    assert next_job["id"] == "next" and next_job["ownerLabel"] == "Watch release"
+    assert "displayLabel" not in next_job
+    runs = session.to_json()["jobs"]
+    assert [run["id"] for run in runs] == ["a1", "job1", "a1", "next"]
+    assert all(r["owner"] == {"id": "a1", "startedAt": 106} for r in runs[1:])
+    assert runs[1]["changes"] == [{"state": "done", "at": 110}]
