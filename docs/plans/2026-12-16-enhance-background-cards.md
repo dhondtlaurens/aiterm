@@ -29,15 +29,20 @@ Use the existing neutral work bars. Measure the longest visible label in the sca
 face and leave Space.base before the shared plot. Keep the axis aligned with the bars.
 Preserve minimum-width marks and joining of touching bars within a row. Retain the actual
 times and names behind a joined bar so rounded positions never determine the time shown.
+Count each distinct interval even when names repeat. A later label amendment still
+describes the same interval.
 
 ### 2A. Explain shortened gaps and show the actual time range
 
-Keep the current compression rule. A quiet stretch must exceed 30 minutes between recorded
+Keep the current threshold. A quiet stretch must exceed 30 minutes between recorded
 events or active work. A server or a wait alone can span a gap. Draw the muted dotted line
-through the rows at the centre of each compressed interval. Keep the existing limit on total
-gap width. Show the matching dotted sample and “4 quiet gaps shortened (over 30 min each)”
-with the actual count and singular wording for one. With no gaps, show “Hover over a row or
-bar for details”.
+through the rows at the centre of each compressed interval. With positive time outside the
+gaps, keep the existing limit of half the plot for all gaps together. When the entire
+interval is quiet, use an uncompressed linear scale across the full width. This keeps a
+lone server or wait aligned with both ends even after 30 minutes. Use the same projection
+for marks, breaks and hover. Only count and mark gaps actually shortened. Show the matching
+dotted sample and “4 quiet gaps shortened (over 30 min each)” with the actual count and
+singular wording for one. With no compressed gaps, show “Hover over a row or bar for details”.
 
 Use one fixed-height detail line for this key and for hover feedback. A row name shows its
 definition, a bar shows its description and time range, and a tick shows its action and time.
@@ -47,6 +52,14 @@ and individual times in help. For a gap show its actual duration and endpoints, 
 marks reachable and continuing server and wait bars inspectable. Keep times visible before
 truncating long text. Restore the key on exit and clear stale details on scroll, data changes,
 tab switches and dismissal. Hover never changes panel height or activates the source.
+
+Track the visible plot in TaskTimelineView with a native view that accepts no clicks.
+Use one activeAlways tracking area for entry, movement and exit while the panel is
+nonactivating and iTerm2 has focus. Leave panel lifetime to the existing host. Resolve
+each pointer location against the drawn geometry in scrolled coordinates. Check labels,
+then visible marks, then compressed bands, clearing the detail elsewhere. A minimum-width
+tick wins over an adjacent band. The space above and below a crossing bar within its row
+still targets the gap. Pass clicks, wheel events and tooltips through to the existing views.
 
 Derive the Timeline header, axis labels, gaps, bars and hover times from the same clock
 reading and displayed interval. Include quiet time in elapsed time. Show “now” only while a
@@ -71,11 +84,14 @@ Modify the following files.
 - `app/Sources/AiTermCore/History/TaskLanes.swift` for lane order, classification, interval
   metadata and projection of the existing time scale.
 - `app/Sources/AiTerm/Views/TaskTimelineView.swift` for scaled labels, aligned bars and
-  breaks, axis dates, hover targets and the detail line.
+  breaks, axis dates, the native tracking view, hit testing and the detail line.
 - `app/Sources/AiTerm/Views/BackgroundCard.swift` for the Timeline clock and header,
   whole-row sizing and scrolling with visible details.
 - `app/Tests/AiTermCoreTests/TaskLanesTests.swift` for event mapping, time ranges, gaps
-  and merging. `app/Tests/AiTermTests/BackgroundCardTests.swift` for copy, time formatting,
+  and merging. In the same directory update `TaskHistoryFileTests.swift` and
+  `TaskHistoryRecorderTests.swift` with the lane split so their trimmed-history and late
+  Operator attribution checks target Your input.
+- `app/Tests/AiTermTests/BackgroundCardTests.swift` for copy, time formatting,
   grouped help and sizing. `app/Tests/AiTermTests/BackgroundCardPresentationTests.swift`
   for hover, scrolling, updates and tab stability in the hosted panel.
 - `app/Sources/AiTerm/Snapshots/SidebarSnapshots.swift` for synthetic examples.
@@ -92,7 +108,14 @@ Modify the following files.
   servers that continue across them. Cover a clock tick crossing the threshold without new
   events. Assert exact gap counts, endpoints, duration and positions. Check the overnight
   example, ongoing work, a completed span ending at the clock, empty and sub-minute charts.
-- In a hosted panel move between labels, marks, gaps, blank space and tabs. Check details
+- Start recording with just a server or an immediate wait. Advance through 30 minutes to
+  two hours with no new events. Assert full-width bars and no false gap key. Cover multiple
+  quiet intervals separated only by moments and the transition to a mixed chart.
+- In the hidden hosted panel inspect activeAlways and movement tracking, then deliver
+  synthetic events directly to the native handlers. Confirm a known label first, then
+  test marks, gap edges, a crossing bar, blank space and exit. Exercise real clip-view
+  scrolling and tab changes. Keep the user's cursor untouched. These tests cover the
+  handlers and tracking configuration, leaving OS event delivery unverified. Check details
   while scrolling, on live completion and on reopening. Verify stable tab targets, scroll
   routing, no accidental activation, and a panel with room for just two rows. Exercise all
   three interface sizes, narrow labels, long descriptions and preserved row accessibility.
