@@ -3,25 +3,41 @@ import Foundation
 /// A task's events side by side over time: what ran, in a lane per kind of work, and where it waited on you.
 public struct TaskLanes: Equatable, Sendable {
     public enum Lane: CaseIterable, Sendable {
-        case agents, jobs, reviews, servers, you
+        case input, waiting, agents, helpers, commands, monitors, other, servers
+
         public var label: String {
             switch self {
+            case .input: "Your input"
+            case .waiting: "Waiting for you"
             case .agents: "Agents"
-            case .jobs: "Jobs"
-            case .reviews: "Reviews"
+            case .helpers: "Helper tabs"
+            case .commands: "Commands"
+            case .monitors: "Monitors"
+            case .other: "Other tools"
             case .servers: "Servers"
-            case .you: "You"
+            }
+        }
+
+        fileprivate static func work(_ event: TaskEvent, previous: Lane?) -> Lane {
+            if event.job?.isAgent == true { return .agents }
+            if event.port != nil || previous == .servers { return .servers }
+            switch event.job {
+            case .shell: return .commands
+            case .monitor: return .monitors
+            case nil: return previous ?? .other
+            default: return .other
             }
         }
     }
+
     public struct Span: Equatable, Sendable {
-        public enum Look: Equatable, Sendable { case work, waiting, yours }
         public var lane: Lane, at: Double
         /// Nil while it goes on; its start for something you did.
         public var endedAt: Double?
-        public var look: Look = .work, text: String
+        public var text: String
     }
-    /// A stretch of the axis; `quiet` is one in which nothing worked and nothing happened, drawn at a fixed width.
+
+    /// A stretch of the axis; `quiet` is one in which nothing worked and nothing happened, drawn at a reduced width.
     public struct Stretch: Equatable, Sendable {
         public var from: Double, to: Double, quiet: Bool
     }
@@ -40,11 +56,11 @@ public struct TaskLanes: Equatable, Sendable {
         func turn(_ id: String?) -> String { var id = id ?? ""; while let next = aliases[id] { id = next }; return "turn:" + id }
         // An event that only amends an earlier one has its time, and began nothing.
         var begun = Set<String>()
-        func begin(_ key: String, _ lane: Lane, _ event: TaskEvent, look: Span.Look = .work, _ text: String) {
+        func begin(_ key: String, _ lane: Lane, _ event: TaskEvent, _ text: String) {
             let at = event.startedAt ?? event.at
             guard open[key] == nil, begun.insert("\(key)@\(at)").inserted else { return }
             open[key] = spans.count
-            spans.append(Span(lane: lane, at: at, look: look, text: text))
+            spans.append(Span(lane: lane, at: at, text: text))
         }
         func end(_ key: String, _ at: Double) {
             guard let index = open.removeValue(forKey: key) else { return }
@@ -62,7 +78,7 @@ public struct TaskLanes: Equatable, Sendable {
             case .tabOpened: helpers[event.tab ?? ""] = event.agent?.agentKind?.displayName; continue
             default: break
             }
-            let lane: Lane = event.job?.isAgent == true ? .agents : event.port != nil || jobs[key]?.lane == .servers ? .servers : .jobs
+            let lane: Lane = Lane.work(event, previous: jobs[key]?.lane)
             jobs[key] = (lane, event.label ?? event.text ?? "Background task")
         }
         func words(_ turn: String?) -> String { turns[turn ?? ""] ?? "Work went on" }
@@ -96,15 +112,15 @@ public struct TaskLanes: Equatable, Sendable {
                 guard let known = jobs[job] else { break }
                 if event.state == .running { begin(job, known.lane, event, known.text) } else { end(job, event.at) }
             case .tabOpened where event.helper == true:
-                begin(tab, .reviews, event, (helpers[event.tab ?? ""] ?? "Terminal") + " helper")
+                begin(tab, .helpers, event, (helpers[event.tab ?? ""] ?? "Terminal") + " helper")
             case .tabClosed: end(tab, event.at)
             case .inputAsked:
-                begin("wait:" + job, .you, event, look: .waiting, waits[job].map { "Asked you: " + $0 } ?? "Asked for input")
+                begin("wait:" + job, .waiting, event, waits[job].map { "Asked you: " + $0 } ?? "Asked for input")
                 if let turn = turnOf[tab], open[turn] != nil { end(turn, event.at); held[tab] = turn }
             case .waitOver:
                 end("wait:" + job, event.at)
                 if let turn = held.removeValue(forKey: tab) { begin(turn, .agents, event, words(String(turn.dropFirst("turn:".count)))) }
-            case .decisionAsked: begin("decision:" + job, .you, event, look: .waiting, "Asked you: " + (event.text ?? ""))
+            case .decisionAsked: begin("decision:" + job, .waiting, event, "Asked you: " + (event.text ?? ""))
             case .decided: end("decision:" + job, event.at)
             case .takenOver:
                 for key in open.keys where key.hasPrefix("decision:") { end(key, event.at) }
@@ -115,7 +131,7 @@ public struct TaskLanes: Equatable, Sendable {
         spans.removeAll { $0.lane == .agents && $0.endedAt == $0.at && events.contains(.waitOver, at: $0.at) }
         spans.removeAll { $0.at < start && ($0.endedAt ?? .infinity) <= start }
         for index in spans.indices { spans[index].at = max(spans[index].at, start) }
-        self.spans = spans + yours.map { Span(lane: .you, at: $0.at, endedAt: $0.at, look: .yours, text: $0.text) }
+        self.spans = spans + yours.map { Span(lane: .input, at: $0.at, endedAt: $0.at, text: $0.text) }
     }
 
     /// The time from the first event to the last, or to `now` while anything goes on. A server and a wait can stand for
@@ -123,8 +139,8 @@ public struct TaskLanes: Equatable, Sendable {
     public func axis(now: Double) -> [Stretch] {
         guard let first = (moments + spans.map(\.at)).min() else { return [] }
         let last = spans.contains { $0.endedAt == nil } ? now : (moments + spans.compactMap(\.endedAt)).max() ?? now
-        let busy = spans.filter { $0.lane != .servers && $0.look != .waiting }.map { ($0.at, $0.endedAt ?? now) }
-            + moments.map { ($0, $0) } + [(last, last)]
+        let work = spans.filter { $0.lane != .servers && $0.lane != .waiting }.map { ($0.at, $0.endedAt ?? now) }
+        let busy = work + moments.map { ($0, $0) } + [(last, last)]
         var stretches: [Stretch] = [], from = first, reached = first
         for (start, end) in busy.sorted(by: { $0.0 < $1.0 }) {
             if start - reached > Self.quietAfter {
@@ -133,41 +149,75 @@ public struct TaskLanes: Equatable, Sendable {
             }
             reached = max(reached, end)
         }
-        return stretches + [Stretch(from: from, to: max(reached, from), quiet: false)]
+        stretches.append(Stretch(from: from, to: max(reached, from), quiet: false))
+        // Nearby moments like opening a tab and receiving a question can form a stretch
+        // even when there was no work to give the saved width to.
+        if !work.contains(where: { $0.1 > $0.0 }) {
+            return [Stretch(from: first, to: reached, quiet: false)]
+        }
+        return stretches
     }
 
-    /// Where `at` is on an axis `width` wide whose quiet stretches take `squeezed` each, and half of it at most.
-    public static func position(_ at: Double, on axis: [Stretch], width: Double, squeezed: Double) -> Double {
-        let quiet = axis.filter(\.quiet).count, worked = axis.filter { !$0.quiet }.reduce(0) { $0 + $1.to - $1.from }
-        let gap = quiet == 0 ? 0 : min(squeezed, width / 2 / Double(quiet)), room = width - gap * Double(quiet)
-        var x = 0.0
-        for stretch in axis {
-            let length = stretch.to - stretch.from
-            let wide = stretch.quiet ? gap : worked == 0 ? 0 : room * length / worked
-            guard at > stretch.to else { return x + (length == 0 ? 0 : wide * min(1, max(0, (at - stretch.from) / length))) }
-            x += wide
+    /// One horizontal scale shared by the bars and the gap targets. A fixed allowance alone
+    /// could make a short gap wider than it was on a long timeline. Give each gap at most
+    /// half its linear width, so all of them together still use at most half the plot.
+    public struct Projection: Sendable {
+        let width: Double
+        private let axis: [Stretch]
+        private let edges: [Double]
+
+        public init(_ axis: [Stretch], width: Double, squeezed: Double) {
+            self.axis = axis
+            self.width = width
+            let total = axis.reduce(0.0) { $0 + ($1.to - $1.from) }
+            func gap(_ stretch: Stretch) -> Double {
+                total > 0 ? min(squeezed, width * (stretch.to - stretch.from) / total / 2) : 0
+            }
+            let worked = axis.filter { !$0.quiet }.reduce(0.0) { $0 + ($1.to - $1.from) }
+            let room = width - axis.filter(\.quiet).reduce(0.0) { $0 + gap($1) }
+            var edges = [0.0]
+            for stretch in axis {
+                let length = stretch.to - stretch.from
+                let span = stretch.quiet ? gap(stretch) : worked == 0 ? 0 : room * length / worked
+                edges.append(edges[edges.count - 1] + span)
+            }
+            self.edges = edges
         }
-        return x
+
+        public func position(_ at: Double) -> Double {
+            var low = 0, high = axis.count
+            while low < high {
+                let mid = (low + high) / 2
+                if axis[mid].to < at { low = mid + 1 } else { high = mid }
+            }
+            guard low < axis.count else { return edges[low] }
+            let stretch = axis[low], duration = stretch.to - stretch.from
+            guard duration > 0 else { return edges[low] }
+            let fraction = max(0, (at - stretch.from) / duration)
+            return edges[low] + (edges[low + 1] - edges[low]) * fraction
+        }
     }
 
     /// What one lane draws on that axis: spans that touch are one bar, at least `minimum` wide.
     public struct Bar: Equatable, Sendable {
-        public var x: Double, width: Double, look: Span.Look, texts: [String]
+        public var x: Double, width: Double
+        /// In start order, including separate runs with the same name. Display pixels lose this information.
+        public var spans: [Span]
     }
-    public func bars(_ lane: Lane, on axis: [Stretch], now: Double, width: Double, squeezed: Double, minimum: Double) -> [Bar] {
+
+    public func bars(_ lane: Lane, on projection: Projection, now: Double, minimum: Double) -> [Bar] {
+        let width = projection.width
         var bars: [Bar] = []
-        for look in [Span.Look.work, .waiting, .yours] {
-            var row: [Bar] = []
-            for span in spans.filter({ $0.lane == lane && $0.look == look }).sorted(by: { $0.at < $1.at }) {
-                let start = Self.position(span.at, on: axis, width: width, squeezed: squeezed)
-                let end = Self.position(span.endedAt ?? now, on: axis, width: width, squeezed: squeezed)
-                let wide = max(minimum, end - start), x = min(start, width - wide)
-                if let last = row.last, x <= last.x + last.width {
-                    row[row.count - 1].width = max(last.width, x + wide - last.x)
-                    if !last.texts.contains(span.text) { row[row.count - 1].texts.append(span.text) }
-                } else { row.append(Bar(x: x, width: wide, look: look, texts: [span.text])) }
+        for span in spans.filter({ $0.lane == lane }).sorted(by: { $0.at < $1.at }) {
+            let start = projection.position(span.at)
+            let end = projection.position(span.endedAt ?? now)
+            let wide = min(width, max(minimum, end - start)), x = min(start, width - wide)
+            if let i = bars.indices.last, x <= bars[i].x + bars[i].width {
+                bars[i].width = max(bars[i].width, x + wide - bars[i].x)
+                bars[i].spans.append(span)
+            } else {
+                bars.append(Bar(x: x, width: wide, spans: [span]))
             }
-            bars += row
         }
         return bars
     }

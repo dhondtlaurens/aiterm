@@ -370,7 +370,7 @@ struct TaskHistoryRecorderTests {
         #expect(note.last?.driven == true, "nothing is pending for the note a pause sends")
         let late = recorder.observe([tab("s", .working, turn: turn("6", 440, nil))], at: 440)
             + recorder.observe([tab("s", .working, turn: turn("6", 440, .prompt, "[AiTerm] The person paused the Operator."))], at: 441)
-        #expect(late.last?.driven == true && TaskTimeline(late).lanes.spans.allSatisfy { $0.lane != .you }, "nor when its words come late")
+        #expect(late.last?.driven == true && TaskTimeline(late).lanes.spans.allSatisfy { $0.lane != .input }, "nor when its words come late")
     }
 
     @Test func whatAnswersAMessageOfThisLaunchCounts() {

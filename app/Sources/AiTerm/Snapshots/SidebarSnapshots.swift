@@ -288,6 +288,34 @@ enum SidebarSnapshots {
          bigTask("sidebar-watcher-large.png", tab: .now, watcher: true, scale: .extraLarge),
          bigTask("sidebar-watcher-history.png", tab: .history, watcher: true, scale: .standard),
          bigTask("sidebar-watcher-history-large.png", tab: .history, watcher: true, scale: .extraLarge)]
+        + timelineCards
+    }
+
+    /// The narrow card at both ends of the sidebar scale, with no neighbouring rows to clip it.
+    private static var timelineCards: [Snapshot] {
+        let now = Snapshots.clock.now.timeIntervalSince1970, start = now - 967 * 60
+        let overnight = [prompt("1", start, "Run the checks"),
+                         TaskEvent(.turnEnded, at: start + 1200, tab: "a", id: "1"),
+                         prompt("2", now - 4200, "Fix the layout"),
+                         TaskEvent(.turnEnded, at: now - 1320, tab: "a", id: "2")]
+        var monitor = TaskEvent(.jobStarted, at: now - 5800, tab: "a", id: "monitor", text: "Watch the build")
+        monitor.job = .monitor
+        var tool = TaskEvent(.jobStarted, at: now - 2300, tab: "a", id: "other", text: "Check dependencies")
+        tool.job = .task
+        let dense = (twoDays + [monitor, tool]).sorted { $0.at < $1.at }
+        let stories = [("overnight", overnight), ("dense", dense), ("sparse", begun), ("empty", Array(begun.prefix(1)))]
+        return stories.flatMap { name, events in
+            [InterfaceScale.standard, .extraLarge].map { scale in
+                Snapshot("timeline-\(name)\(scale == .standard ? "" : "-large").png") {
+                    let card = BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline(events))
+                    return SnapshotColumn(width: scale(Size.sidebarMinWidth), horizontalInset: scale(Space.inset), verticalInset: scale(Space.base)) {
+                        BackgroundCardView(card: card, tab: .timeline)
+                            .padding(.trailing, scale(Size.slot) + scale(Space.tight))
+                    }
+                    .surface(.sidebar).interfaceScale(scale)
+                }
+            }
+        }
     }
 
     /// A two-day task behind the grouped card (1A, 15 Dec 2026): a review with its two reviewers, a driver that shows no

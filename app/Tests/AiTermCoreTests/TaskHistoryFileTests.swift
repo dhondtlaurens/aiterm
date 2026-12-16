@@ -90,6 +90,6 @@ struct TaskHistoryFileTests {
         var woke = idle; woke.at = 20; woke.state = .running
         let again = TaskTimeline(try #require(TaskHistoryFile.trimmed(Array(events[..<8]) + [woke] + events[8...], limit: 15, kept: 4)))
         #expect(again.lanes.axis(now: 200).first?.from == 140 && again.lanes.spans.contains { $0.at == 140 && $0.endedAt == nil })
-        #expect(timeline.lanes.spans.filter { $0.lane == .you }.map(\.text) == ["Prompt 4", "Prompt 5"])
+        #expect(timeline.lanes.spans.filter { $0.lane == .input }.map(\.text) == ["Prompt 4", "Prompt 5"])
     }
 }

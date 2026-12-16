@@ -415,6 +415,78 @@ import AiTermUI
         #expect(presenter.panel == nil)
     }
 
+    @Test(arguments: InterfaceScale.all)
+    func timelineTracksTheVisiblePlotWithoutTakingClicks(scale: InterfaceScale) throws {
+        var server = TaskEvent(.jobStarted, at: 0, tab: "s", id: "server", text: "Preview")
+        server.job = .shell; server.port = 3000
+        var prompt = TaskEvent(.turnBegan, at: 0, tab: "s", id: "1", text: "Start the server")
+        prompt.by = .prompt
+        let events = [prompt, server, TaskEvent(.turnEnded, at: 60, tab: "s", id: "1"),
+                      TaskEvent(.inputAsked, at: 60, tab: "s", id: "wait", text: "Continue?")]
+        let hover = BackgroundCardHover(isOpen: true, tab: .timeline)
+        let height = BackgroundCardView.height(rows: 2, scale: scale) + BackgroundCardView.tabsHeight(scale: scale)
+        let panel = BackgroundCardPanel(contentRect: NSRect(x: 0, y: 0, width: scale(Size.sidebarMinWidth), height: height),
+                                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        func content(_ story: [TaskEvent]) -> AnyView {
+            let card = BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline(story))
+            return AnyView(BackgroundCardView(card: card, hover: hover, height: height)
+                .environment(\.footerClock, FooterClock(now: Date(timeIntervalSince1970: 7200), calendar: .current)).interfaceScale(scale))
+        }
+        let host = BackgroundCardHostingView(rootView: content(events))
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.orderFront(nil)
+        settle(host) { host.firstDescendant(TimelineTrackingView.self) != nil }
+        let tracker = try #require(host.firstDescendant(TimelineTrackingView.self))
+        let scroll = try #require(tracker.enclosingScrollView)
+        tracker.updateTrackingAreas()
+        #expect(tracker.trackingAreas.contains { $0.options.contains([.activeAlways, .mouseMoved, .mouseEnteredAndExited]) })
+        #expect(tracker.hitTest(.zero) == nil && !panel.canBecomeKey)
+        #expect(abs(scroll.contentView.bounds.height - scale(Size.chip)) < 1)
+        let plot = try #require(tracker.plot)
+        let gap = try #require(plot.breaks.first)
+        let frame = panel.frame
+        func move(_ x: CGFloat, _ y: CGFloat) throws -> TimelineChart.Hit? {
+            let point = tracker.convert(NSPoint(x: x, y: y), to: nil)
+            let event = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+            tracker.mouseMoved(with: event)
+            return tracker.selection?.wrappedValue
+        }
+        let middle = scale(Size.chip) / 2
+        #expect(try move(0, middle) == .name(.input))
+        let tick = try #require(plot.rows.first?.bars.first)
+        #expect(try move(plot.leading + tick.x + tick.width / 2, middle) == .mark(tick))
+        #expect(try move(plot.leading + scale(Space.base), middle) == nil)
+        #expect(try move(gap.rect.midX, middle) == .gap(gap.stretch))
+        let pitch = scale(Size.chip) + scale(Space.tight)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 3 * pitch))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        settle(host)
+        #expect(scroll.contentView.bounds.minY > 0 && tracker.selection?.wrappedValue == nil)
+        let y = 3 * pitch + middle
+        let bar = try #require(plot.rows.last?.bars.first)
+        #expect(try move(gap.rect.midX, y) == .mark(bar))
+        #expect(try move(gap.rect.midX, y - middle + Hairline.thickness) == .gap(gap.stretch))
+        let exit = try #require(NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        tracker.mouseExited(with: exit)
+        #expect(tracker.selection?.wrappedValue == nil)
+        #expect(try move(0, y) == .name(.servers))
+        var ended = TaskEvent(.jobChanged, at: 7200, tab: "s", id: "server"); ended.state = .done
+        host.rootView = content(events + [ended])
+        settle(host)
+        #expect(host.firstDescendant(TimelineTrackingView.self)?.selection?.wrappedValue == nil)
+        hover.select(.now)
+        settle(host) { host.firstDescendant(TimelineTrackingView.self) == nil }
+        hover.select(.timeline)
+        settle(host) { host.firstDescendant(TimelineTrackingView.self) != nil }
+        let reopened = try #require(host.firstDescendant(TimelineTrackingView.self))
+        #expect(reopened.selection?.wrappedValue == nil && panel.frame == frame)
+    }
+
     @Test func oneRowHistoryLeavesRoomForLiveWorkAtTheBottom() async throws {
         let (controller, _, original) = try fixture(jobs: 0)
         defer { controller.shutdown() }
