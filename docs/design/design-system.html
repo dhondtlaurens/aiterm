@@ -566,6 +566,93 @@
 
   .mk-pane + figcaption { max-width: 360px; }
 
+  /* Background work proposal. Standard scale, with a minimum-width sidebar. */
+  #proposals .bp-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+  #proposals .bp-pair .option { min-width: 0; }
+  #proposals .bp-demo {
+    --mark: 10px; /* Size.statusMark */
+    --end-inset: calc(var(--space-base) - (var(--size-slot) - var(--mark)) / 2);
+    --step: calc(var(--size-chip) + var(--space-tight));
+    --tabs: calc(var(--size-chip) + 2 * var(--space-tight) + 1px);
+    --two: calc(var(--tabs) + var(--step) * 2 - var(--space-tight) + var(--space-block));
+    margin-top: var(--space-block); overflow-x: auto; font: 11px/var(--size-chip) var(--font);
+  }
+  #proposals .bp-stage {
+    position: relative; margin: auto; width: 360px; box-sizing: border-box;
+    background: var(--sidebar); padding: var(--space-inset);
+  }
+  #proposals .bp-panel {
+    box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-tight);
+    width: calc(100% - var(--size-slot) - var(--space-tight) - var(--end-inset));
+    background: var(--menu); border-radius: var(--radius-control); padding: var(--space-base) var(--space-gap);
+    box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text);
+  }
+  #proposals .bp-demo button {
+    appearance: none; padding: 0; margin: 0; border: 0; background: none; cursor: pointer;
+    font: inherit; text-align: left; color: inherit;
+  }
+  #proposals .bp-demo button:focus-visible { outline: 1px solid var(--accent); }
+  #proposals .bp-menu, #proposals .bp-line, #proposals .bp-detail {
+    display: flex; align-items: center; gap: var(--space-tight); height: var(--size-chip); white-space: nowrap;
+  }
+  #proposals .bp-menu { gap: var(--space-gap); color: var(--muted); }
+  #proposals .bp-menu button { display: grid; }
+  #proposals .bp-menu button::before { content: attr(data-choice); font-weight: 600; visibility: hidden; }
+  #proposals .bp-menu button::before, #proposals .bp-menu button span { grid-area: 1 / 1; }
+  #proposals .bp-menu button:hover { color: var(--text); }
+  #proposals .bp-menu [aria-pressed="true"], #proposals .bp-menu [aria-current] { color: var(--text); font-weight: 600; }
+  #proposals .bp-rule { height: 1px; background: var(--border); }
+  #proposals .bp-demo time { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #proposals .bp-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-tight); overflow-y: auto; }
+  #proposals .bp-rail { position: relative; }
+  #proposals .bp-rail::before {
+    content: ""; position: absolute; width: 1px; left: calc((var(--size-chip) - 1px) / 2);
+    inset-block: var(--space-base); background: var(--border-strong); pointer-events: none;
+  }
+  #proposals .bp-body .bp-line { width: 100%; position: relative; gap: var(--space-inset); }
+  #proposals .bp-body button.bp-line:hover { background: var(--menu-highlight); border-radius: var(--radius-chip); }
+  #proposals .bp-detail { flex: 1; min-width: 0; }
+  #proposals .bp-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
+  #proposals .bp-chip {
+    display: inline-flex; gap: var(--space-tight); align-items: center; padding-inline: var(--space-tight);
+    background: var(--badge); border-radius: var(--radius-chip); color: var(--muted);
+    font: 500 10px/var(--size-chip) var(--font); font-variant-numeric: tabular-nums;
+  }
+  #proposals .bp-live { color: var(--text); }
+  #proposals .bp-sub { padding-left: var(--space-section); box-sizing: border-box; }
+  #proposals .bp-quiet { color: var(--muted); }
+  #proposals .bp-stop { width: var(--size-chip); display: grid; place-items: center; flex: none; }
+  #proposals .bp-ring { width: var(--mark); height: var(--mark); display: block; border-radius: 50%; }
+  #proposals .bp-stop .bp-ring { background: var(--menu); }
+  #proposals .bp-origin { position: absolute; right: var(--space-base); top: calc(var(--space-inset) + var(--size-row) / 2 - var(--mark) / 2); }
+  #proposals .bp-vendor {
+    width: var(--size-chip); height: var(--size-chip); border-radius: 50%; display: grid; place-items: center;
+    background: var(--claude); fill: var(--on-accent);
+  }
+  #proposals .bp-vendor svg { width: 61%; height: 61%; }
+  #proposals .bp-terminal { background: #000; color: #1AC528; font: bold 10px/1 var(--mono); display: flex; justify-content: center; }
+  #proposals .bp-terminal::after { content: ""; background: #0A7A13; width: var(--space-hairline); height: var(--mark); margin-left: var(--space-hairline); }
+  #proposals .bp-lane { color: var(--muted); display: grid; grid-template-columns: 48px 1fr; align-items: center; }
+  #proposals .bp-track { position: relative; height: var(--mark); }
+  #proposals .bp-track span { position: absolute; height: 100%; min-width: var(--space-hairline); border-radius: var(--space-hairline); background: var(--idle-ring); }
+  #proposals .bp-track.bp-yours span { background: var(--accent); }
+  #proposals .bp-axis { box-sizing: border-box; padding-left: 48px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  /* Leave the lower row's ring in reach, even with a short tab or after folding a stop. */
+  #proposals .bp-low .bp-stage { height: calc(var(--two) + 6 * var(--step) + 2 * var(--space-inset)); }
+  #proposals .bp-low .bp-origin { top: auto; bottom: calc(var(--space-inset) + var(--size-row) / 2 - var(--mark) / 2); }
+  #proposals .bp-low .bp-panel {
+    position: absolute; inset-inline: var(--space-inset) calc(var(--space-inset) + var(--size-slot) + var(--space-tight) + var(--end-inset));
+    bottom: var(--space-inset); width: auto; flex-direction: column-reverse;
+  }
+  #proposals .bp-low .bp-body { max-height: calc(8 * var(--step) - var(--space-tight)); }
+  #proposals .bp-cap .bp-panel {
+    --top: calc(100% - var(--space-inset) - var(--two) - var(--step));
+    top: var(--top); bottom: auto; flex-direction: column;
+    max-height: calc(100% - var(--top) - var(--space-inset));
+  }
+  #proposals .bp-cap .bp-menu, #proposals .bp-cap .bp-rule { flex: none; }
+  #proposals .bp-cap .bp-body { max-height: calc(12 * var(--step) - var(--space-tight)); }
+
   /* --- 29 Sep 2026 consistency proposals ---------------------------------------------- */
 
   /* Copy tables on the proposals tab reuse .patterns; the "today" column is struck through. */
@@ -2802,13 +2889,168 @@
 
 
 
-    <p class="no-proposals">No open proposals.</p>
+    <div class="section" id="background-popover">
+      <p class="eyebrow proposal-flag">Proposal · Background work · 16 Dec 2026</p>
+      <h2>1. Which earlier prompts still have work running?</h2>
+      <p class="why">A finished turn can leave a server or an agent running. Today the blue ring says the turn ended
+        and <strong>+2</strong> only counts hidden lines. In these examples the first prompt has two live jobs,
+        the second has one and the third has none. Click a prompt to check what’s underneath.</p>
+      <div class="options bp-pair">
+        <div class="option pick">
+          <header><span class="letter">1A</span><h3>Count running jobs</h3><span class="rec">Selected</span></header>
+          <div class="bp-demo" data-bp="count"></div>
+          <p>Show <b>2 running</b> while folded. Count individual jobs even when several agents share a line.
+            Once all finish, the usual hidden line count returns.</p>
+        </div>
+        <div class="option">
+          <header><span class="letter">1B</span><h3>Mark the hidden line count</h3></header>
+          <div class="bp-demo" data-bp="compact"></div>
+          <p>A dashed ring beside <b>+3</b> says at least one hidden job is running. It leaves more room for the
+            prompt, but you need to expand it to see how many jobs are live.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <p class="eyebrow proposal-flag">Proposal · Popover height · 16 Dec 2026</p>
+      <h2>2. Fit each tab and keep the menu under the pointer</h2>
+      <p class="why">Today a tall tab leaves space behind when you switch back. Both options fit the visible rows
+        on every switch, fold and update, up to twelve rows. Near the top, both grow down. Try <strong>History → Timeline → Now</strong>
+        on a low row below. The dark area outside each card is the sidebar.</p>
+      <div class="options bp-pair">
+        <div class="option">
+          <header><span class="letter">2A</span><h3>Grow away from the row</h3></header>
+          <div class="bp-demo bp-low" data-bp="up"></div>
+          <p>On low rows, put the tabs at the foot and grow upward. Choose the edge once on opening.
+            The whole card stays within reach of the row’s ring and History can use the space above.</p>
+        </div>
+        <div class="option pick">
+          <header><span class="letter">2B</span><h3>Always keep tabs on top</h3><span class="rec">Selected</span></header>
+          <div class="bp-demo bp-low bp-cap" data-bp="cap"></div>
+          <p>Keep the tabs in place and fit the content below them. Show as many whole rows as fit, up to twelve,
+            then scroll. Only three fit in this example because the row is near the bottom.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <p class="eyebrow proposal-flag">Proposal · Now · 16 Dec 2026</p>
+      <h2>3. What should Now show between the watcher’s runs?</h2>
+      <p class="why">An agent can start a background command, finish its turn and wake up when the command ends.
+        AiTerm tracks the agent’s turns but can miss the command it left running. These examples show that gap.</p>
+      <div class="options bp-pair">
+        <div class="option pick">
+          <header><span class="letter">3A</span><h3>Show the command and its owner</h3><span class="rec">Selected</span></header>
+          <div class="bp-demo" data-bp="nested"></div>
+          <p>Show a confirmed shell under Working with the watcher’s name. Count it under the prompt that started
+            the watcher. When it ends, remove the shell and show the agent again if it resumes.</p>
+        </div>
+        <div class="option">
+          <header><span class="letter">3B</span><h3>Keep the current scope</h3></header>
+          <div class="bp-demo" data-bp="current"></div>
+          <p>Keep showing the agent only during its runs. Shells known only to that agent remain invisible
+            in Now and History. This keeps the change in the app’s presentation code.</p>
+        </div>
+      </div>
+    </div>
 
   </section>
 
 </div>
 
 <script>
+  // Local examples in the background work proposal. All data is synthetic.
+  (function () {
+    const active = 'running', done = 'done', finished = 'finished';
+    const examples = [
+      ['Prepare the preview', '09:00', [['Start preview server', active, '24m'], ['Check the layout', active, '23m'], ['Build assets', finished, '1m']]],
+      ['Watch the release', '09:08', [['Watch release', active, '16m'], ['Check the build', finished, '2m']]],
+      ['Review the notes', '09:12', [['Check links', finished, '1m'], ['Check spelling', finished, '2m']]],
+      ['Run the smoke tests', '09:20', [['Run tests', finished, '3m']]]
+    ];
+    // StatusMark at Size.statusMark, with the eight dashes of its background ring.
+    function mark(state) {
+      const dash = state === active ? ' pathLength="800" stroke-dasharray="57 43"' : '';
+      const shape = state === finished
+        ? '<circle cx="5" cy="5" r="5" fill="var(--green)"/><path d="M2.5 5l1.7 1.7 3.3-3.4" fill="none" stroke="var(--on-accent)" stroke-width="1.667"/>'
+        : '<circle cx="5" cy="5" r="4.25" fill="none" stroke="var(--' + (state === done ? 'accent' : 'muted') + ')" stroke-width="1.5"' + dash + '/>';
+      return '<svg class="bp-ring" viewBox="0 0 10 10" aria-hidden="true">' + shape + '</svg>';
+    }
+    function history(compact, open, rows) {
+      return rows.map(([title, at, jobs], index) => {
+        const expanded = open.has(index);
+        const live = jobs.filter(job => job[1] === active).length;
+        const count = live && !compact ? live + ' running' : '+' + jobs.length;
+        const detail = expanded ? '' : '<span class="bp-chip' + (live ? ' bp-live' : '') + '">' +
+          (live ? mark(active) : '') + count + '</span>';
+        const hint = title + ' · ' + live + ' running · ' + jobs.length + ' lines';
+        const stop = '<button type="button" class="bp-line" data-stop="' + index + '" aria-expanded="' + expanded +
+          '" aria-label="' + hint + '" title="' + hint + '"><span class="bp-stop">' + mark(done) +
+          '</span><span class="bp-detail"><span class="bp-title">' + title + '</span>' + detail + '<time>' + at + '</time></span></button>';
+        return stop + (expanded ? jobs.map(([name, state, time]) =>
+          '<div class="bp-line bp-sub"><span class="bp-stop">' + mark(state) + '</span>' + name + '<time>' + time + '</time></div>'
+        ).join('') : '');
+      }).join('');
+    }
+    function timeline(lanes) {
+      return lanes.map(([label, intervals]) =>
+        '<div class="bp-lane">' + label + '<div class="bp-track' + (label === 'You' ? ' bp-yours' : '') + '">' +
+        intervals.map(([start, end]) => '<span style="left:' + start / 24 * 100 + '%;width:' + (end - start) / 24 * 100 + '%"></span>').join('') +
+        '</div></div>').join('') + '<div class="bp-line bp-axis">09:00<time>now</time></div>';
+    }
+    const agent = '<span class="bp-vendor"><svg viewBox="0 0 24 24"><use href="#p-claude"/></svg></span>';
+    const shell = '<span class="bp-vendor bp-terminal">$</span>';
+    const line = (icon, name, time) => '<div class="bp-line">' + icon + name + '<time>' + time + '</time></div>';
+    const working = '<div class="bp-quiet">Working</div>';
+    document.querySelectorAll('#proposals [data-bp]').forEach(demo => {
+      const mode = demo.dataset.bp, full = mode === 'count' || mode === 'compact';
+      const waiting = mode === 'nested' || mode === 'current';
+      const rows = full ? examples : examples.map(([title, at, jobs], i) => [title, at,
+        i === 1 ? [[waiting ? 'Watch release · Wait for next check' : 'Watch release', active, '16m']] :
+        jobs.filter(job => job[1] === finished)]);
+      const open = new Set([rows.length - 1]);
+      let tab = full ? 'History' : 'Now';
+      const menu = ['Now', 'History', 'Timeline'].map(label => waiting
+        ? '<span' + (label === tab ? ' aria-current="true"' : '') + '>' + label + '</span>'
+        : '<button type="button" data-choice="' + label + '"><span>' + label + '</span></button>').join('');
+      demo.innerHTML = '<div class="bp-stage"><div class="bp-panel"><div class="bp-menu">' + menu +
+        '<time>24m</time></div><div class="bp-rule"></div><div class="bp-body"></div></div>' +
+        '<span class="bp-origin">' + mark(waiting ? done : active) + '</span></div>';
+      const body = demo.querySelector('.bp-body');
+      function draw() {
+        demo.querySelectorAll('[data-choice]').forEach(button => button.setAttribute('aria-pressed', button.dataset.choice === tab));
+        body.classList.toggle('bp-rail', tab === 'History');
+        if (tab === 'History') body.innerHTML = history(mode === 'compact', open, rows);
+        else if (tab === 'Timeline') {
+          const lanes = [['Agents', [[8, 24]]], ['Jobs', [[0, 1], [8, 10], [12, 14], [20, 23]]], ['You', [[0, 0], [8, 8], [12, 12], [20, 20]]]];
+          if (full) {
+            lanes[0][1].push([1, 24]);
+            lanes.splice(2, 0, ['Servers', [[0, 24]]]);
+          }
+          body.innerHTML = timeline(lanes);
+        } else if (mode === 'current') body.innerHTML = '<div class="bp-quiet">Nothing runs in the background.</div>';
+        else if (mode === 'nested') body.innerHTML = working + line(shell, 'Watch release · Wait for next check', '3m');
+        else body.innerHTML = working + (full ? line(agent, 'Check the layout', '23m') : '') + line(agent, 'Watch release', '16m') +
+          (full ? '<div class="bp-quiet">Left running</div>' + line(shell, 'Start preview server', '24m') : '');
+      }
+      demo.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        if (button.dataset.choice) {
+          tab = button.dataset.choice;
+          draw();
+          body.scrollTop = tab === 'History' ? body.scrollHeight : 0;
+        } else {
+          const index = Number(button.dataset.stop);
+          if (open.has(index)) open.delete(index); else open.add(index);
+          draw();
+          body.querySelector('[data-stop="' + index + '"]').focus({preventScroll: true});
+        }
+      });
+      draw();
+    });
+  })();
+
   (function () {
     var row = document.getElementById('scale-row');
     var buttons = document.querySelectorAll('.scale-switch button');
