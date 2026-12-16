@@ -127,8 +127,8 @@ Modify the following files.
 
 ## To-dos
 
-- [ ] Show the ordered, named rows and test classification, attribution and late updates.
-- [ ] Align the elapsed label with the time axis and prove live and completed examples.
-- [ ] Add the gap key and hover details with accurate times for single and joined marks.
-- [ ] Keep details visible in short cards and verify panel behaviour at each sidebar size.
-- [ ] Compare renders, sync the local references, retire the proposal and run the gate.
+- [x] Show the ordered, named rows and test classification, attribution and late updates.
+- [x] Align the elapsed label with the time axis and prove live and completed examples.
+- [x] Add the gap key and hover details with accurate times for single and joined marks.
+- [x] Keep details visible in short cards and verify panel behaviour at each sidebar size.
+- [x] Compare renders, sync the local references, retire the proposal and run the gate.

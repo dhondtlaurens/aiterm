@@ -23,11 +23,73 @@ struct TaskLanesTests {
         let events = [prompt("1", 1), job("a", 2, .subagent), job("t", 3), job("w", 4), job("w", 4, port: 3000), event(.tabOpened, 5, tab: "r") { $0.helper = true },
                       change("a", 10, .idle), change("a", 12, .running), change("a", 14, .done), change("t", 6, .failed), event(.tabClosed, 20, tab: "r"),
                       event(.inputAsked, 15, "q", "Go on?"), event(.waitOver, 18, "q"), event(.turnEnded, 19, "1")]
-        #expect(TaskTimeline(events).lanes.lanes == [.agents, .jobs, .reviews, .servers, .you])
+        let all = events + [job("m", 21, .monitor), job("other", 22, .task)]
+        #expect(TaskTimeline(all).lanes.lanes.map(\.label) ==
+                ["Your input", "Waiting for you", "Agents", "Helper tabs", "Commands", "Monitors", "Other tools", "Servers"])
         #expect(spans(events, .agents) == [[1, 15], [2, 10], [12, 14], [18, 19]], "it does not work while it waits for you")
-        #expect(spans(events, .jobs) == [[3, 6]] && spans(events, .servers) == [[4, nil]], "a port found later makes it a server, once")
-        #expect(spans(events, .reviews) == [[5, 20]] && spans(events, .you) == [[15, 18], [1, 1]])
+        #expect(spans(events, .commands) == [[3, 6]] && spans(events, .servers) == [[4, nil]], "a port found later makes it a server, once")
+        #expect(spans(events, .helpers) == [[5, 20]] && spans(events, .waiting) == [[15, 18]] && spans(events, .input) == [[1, 1]])
         #expect(TaskTimeline([TaskEvent(.recordingBegan, at: 1)]).lanes.lanes.isEmpty)
+    }
+
+    @Test func aWholeNightWithOnlyAServerOrAWaitUsesTheFullAxis() {
+        for events in [[job("server", 0, port: 3000)], [event(.inputAsked, 0, "q")],
+                       [event(.inputAsked, 0, "q"), event(.waitOver, 3600, "q"), event(.inputAsked, 3600, "r")]] {
+            let lanes = TaskTimeline(events).lanes
+            for now in [1800.0, 1801, 7200] where now >= events.last!.at {
+                let axis = lanes.axis(now: now)
+                let projection = TaskLanes.Projection(axis, width: 200, squeezed: 12)
+                #expect(axis == [.init(from: 0, to: now, quiet: false)])
+                #expect(projection.position(now) == 200)
+                let bars = lanes.bars(lanes.lanes[0], on: projection, now: now, minimum: 2)
+                #expect(bars.last?.width == 200)
+            }
+        }
+    }
+
+    @Test func openingATabOrReceivingQuestionTextDoesNotCountAsWork() throws {
+        let startup = [event(.taskOpened, 0), event(.tabOpened, 2)]
+        let question = [event(.recordingBegan, 0), event(.inputAsked, 0, "q"), event(.inputAsked, 2, "q", "Allow?")]
+        for events in [startup + [job("server", 5, port: 3000)], startup + [event(.inputAsked, 5, "q")], question] {
+            let lanes = TaskTimeline(events).lanes
+            let axis = lanes.axis(now: 7200)
+            #expect(axis == [.init(from: 0, to: 7200, quiet: false)])
+            let projection = TaskLanes.Projection(axis, width: 200, squeezed: 12)
+            let lane = try #require(lanes.lanes.first)
+            let bar = try #require(lanes.bars(lane, on: projection, now: 7200, minimum: 2).first)
+            #expect(bar.width > 199)
+        }
+        let resumed = TaskTimeline(question + [event(.waitOver, 7200, "q"), job("build", 7200)]).lanes
+        #expect(resumed.axis(now: 7260).filter(\.quiet) == [.init(from: 2, to: 7200, quiet: true)])
+    }
+
+    @Test func onlyGapsLongerThanHalfAnHourAreShortened() {
+        let lanes = TaskTimeline([prompt("1", 0), event(.inputAsked, 60, "q")]).lanes
+        #expect(lanes.axis(now: 1860).allSatisfy { !$0.quiet })
+        #expect(lanes.axis(now: 1861).filter(\.quiet) == [.init(from: 60, to: 1861, quiet: true)])
+    }
+
+    @Test func shorteningNeverMakesASmallGapWiderThanItsShareOfTheChart() throws {
+        let work = 10 * 3600.0, end = work + 31 * 60, width = 170.0
+        let lanes = TaskTimeline([prompt("1", 0), event(.inputAsked, work, "q")]).lanes
+        let axis = lanes.axis(now: end)
+        let projection = TaskLanes.Projection(axis, width: width, squeezed: 12)
+        let gap = try #require(axis.filter(\.quiet).first)
+        let drawn = projection.position(gap.to) - projection.position(gap.from)
+        #expect(drawn > 0 && drawn < width * (end - work) / end)
+        #expect(abs(projection.position(end) - width) < 0.001)
+        let bar = try #require(lanes.bars(.waiting, on: projection, now: end, minimum: 2).first)
+        #expect(bar.x == projection.position(work) && abs(bar.x + bar.width - width) < 0.001)
+    }
+
+    @Test func joinedBarsCountIntervalsEvenWhenNamesRepeat() {
+        let lanes = TaskTimeline([job("a", 0), job("a", 0), job("b", 1), change("a", 2, .done), change("b", 3, .done)]
+            .map { event in var copy = event; copy.label = "Build"; return copy }).lanes
+        let bars = lanes.bars(.commands, on: .init(lanes.axis(now: 4), width: 200, squeezed: 12), now: 4, minimum: 2)
+        #expect(bars.count == 1)
+        #expect(bars.first?.spans.map(\.text) == ["Build", "Build"])
+        #expect(bars.first?.spans.map(\.at) == [0, 1])
+        #expect(bars.first?.spans.map(\.endedAt) == [2, 3])
     }
 
     /// A turn named later is the same stretch of work, and the Operator's own prompts are not yours.
@@ -37,7 +99,10 @@ struct TaskLanesTests {
         #expect(spans(named, .agents) == [[1, 5], [7, 8]])
         let driven = [event(.stageBegan, 1, "1", "Plan", tab: nil), prompt("1", 2, "Read the ticket"), event(.decisionAsked, 3, "d", "Merge?", tab: nil),
                       event(.decided, 5, "d", tab: nil) { $0.outcome = .approved }]
-        #expect(spans(driven, .you) == [[3, 5], [5, 5]])
+        #expect(spans(driven, .waiting) == [[3, 5]] && spans(driven, .input) == [[5, 5]])
+        let withdrawn = [event(.decisionAsked, 3, "d", "Merge?", tab: nil),
+                         event(.decided, 5, "d", tab: nil) { $0.outcome = .withdrawn }]
+        #expect(spans(withdrawn, .waiting) == [[3, 5]] && spans(withdrawn, .input).isEmpty)
     }
 
     /// Neither a server nor an unanswered question keeps a night from being squeezed.
@@ -47,9 +112,10 @@ struct TaskLanesTests {
                                   prompt("2", 13 * hour), event(.turnEnded, 14 * hour, "2")]).lanes
         let axis = lanes.axis(now: 14 * hour)
         #expect(axis == [.init(from: 0, to: hour, quiet: false), .init(from: hour, to: 13 * hour, quiet: true), .init(from: 13 * hour, to: 14 * hour, quiet: false)])
-        func x(_ hours: Double) -> Double { TaskLanes.position(hours * hour, on: axis, width: 110, squeezed: 10) }
+        let projection = TaskLanes.Projection(axis, width: 110, squeezed: 10)
+        func x(_ hours: Double) -> Double { projection.position(hours * hour) }
         #expect([x(0), x(0.5), x(1), x(7), x(13), x(14)] == [0, 25, 50, 55, 60, 110])
-        let server = lanes.bars(.servers, on: axis, now: 14 * hour, width: 110, squeezed: 10, minimum: 2)
+        let server = lanes.bars(.servers, on: projection, now: 14 * hour, minimum: 2)
         #expect(server.map(\.x) == [50] && server.map(\.width) == [60])
     }
 
@@ -66,13 +132,13 @@ struct TaskLanesTests {
         let lanes = TaskTimeline([event(.turnBegan, 1, "1"), event(.inputAsked, 2, "q"), event(.inputAsked, 2, "q", "Go on?"), prompt("1", 1, "Fix it"),
                                   event(.tabOpened, 3, tab: "r") { $0.helper = true; $0.agent = .shell },
                                   event(.tabOpened, 3, tab: "r") { $0.helper = true; $0.agent = .codex }]).lanes
-        #expect(lanes.spans.filter { $0.look != .yours }.map(\.text) == ["Fix it", "Asked you: Go on?", "Codex helper"])
+        #expect(lanes.spans.filter { $0.lane != .input }.map(\.text) == ["Fix it", "Asked you: Go on?", "Codex helper"])
     }
 
     @Test func aMessageOfTheOperatorIsNotOnYourLane() {
         let timeline = TaskTimeline([event(.stageBegan, 1, "1", "Plan", tab: nil), prompt("1", 2, "Read the ticket"), prompt("2", 5, "Run the tests too"),
                                      event(.turnBegan, 9, "3", "Rebase first") { $0.by = .prompt; $0.driven = true }])
-        #expect(timeline.lanes.spans.filter { $0.lane == .you }.map(\.text) == ["Run the tests too"])
+        #expect(timeline.lanes.spans.filter { $0.lane == .input }.map(\.text) == ["Run the tests too"])
         #expect(timeline.stops[0].items.map(\.text) == ["Run the tests too", "Operator wrote: Rebase first"])
     }
 
@@ -88,11 +154,11 @@ struct TaskLanesTests {
         let events = (0..<40).flatMap { [prompt("\($0)", Double($0) * 10_000, "Step \($0)"), event(.turnEnded, Double($0) * 10_000 + 100, "\($0)")] }
         let lanes = TaskTimeline(events).lanes, axis = lanes.axis(now: 0)
         #expect(axis.filter(\.quiet).count == 39)
-        #expect(abs(TaskLanes.position(.infinity, on: axis, width: 200, squeezed: 12) - 200) < 0.001)
+        #expect(abs(TaskLanes.Projection(axis, width: 200, squeezed: 12).position(.infinity) - 200) < 0.001)
         let bars = TaskTimeline([prompt("1", 0, "One"), event(.turnEnded, 10, "1"), prompt("2", 11, "Two"), event(.turnEnded, 1000, "2")]).lanes
-        let drawn = bars.bars(.agents, on: bars.axis(now: 0), now: 0, width: 100, squeezed: 10, minimum: 2)
-        #expect(drawn.map(\.texts) == [["One", "Two"]] && drawn.map(\.width) == [100])
-        let end = bars.bars(.you, on: [.init(from: 0, to: 11, quiet: false)], now: 0, width: 100, squeezed: 10, minimum: 2)
+        let drawn = bars.bars(.agents, on: .init(bars.axis(now: 0), width: 100, squeezed: 10), now: 0, minimum: 2)
+        #expect(drawn.first?.spans.map(\.text) == ["One", "Two"] && drawn.map(\.width) == [100])
+        let end = bars.bars(.input, on: .init([.init(from: 0, to: 11, quiet: false)], width: 100, squeezed: 10), now: 0, minimum: 2)
         #expect(end.last?.x == 98, "a moment at the end stays inside")
     }
 }

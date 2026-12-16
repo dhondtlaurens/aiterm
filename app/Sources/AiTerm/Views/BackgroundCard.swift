@@ -236,6 +236,7 @@ struct BackgroundCardView: View {
     /// The card's own height when its presenter holds it (`BackgroundCardPlacement`); nil fits its rows.
     var height: CGFloat? = nil
     @Environment(\.interfaceScale) private var scale
+    @Environment(\.footerClock) private var clock
     #if DEBUG
     @Environment(\.motionStill) private var motionStill
     #endif
@@ -292,20 +293,28 @@ struct BackgroundCardView: View {
     }
 
     var body: some View {
-        let tab = tab ?? hover?.tab ?? card.firstTab, tabs = Self.tabsHeight(card, scale: scale)
+        let tab = tab ?? hover?.tab ?? card.firstTab
+        if tab == .timeline, let lanes = card.timeline?.lanes {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                content(tab, chart: TimelineChart(lanes: lanes, now: clock?.now ?? context.date,
+                                                  calendar: clock?.calendar ?? .autoupdatingCurrent))
+            }
+        } else { content(tab, chart: nil) }
+    }
+
+    private func content(_ tab: BackgroundCard.Tab, chart: TimelineChart?) -> some View {
+        let tabs = Self.tabsHeight(card, scale: scale)
         let visible = Self.visibleRows(Self.rowCount(card, tab: tab, hover: hover), availableHeight: (height ?? availableHeight) - tabs, scale: scale)
-        VStack(alignment: .leading, spacing: scale(Space.tight)) {
+        return VStack(alignment: .leading, spacing: scale(Space.tight)) {
             if !card.tabs.isEmpty {
-                CardTabs(tabs: card.tabs, selected: tab, startedAt: card.timeline?.startedAt) { hover?.select($0) }
+                CardTabs(tabs: card.tabs, selected: tab, startedAt: card.timeline?.startedAt, elapsed: chart?.elapsed) { hover?.select($0) }
                 Hairline()
             }
             switch tab {
             case .now: now(visible: visible)
             case .history: history(visible: visible)
             case .timeline:
-                if let lanes = card.timeline?.lanes {
-                    scrollable(rows: visible, scroll: visible < TaskTimelineView.rows(lanes)) { TaskTimelineView(lanes: lanes) }
-                }
+                if let chart { TaskTimelineView(chart: chart, visible: visible, snapshot: snapshotDrawing) }
             }
         }
         .modifier(FloatingCardChrome(height: height ?? Self.height(rows: visible, scale: scale) + tabs))
@@ -451,6 +460,7 @@ private struct BackgroundCardRow: View {
 /// alone, unlike a sheet's `TabBar`: the rule under them is the card's own.
 private struct CardTabs: View {
     let tabs: [BackgroundCard.Tab], selected: BackgroundCard.Tab, startedAt: Double?
+    let elapsed: String?
     let select: (BackgroundCard.Tab) -> Void
     @Environment(\.interfaceScale) private var scale
 
@@ -468,7 +478,11 @@ private struct CardTabs: View {
                 .buttonStyle(.plain)
             }
             Spacer(minLength: 0)
-            CardTime(running: startedAt)
+            if selected == .timeline {
+                if let elapsed {
+                    Text(elapsed).font(Typography.help.tabular).foregroundStyle(Palette.muted).lineLimit(1)
+                }
+            } else { CardTime(running: startedAt) }
         }
         .frame(height: scale(Size.chip))
     }

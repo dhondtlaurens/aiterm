@@ -536,11 +536,69 @@ struct BackgroundCardTests {
         func card(_ events: [TaskEvent]) -> BackgroundCard { BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline(events)) }
         let busy = card([prompt("1", 1), job("a", 2)]), begun = card([TaskEvent(.recordingBegan, at: 1)])
         #expect(busy.tabs == [.now, .history, .timeline])
-        #expect(BackgroundCardView.rowCount(busy, tab: .timeline, hover: nil) == 4, "agents, jobs, you and the axis")
+        #expect(BackgroundCardView.rowCount(busy, tab: .timeline, hover: nil) == 5, "input, agents, commands, axis and details")
         #expect(BackgroundCardView.rowCount(begun, tab: .timeline, hover: nil) == 1)
-        let bar = TaskLanes.Bar(x: 0, width: 4, look: .work, texts: (1...14).map { "run \($0)" })
-        let help = TaskTimelineView.help(bar).split(separator: "\n")
-        #expect(help.count == 13 && help.first == "Run 1" && help.last == "2 more")
+    }
+
+    @Test func timelineElapsedAndDatesShareTheDisplayedInterval() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        // Tuesday 22:26 UTC through Wednesday 14:11, viewed at 14:33.
+        let start = 5 * 86400.0 + 22 * 3600 + 26 * 60, end = start + 945 * 60
+        let events = [prompt("1", start), TaskEvent(.turnEnded, at: end, tab: "s", id: "1")]
+        func chart(_ events: [TaskEvent], _ now: Double) -> TimelineChart {
+            TimelineChart(lanes: TaskTimeline(events).lanes, now: Date(timeIntervalSince1970: now), calendar: calendar)
+        }
+        for now in [end, end + 22 * 60] {
+            let finished = chart(events, now)
+            #expect(finished.elapsed == "15h 45m elapsed")
+            #expect(finished.start == "Tue 22:26" && finished.end == "Wed 14:11")
+        }
+        let live = chart([prompt("1", start)], end)
+        #expect(live.end == "Wed · now" && live.elapsed == "15h 45m elapsed")
+        #expect(chart([prompt("1", start)], start + 20).elapsed == "<1m elapsed")
+        #expect(chart([TaskEvent(.recordingBegan, at: start)], end).elapsed == nil)
+        #expect(chart(events, end + 14 * 86400).start == "6 Jan 22:26")
+    }
+
+    @Test func timelineReadoutUsesTheUnderlyingTimes() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let lanes = TaskTimeline([prompt("1", 0), TaskEvent(.turnEnded, at: 60, tab: "s", id: "1"),
+                                  prompt("2", 30660)]).lanes
+        let chart = TimelineChart(lanes: lanes, now: Date(timeIntervalSince1970: 30720), calendar: calendar)
+        let gap = try #require(chart.gaps.first)
+        #expect(chart.hint == "1 quiet gap shortened (over 30 min)")
+        #expect(chart.detail(.gap(gap)) == .init(label: "8h 30m quiet", time: "00:01–08:31"))
+        let tick = try #require(lanes.bars(.input, on: .init(chart.axis, width: 100, squeezed: 12), now: chart.now, minimum: 2).last)
+        #expect(chart.detail(.mark(tick)) == .init(label: "Prompt 2", time: "08:31"))
+        let spans = (1...14).map { TaskLanes.Span(lane: .commands, at: Double($0 * 60), endedAt: Double($0 * 60 + 60), text: "run \($0)") }
+        let bar = TaskLanes.Bar(x: 0, width: 4, spans: spans)
+        let help = chart.help(bar).split(separator: "\n")
+        #expect(help.count == 13 && help.first == "Run 1 · 00:01–00:02" && help.last == "2 more")
+        #expect(chart.detail(.mark(bar)) == .init(label: "Run 1", time: "00:01–00:15", additional: 13))
+    }
+
+    @Test func aShortMarkOnTheEdgeOfAGapKeepsItsOwnTimeAndTarget() throws {
+        let label = String(repeating: "Run long background command ", count: 10)
+        var command = job("build", 60)
+        command.job = .shell; command.label = label
+        var ended = TaskEvent(.jobChanged, at: 60, tab: "s", id: "build")
+        ended.state = .done
+        let events = [prompt("1", 0), TaskEvent(.turnEnded, at: 60, tab: "s", id: "1"),
+                      command, ended, prompt("2", 3660)]
+        let lanes = TaskTimeline(events).lanes
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let chart = TimelineChart(lanes: lanes, now: Date(timeIntervalSince1970: 3720), calendar: calendar)
+        let plot = TimelinePlot(chart: chart, width: 257, scale: .standard)
+        let gap = try #require(plot.breaks.first)
+        let mark = try #require(plot.rows.last?.bars.first)
+        let y = plot.height - Size.chip / 2
+        #expect(plot.hit(at: CGPoint(x: gap.rect.minX + mark.width / 2, y: y)) == .mark(mark))
+        #expect(plot.hit(at: CGPoint(x: gap.rect.midX, y: y)) == .gap(gap.stretch))
+        #expect(chart.detail(.mark(mark)) == .init(label: label, time: "00:01"))
+        #expect(chart.help(mark).contains(label))
     }
 
     @Test func earlierTurnsFoldAndAClickTurnsAStopTheOtherWay() {
