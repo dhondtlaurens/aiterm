@@ -346,13 +346,13 @@ final class ProjectActions {
         return true
     }
 
-    /// Moves a project or a divider one slot along the sidebar. Only the item order changes: tasks
-    /// and terminals stay attached by project id, so an expanded project's rows move with it and
-    /// its collapsed state is left untouched. Whether it moved.
+    /// Moves a project or a divider one slot along the sidebar, or to either end of it. Only the item
+    /// order changes: tasks and terminals stay attached by project id, so an expanded project's rows
+    /// move with it and its collapsed state is left untouched. Whether it moved.
     @discardableResult
-    func move(itemId: UUID, _ step: MoveStep) -> Bool {
+    func move(itemId: UUID, _ move: ItemMove) -> Bool {
         guard canChangeWorkspace else { return false }
-        return workspace.mutate { $0.move(id: itemId, step) }
+        return workspace.mutate { $0.move(id: itemId, move) }
     }
 
     /// Moves a task one visible place within its project's task or review group, using current

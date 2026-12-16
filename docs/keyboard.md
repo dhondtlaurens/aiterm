@@ -32,9 +32,9 @@ while paused, plus Review Decisions… while any native decision is waiting or d
 heading's signals icon opens its signals sheet, whose rows' menus, behind each row's gear, have Edit Signal…, Switch
 Off/On, Move Up/Move Down and Remove Signal…; a double-click edits. Its search field keeps the keyboard: ↑/↓ moves the
 highlight with wrap, ⌘Delete asks Remove Signal's question for the highlighted signal, Escape clears a search before
-closing, and ⌘Return is Done. A divider's menu, under Projects, has Rename…, Move Up/Move Down and Remove
-Divider; in the Operator's section a divider and a project heading have no menu. Take Over
-is on the menu of a task still under the Operator; there is no Hand Back.
+closing, and ⌘Return is Done. A divider's menu, under Projects, has Rename…, Move to Top, Move Up, Move Down, Move to
+Bottom and Remove Divider, and a project heading's menu has the same four moves; in the Operator's section a divider
+and a project heading have no menu. Take Over is on the menu of a task still under the Operator; there is no Hand Back.
 
 `KeyBindings.all` feeds Settings › Interface; `KeyboardSettingsTests` compares it to the actual
 menu titles, keys and modifiers. A Help menu provides macOS's native menu search; there is no

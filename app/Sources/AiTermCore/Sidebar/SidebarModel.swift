@@ -187,9 +187,9 @@ public struct StatusCount: Equatable, Sendable {
     public var status: TaskStatus, count: Int
     public init(status: TaskStatus, count: Int) { self.status = status; self.count = count }
 }
-/// `canMoveUp` and `canMoveDown` say whether "Move up" and "Move down" would do anything — the first
-/// item has no "up", the last no "down" — worked out with the list rather than asked of the workspace
-/// by each row, whose menu would then redraw on every change to it. A locked workspace moves nothing,
+/// `canMoveUp` and `canMoveDown` say whether Move Up and Move to Top, and Move Down and Move to Bottom, would do
+/// anything — the first item has no "up", the last no "down" — worked out with the list rather than asked of the
+/// workspace by each row, whose menu would then redraw on every change to it. A locked workspace moves nothing,
 /// which the row adds.
 public struct ProjectSection: Equatable, Identifiable, Sendable {
     public var id: UUID { project.id }; public var project: Project, tasks: [TaskRow], terminals: [TerminalRow]
@@ -202,7 +202,7 @@ public struct ProjectSection: Equatable, Identifiable, Sendable {
     public var collapsed: Bool { project.collapsed || isEmpty }
     /// Whether a row in it is waiting on you: finished (blue) or asking (orange).
     public var needsAttention: Bool { tasks.contains(where: \.needsYou) || terminals.contains(where: \.needsYou) }
-    public func canMove(_ step: MoveStep) -> Bool { step == .up ? canMoveUp : canMoveDown }
+    public func canMove(_ move: ItemMove) -> Bool { move.isUpward ? canMoveUp : canMoveDown }
 }
 /// A divider as the sidebar draws it: the rule, and which way it can move, as ``ProjectSection``.
 public struct DividerEntry: Equatable, Identifiable, Sendable {
@@ -212,7 +212,7 @@ public struct DividerEntry: Equatable, Identifiable, Sendable {
     public init(divider: SidebarDivider, canMoveUp: Bool, canMoveDown: Bool) {
         self.divider = divider; self.canMoveUp = canMoveUp; self.canMoveDown = canMoveDown
     }
-    public func canMove(_ step: MoveStep) -> Bool { step == .up ? canMoveUp : canMoveDown }
+    public func canMove(_ move: ItemMove) -> Bool { move.isUpward ? canMoveUp : canMoveDown }
 }
 /// One row of the sidebar's top level, ready to draw: a project with its rows, or a divider.
 public enum SidebarEntry: Equatable, Identifiable, Sendable {

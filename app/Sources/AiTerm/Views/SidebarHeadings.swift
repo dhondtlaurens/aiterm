@@ -269,14 +269,9 @@ struct HeadingRow: View, Equatable {
                     if let current = controller.state.project(id: id) { controller.projects.pullDefault(project: current) }
                 }])
             }
-            groups.append([
-                RowCommand(title: "Move Up", enabled: enabled && canMoveUp) {
-                    if controller.state.project(id: id) != nil { controller.projects.move(itemId: id, .up) }
-                },
-                RowCommand(title: "Move Down", enabled: enabled && canMoveDown) {
-                    if controller.state.project(id: id) != nil { controller.projects.move(itemId: id, .down) }
-                }
-            ])
+            groups.append(RowCommand.moves(enabled: enabled, up: canMoveUp, down: canMoveDown) {
+                controller.projects.move(itemId: id, $0)
+            })
             groups.append([RowCommand(title: "Remove Project…", role: .destructive, enabled: enabled) {
                 Task { if let current = controller.state.project(id: id) { await controller.projects.confirmRemove(project: current) } }
             }])

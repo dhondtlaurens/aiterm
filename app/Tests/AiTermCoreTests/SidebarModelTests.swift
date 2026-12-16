@@ -899,19 +899,20 @@ import Synchronization
     }
 
     /// Each top-level row carries which way it can move, so its menu need not ask the workspace:
-    /// the first has no "up", the last no "down", and a divider is a row like any other.
+    /// the first has no "up" or "top", the last no "down" or "bottom", and a divider is a row like any other.
     @Test func testEntriesSayWhichWayEachRowCanMove() {
         var state = AppState.empty
         state.append(project: Project.make(name: "a", path: "/a")); state.append(divider: SidebarDivider(id: UUID(), name: "")); state.append(project: Project.make(name: "b", path: "/b"))
         let moves = SidebarModel.entries(state: state, sessions: [], branchByCwd: [:], projectBranch: [:]).map { entry in
             switch entry {
-            case .project(let s): return [s.canMove(.up), s.canMove(.down)]
-            case .divider(let d): return [d.canMove(.up), d.canMove(.down)]
+            case .project(let s): return ItemMove.allCases.map(s.canMove)
+            case .divider(let d): return ItemMove.allCases.map(d.canMove)
             }
         }
-        #expect(moves == [[false, true], [true, true], [true, false]])
+        #expect(ItemMove.allCases == [.top, .up, .down, .bottom])
+        #expect(moves == [[false, false, true, true], [true, true, true, true], [true, true, false, false]])
         let ids = state.items.map(\.id)
-        #expect(moves == ids.map { [state.canMove(id: $0, .up), state.canMove(id: $0, .down)] },
+        #expect(moves == ids.map { id in ItemMove.allCases.map { state.canMove(id: id, $0) } },
                 "the same answer `AppState.canMove` gives")
     }
 

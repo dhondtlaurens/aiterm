@@ -252,6 +252,33 @@ import Foundation
         #expect(!state.canMove(id: UUID(), .up))
     }
 
+    /// The ends are the whole list's, across dividers, and every other item keeps its place in the order.
+    @Test func itemsMoveToTheEndsOfTheCombinedListKeepingTheRestInOrder() {
+        let (a, b, c) = (project("a"), project("b"), project("c"))
+        let (work, later) = (SidebarDivider(id: UUID(), name: "Work"), SidebarDivider(id: UUID(), name: "Later"))
+        var start = AppState.empty
+        start.items = [.project(a), .divider(work), .project(b), .divider(later), .project(c)]
+        for id in [b.id, work.id] {
+            let rest = start.items.map(\.id).filter { $0 != id }
+            var state = start
+            let top = state.move(id: id, .top)
+            #expect(top && state.items.map(\.id) == [id] + rest)
+            let topAgain = state.move(id: id, .top)
+            #expect(!topAgain && !state.canMove(id: id, .top) && state.canMove(id: id, .bottom))
+            let bottom = state.move(id: id, .bottom)
+            #expect(bottom && state.items.map(\.id) == rest + [id])
+            let bottomAgain = state.move(id: id, .bottom)
+            #expect(!bottomAgain && !state.canMove(id: id, .bottom) && state.canMove(id: id, .top))
+        }
+        var single = AppState.empty
+        single.append(project: a)
+        for move in ItemMove.allCases {
+            #expect(!single.canMove(id: a.id, move) && !start.canMove(id: UUID(), move))
+            let moved = single.move(id: a.id, move)
+            #expect(!moved && single.items == [.project(a)])
+        }
+    }
+
     @Test func tasksMoveOnlyPastTheirVisibleProjectAndKindNeighbours() throws {
         var world = SignalWorld()
         let held = world.workingTask(signal: world.signal())

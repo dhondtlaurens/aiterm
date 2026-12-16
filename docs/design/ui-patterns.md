@@ -23,6 +23,11 @@ stay above both. The order is saved. Movement is disabled at each group's edges,
 is locked, or while the target row is being removed or archived. Rows in the Operator's section have no
 movement commands; Take Over returns them to their project's usual task or review group.
 
+Project headings and dividers offer Move to Top, Move Up, Move Down and Move to Bottom (`RowCommand.moves`), in their
+context menu and VoiceOver actions. They share one list: a step passes the neighbour, whichever it is, and Top and
+Bottom are the ends of the whole list, so a project crosses dividers and a divider moves without the projects under it.
+At an end, the two moves toward it grey; a locked workspace greys all four.
+
 Both sections group tasks by project. The Operator's section draws its row, then each project holding a task it
 runs, with only those tasks, under the divider the project has in Projects; a project or divider with nothing of
 the Operator's is left out. Its project heading is the same `HeadingRow` on a derived id

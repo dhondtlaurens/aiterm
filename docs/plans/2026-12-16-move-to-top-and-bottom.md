@@ -1,6 +1,6 @@
 # Move projects and dividers to the top or bottom
 
-Status: planned.
+Status: implemented on 2026-12-16.
 
 ## Context and goal
 
@@ -77,11 +77,11 @@ at the menu is the maintainer's, because agents never run the app.
 
 ## To-dos
 
-- [ ] Add the item move type with top and bottom in the model and the rows' `canMove`, with their tests.
+- [x] Add the item move type with top and bottom in the model and the rows' `canMove`, with their tests.
       `ProjectActions.move(itemId:)` and `DividerRow`'s move closure switch to it in the same step, or
       the app does not compile. The menus still show two commands and work.
-- [ ] Add the shared builder and use it in both menus, with the command, VoiceOver and persistence tests.
-- [ ] Update `docs/keyboard.md` and `docs/design/ui-patterns.md`, then run the gate.
+- [x] Add the shared builder and use it in both menus, with the command, VoiceOver and persistence tests.
+- [x] Update `docs/keyboard.md` and `docs/design/ui-patterns.md`, then run the gate.
 
 ## Plan review
 
