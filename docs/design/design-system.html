@@ -539,6 +539,74 @@
   #proposals .option > p { color: var(--muted); margin-top: var(--space-base); }
   #proposals .option > p b { color: var(--text); font-weight: 600; }
 
+  /* Proposal only (17 Dec 2026). FloatingCardChrome, CardTabs, TaskTimelineView and TaskHistoryLines at standard
+     scale, 1 CSS px = 1 pt, on the card's 281 pt width. */
+  #timeline-scrub .options, #history-rail .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+  .tsp-stage { display: flex; padding: var(--space-block) var(--space-tight); overflow-x: auto;
+    background: var(--sidebar); margin-top: var(--space-gap); border-radius: var(--radius-control); }
+  .tsp-panel { flex: 0 0 281px; margin: auto; box-sizing: border-box; position: relative;
+    background: var(--menu); border-radius: var(--radius-control); box-shadow: inset 0 0 0 1px var(--border-strong);
+    padding: var(--space-base) var(--space-gap); font: 11px/var(--size-chip) var(--font); color: var(--muted);
+    font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tsp-head { display: flex; align-items: center; gap: var(--space-gap); border-bottom: 1px solid var(--border);
+    padding-bottom: var(--space-tight); margin-bottom: var(--space-tight); }
+  .tsp-head strong { color: var(--text); font-weight: 600; }
+  .tsp-head span:last-child { margin-left: auto; }
+  .tsp-plot { display: grid; grid-template-columns: max-content 1fr; column-gap: var(--space-base); row-gap: var(--space-tight); position: relative; }
+  .tsp-name { cursor: help; }
+  .tsp-name:hover { color: var(--text); }
+  .tsp-track { position: relative; height: var(--size-chip); }
+  .tsp-mark { position: absolute; top: 3px; height: 10px; background: var(--idle-ring); border-radius: var(--space-hairline); }
+  .tsp-mark.tsp-input { background: var(--accent); }
+  .tsp-mark.tsp-wait { background: var(--amber); }
+  .tsp-mark.tsp-on { outline: 1px solid var(--text); }
+  .tsp-axis { grid-column: 2; display: flex; justify-content: space-between; position: relative; height: var(--size-chip); }
+  .tsp-axis span { transition: opacity .08s; }
+  .tsp-axis .tsp-hidden { opacity: 0; }
+  .tsp-cursor-time { position: absolute; top: 0; color: var(--text); }
+  .tsp-overlay { position: absolute; top: 0; pointer-events: none; }
+  .tsp-break, .tsp-cursor { position: absolute; top: 0; width: 1px; }
+  .tsp-break { background: repeating-linear-gradient(var(--muted) 0 var(--space-hairline), transparent var(--space-hairline) var(--space-tight)); }
+  .tsp-break.tsp-on, .tsp-cursor { background: var(--text); }
+  .tsp-readout { display: flex; align-items: center; gap: var(--space-tight); height: var(--size-chip);
+    margin-top: calc(var(--space-tight) + 1px + var(--space-base)); position: relative; }
+  .tsp-readout::before { content: ""; position: absolute; inset-inline: 0; top: calc(-1px - var(--space-base)); height: 1px; background: var(--border); }
+  .tsp-mode-today .tsp-readout { margin-top: var(--space-tight); }
+  .tsp-mode-today .tsp-readout::before { top: calc(-1 * var(--space-hairline)); }
+  .tsp-mode-mirror .tsp-readout { margin-top: calc(2 * var(--space-tight) + 1px); }
+  .tsp-mode-mirror .tsp-readout::before { top: calc(-1px - var(--space-tight)); }
+  .tsp-readout .tsp-label { overflow: hidden; text-overflow: ellipsis; }
+  .tsp-readout.tsp-detail .tsp-label { color: var(--text); }
+  .tsp-readout time { margin-left: auto; }
+  .tsp-symbol { flex: none; width: 1px; height: var(--space-gap);
+    background: repeating-linear-gradient(var(--muted) 0 var(--space-hairline), transparent var(--space-hairline) var(--space-tight)); }
+  .tsp-mode-today .tsp-symbol { margin-inline: var(--space-tight); }
+  #timeline-scrub .tsp-states { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+  #timeline-scrub .option header h3 { font-size: 13px; }
+  .tsp-name.tsp-on { color: var(--text); }
+  .tsp-pointer { position: absolute; width: 11px; height: 17px; pointer-events: none; z-index: 2; }
+
+  .hrp-lines { position: relative; display: flex; flex-direction: column; gap: var(--space-tight); }
+  .hrp-row { display: flex; align-items: center; height: var(--size-chip); gap: var(--space-inset); position: relative; z-index: 1; }
+  .hrp-row.hrp-item { padding-left: var(--space-section); }
+  .hrp-dot { flex: none; width: 16px; height: var(--size-chip); /* Size.vendorMark */ display: grid; place-items: center; }
+  .hrp-dot i { display: block; width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; background: var(--menu); }
+  .hrp-done i { border: 2px solid var(--accent); }
+  .hrp-check i { background: var(--green); position: relative; }
+  .hrp-check i::after { content: ""; position: absolute; left: 3px; top: 1.5px; width: 2.5px; height: 4.5px;
+    border: solid #FFFFFF; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
+  .hrp-running i { border: 2px dashed var(--muted); }
+  .hrp-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+  .hrp-chip { font: 500 10px/14px var(--font); color: var(--muted); background: var(--badge); border-radius: var(--radius-chip); padding: 0 var(--space-tight); }
+  .hrp-rail { position: absolute; left: 7.5px; width: 1px; background: var(--border-strong); }
+  .hrp-failed i { background: var(--destructive); }
+  .hrp-svg { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+  .hrp-svg path { fill: none; stroke-width: 1.5px; stroke-linecap: round; } /* RingGeometry.strokeWidth(Size.trailingGlyph) */
+  .hrp-rest { stroke: var(--status-line); }
+  .hrp-live { stroke: var(--text); stroke-dasharray: 2 4; animation: hrp-march .25s linear infinite; } /* Motion.march, 24 pt/s */
+  @keyframes hrp-march { to { stroke-dashoffset: -6; } }
+  @media (prefers-reduced-motion: reduce) { .hrp-live { animation: none; } }
+
 
 
 
@@ -2815,7 +2883,112 @@
 
 
 
-    <p class="no-proposals">No open proposals.</p>
+    <div class="section" id="timeline-scrub">
+      <p class="eyebrow proposal-flag">Proposal · Background work · 17 Dec 2026</p>
+      <h2>Scrubbing the Timeline</h2>
+      <p class="why">While the pointer is over the bars, a <code>Hairline</code>-wide line in <code>Palette.text</code> follows it
+        through every row, and the axis shows the time under the line in <code>Palette.text</code>, replacing the start or end
+        time while they would come within <code>Space.base</code>. The bottom line still shows the details of whatever the pointer is over, as today.
+        Over the row names and the axis there is no line. Every example is the same task, from Wed 16:37 to now
+        (Thu 08:46), with two quiet gaps shortened. <strong>The white arrow is where the pointer is.</strong></p>
+      <div class="options tsp-states">
+        <div class="option">
+          <header><h3>1 · Pointer away</h3></header>
+          <div class="tsp-stage" data-example="axis"></div>
+          <p>At rest. The dotted key under the chart now starts at the row names' left edge.</p>
+        </div>
+        <div class="option">
+          <header><h3>2 · Between bars</h3></header>
+          <div class="tsp-stage" data-example="axis" data-pointer="40:helpers"></div>
+          <p>Over empty space: the line and the time at it (Wed 17:17). Nothing is under the pointer, so the bottom line keeps the key.</p>
+        </div>
+        <div class="option">
+          <header><h3>3 · Over a bar</h3></header>
+          <div class="tsp-stage" data-example="axis" data-pointer="70:agents"></div>
+          <p>The line shows the exact time (Wed 17:47). The bar gets its outline and the bottom line names it with its whole range, as today.</p>
+        </div>
+        <div class="option">
+          <header><h3>4 · Over a shortened gap</h3></header>
+          <div class="tsp-stage" data-example="axis" data-pointer="gap0:commands"></div>
+          <p>The line snaps onto the gap's dotted line, which turns solid. The axis gives the gap's range and the bottom line its length.</p>
+        </div>
+        <div class="option">
+          <header><h3>5 · Over a row name</h3></header>
+          <div class="tsp-stage" data-example="axis" data-pointer="name:commands"></div>
+          <p>“Commands” brightens and the bottom line says what the row holds, as today. No line, and the axis keeps its two ends.</p>
+        </div>
+        <div class="option pick">
+          <header><h3>Try it</h3></header>
+          <div class="tsp-stage" data-example="axis"></div>
+          <p>A live chart: move the pointer across it.</p>
+        </div>
+      </div>
+      <h3 class="group">The bottom line</h3>
+      <p class="why">Today the bottom line sits 2 pt under its divider and 8 pt (the card's <code>Space.base</code> padding)
+        above the card's edge, so its words crowd the divider. Its dotted symbol also starts 4 pt right of the row names.
+        Both fixes start the line at the names' edge. Either one adds a fixed footer height to the Timeline card, the way the
+        tabs add theirs, so the card still fits whole rows.</p>
+      <div class="options tsp-states">
+        <div class="option">
+          <header><span class="letter">Today</span><h3>2 pt above, 8 pt below</h3></header>
+          <div class="tsp-stage" data-example="today"></div>
+          <p>The divider sits in the middle of the <code>Space.tight</code> between the axis and the bottom line.</p>
+        </div>
+        <div class="option pick">
+          <header><span class="letter">1A</span><h3>Centred between divider and edge</h3><span class="rec">Recommended</span></header>
+          <div class="tsp-stage" data-example="axis"></div>
+          <p>The divider sits <code>Space.tight</code> under the axis, with <code>Space.base</code> below it to match the card's
+            padding underneath, so the words sit in the middle. The card grows 9 pt.</p>
+        </div>
+        <div class="option">
+          <header><span class="letter">1B</span><h3>Mirror the tabs' divider</h3></header>
+          <div class="tsp-stage" data-example="mirror"></div>
+          <p><code>Space.tight</code> on both sides of the divider, as under the tabs at the top. The card grows 5 pt; the words
+            still sit a little high.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="section" id="history-rail">
+      <p class="eyebrow proposal-flag">Proposal · Background work · 17 Dec 2026</p>
+      <h2>The History rail, drawn like the Operator's line</h2>
+      <p class="why">The rail runs from the first mark's centre to the last row's. When the latest stop is open, the last
+        row is one of its items, <code>Space.section</code> further in, so the rail runs on past the stop and ends beside
+        that item with no mark on it. It is also a different line from the Operator's status line: a
+        <code>Hairline</code> in <code>borderStrong</code> hidden behind the marks, where the Operator's is a
+        <code>RingGeometry</code> stroke in <code>Palette.statusLine</code> with round ends that stops short of each ring
+        and dots and marches its live stretch.</p>
+      <p class="why">Both options draw the Operator's line: its stroke, ink, round ends and march (<code>Motion.march</code>,
+        dots <code>Space.hairline</code> on and <code>Space.tight</code> off, still under Reduce Motion and in snapshots).
+        Rows here are 20 pt apart, not a task row's 52, so the line stops <code>Space.hairline</code> clear of a ring
+        instead of the Operator's 3 pt. Where a stretch reaches running work it is dotted in <code>Palette.text</code> and
+        marches down; where it reaches a question it is <code>Palette.amber</code>. In both examples the earlier
+        “Add a search field” stop is open too, so the options show a stop in the middle as well as the latest one.</p>
+      <div class="options">
+        <div class="option">
+          <header><span class="letter">Today</span><h3>Hairline to the last row</h3></header>
+          <div class="tsp-stage" data-rail="today"></div>
+          <p>The line ends in empty space under the latest stop, and reads as a different line from the Operator's.</p>
+        </div>
+        <div class="option">
+          <header><span class="letter">3A</span><h3>Rail joins the stops</h3></header>
+          <div class="tsp-stage" data-rail="stop"></div>
+          <p>The rail ends in the latest stop's mark. A stop's work hangs under it, indented as now, and the rail passes an
+            open stop's work in the middle on its way to the next stop. The quietest option, but <b>nothing marches</b>: no
+            stretch reaches the running job, and marching the stretch into the latest stop would also run past the middle
+            stop's finished work. Only the rings say what is live.</p>
+        </div>
+        <div class="option pick">
+          <header><span class="letter">3B</span><h3>Branch into each line</h3><span class="rec">Recommended</span></header>
+          <div class="tsp-stage" data-rail="branch"></div>
+          <p>Every line under an open stop, in the middle or last, gets a stroke from the rail to just short of its mark. The
+            middle stop's branches leave the rail as it carries on to the next stop; under the latest stop the rail ends in a
+            <code>Radius.chip</code> elbow into the last line. <b>The stretch to running work marches all the way to its
+            mark</b>, as the Operator's line does to the task it acts on. Clearer about who owns what, with more ink on every
+            open stop.</p>
+        </div>
+      </div>
+    </div>
 
   </section>
 
@@ -2862,6 +3035,287 @@
       if (target) { show(target.id); }
       else if (saved && document.getElementById(saved)) { show(saved); }
     } catch (e) {}
+  })();
+</script>
+<script>
+  // Local proposals, 17 Dec 2026: scrubbing the Timeline and ending the History rail. Minutes from Wed 16:37.
+  (function () {
+    const total = 969, gaps = [[110, 870], [905, 940]];
+    const rows = {
+      input: [[0, 0, 'Build a preview'], [48, 48, 'Add a search field'], [870, 870, 'Fix the spacing'],
+              [940, 940, 'Run the checks'], [950, 950, 'You approved']],
+      wait: [[30, 48, 'Start the preview server?'], [945, 950, 'Apply the fix?']],
+      agents: [[0, 28, 'Build a preview'], [48, 95, 'Add search'], [870, 900, 'Fix the spacing'],
+               [940, 945, 'Run the checks'], [950, 969, 'Apply the fix']],
+      helpers: [[55, 80, 'Review search changes'], [880, 898, 'Review the layout']],
+      commands: [[5, 20, 'Build the site'], [56, 82, 'Run the review'], [885, 899, 'Check screenshots'], [952, 969, 'Run tests']]
+    };
+    const names = {
+      input: ['Your input', 'Prompts you sent and decisions you made'],
+      wait: ['Waiting for you', 'Waiting for your reply or approval'],
+      agents: ['Agents', 'Agent turns and background agents'],
+      helpers: ['Helper tabs', 'Time that helper tabs were open'],
+      commands: ['Commands', 'Shell commands run in the background']
+    };
+    const duration = n => [n >= 60 && Math.floor(n / 60) + 'h', n % 60 && Math.round(n % 60) + 'm'].filter(Boolean).join(' ');
+    const clock = (m, day) => {
+      const n = 16 * 60 + 37 + Math.round(m);
+      const t = [Math.floor(n / 60) % 24, n % 60].map(v => String(v).padStart(2, '0')).join(':');
+      return day ? (n >= 1440 ? 'Thu ' : 'Wed ') + t : t;
+    };
+    const range = (a, b) => a === b ? clock(a) : clock(a) + '–' + (b === total ? 'now' : clock(b));
+    const make = (parent, name, words = '', tag = 'div') => {
+      const el = document.createElement(tag);
+      el.className = 'tsp-' + name;
+      el.textContent = words;
+      parent.append(el);
+      return el;
+    };
+
+    document.querySelectorAll('#timeline-scrub .tsp-stage').forEach(stage => {
+      const mode = stage.dataset.example;
+      const panel = make(stage, 'panel');
+      panel.classList.add('tsp-mode-' + mode);
+      make(panel, 'head').innerHTML = '<span>Now</span><span>History</span><strong>Timeline</strong><span>16h 9m elapsed</span>';
+      const plot = make(panel, 'plot');
+      const tracks = [];
+      for (const id of Object.keys(rows)) {
+        const name = make(plot, 'name', names[id][0]);
+        name.onmouseenter = () => show(names[id][1]);
+        name.onmouseleave = () => show();
+        tracks.push([make(plot, 'track'), id]);
+      }
+      const axis = make(plot, 'axis');
+      const first = make(axis, 'start', 'Wed 16:37', 'span'), last = make(axis, 'end', 'Thu · now', 'span');
+      const moment = make(axis, 'cursor-time', '', 'span');
+      moment.hidden = true;
+      const overlay = make(plot, 'overlay'), cursor = make(overlay, 'cursor');
+      cursor.hidden = true;
+      const readout = make(panel, 'readout');
+
+      function show(label, time, more) {
+        readout.replaceChildren();
+        readout.classList.toggle('tsp-detail', !!label);
+        if (!label) {
+          make(readout, 'symbol', '', 'i');
+          make(readout, 'label', '2 quiet gaps shortened (over 30 min each)', 'span');
+          return;
+        }
+        make(readout, 'label', label, 'span');
+        if (more) make(readout, 'more', '+' + more, 'span');
+        if (time) make(readout, 'time', time, 'time');
+      }
+      show();
+
+      new ResizeObserver(() => {
+        const lane = tracks[0][0].getBoundingClientRect(), box = plot.getBoundingClientRect();
+        const width = lane.width;
+        if (!width) return;
+        const top = lane.top - box.top, height = tracks[tracks.length - 1][0].getBoundingClientRect().bottom - lane.top;
+        Object.assign(overlay.style, {left: lane.left - box.left + 'px', top: top + 'px', width: width + 'px', height: height + 'px'});
+        cursor.style.height = height + 'px';
+
+        // TaskLanes.Projection: each quiet gap takes Space.gap, at most half the plot between them.
+        const stretches = [];
+        let t = 0;
+        for (const [a, b] of gaps) { stretches.push([t, a, false], [a, b, true]); t = b; }
+        stretches.push([t, total, false]);
+        const squeezed = parseFloat(getComputedStyle(panel).getPropertyValue('--space-gap'));
+        const gapWidth = s => Math.min(squeezed, width * (s[1] - s[0]) / total / 2);
+        const worked = stretches.filter(s => !s[2]).reduce((n, s) => n + s[1] - s[0], 0);
+        const room = width - stretches.filter(s => s[2]).reduce((n, s) => n + gapWidth(s), 0);
+        const edges = [0];
+        for (const s of stretches) edges.push(edges[edges.length - 1] + (s[2] ? gapWidth(s) : room * (s[1] - s[0]) / worked));
+        const position = at => {
+          const i = stretches.findIndex(s => at <= s[1]);
+          const s = stretches[i];
+          return edges[i] + (edges[i + 1] - edges[i]) * (s[1] === s[0] ? 0 : (at - s[0]) / (s[1] - s[0]));
+        };
+        const inverse = x => {
+          const i = Math.max(0, edges.findIndex((e, n) => n > 0 && x < e) - 1);
+          const s = stretches[i] || stretches[stretches.length - 1];
+          if (s[2]) return {gap: s, x: (edges[i] + edges[i + 1]) / 2};
+          return {at: s[0] + (s[1] - s[0]) * Math.min(1, (x - edges[i]) / (edges[i + 1] - edges[i])), x};
+        };
+
+        const marks = [];
+        for (const [track, id] of tracks) {
+          track.replaceChildren();
+          for (const [a, b, text] of rows[id]) {
+            const mark = make(track, 'mark');
+            mark.classList.add('tsp-' + id);
+            const x = position(a), w = Math.max(2, position(b) - x);
+            mark.style.left = Math.min(x, width - w) + 'px';
+            mark.style.width = w + 'px';
+            marks.push({mark, a, b, text, id});
+            if (mode !== 'readout') {
+              mark.onmouseenter = () => show(text.charAt(0).toUpperCase() + text.slice(1), range(a, b));
+              mark.onmouseleave = () => show();
+            }
+          }
+        }
+        overlay.querySelectorAll('.tsp-break').forEach(b => b.remove());
+        const lines = gaps.map(([a, b]) => {
+          const line = make(overlay, 'break');
+          line.style.height = height + 'px';
+          line.style.left = (position(a) + position(b)) / 2 + 'px';
+          return {line, a, b};
+        });
+
+        function clear() {
+          cursor.hidden = true;
+          moment.hidden = true;
+          first.classList.remove('tsp-hidden');
+          last.classList.remove('tsp-hidden');
+          lines.forEach(l => l.line.classList.remove('tsp-on'));
+          marks.forEach(m => m.mark.classList.remove('tsp-on'));
+        }
+
+        plot.onmousemove = event => {
+          const x = event.clientX - tracks[0][0].getBoundingClientRect().left;
+          const y = event.clientY - tracks[0][0].getBoundingClientRect().top;
+          clear();
+          if (x < 0) return;
+          if (x > width || y < 0 || y > height) return show();
+          const hit = inverse(x);
+          const gapLine = hit.gap && lines.find(l => l.a === hit.gap[0]);
+          if (mode === 'axis' || mode === 'readout') {
+            if (gapLine) gapLine.line.classList.add('tsp-on'); else {
+              cursor.hidden = false;
+              cursor.style.left = hit.x + 'px';
+            }
+          }
+          if (mode === 'axis') {
+            moment.textContent = hit.gap ? clock(hit.gap[0]) + '–' + clock(hit.gap[1])
+              : hit.at >= total - 0.5 ? 'Thu · now' : clock(hit.at, true);
+            moment.hidden = false;
+            const w = moment.getBoundingClientRect().width;
+            const at = Math.max(0, Math.min(width - w, hit.x - w / 2));
+            moment.style.left = at + 'px';
+            const space = parseFloat(getComputedStyle(panel).getPropertyValue('--space-base'));
+            if (at < first.getBoundingClientRect().width + space) first.classList.add('tsp-hidden');
+            if (at + w > width - last.getBoundingClientRect().width - space) last.classList.add('tsp-hidden');
+            if (hit.gap) show(duration(hit.gap[1] - hit.gap[0]) + ' quiet', range(hit.gap[0], hit.gap[1]));
+            else if (!event.target.classList.contains('tsp-mark')) show();
+          }
+          if (mode === 'readout') {
+            if (hit.gap) return show(duration(hit.gap[1] - hit.gap[0]) + ' quiet', range(hit.gap[0], hit.gap[1]));
+            const slack = (total - gaps.reduce((n, [a, b]) => n + b - a, 0)) / width; // a point's worth of minutes
+            const now = marks.filter(m => m.a - slack <= hit.at && hit.at <= m.b + slack);
+            now.forEach(m => m.mark.classList.add('tsp-on'));
+            const time = hit.at >= total - 0.5 ? 'now' : clock(hit.at);
+            if (!now.length) return show('Nothing running', time);
+            const lead = now.find(m => m.id === 'agents') || now[0];
+            show(lead.text, time, now.length - 1);
+          }
+        };
+        plot.onmouseleave = () => { clear(); show(); };
+
+        // A frozen example: replay one pointer position, draw the pointer, then stop listening.
+        const pose = stage.dataset.pointer;
+        if (!pose) return;
+        const [where, laneId] = pose.split(':');
+        const row = tracks.find(t => t[1] === laneId)[0].getBoundingClientRect();
+        const card = panel.getBoundingClientRect();
+        let px, py = row.top + row.height / 2;
+        if (where === 'name') {
+          const name = [...plot.querySelectorAll('.tsp-name')].find(n => n.textContent === names[laneId][0]);
+          name.classList.add('tsp-on');
+          show(names[laneId][1]);
+          const r = name.getBoundingClientRect();
+          px = r.left + r.width * 0.6;
+        } else {
+          const x = where.startsWith('gap') ? (position(gaps[+where.slice(3)][0]) + position(gaps[+where.slice(3)][1])) / 2
+            : position(+where);
+          px = row.left + x;
+          const target = marks.find(m => {
+            const r = m.mark.getBoundingClientRect();
+            return px >= r.left && px <= r.right && py >= r.top && py <= r.bottom;
+          });
+          if (target) { target.mark.onmouseenter(); target.mark.classList.add('tsp-on'); }
+          plot.onmousemove({clientX: px, clientY: py, target: target ? target.mark : plot});
+          if (target) target.mark.classList.add('tsp-on');
+        }
+        plot.onmousemove = null;
+        plot.onmouseleave = null;
+        marks.forEach(m => { m.mark.onmouseenter = null; m.mark.onmouseleave = null; });
+        plot.querySelectorAll('.tsp-name').forEach(n => { n.onmouseenter = null; n.onmouseleave = null; });
+        panel.querySelector('.tsp-pointer')?.remove();
+        const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        arrow.setAttribute('class', 'tsp-pointer');
+        arrow.setAttribute('viewBox', '0 0 11 17');
+        arrow.innerHTML = '<path d="M1 1 V14 L4.2 10.9 L6.6 16 L8.6 15.1 L6.3 10.2 H10.5 Z" fill="#FFFFFF" stroke="#000000" stroke-width="1" stroke-linejoin="round"/>';
+        arrow.style.left = px - card.left - 1 + 'px';
+        arrow.style.top = py - card.top - 1 + 'px';
+        panel.append(arrow);
+      }).observe(tracks[0][0]);
+    });
+
+    // History: the middle stop and the latest are open; the latest still runs one job.
+    const history = [
+      {kind: 'stop', mark: 'done', text: 'Build a preview', chip: '+3', time: 'Wed 16:37'},
+      {kind: 'stop', mark: 'done', text: 'Add a search field', time: 'Wed 17:25'},
+      {kind: 'item', mark: 'check', text: 'Review search changes', time: '25m'},
+      {kind: 'item', mark: 'failed', text: 'Build the site', time: 'failed'},
+      {kind: 'stop', mark: 'running', text: 'Fix the spacing', time: '08:17'},
+      {kind: 'item', mark: 'check', text: 'Review the layout', time: '18m'},
+      {kind: 'item', mark: 'check', text: 'Check screenshots', time: '14m'},
+      {kind: 'item', mark: 'running', text: 'Run tests', time: '9m'}
+    ];
+    const svg = (tag, attrs) => {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      return el;
+    };
+    document.querySelectorAll('#history-rail .tsp-stage').forEach(stage => {
+      const variant = stage.dataset.rail;
+      const panel = make(stage, 'panel');
+      make(panel, 'head').innerHTML = '<span>Now</span><strong>History</strong><span>Timeline</span><span>16h 9m ago</span>';
+      const lines = document.createElement('div');
+      lines.className = 'hrp-lines' + (variant === 'today' ? ' hrp-today' : '');
+      panel.append(lines);
+      history.forEach(row => {
+        const el = document.createElement('div');
+        el.className = 'hrp-row hrp-' + row.kind;
+        el.innerHTML = '<span class="hrp-dot hrp-' + row.mark + '"><i></i></span><span class="hrp-words"></span>' +
+          (row.chip ? '<span class="hrp-chip">' + row.chip + '</span>' : '') + '<span>' + row.time + '</span>';
+        el.querySelector('.hrp-words').textContent = row.text;
+        lines.append(el);
+      });
+      // Rows are Size.chip tall and Space.tight apart: a row's centre is 8 + 20 × index. Marks are 10 pt across.
+      const y = i => 8 + 20 * i, rail = 8, item = 28, clear = 5 + 2, round = 0.75;
+      const last = history.length - 1, stops = history.map((r, i) => r.kind === 'stop' ? i : -1).filter(i => i >= 0);
+      const latest = stops[stops.length - 1];
+      if (variant === 'today') {
+        const line = document.createElement('div');
+        line.className = 'hrp-rail';
+        line.style.top = y(0) + 'px';
+        line.style.height = y(last) - y(0) + 'px';
+        lines.append(line);
+        return;
+      }
+      const draw = svg('svg', {class: 'hrp-svg', width: 40, height: y(last) + 8});
+      lines.append(draw);
+      const path = (d, live) => draw.append(svg('path', {d, class: live ? 'hrp-live' : 'hrp-rest'}));
+      const gap = clear + round;
+      // Stop to stop.
+      for (let n = 1; n < stops.length; n++) {
+        path(`M${rail} ${y(stops[n - 1]) + gap} V${y(stops[n]) - gap}`, false);
+      }
+      if (variant === 'branch') {
+        history.forEach((row, i) => {
+          if (row.kind !== 'item') return;
+          const running = row.mark === 'running';
+          const endsHere = !history.slice(i + 1).some(r => r.kind === 'stop') && i === last;
+          if (endsHere) {
+            const r = 5, from = y(latest) + gap;
+            path(`M${rail} ${from} V${y(i) - r} Q${rail} ${y(i)} ${rail + r} ${y(i)} H${item - gap}`, running);
+          } else {
+            path(`M${rail} ${y(i)} H${item - gap}`, running);
+          }
+        });
+      }
+    });
   })();
 </script>
 
