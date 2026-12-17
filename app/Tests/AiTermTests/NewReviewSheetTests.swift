@@ -40,6 +40,12 @@ import Testing
         #expect(!NewReviewSheet.canAdvance(step: 1, title: "Review", branch: "  ", creating: false))
     }
 
+    /// With a ticket picked, the review already has the ticket's name, so a merge request fills only the branch.
+    @Test func theRequestFieldSaysWhatAPickFillsIn() {
+        #expect(NewReviewSheet.requestHelp(hasTicket: false) == "It fills in the name and branch.")
+        #expect(NewReviewSheet.requestHelp(hasTicket: true) == "It fills in the branch.")
+    }
+
     private static let project = Project.make(name: "acme-web", path: "/p", provider: .gitlab, addedAt: Date())
 
     /// Opening in a task instead of a new worktree must never be a surprise, so both places the

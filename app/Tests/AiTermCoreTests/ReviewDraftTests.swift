@@ -66,17 +66,17 @@ import Foundation
     @Test func aTicketAloneNamesTheReview() {
         var d = draft()
         d.apply(ticket: ticket)
-        #expect(d.title == "invoice_to_exact flags unchanged invoices")
+        #expect(d.title == ticket.summary)
         #expect(d.branch.isEmpty)
         #expect(d.appendTicket)
     }
 
-    @Test func aMergeRequestFoundFromTheTicketFillsTheNameAndBranchAndSaysSo() {
+    @Test func aMergeRequestFoundFromTheTicketFillsTheBranchAndSaysSo() {
         var d = draft()
         d.apply(ticket: ticket)
         d.found(mr: mr, from: "JVS-5793")
         #expect(d.mr == mr)
-        #expect(d.title == "Add gift card")
+        #expect(d.title == ticket.summary)
         #expect(d.branch == "feat-gift-card")
         #expect(d.mrFoundFrom == "JVS-5793")
         #expect(d.ticketFoundFrom == nil)
@@ -87,6 +87,7 @@ import Foundation
         d.apply(mr: mr)
         d.found(ticket: ticket, from: "!4")
         #expect(d.ticket == ticket)
+        #expect(d.title == ticket.summary)
         #expect(d.ticketFoundFrom == "!4")
         #expect(d.mrFoundFrom == nil)
     }
@@ -107,6 +108,51 @@ import Foundation
         e.apply(mr: mr)
         e.found(ticket: ticket, from: "!4")
         #expect(e.ticket == other)
+    }
+
+    /// The name: the ticket's title wins over the merge request's, whichever was picked first.
+    @Test func bothPickedByHandInEitherOrderTakeTheTicketsTitle() {
+        var ticketFirst = draft()
+        ticketFirst.apply(ticket: ticket)
+        ticketFirst.apply(mr: mr)
+        #expect(ticketFirst.title == ticket.summary)
+        #expect(ticketFirst.branch == "feat-gift-card")
+
+        var requestFirst = draft()
+        requestFirst.apply(mr: mr)
+        requestFirst.apply(ticket: ticket)
+        #expect(requestFirst.title == ticket.summary)
+    }
+
+    @Test func aHandTypedNameSurvivesEveryPickAndLookup() {
+        var d = draft()
+        d.setTitle("My own name")
+        d.apply(mr: mr)
+        d.found(ticket: ticket, from: "!4")
+        #expect(d.title == "My own name")
+
+        var e = draft()
+        e.setTitle("My own name")
+        e.apply(ticket: ticket)
+        e.found(mr: mr, from: ticket.key)
+        #expect(e.title == "My own name")
+    }
+
+    @Test func clearingTheTicketGoesBackToTheMergeRequestsTitle() {
+        var d = draft()
+        d.apply(mr: mr)
+        d.apply(ticket: ticket)
+        d.apply(ticket: nil)
+        #expect(d.title == "Add gift card")
+    }
+
+    @Test func clearingTheMergeRequestKeepsTheTicketsName() {
+        var d = draft()
+        d.apply(ticket: ticket)
+        d.apply(mr: mr)
+        d.apply(mr: nil)
+        #expect(d.ticket == ticket)
+        #expect(d.title == ticket.summary)
     }
 
     /// Picking another ticket by hand drops the merge request the first one found, and the branch

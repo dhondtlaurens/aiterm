@@ -101,6 +101,7 @@ import AiTermUI
         await m.kind.lookupTask?.value
         #expect(m.draft.ticket == ticket)
         #expect(m.draft.ticketFoundFrom == "!545")
+        #expect(m.draft.title == ticket.summary, "the found ticket names the review")
     }
 
     /// A merge request picked by hand stays when a ticket is picked after it: no lookup replaces it.
@@ -113,6 +114,7 @@ import AiTermUI
         m.pickTicket(other)
         await m.kind.lookupTask?.value
         #expect(m.draft.mr == picked)
+        #expect(m.draft.title == other.summary, "the ticket picked by hand names the review")
         #expect(asked.withLock { $0 } == 0)
         #expect(m.ticketLookupNote == nil)
     }

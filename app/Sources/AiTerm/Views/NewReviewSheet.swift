@@ -65,6 +65,10 @@ struct NewReviewSheet: View {
             .task(id: model.owningTask?.worktreePath) { await model.loadSkills(existingWorktree: model.owningTask?.worktreePath) }
         }
     }
+    /// What picking a merge request fills in: with a ticket, the review is already named after it.
+    static func requestHelp(hasTicket: Bool) -> String {
+        hasTicket ? "It fills in the branch." : "It fills in the name and branch."
+    }
     /// Every step needs a name and a branch, which the first step asks for: a review derives neither.
     static func canAdvance(step: Int, title: String, branch: String, creating: Bool) -> Bool {
         !creating && TaskCreator.isNamed(title) && !branch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -108,7 +112,7 @@ struct NewReviewFirstStep: View {
                             query: Binding(get: { model.query }, set: { model.setQuery($0) }), selectionLimit: 1)
                 if let error = model.pickRefusal ?? model.searchError { HelpText(error, tone: .warning) }
                 else if let note = model.ticketLookupNote { HelpText(note) }
-                else if model.draft.mr == nil { HelpText("It fills in the name and branch.") }
+                else if model.draft.mr == nil { HelpText(NewReviewSheet.requestHelp(hasTicket: model.draft.ticket != nil)) }
             }
             FormField("Ticket (optional)") {
                 TicketPickerField(placeholder: model.ticketPlaceholder,

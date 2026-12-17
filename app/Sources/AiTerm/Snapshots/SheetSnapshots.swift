@@ -256,7 +256,7 @@ enum SheetSnapshots {
         MergeRequest(iid: 4, title: "Add a gift-card field to checkout", sourceBranch: "feat-gift-card",
                      targetBranch: "main", author: "Sam Rivera", state: "opened", draft: false,
                      url: "https://git.example.net/acme/storefront/-/merge_requests/4", description: "Add a gift-card field and validate its code before applying it."),
-        MergeRequest(iid: 7, title: "Drop the unused CDN origin", sourceBranch: "chore-drop-cdn-origin",
+        MergeRequest(iid: 7, title: "Draft: SHOP-1720 remove CDN origin", sourceBranch: "chore-drop-cdn-origin",
                      targetBranch: "main", author: "Alex Kim", state: "opened", draft: true,
                      url: "https://git.example.net/acme/storefront/-/merge_requests/7", description: "Remove the obsolete CDN origin from the deployment configuration."),
     ]
