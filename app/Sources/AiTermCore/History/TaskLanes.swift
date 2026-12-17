@@ -196,6 +196,31 @@ public struct TaskLanes: Equatable, Sendable {
             let fraction = max(0, (at - stretch.from) / duration)
             return edges[low] + (edges[low + 1] - edges[low]) * fraction
         }
+
+        /// What a point on the plot stands for, read back through `position`.
+        public enum Reading: Equatable, Sendable {
+            case time(Double)
+            /// Somewhere in a squeezed stretch, which has no one time.
+            case quiet(Stretch)
+        }
+
+        /// The moment under `x`, clamped to the axis; nil without one. A point where a worked stretch meets a quiet one
+        /// is the worked stretch's, so the moments on either side of a night stay reachable.
+        public func reading(at x: Double) -> Reading? {
+            guard let last = axis.last else { return nil }
+            let x = min(max(x, 0), width)
+            for (index, stretch) in axis.enumerated() {
+                // Summed spans can pass the width by a rounding error; the end stays reachable.
+                let start = min(edges[index], width), end = min(edges[index + 1], width)
+                if stretch.quiet {
+                    if x < end { return .quiet(stretch) }
+                } else if x <= end {
+                    guard end > start else { return .time(stretch.from) }
+                    return .time(stretch.from + (stretch.to - stretch.from) * (x - start) / (end - start))
+                }
+            }
+            return .time(last.to)
+        }
     }
 
     /// What one lane draws on that axis: spans that touch are one bar, at least `minimum` wide.

@@ -119,6 +119,41 @@ struct TaskLanesTests {
         #expect(server.map(\.x) == [50] && server.map(\.width) == [60])
     }
 
+    /// Scrubbing reads the scale backwards: a point in a worked stretch is a moment, one in a squeezed band the night.
+    @Test func aPointOnThePlotReadsBackItsMoment() {
+        let hour = 3600.0
+        let axis: [TaskLanes.Stretch] = [.init(from: 0, to: hour, quiet: false), .init(from: hour, to: 13 * hour, quiet: true),
+                                         .init(from: 13 * hour, to: 14 * hour, quiet: false)]
+        let projection = TaskLanes.Projection(axis, width: 110, squeezed: 10)
+        for at in [0, 0.25 * hour, hour, 13 * hour, 13.5 * hour, 14 * hour] {
+            #expect(projection.reading(at: projection.position(at)) == .time(at))
+        }
+        #expect(projection.reading(at: 55) == .quiet(axis[1]) && projection.reading(at: 59.9) == .quiet(axis[1]))
+        #expect(projection.reading(at: -5) == .time(0) && projection.reading(at: 500) == .time(14 * hour))
+        // A night that trails to now, an evening that leads from a moment, and an axis that is one instant.
+        let trailing: [TaskLanes.Stretch] = [.init(from: 0, to: hour, quiet: false), .init(from: hour, to: 3 * hour, quiet: true),
+                                             .init(from: 3 * hour, to: 3 * hour, quiet: false)]
+        let end = TaskLanes.Projection(trailing, width: 100, squeezed: 12)
+        #expect(end.reading(at: 100) == .time(3 * hour) && end.reading(at: 95) == .quiet(trailing[1]))
+        let leading: [TaskLanes.Stretch] = [.init(from: 0, to: 0, quiet: false), .init(from: 0, to: 2 * hour, quiet: true),
+                                            .init(from: 2 * hour, to: 3 * hour, quiet: false)]
+        #expect(TaskLanes.Projection(leading, width: 100, squeezed: 12).reading(at: 0) == .time(0))
+        let instant = TaskLanes.Projection([.init(from: 5, to: 5, quiet: false)], width: 100, squeezed: 12)
+        #expect([0.0, 50, 100].map { instant.reading(at: $0) } == [.time(5), .time(5), .time(5)])
+        #expect(TaskLanes.Projection([], width: 100, squeezed: 12).reading(at: 50) == nil)
+        // An entirely quiet interval is drawn to scale, one worked stretch across the plot.
+        let linear = TaskLanes.Projection([.init(from: 0, to: 10 * hour, quiet: false)], width: 100, squeezed: 12)
+        #expect([0.0, 25, 100].map { linear.reading(at: $0) } == [.time(0), .time(2.5 * hour), .time(10 * hour)])
+        // Spans that sum past the width by a rounding error still leave its end to the end, not the night before it.
+        let rounded: [TaskLanes.Stretch] = [.init(from: 0, to: 1, quiet: false), .init(from: 1, to: 3601, quiet: true),
+                                            .init(from: 3601, to: 3602, quiet: false), .init(from: 3602, to: 7202, quiet: true),
+                                            .init(from: 7202, to: 7203, quiet: false), .init(from: 7203, to: 10803, quiet: true),
+                                            .init(from: 10803, to: 10803, quiet: false)]
+        let overshoot = TaskLanes.Projection(rounded, width: 101, squeezed: 10)
+        #expect(overshoot.reading(at: 101) == .time(10803) && overshoot.reading(at: 500) == .time(10803))
+        #expect(overshoot.reading(at: 100) == .quiet(rounded[5]))
+    }
+
     /// A turn that waits for your input overnight stays open, and the night is still no work.
     @Test func aNightSpentWaitingForYouIsQuiet() {
         let hour = 3600.0

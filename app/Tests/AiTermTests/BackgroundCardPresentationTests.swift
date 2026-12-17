@@ -460,12 +460,22 @@ import AiTermUI
         let tick = try #require(plot.rows.first?.bars.first)
         #expect(try move(plot.leading + tick.x + tick.width / 2, middle) == .mark(tick))
         #expect(try move(plot.leading + scale(Space.base), middle) == nil)
+        // Between bars the hit stays nil while the line follows the pointer.
+        #expect(tracker.scrub?.wrappedValue?.x == plot.leading + scale(Space.base))
+        #expect(try move(plot.leading + scale(Space.base) + 1, middle) == nil)
+        #expect(tracker.scrub?.wrappedValue?.x == plot.leading + scale(Space.base) + 1)
+        _ = try move(0, middle)
+        #expect(tracker.scrub?.wrappedValue == nil, "no line over the names")
         #expect(try move(gap.rect.midX, middle) == .gap(gap.stretch))
+        #expect(tracker.scrub?.wrappedValue == .init(x: gap.rect.midX, reading: .quiet(gap.stretch)))
+        // A gap's left edge is the gap's for the line as for the hover.
+        #expect(try move(gap.rect.minX, middle) == .gap(gap.stretch))
+        #expect(tracker.scrub?.wrappedValue == .init(x: gap.rect.midX, reading: .quiet(gap.stretch)))
         let pitch = scale(Size.chip) + scale(Space.tight)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 3 * pitch))
         scroll.reflectScrolledClipView(scroll.contentView)
         settle(host)
-        #expect(scroll.contentView.bounds.minY > 0 && tracker.selection?.wrappedValue == nil)
+        #expect(scroll.contentView.bounds.minY > 0 && tracker.selection?.wrappedValue == nil && tracker.scrub?.wrappedValue == nil)
         let y = 3 * pitch + middle
         let bar = try #require(plot.rows.last?.bars.first)
         #expect(try move(gap.rect.midX, y) == .mark(bar))
@@ -473,18 +483,70 @@ import AiTermUI
         let exit = try #require(NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
         tracker.mouseExited(with: exit)
-        #expect(tracker.selection?.wrappedValue == nil)
+        #expect(tracker.selection?.wrappedValue == nil && tracker.scrub?.wrappedValue == nil)
         #expect(try move(0, y) == .name(.servers))
+        // A line held over the lanes goes with the data it was read from.
+        _ = try move(plot.leading + scale(Space.base), y)
+        #expect(tracker.scrub?.wrappedValue != nil)
         var ended = TaskEvent(.jobChanged, at: 7200, tab: "s", id: "server"); ended.state = .done
         host.rootView = content(events + [ended])
         settle(host)
         #expect(host.firstDescendant(TimelineTrackingView.self)?.selection?.wrappedValue == nil)
+        #expect(host.firstDescendant(TimelineTrackingView.self)?.scrub?.wrappedValue == nil)
+        // A line held over the lanes goes with the tab.
+        let current = try #require(host.firstDescendant(TimelineTrackingView.self))
+        let held = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: current.convert(NSPoint(x: plot.leading + scale(Space.base), y: y), to: nil),
+            modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 2, clickCount: 0, pressure: 0))
+        current.mouseMoved(with: held)
+        #expect(current.scrub?.wrappedValue != nil)
         hover.select(.now)
         settle(host) { host.firstDescendant(TimelineTrackingView.self) == nil }
         hover.select(.timeline)
         settle(host) { host.firstDescendant(TimelineTrackingView.self) != nil }
         let reopened = try #require(host.firstDescendant(TimelineTrackingView.self))
-        #expect(reopened.selection?.wrappedValue == nil && panel.frame == frame)
+        #expect(reopened.selection?.wrappedValue == nil && reopened.scrub?.wrappedValue == nil && panel.frame == frame)
+    }
+
+    /// From three rows only the lanes scroll: the axis and the bottom line stand under them, the footer's room apart.
+    @Test(arguments: InterfaceScale.all)
+    func aThreeRowTimelineScrollsOnlyItsLanes(scale: InterfaceScale) throws {
+        var prompt = TaskEvent(.turnBegan, at: 0, tab: "s", id: "1", text: "Start the server")
+        prompt.by = .prompt
+        var server = TaskEvent(.jobStarted, at: 0, tab: "s", id: "server", text: "Preview")
+        server.job = .shell; server.port = 3000
+        let card = BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline([prompt, server]))
+        let hover = BackgroundCardHover(isOpen: true, tab: .timeline)
+        let height = BackgroundCardView.height(rows: 3, scale: scale) + BackgroundCardView.tabsHeight(scale: scale)
+            + TaskTimelineView.footer(scale)
+        #expect(BackgroundCardView.height(card, tab: .timeline, hover: hover, availableHeight: height, scale: scale) == height)
+        let panel = BackgroundCardPanel(contentRect: NSRect(x: 0, y: 0, width: scale(Size.sidebarMinWidth), height: height),
+                                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        let host = BackgroundCardHostingView(rootView: AnyView(BackgroundCardView(card: card, hover: hover, height: height)
+            .environment(\.footerClock, FooterClock(now: Date(timeIntervalSince1970: 7200), calendar: .current)).interfaceScale(scale)))
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.orderFront(nil)
+        settle(host) { host.firstDescendant(TimelineTrackingView.self) != nil }
+        let tracker = try #require(host.firstDescendant(TimelineTrackingView.self))
+        let scroll = try #require(tracker.enclosingScrollView)
+        let plot = try #require(tracker.plot)
+        #expect(abs(scroll.contentView.bounds.height - scale(Size.chip)) < 1, "one lane in view")
+        #expect(abs(scroll.documentView!.frame.height - plot.height) < 1, "the axis is not in the scroll view")
+        // The plot is as wide as the lanes inside the scroll view, whatever a legacy scroller ("Show scroll bars:
+        // Always") takes from them: as the system draws it, and as a legacy one where the system overlays its scrollers.
+        func right() -> CGFloat? { host.firstDescendant(TimelineTrackingView.self)?.plot.map { $0.leading + $0.width } }
+        let edge = try #require(right())
+        #expect(abs(edge - scroll.contentView.bounds.width) < 1)
+        if scroll.scrollerStyle == .overlay {
+            let overlay = scroll.contentView.bounds.width
+            scroll.scrollerStyle = .legacy
+            scroll.tile()
+            settle(host) { right().map { abs($0 - scroll.contentView.bounds.width) < 1 } ?? false }
+            let narrowed = try #require(right())
+            #expect(scroll.contentView.bounds.width < overlay && abs(narrowed - scroll.contentView.bounds.width) < 1)
+        }
     }
 
     @Test func oneRowHistoryLeavesRoomForLiveWorkAtTheBottom() async throws {

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import AiTermUI
 import AiTermCore
@@ -53,7 +54,8 @@ extension TaskTimeline.Mark {
     }
 }
 
-/// The rail's lines: the marks on one thin line down the leading edge, what a stop set going `Space.section` further in.
+/// The rail's lines: a stop's work `Space.section` further in, under a rail drawn as the Operator's status line is
+/// (proposal “The History rail”, 3B, 17 Dec 2026).
 struct TaskHistoryLines: View {
     let rows: [TaskHistoryRow]
     let toggle: (String) -> Void
@@ -67,11 +69,187 @@ struct TaskHistoryLines: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .background(alignment: .topLeading) {
-            // From the first mark's centre to the last's; the marks cover it in the card's ground.
-            Rectangle().fill(Palette.borderStrong).frame(width: Hairline.thickness)
-                .padding(.vertical, scale(Size.chip) / 2)
-                .padding(.leading, (scale(Size.vendorMark) - Hairline.thickness) / 2)
+        .background(alignment: .topLeading) { TaskHistoryRail(strokes: TaskHistoryRail.strokes(rows, scale: scale)) }
+    }
+}
+
+/// One piece of the History rail, in the lines' top-down points: a straight run, or one that turns a rounded corner.
+struct TaskHistoryStroke: Equatable {
+    var points: [CGPoint]
+    var corner: CGFloat = 0
+    var ink: StatusLineInk
+
+    var dotted: Bool { ink == .acting }
+
+    func path(height: CGFloat? = nil) -> CGPath {
+        // Top-down points, or a layer's bottom-up ones `height` tall.
+        let points = height.map { height in self.points.map { CGPoint(x: $0.x, y: height - $0.y) } } ?? self.points
+        let path = CGMutablePath()
+        path.move(to: points[0])
+        if points.count == 3 {
+            path.addArc(tangent1End: points[1], tangent2End: points[2], radius: corner)
+            path.addLine(to: points[2])
+        } else {
+            for point in points.dropFirst() { path.addLine(to: point) }
+        }
+        return path
+    }
+
+    /// Where along its dash a stroke starts, by its start's y down the lines, so the dots of the pieces down the rail
+    /// fall in step.
+    func phase(period: CGFloat) -> CGFloat { StatusLineStroke.phase(top: points[0].y, period: period) }
+}
+
+/// The History rail as the Operator's status line: its stroke, ink and round ends, stopping `Space.hairline` clear of
+/// each mark. It runs from stop to stop; each line under an open stop branches off it, and under the latest open stop
+/// it ends in a `Radius.chip` elbow into the last line, so it never runs past the last mark. The stretch to running work
+/// is dotted in `text` and marches down; to a question it is `amber`. A piece of the rail takes the strongest ink of the
+/// lines it leads to, as the Operator's does (an exchange over a question over rest).
+struct TaskHistoryRail: View {
+    let strokes: [TaskHistoryStroke]
+    @Environment(\.interfaceScale) private var scale
+    @Environment(\.motionStill) private var motionStill
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func strokes(_ rows: [TaskHistoryRow], scale: InterfaceScale) -> [TaskHistoryStroke] {
+        let pitch = scale(Size.chip) + scale(Space.tight), half = StatusLineSegment.lineWidth(scale) / 2
+        let rail = scale(Size.vendorMark) / 2, column = scale(Space.section) + scale(Size.vendorMark) / 2
+        func y(_ index: Int) -> CGFloat { CGFloat(index) * pitch + scale(Size.chip) / 2 }
+        func clear(_ mark: TaskTimeline.Mark) -> CGFloat {
+            (mark == .event ? scale(Size.statusStop) : scale(Size.statusMark)) / 2 + scale(Space.hairline) + half
+        }
+        func ink(_ item: TaskTimeline.Item) -> StatusLineInk {
+            switch item.mark {
+            case .running: .acting
+            case .waiting: .asking
+            default: .rest
+            }
+        }
+        func strongest(_ inks: [StatusLineInk]) -> StatusLineInk {
+            inks.contains(.acting) ? .acting : inks.contains(.asking) ? .asking : .rest
+        }
+        // Each stop with the lines drawn under it; lines first drawn without their stop hang from the top edge.
+        var groups: [(top: CGFloat, items: [(index: Int, item: TaskTimeline.Item)])] = []
+        for (index, row) in rows.enumerated() {
+            switch row {
+            case .stop(let stop, _): groups.append((y(index) + clear(stop.mark), []))
+            case .item(let item, _):
+                if groups.isEmpty { groups.append((0, [])) }
+                groups[groups.count - 1].items.append((index, item))
+            }
+        }
+        let stops = rows.enumerated().compactMap { index, row -> (Int, TaskTimeline.Mark)? in
+            if case .stop(let stop, _) = row { (index, stop.mark) } else { nil }
+        }
+        let firstStop = rows.first.map { if case .stop = $0 { 1 } else { 0 } } ?? 0
+        var strokes: [TaskHistoryStroke] = []
+        for (number, group) in groups.enumerated() {
+            let next = number + firstStop < stops.count ? stops[number + firstStop] : nil
+            let bottom = next.map { y($0.0) - clear($0.1) }
+            var from = group.top
+            for (position, entry) in group.items.enumerated() {
+                let at = y(entry.index), end = column - clear(entry.item.mark)
+                let below = strongest(group.items[position...].map { ink($0.item) })
+                if bottom == nil && position == group.items.count - 1 {
+                    let corner = min(scale(Radius.chip), max(0, at - from))
+                    strokes.append(TaskHistoryStroke(points: [CGPoint(x: rail, y: from), CGPoint(x: rail, y: at), CGPoint(x: end, y: at)],
+                                                     corner: corner, ink: below))
+                } else {
+                    if at > from { strokes.append(TaskHistoryStroke(points: [CGPoint(x: rail, y: from), CGPoint(x: rail, y: at)], ink: below)) }
+                    strokes.append(TaskHistoryStroke(points: [CGPoint(x: rail, y: at), CGPoint(x: end, y: at)], ink: ink(entry.item)))
+                    from = at
+                }
+            }
+            if let bottom, bottom > from {
+                strokes.append(TaskHistoryStroke(points: [CGPoint(x: rail, y: from), CGPoint(x: rail, y: bottom)], ink: .rest))
+            }
+        }
+        return strokes
+    }
+
+    var body: some View {
+        let width = StatusLineSegment.lineWidth(scale), dash = StatusLineSegment.dash(scale)
+        if motionStill == .snapshot {
+            Canvas { context, _ in
+                for stroke in strokes {
+                    context.stroke(Path(stroke.path()), with: .color(StatusLineSegment.color(stroke.ink)),
+                                   style: StrokeStyle(lineWidth: width, lineCap: .round, dash: stroke.dotted ? dash : [],
+                                                      dashPhase: stroke.phase(period: dash.reduce(0, +))))
+                }
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+        } else {
+            TaskHistoryRailLayers(strokes: strokes, lineWidth: width, dash: dash, still: motionStill != nil || reduceMotion)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
+private struct TaskHistoryRailLayers: NSViewRepresentable {
+    let strokes: [TaskHistoryStroke]
+    let lineWidth: CGFloat
+    let dash: [CGFloat]
+    let still: Bool
+
+    func makeNSView(context: Context) -> TaskHistoryRailView { TaskHistoryRailView() }
+    func updateNSView(_ view: TaskHistoryRailView, context: Context) {
+        view.lineWidth = lineWidth
+        view.dash = dash
+        view.still = still
+        view.strokes = strokes
+    }
+}
+
+/// Layer-hosting: a shape layer per stroke, the dotted ones marching down with the Operator's line. Clicks pass through.
+final class TaskHistoryRailView: NSView {
+    var strokes: [TaskHistoryStroke] = [] { didSet { if strokes != oldValue { needsLayout = true } } }
+    var lineWidth: CGFloat = 0 { didSet { if lineWidth != oldValue { needsLayout = true } } }
+    var dash: [CGFloat] = [] { didSet { if dash != oldValue { needsLayout = true } } }
+    var still = false { didSet { if still != oldValue { needsLayout = true } } }
+    private(set) var shapes: [CAShapeLayer] = []
+
+    init() {
+        super.init(frame: .zero)
+        layer = CALayer()
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let period = dash.reduce(0, +)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        while shapes.count < strokes.count {
+            let shape = CAShapeLayer()
+            shape.fillColor = nil
+            shape.lineCap = .round
+            layer?.addSublayer(shape)
+            shapes.append(shape)
+        }
+        while shapes.count > strokes.count { shapes.removeLast().removeFromSuperlayer() }
+        for (shape, stroke) in zip(shapes, strokes) {
+            shape.frame = bounds
+            shape.lineWidth = lineWidth
+            shape.path = stroke.path(height: bounds.height)
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                shape.strokeColor = NSColor(StatusLineSegment.color(stroke.ink)).cgColor
+            }
+            shape.lineDashPattern = stroke.dotted ? dash.map { NSNumber(value: Double($0)) } : nil
+            shape.lineDashPhase = stroke.phase(period: period)
+        }
+        CATransaction.commit()
+        for (shape, stroke) in zip(shapes, strokes) {
+            DashMarch.apply(to: shape, period: period, down: stroke.dotted && !still ? true : nil)
         }
     }
 }
