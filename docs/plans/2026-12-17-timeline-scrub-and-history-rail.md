@@ -72,7 +72,7 @@ A pure geometry step turns the drawn `TaskHistoryRow`s into strokes:
   at rest. The stretch from a stop down to a running item, along its branch, is dotted in `Palette.text`
   (`Space.hairline` on, `Space.tight` off) and marches down at `Motion.march`; to a waiting item it is
   `Palette.amber`, solid and still. The rail is split so every piece has one ink: a piece of the rail takes the
-  strongest ink of the items it leads to (amber over marching over rest), so a dotted stretch never lies over grey.
+  strongest ink of the items it leads to, in the Operator's order (marching over amber over rest), so a dotted stretch never lies over grey.
 - When the drawn rows begin with items (a snapshot draws only the last visible rows), the rail starts at the top
   edge.
 
@@ -80,8 +80,8 @@ The live rail is a layer-hosting view: a `CAShapeLayer` per stroke, passing ever
 Operator's march, extracted from `StatusLineView.march` into a shared helper so both start from the same media
 time; the Operator's line behaves exactly as before. Snapshots draw the strokes still with SwiftUI paths, as
 `StillStatusLine` does. Reduce Motion holds the dots still: the card lives in its own panel and hosting view, which
-does not inherit the sidebar's `motionStill`, so `BackgroundCardView` bridges `accessibilityReduceMotion` into
-`motionStill` itself, as `SidebarView` does, leaving a snapshot's `.snapshot` in place.
+does not inherit the sidebar's `motionStill`, so the rail reads `accessibilityReduceMotion` as well as
+`motionStill` itself.
 
 Unchanged: recording, the daemon, saved data, the History rows, folding and clicks, VoiceOver, the Now tab, the
 Operator's status line and the Signal contracts. Only existing `Palette`, `Metrics`, `Hairline`, `RingGeometry`
@@ -93,7 +93,7 @@ and `Motion` values are used.
 - **modify** `app/Sources/AiTerm/Views/TaskTimelineView.swift`: the scrub in `TimelinePlot` and the tracker, the
   axis time and its text in `TimelineChart`, the cursor line, the footer spacing and the symbol's inset.
 - **modify** `app/Sources/AiTerm/Views/BackgroundCard.swift`: the Timeline footer from three rows in `height` and
-  `visibleRows`; the Reduce Motion bridge.
+  `visibleRows`; the snapshot pointer.
 - **modify** `app/Sources/AiTerm/Views/TaskHistoryView.swift`: the rail geometry, its live and still renderers,
   replacing the `borderStrong` hairline.
 - **modify** `app/Sources/AiTerm/Views/StatusLine.swift`: extract the march into a shared helper; no change in
@@ -102,7 +102,8 @@ and `Motion` values are used.
   (between bars, over a bar, in a gap) and a History capture with an open middle stop and a running job, at
   standard and extra-large scale.
 - **modify** `app/Tests/AiTermCoreTests/TaskLanesTests.swift`, `app/Tests/AiTermTests/BackgroundCardTests.swift`,
-  `app/Tests/AiTermTests/BackgroundCardPresentationTests.swift`: the tests below.
+  `app/Tests/AiTermTests/BackgroundCardPresentationTests.swift`, `app/Tests/AiTermTests/StatusLineViewTests.swift`: the
+  tests below.
 - **modify** `app/Sources/AiTermUI/README.md`: the `TaskHistoryLines` and `TaskTimelineView` lines, and the
   `BackgroundCardView` line for the Timeline's pinned axis, footer and two-row form.
 - **modify** `docs/design/design-system.html`, through the design-system skill: delete both proposals, sync the
@@ -113,7 +114,7 @@ and `Motion` values are used.
 
 - `TaskLanesTests`: the inverse round-trips with `position` inside worked stretches, returns the quiet stretch
   anywhere in its band, clamps before the start and past the end, and handles an entirely quiet axis (the linear
-  full-width case) and zero-width worked stretches (a quiet stretch leading from a start moment or trailing to
+  full-width case), spans that sum past the width by a rounding error, and zero-width worked stretches (a quiet stretch leading from a start moment or trailing to
   now, and a single-instant axis) without dividing by zero.
 - `BackgroundCardTests`:
   - no scrub over the names or the axis row; a scrub in a gap band snaps to its centre;
@@ -121,8 +122,9 @@ and `Motion` values are used.
   - the Timeline's height includes the footer from three rows, in `height(card:tab:…)` and in the chrome's own
     sizing alike; with room for two rows only it is today's two-row height with no footer; the empty state has
     none; `tabsHoldTheirTopWithoutKeepingEmptyRows` passes unchanged;
-  - in the two-row form, a row name, a bar and a gap still give their details, and between bars the bottom line
-    carries the scrub's time;
+  - in the two-row form, a row name, a bar and a gap still give their details (the hosted test below), and between
+    bars the bottom line carries the scrub's time (the `timeline-dense-two-rows` capture);
+  - room for three rows but not their footer gives the two-row form;
   - the axis time at the plot's last point reads the live end label, with the snapshot clock's minute-aligned end;
   - the rail geometry: with the latest stop open nothing is drawn past the last mark and the rail ends in an
     elbow into the last item; a middle open stop branches while the rail carries on to the next stop; a running
@@ -132,8 +134,8 @@ and `Motion` values are used.
 - `BackgroundCardPresentationTests.timelineTracksTheVisiblePlotWithoutTakingClicks`, hosted: its two-row panel
   keeps today's layout, the bottom line and its details; a three-row panel sized with the footer keeps the axis and bottom line in
   view while the lanes scroll; synthetic pointer moves between blank positions move
-  the scrub while the hit stays nil; the scrub clears on exit, scroll, data change and tab switch; clicks still pass
-  through. A hosted History check that the live rail is still when the card is hosted with Reduce Motion on.
+  the scrub while the hit stays nil; the scrub clears on exit, scroll, data change and tab switch (a line held over the lanes before it); clicks still pass
+  through. `StatusLineViewTests`: the hosted rail marches its running stretch and holds it still with motion held still.
 - Snapshots: `scripts/snapshots.sh build/snapshots-before` on `main` and `build/snapshots-after` on the branch,
   read side by side: the existing Timeline and History captures (bottom line, symbol, rail) and the new scrub and
   branch captures.
@@ -143,13 +145,13 @@ and `Motion` values are used.
 
 ## To-dos
 
-- [ ] Inverse projection in `TaskLanes.Projection`, with its tests.
-- [ ] Scrub in `TimelinePlot` and the tracker, the cursor line and the axis time, with their tests and the seeded
+- [x] Inverse projection in `TaskLanes.Projection`, with its tests.
+- [x] Scrub in `TimelinePlot` and the tracker, the cursor line and the axis time, with their tests and the seeded
       Timeline snapshots.
-- [ ] Centred bottom line, flush key symbol, pinned axis, the Timeline footer and its two-row form in sizing,
+- [x] Centred bottom line, flush key symbol, pinned axis, the Timeline footer and its two-row form in sizing,
       with tests and the hosted Timeline test updated.
-- [ ] Extract the Operator's march into a shared helper; the status line's tests stay green.
-- [ ] History rail geometry, live and still renderers and the card's Reduce Motion bridge, with tests and the
+- [x] Extract the Operator's march into a shared helper; the status line's tests stay green.
+- [x] History rail geometry, live and still renderers reading Reduce Motion themselves, with tests and the
       History branch snapshot.
-- [ ] Snapshots before and after, read side by side.
-- [ ] README inventory lines; design-system page synced with both proposals removed and its captures replaced.
+- [x] Snapshots before and after, read side by side.
+- [x] README inventory lines; design-system page synced with both proposals removed and its captures replaced.

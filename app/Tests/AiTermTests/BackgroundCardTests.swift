@@ -579,6 +579,117 @@ struct BackgroundCardTests {
         #expect(chart.detail(.mark(bar)) == .init(label: "Run 1", time: "00:01–00:15", additional: 13))
     }
 
+    /// The scrubbing line stands over the lanes only, reads the time under it, sits on a squeezed gap's dotted line with
+    /// the gap's range, and reaches now at the plot's last point (proposal “Scrubbing the Timeline”, 17 Dec 2026).
+    @Test(arguments: InterfaceScale.all)
+    func scrubbingReadsTheTimeUnderTheLine(scale: InterfaceScale) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let lanes = TaskTimeline([prompt("1", 0), TaskEvent(.turnEnded, at: 60, tab: "s", id: "1"),
+                                  prompt("2", 30660)]).lanes
+        let chart = TimelineChart(lanes: lanes, now: Date(timeIntervalSince1970: 30720), calendar: calendar)
+        let plot = TimelinePlot(chart: chart, width: scale(257), scale: scale)
+        let gap = try #require(plot.breaks.first), y = scale(Size.chip) / 2
+        #expect(plot.scrub(at: CGPoint(x: plot.leading / 2, y: y)) == nil, "no line over the names")
+        #expect(plot.scrub(at: CGPoint(x: plot.leading + 10, y: plot.height + 1)) == nil, "nor over the axis")
+        let start = try #require(plot.scrub(at: CGPoint(x: plot.leading, y: y)))
+        #expect(start.x == plot.leading && chart.moment(start.reading) == "00:00")
+        let night = try #require(plot.scrub(at: CGPoint(x: gap.rect.minX + gap.rect.width / 4, y: y)))
+        #expect(night == .init(x: gap.rect.midX, reading: .quiet(gap.stretch)))
+        #expect(chart.moment(night.reading) == "00:01–08:31")
+        let end = try #require(plot.scrub(at: CGPoint(x: plot.leading + plot.width - Hairline.thickness / 2, y: y)))
+        #expect(end.reading == .time(30720) && chart.moment(end.reading) == "now")
+    }
+
+    @Test func aMomentOnTheAxisIsWrittenAsTheStartIs() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let start = 5 * 86400.0 + 22 * 3600 + 26 * 60, end = start + 945 * 60
+        let finished = TimelineChart(lanes: TaskTimeline([prompt("1", start), TaskEvent(.turnEnded, at: end, tab: "s", id: "1")]).lanes,
+                                     now: Date(timeIntervalSince1970: end + 60), calendar: calendar)
+        #expect(finished.moment(.time(start + 3600)) == "Tue 23:26" && finished.moment(.time(end)) == "Wed 14:11")
+        let live = TimelineChart(lanes: TaskTimeline([prompt("1", start)]).lanes, now: Date(timeIntervalSince1970: end), calendar: calendar)
+        #expect(live.moment(.time(end - 20)) == "Wed · now" && live.moment(.time(end - 40)) == "Wed 14:10")
+        // From seven days the date replaces the weekday, as on the start label.
+        let week = TimelineChart(lanes: TaskTimeline([prompt("1", start), TaskEvent(.turnEnded, at: start + 8 * 86400, tab: "s", id: "1")]).lanes,
+                                 now: Date(timeIntervalSince1970: start + 8 * 86400 + 60), calendar: calendar)
+        #expect(week.moment(.time(start + 3600)) == "6 Jan 23:26" && week.start == "6 Jan 22:26")
+    }
+
+    /// From three rows the axis and bottom line stand under the lanes with the footer's room; with room for two only,
+    /// the card keeps its two-row height, so the placement's floor still holds it.
+    @Test(arguments: InterfaceScale.all)
+    func theTimelineFooterComesWithThreeRows(scale: InterfaceScale) {
+        let card = BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline([prompt("1", 1), job("a", 2)]))
+        let tabs = BackgroundCardView.tabsHeight(card, scale: scale), footer = TaskTimelineView.footer(scale)
+        func height(_ rows: Int) -> CGFloat { BackgroundCardView.height(rows: rows, scale: scale) + tabs }
+        #expect(footer == Hairline.thickness + scale(Space.base))
+        #expect(BackgroundCardView.height(card, tab: .timeline, hover: nil, availableHeight: .infinity, scale: scale) == height(5) + footer)
+        #expect(BackgroundCardView.height(card, tab: .timeline, hover: nil, availableHeight: height(3) + footer, scale: scale) == height(3) + footer)
+        #expect(BackgroundCardView.height(card, tab: .timeline, hover: nil, availableHeight: height(2), scale: scale) == height(2))
+        // Room for three rows but not their footer is the two-row form, never three rows laid out as two.
+        for room in [height(3), height(3) + footer - 1] {
+            #expect(BackgroundCardView.height(card, tab: .timeline, hover: nil, availableHeight: room, scale: scale) == height(2))
+            #expect(BackgroundCardView.fit(card, tab: .timeline, hover: nil, availableHeight: room - tabs, scale: scale) == (2, 0))
+        }
+        let short = BackgroundCardView.fit(card, tab: .timeline, hover: nil, availableHeight: height(2) - tabs, scale: scale)
+        #expect(short.rows == 2 && short.footer == 0)
+        #expect(BackgroundCardView.fit(card, tab: .history, hover: nil, availableHeight: .infinity, scale: scale).footer == 0)
+        let begun = BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline([TaskEvent(.recordingBegan, at: 1)]))
+        #expect(BackgroundCardView.height(begun, tab: .timeline, hover: nil, availableHeight: .infinity, scale: scale) == height(1))
+    }
+
+    /// The History rail (3B, 17 Dec 2026): stop to stop, a branch into each line under an open stop, an elbow into the
+    /// last line under the latest one, and never past the last mark.
+    @Test(arguments: InterfaceScale.all)
+    func theHistoryRailBranchesIntoEachLineAndEndsInAMark(scale: InterfaceScale) throws {
+        var done = TaskEvent(.jobChanged, at: 3, tab: "s", id: "a"); done.state = .done
+        let timeline = TaskTimeline([TaskEvent(.taskOpened, at: 0), prompt("1", 1), job("a", 2), done,
+                                     TaskEvent(.turnEnded, at: 4, tab: "s", id: "1"), prompt("2", 5), job("b", 6), job("c", 7)])
+        let pitch = scale(Size.chip) + scale(Space.tight), half = StatusLineSegment.lineWidth(scale) / 2
+        func y(_ index: Int) -> CGFloat { CGFloat(index) * pitch + scale(Size.chip) / 2 }
+        let rail = scale(Size.vendorMark) / 2, column = scale(Space.section) + scale(Size.vendorMark) / 2
+        let ring = scale(Size.statusMark) / 2 + scale(Space.hairline) + half
+        func branches(_ strokes: [TaskHistoryStroke]) -> [CGFloat] { strokes.filter { $0.points.last!.x > rail }.map { $0.points.last!.y } }
+
+        // The latest stop open: the rail ends in an elbow into its last line, never past it.
+        let latest = TaskHistoryRow.rows(timeline)
+        #expect(latest.map(\.isStop) == [true, true, true, false, false])
+        let strokes = TaskHistoryRail.strokes(latest, scale: scale)
+        #expect(strokes.flatMap(\.points).map(\.y).max() == y(4))
+        #expect(branches(strokes) == [y(3), y(4)])
+        let elbow = try #require(strokes.last)
+        #expect(elbow.points == [CGPoint(x: rail, y: y(3)), CGPoint(x: rail, y: y(4)), CGPoint(x: column - ring, y: y(4))])
+        #expect(elbow.corner == scale(Radius.chip) && elbow.ink == .acting && elbow.dotted, "the stretch to running work marches")
+        // A moment's dot has its own clearance; a ring the ring's.
+        let first = try #require(strokes.first)
+        #expect(first.points == [CGPoint(x: rail, y: y(0) + scale(Size.statusStop) / 2 + scale(Space.hairline) + half),
+                                 CGPoint(x: rail, y: y(1) - ring)])
+
+        // A middle stop opened as well: its line branches off, and the rail carries on to the next stop at rest.
+        let middle = TaskHistoryRow.rows(timeline, toggled: [timeline.stops[1].id])
+        #expect(middle.map(\.isStop) == [true, true, false, true, false, false])
+        let both = TaskHistoryRail.strokes(middle, scale: scale)
+        #expect(branches(both) == [y(2), y(4), y(5)])
+        #expect(both.contains { $0.points == [CGPoint(x: rail, y: y(2)), CGPoint(x: rail, y: y(3) - ring)] && $0.ink == .rest })
+        #expect(both.first { $0.points.last == CGPoint(x: column - ring, y: y(2)) }?.ink == .rest, "a finished line rests")
+
+        // Folded stops have no branches; lines drawn without their stop hang from the top edge.
+        let folded = TaskHistoryRail.strokes(TaskHistoryRow.rows(timeline, toggled: [timeline.stops[2].id]), scale: scale)
+        #expect(branches(folded).isEmpty && folded.allSatisfy { $0.ink == .rest })
+        #expect(TaskHistoryRail.strokes(Array(latest.suffix(2)), scale: scale).first?.points.first == CGPoint(x: rail, y: 0))
+    }
+
+    /// A question under the latest stop is reached in amber, still, over the work that marches before it.
+    @Test func theRailReachesAQuestionInAmber() throws {
+        let timeline = TaskTimeline([prompt("1", 1), job("a", 2), TaskEvent(.inputAsked, at: 3, tab: "s", id: "q", text: "Go on?")])
+        let rows = TaskHistoryRow.rows(timeline)
+        let marks = rows.compactMap { if case .item(let item, _) = $0 { item.mark } else { nil } }
+        #expect(marks == [.running, .waiting])
+        let strokes = TaskHistoryRail.strokes(rows, scale: .standard)
+        #expect(strokes.map(\.ink) == [.acting, .acting, .asking], "the rail to both, the branch to the job, the elbow to the question")
+    }
+
     @Test func aShortMarkOnTheEdgeOfAGapKeepsItsOwnTimeAndTarget() throws {
         let label = String(repeating: "Run long background command ", count: 10)
         var command = job("build", 60)
@@ -650,4 +761,8 @@ struct BackgroundCardTests {
         let middle = row.offsetBy(dx: 0, dy: -350)
         #expect(tall.top(row: middle, available: available, scale: scale) == middle.midY + height(1))
     }
+}
+
+private extension TaskHistoryRow {
+    var isStop: Bool { if case .stop = self { true } else { false } }
 }

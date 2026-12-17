@@ -235,6 +235,8 @@ struct BackgroundCardView: View {
     var availableHeight: CGFloat = .infinity
     /// The card's own height when its presenter holds it (`BackgroundCardPlacement`); nil fits its rows.
     var height: CGFloat? = nil
+    /// A snapshot's pointer over the Timeline's plot, in the plot's coordinates.
+    var timelinePointer: CGPoint? = nil
     @Environment(\.interfaceScale) private var scale
     @Environment(\.footerClock) private var clock
     #if DEBUG
@@ -280,8 +282,24 @@ struct BackgroundCardView: View {
     static func height(_ card: BackgroundCard, tab: BackgroundCard.Tab, hover: BackgroundCardHover?, availableHeight: CGFloat,
                        scale: InterfaceScale) -> CGFloat? {
         let tabs = tabsHeight(card, scale: scale)
-        let visible = visibleRows(rowCount(card, tab: tab, hover: hover), availableHeight: availableHeight - tabs, scale: scale)
-        return visible == 0 ? nil : height(rows: visible, scale: scale) + tabs
+        let fit = fit(card, tab: tab, hover: hover, availableHeight: availableHeight - tabs, scale: scale)
+        return fit.rows == 0 ? nil : height(rows: fit.rows, scale: scale) + tabs + fit.footer
+    }
+
+    /// How many of `tab`'s rows show within `availableHeight` under the tabs, and what the Timeline's footer adds to
+    /// them: from three rows its axis and bottom line stand under the lanes with the footer's room; with room for fewer
+    /// it keeps the two-row layout without one, so the placement's floor still holds it. Three rows without the footer's
+    /// room are two: the two-row layout is only ever two rows tall.
+    static func fit(_ card: BackgroundCard, tab: BackgroundCard.Tab, hover: BackgroundCardHover?, availableHeight: CGFloat,
+                    scale: InterfaceScale) -> (rows: Int, footer: CGFloat) {
+        let total = rowCount(card, tab: tab, hover: hover)
+        if tab == .timeline, total > 1 {
+            let footer = TaskTimelineView.footer(scale)
+            let rows = visibleRows(total, availableHeight: availableHeight - footer, scale: scale)
+            if rows >= 3 { return (rows, footer) }
+            return (min(2, visibleRows(total, availableHeight: availableHeight, scale: scale)), 0)
+        }
+        return (visibleRows(total, availableHeight: availableHeight, scale: scale), 0)
     }
 
     /// How many of `total` rows the card shows at once; none when the room holds no row under its heading.
@@ -304,7 +322,8 @@ struct BackgroundCardView: View {
 
     private func content(_ tab: BackgroundCard.Tab, chart: TimelineChart?) -> some View {
         let tabs = Self.tabsHeight(card, scale: scale)
-        let visible = Self.visibleRows(Self.rowCount(card, tab: tab, hover: hover), availableHeight: (height ?? availableHeight) - tabs, scale: scale)
+        let fit = Self.fit(card, tab: tab, hover: hover, availableHeight: (height ?? availableHeight) - tabs, scale: scale)
+        let visible = fit.rows
         return VStack(alignment: .leading, spacing: scale(Space.tight)) {
             if !card.tabs.isEmpty {
                 CardTabs(tabs: card.tabs, selected: tab, startedAt: card.timeline?.startedAt, elapsed: chart?.elapsed) { hover?.select($0) }
@@ -314,10 +333,13 @@ struct BackgroundCardView: View {
             case .now: now(visible: visible)
             case .history: history(visible: visible)
             case .timeline:
-                if let chart { TaskTimelineView(chart: chart, visible: visible, snapshot: snapshotDrawing) }
+                if let chart {
+                    TaskTimelineView(chart: chart, visible: visible, footer: fit.footer > 0, snapshot: snapshotDrawing,
+                                     pointer: timelinePointer)
+                }
             }
         }
-        .modifier(FloatingCardChrome(height: height ?? Self.height(rows: visible, scale: scale) + tabs))
+        .modifier(FloatingCardChrome(height: height ?? Self.height(rows: visible, scale: scale) + tabs + fit.footer))
     }
 
     @ViewBuilder private func now(visible: Int) -> some View {

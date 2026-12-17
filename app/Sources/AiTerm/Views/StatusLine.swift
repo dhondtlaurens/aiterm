@@ -152,7 +152,7 @@ final class StatusLineView: NSView {
         /// Down, up, or still.
         var marchesDown: Bool?
     }
-    static let marchKey = "march"
+    static let marchKey = DashMarch.key
     var strokes: [Stroke] = [] { didSet { if strokes != oldValue { needsLayout = true } } }
     var lineWidth: CGFloat = 0 { didSet { if lineWidth != oldValue { needsLayout = true } } }
     var dash: [CGFloat] = [] { didSet { if dash != oldValue { needsLayout = true } } }
@@ -240,16 +240,32 @@ final class StatusLineView: NSView {
         for (shape, stroke) in zip(shapes, strokes) { march(shape, stroke) }
     }
 
-    /// Marches a dotted stroke's dash phase one period down or up, over and over, from a start a whole number of
-    /// periods before media time's zero: every stroke is in step whenever it began, and one added again lands on the
-    /// same phase.
     private func march(_ shape: CAShapeLayer, _ stroke: Stroke) {
-        guard stroke.dotted, let down = stroke.marchesDown, !still, period > 0 else {
-            shape.removeAnimation(forKey: Self.marchKey)
+        DashMarch.apply(to: shape, period: period, down: stroke.dotted && !still ? stroke.marchesDown : nil)
+    }
+
+    private func unanimated(_ change: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        change()
+        CATransaction.commit()
+    }
+}
+
+/// The march of a dotted stroke, the Operator's status line's and the History rail's alike.
+enum DashMarch {
+    static let key = "march"
+
+    /// Marches a dotted stroke's dash phase one period down (or up), over and over, from a start a whole number of
+    /// periods before media time's zero: every stroke is in step whenever it began, and one added again lands on the
+    /// same phase. `down` nil stands it still.
+    @MainActor static func apply(to shape: CAShapeLayer, period: CGFloat, down: Bool?) {
+        guard let down, period > 0 else {
+            shape.removeAnimation(forKey: key)
             return
         }
         let from = shape.lineDashPhase, to = down ? from - period : from + period
-        if let running = shape.animation(forKey: Self.marchKey) as? CABasicAnimation,
+        if let running = shape.animation(forKey: key) as? CABasicAnimation,
            (running.fromValue as? CGFloat) == from, (running.toValue as? CGFloat) == to { return }
         let march = CABasicAnimation(keyPath: "lineDashPhase")
         march.fromValue = from
@@ -259,14 +275,7 @@ final class StatusLineView: NSView {
         march.isRemovedOnCompletion = false
         let now = CACurrentMediaTime()
         march.beginTime = shape.convertTime(now, from: nil) - now.truncatingRemainder(dividingBy: march.duration)
-        shape.add(march, forKey: Self.marchKey)
-    }
-
-    private func unanimated(_ change: () -> Void) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        change()
-        CATransaction.commit()
+        shape.add(march, forKey: key)
     }
 }
 

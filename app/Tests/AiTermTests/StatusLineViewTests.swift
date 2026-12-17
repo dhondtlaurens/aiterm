@@ -1,6 +1,8 @@
 import AppKit
+import SwiftUI
 import Testing
 import AiTermUI
+import AiTermTestSupport
 @testable import AiTermCore
 @testable import AiTerm
 
@@ -74,5 +76,31 @@ struct StatusLineViewTests {
         #expect(through == [StatusLineStroke(from: 0, to: height, ink: .rest)])
         #expect(StatusLineSegment.strokes(StatusLinePiece(above: .rest, node: .mark), height: height, scale: scale).count == 1,
                 "the end of the line has nothing below its mark")
+    }
+
+    /// The History rail marches the stretch to running work down with the Operator's line, and holds it still under
+    /// Reduce Motion: the card's own panel does not inherit the sidebar's `motionStill`, so the rail reads it, and the
+    /// system setting, itself.
+    @Test func theHistoryRailMarchesOnlyWhileMotionIsAllowed() throws {
+        let strokes = [TaskHistoryStroke(points: [CGPoint(x: 8, y: 0), CGPoint(x: 8, y: 30)], ink: .acting),
+                       TaskHistoryStroke(points: [CGPoint(x: 8, y: 30), CGPoint(x: 8, y: 50)], ink: .rest)]
+        func rail(_ still: MotionStill?) throws -> TaskHistoryRailView {
+            let host = NSHostingView(rootView: TaskHistoryRail(strokes: strokes).environment(\.motionStill, still))
+            host.frame = CGRect(x: 0, y: 0, width: 40, height: 60)
+            host.layoutSubtreeIfNeeded()
+            let view = try #require(host.firstDescendant(TaskHistoryRailView.self))
+            view.layoutSubtreeIfNeeded()
+            return view
+        }
+        let moving = try rail(nil)
+        #expect(moving.shapes.count == 2 && moving.shapes[1].animation(forKey: DashMarch.key) == nil)
+        // SwiftUI gives a hosting view the system's Reduce Motion and lets no test set it: with it on, the dots stand.
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            #expect(moving.shapes[0].animation(forKey: DashMarch.key) == nil)
+        } else {
+            let march = try #require(moving.shapes[0].animation(forKey: DashMarch.key) as? CABasicAnimation)
+            #expect((march.toValue as? CGFloat) == (march.fromValue as? CGFloat).map { $0 - (Space.hairline + Space.tight) })
+        }
+        #expect(try rail(.reduceMotion).shapes.allSatisfy { $0.animation(forKey: DashMarch.key) == nil })
     }
 }

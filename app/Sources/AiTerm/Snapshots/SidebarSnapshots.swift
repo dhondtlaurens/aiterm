@@ -287,7 +287,9 @@ enum SidebarSnapshots {
          bigTask("sidebar-watcher.png", tab: .now, watcher: true, scale: .standard),
          bigTask("sidebar-watcher-large.png", tab: .now, watcher: true, scale: .extraLarge),
          bigTask("sidebar-watcher-history.png", tab: .history, watcher: true, scale: .standard),
-         bigTask("sidebar-watcher-history-large.png", tab: .history, watcher: true, scale: .extraLarge)]
+         bigTask("sidebar-watcher-history-large.png", tab: .history, watcher: true, scale: .extraLarge),
+         bigTask("sidebar-watcher-history-branches.png", tab: .history, watcher: true, opening: 1, scale: .standard),
+         bigTask("sidebar-watcher-history-branches-large.png", tab: .history, watcher: true, opening: 1, scale: .extraLarge)]
         + timelineCards
     }
 
@@ -304,12 +306,20 @@ enum SidebarSnapshots {
         tool.job = .task
         let dense = (twoDays + [monitor, tool]).sorted { $0.at < $1.at }
         let stories = [("overnight", overnight), ("dense", dense), ("sparse", begun), ("empty", Array(begun.prefix(1)))]
-        return stories.flatMap { name, events in
+        // A pointer held over the plot, in points at the standard scale: between bars, over a bar, in the overnight gap,
+        // and between bars in the two-row card the bottom of the sidebar leaves (proposal “Scrubbing the Timeline”).
+        let pointers: [(String, [TaskEvent], CGPoint, Int?)] = [
+            ("dense-scrub", dense, CGPoint(x: 150, y: 26), nil), ("dense-bar", dense, CGPoint(x: 270, y: 48), nil),
+            ("overnight-gap", overnight, CGPoint(x: 131, y: 8), nil), ("dense-two-rows", dense, CGPoint(x: 150, y: 8), 2)]
+        let cards = stories.map { ($0.0, $0.1, CGPoint?.none, Int?.none) } + pointers.map { ($0.0, $0.1, CGPoint?.some($0.2), $0.3) }
+        return cards.flatMap { name, events, pointer, rows in
             [InterfaceScale.standard, .extraLarge].map { scale in
                 Snapshot("timeline-\(name)\(scale == .standard ? "" : "-large").png") {
                     let card = BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline(events))
+                    let height = rows.map { BackgroundCardView.height(rows: $0, scale: scale) + BackgroundCardView.tabsHeight(scale: scale) }
                     return SnapshotColumn(width: scale(Size.sidebarMinWidth), horizontalInset: scale(Space.inset), verticalInset: scale(Space.base)) {
-                        BackgroundCardView(card: card, tab: .timeline)
+                        BackgroundCardView(card: card, tab: .timeline, height: height,
+                                           timelinePointer: pointer.map { CGPoint(x: scale($0.x), y: scale($0.y)) })
                             .padding(.trailing, scale(Size.slot) + scale(Space.tight))
                     }
                     .surface(.sidebar).interfaceScale(scale)
@@ -321,7 +331,7 @@ enum SidebarSnapshots {
     /// A two-day task behind the grouped card (1A, 15 Dec 2026): a review with its two reviewers, a driver that shows no
     /// port, the reviewers of a round that was stopped, seven servers and twelve finished teammates.
     private static func bigTask(_ file: String, unfolded: Set<BackgroundCard.Fold> = [], tab: BackgroundCard.Tab? = nil,
-                                story: [TaskEvent]? = nil, watcher: Bool = false, scale: InterfaceScale) -> Snapshot {
+                                story: [TaskEvent]? = nil, watcher: Bool = false, opening: Int? = nil, scale: InterfaceScale) -> Snapshot {
         Snapshot(file) {
             let fixture = Fixture(), controller = fixture.controller(), id = fixture.working.id
             let now = Snapshots.clock.now.timeIntervalSince1970
@@ -355,6 +365,10 @@ enum SidebarSnapshots {
                 ]
             }
             controller.live.sessions += [main] + (watcher ? [] : helpers)
+            let timeline = TaskTimeline(watcher ? watcherHistory : story ?? twoDays)
+            let hover = BackgroundCardHover(isOpen: true, unfolded: unfolded, tab: tab)
+            // An earlier stop opened by a click, beside the latest.
+            if let opening { hover.toggle(stop: timeline.stops[opening].id) }
             controller.focus.browse(.task(id))
             controller.refreshRows()
             let rows = controller.rows.sections.flatMap(\.tasks)
@@ -363,8 +377,7 @@ enum SidebarSnapshots {
                 VStack(spacing: scale(Space.base)) {
                     TaskRowView(row: rows.first { $0.id == id }!, controller: controller)
                         .fixedSize(horizontal: false, vertical: true)
-                        .environment(\.seededHover, SeededHover(backgroundCard: BackgroundCardHover(isOpen: true, unfolded: unfolded, tab: tab),
-                                                                timeline: TaskTimeline(watcher ? watcherHistory : story ?? twoDays)))
+                        .environment(\.seededHover, SeededHover(backgroundCard: hover, timeline: timeline))
                         .zIndex(1)
                     ForEach(rows.filter { $0.id != id }.prefix(3)) { row in TaskRowView(row: row, controller: controller) }
                     // The unfolded card is taller than the rows it floats over.
