@@ -355,7 +355,7 @@ import Darwin
         #expect(CodexAppServer.parseSessionHooksTrust(trusted, expectedEvents: CodexAppServer.expectedSessionHookEvents.union(["preToolUse"])) == .checkFailed)
     }
 
-    @Test func needsClientReloadUsesRecordedAuthorityAgentNotSettingsChoice() throws {
+    @Test(.blocking) func needsClientReloadUsesRecordedAuthorityAgentNotSettingsChoice() throws {
         let home = try ScratchFolder.make("operator-reload-agent-")
         defer { try? FileManager.default.removeItem(at: home) }
         let session = OperatorSession(createdAt: Date(timeIntervalSince1970: 1_800_000_000), agent: .codex)
@@ -373,7 +373,7 @@ import Darwin
         #expect(OperatorLaunch.needsClientReload(home: home))
     }
 
-    @Test func claudeOperatorGateExplicitlyReEnablesHooksAgainstUserDisableAllHooks() throws {
+    @Test(.blocking) func claudeOperatorGateExplicitlyReEnablesHooksAgainstUserDisableAllHooks() throws {
         let home = try ScratchFolder.make("operator-claude-hooks-enabled-")
         defer { try? FileManager.default.removeItem(at: home) }
         let claudeDir = home.appendingPathComponent(".claude")
