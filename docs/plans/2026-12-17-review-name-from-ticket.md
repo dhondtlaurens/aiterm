@@ -5,13 +5,12 @@
 When a new review has a linked ticket, New Review should name it after the ticket's title. With no
 ticket, the name stays the merge request's title, as today.
 
-Today `ReviewDraft` names a review after whichever field fills last, and the merge request always
-wins:
+Before this change, `ReviewDraft` let the merge request's title win whenever there was one:
 
-- Picking a merge request names the review after it. A ticket that the request's lookup then finds
-  leaves the name alone.
-- Picking a ticket names the review after the ticket, but the merge request that the ticket's lookup
-  finds then overwrites the name with the request's title.
+- Picking a merge request named the review after it. A ticket that the request's lookup then found
+  left the name alone.
+- Picking a ticket named the review after the ticket, but the merge request that the ticket's lookup
+  found then overwrote the name with the request's title.
 
 The review-from-ticket plan (2026-11-03) decided this ("With one, it's picked, which fills the name
 and branch"). This plan reverses that part because the person asked for it. A ticket's title says what
@@ -43,10 +42,11 @@ Decided in grilling:
 ## Files
 
 - **Modify** `app/Sources/AiTermCore/Tasks/ReviewDraft.swift`: the one naming rule, used by
-  `apply(mr:)`, `apply(ticket:)`, `found(mr:from:)` and `found(ticket:from:)` through `setRequest`.
+  `apply(ticket:)` and `found(ticket:from:)` directly, and `apply(mr:)` and `found(mr:from:)` through
+  `setRequest`.
   The type's and the methods' doc comments say which title wins.
 - **Modify** `app/Tests/AiTermCoreTests/ReviewDraftTests.swift`:
-  - `aMergeRequestFoundFromTheTicketFillsTheNameAndBranchAndSaysSo` now expects the ticket's title.
+  - `aMergeRequestFoundFromTheTicketFillsTheBranchAndSaysSo` (renamed from `…FillsTheNameAndBranch…`) now expects the ticket's title.
     This is the behaviour this plan changes.
   - New tests for each order:
     - A ticket found from a merge request renames the review.
@@ -60,7 +60,7 @@ Decided in grilling:
   existing tests rather than a new test. `aRequestPickedByHandFindsItsTicket` expects the found
   ticket's title. `aTicketAfterARequestByHandLooksNothingUp` expects the hand-picked ticket's title.
 - **Modify** `app/Sources/AiTerm/Snapshots/SheetSnapshots.swift`: `mergeRequests[1]` gets a title of
-  its own, `Draft: SHOP-1720 remove CDN origin`. Today it matches `reviewTicket.summary` ("Drop the
+  its own, `Draft: SHOP-1720 remove CDN origin`. On `main` it matched `reviewTicket.summary` ("Drop the
   unused CDN origin"), so the pictures could not show which title won. The merge request list
   snapshots (`review-step1`) show the new title too, and no README or doc picture uses them.
 - **Modify** `app/Sources/AiTerm/Views/NewReviewSheet.swift`: the merge request field's help line
@@ -76,7 +76,9 @@ Decided in grilling:
 - `scripts/test.sh` green, including the changed and new `ReviewDraftTests` and
   `ReviewTicketFieldTests`. Before merging, a green full suite as `docs/workflow/project.md` asks.
 - Snapshots, read by the agent: `AITERM_SNAPSHOT_HOSTED=1 scripts/snapshots.sh build/snapshots-before`
-  on `main` and the same into `build/snapshots-after` on the branch. A plain capture draws text
+  with only `ReviewDraft.swift` at `main`'s version, and the same into `build/snapshots-after` on the
+  branch. On `main` itself the request and the ticket share a title, so the before set would show
+  nothing. A plain capture draws text
   fields as yellow stand-ins (`docs/workflow/verify.md`). In `review-ticket-found.png` and
   `review-request-found-ticket.png` (step 1, where the name field is), the after set's name reads
   "Drop the unused CDN origin" while the picked request reads `Draft: SHOP-1720 remove CDN origin`.
@@ -97,9 +99,9 @@ linked, not how the review is named, so it is out of scope.
 
 ## To-dos
 
-- [ ] Write the failing `ReviewDraftTests` for the new naming. Add the naming rule to `ReviewDraft`
+- [x] Write the failing `ReviewDraftTests` for the new naming. Add the naming rule to `ReviewDraft`
       and update the found-request test, then run the gate.
-- [ ] Add the name assertions to the two `ReviewTicketFieldTests`, then run the gate.
-- [ ] Change the request field's help line with its test, then run the gate.
-- [ ] Give the snapshot request its own title, then compare the hosted before and after snapshots.
+- [x] Add the name assertions to the two `ReviewTicketFieldTests`, then run the gate.
+- [x] Change the request field's help line with its test, then run the gate.
+- [x] Give the snapshot request its own title, then compare the hosted before and after snapshots.
       Hand the live check to the maintainer.
