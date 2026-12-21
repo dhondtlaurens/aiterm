@@ -77,11 +77,12 @@ import Testing
         try controller.breakSaving()
         let original = controller.state
         controller.projects.toggleCollapsed(project)
-        controller.sheets.presentNewTask(project: project)
+        controller.panes.newTask(project: project)
         controller.sheets.presentNewTerminal(project: project)
         #expect(controller.terminals.newTerminal(project: project, name: "Shell") == nil)
         await controller.projects.confirmRemove(project: project)
         #expect(controller.sheet == nil)
+        #expect(controller.panes.drafts.isEmpty && controller.panes.preparing.isEmpty)
         #expect(controller.state == original)
         let draft = TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil)
         do {

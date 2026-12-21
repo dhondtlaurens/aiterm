@@ -302,15 +302,18 @@ struct SidebarInteractionTests {
         let list = try #require(host.firstDescendant(NSTableView.self))
         #expect(window.makeFirstResponder(list))
         window.sendEvent(try #require(keyDown("\r", code: 36, in: window)))
-        #expect(await eventually(describing: "Return opens the project's main sheet") { controller.sheet != nil })
-        switch controller.sheet {
-        case .newTask(let model):
+        #expect(await eventually(describing: "Return opens the project's main form") {
+            controller.sheet != nil || !controller.panes.drafts.isEmpty
+        })
+        if case .newTask(let model)? = controller.panes.drafts.first?.form {
             #expect(provider != .none)
             #expect(model.project.id == project.id)
-        case .newTerminal(let target, _, _):
+            #expect(controller.focus.selection == .draft(model.id), "the new draft is chosen")
+        } else if case .newTerminal(let target, _, _)? = controller.sheet {
             #expect(provider == .none)
             #expect(target.id == project.id)
-        default: Issue.record("expected New Task or New Terminal")
+        } else {
+            Issue.record("expected New Task or New Terminal")
         }
         #expect(controller.state.project(id: project.id)?.collapsed == false)
     }

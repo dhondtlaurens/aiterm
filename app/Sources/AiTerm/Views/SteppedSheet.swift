@@ -21,7 +21,8 @@ struct Step {
 /// earlier field's dropdown lies over what follows it, and on the last step a `CreationClosingBlock` of
 /// `closing` ends it. Every step is `height` tall, so the sheet does not jump from one to the next.
 ///
-/// Keys: ⎋ closes the current step's open list, and with none open cancels (never while a create runs);
+/// Keys: ⎋ closes the current step's open list, and with none open cancels a sheet (never while a create runs), or
+/// hands the keyboard back to the sidebar from a draft in the pane window, which stays;
 /// ⌘↩ is the primary button's (Continue, then the create label) while the step can advance; ⌘1…⌘n
 /// go back to a completed step. A plain ↩ stays with the focused control. Leaving a step closes its
 /// lists, as a click on the sheet's background does, so a step is always found as a fresh sheet has it.
@@ -40,6 +41,8 @@ struct SteppedSheet<Content: View, Notices: View, Closing: View>: View {
     let notices: Notices
     let closing: Closing
     @Environment(\.dismiss) private var dismiss
+    /// Set in the pane window: Cancel discards the draft, a create closes it, ⎋ leaves it.
+    @Environment(\.formClose) private var formClose
 
     init(title: String, height: CGFloat, steps: [Step], step: Binding<Int>, createLabel: String,
          creating: @autoclosure @escaping () -> Bool,
@@ -64,7 +67,7 @@ struct SteppedSheet<Content: View, Notices: View, Closing: View>: View {
         } footer: {
             SteppedSheetFooter(step: step, count: steps.count, createLabel: createLabel, creating: creating(),
                                canAdvance: current.canAdvance && !creating(), whyNot: current.whyNot, closeList: current.closeList,
-                               cancel: cancel, back: back, advance: advance) {
+                               cancel: cancel, escape: escape, back: back, advance: advance) {
                 notices
             }
         }
@@ -80,7 +83,12 @@ struct SteppedSheet<Content: View, Notices: View, Closing: View>: View {
 
     private func cancel() {
         guard !creating() else { return }
-        dismiss.afterThisEvent()
+        if let formClose { formClose.cancel() } else { dismiss.afterThisEvent() }
+    }
+
+    /// ⎋ with no list open: a sheet cancels; a draft stays, and the sidebar takes the keyboard.
+    private func escape() {
+        if let formClose { formClose.leave() } else { cancel() }
     }
 
     private func back() {
@@ -98,7 +106,10 @@ struct SteppedSheet<Content: View, Notices: View, Closing: View>: View {
     private func advance() {
         guard !creating() else { return }
         if step < steps.count { closeLists(); step += 1; return }
-        Task { if await create() { dismiss() } }
+        Task {
+            guard await create() else { return }
+            if let formClose { formClose.done() } else { dismiss() }
+        }
     }
 }
 
@@ -114,16 +125,18 @@ struct SteppedSheetFooter<Notices: View>: View {
     let whyNot: String?
     let closeList: () -> Bool
     let cancel: () -> Void
+    /// ⎋ once no list is open: Cancel's, unless the form says otherwise.
+    let escape: () -> Void
     let back: () -> Void
     let advance: () -> Void
     let notices: Notices
 
     init(step: Int, count: Int, createLabel: String, creating: Bool, canAdvance: Bool, whyNot: String? = nil, closeList: @escaping () -> Bool,
-         cancel: @escaping () -> Void, back: @escaping () -> Void, advance: @escaping () -> Void,
+         cancel: @escaping () -> Void, escape: (() -> Void)? = nil, back: @escaping () -> Void, advance: @escaping () -> Void,
          @ViewBuilder notices: () -> Notices) {
         self.step = step; self.count = count; self.createLabel = createLabel; self.creating = creating
         self.canAdvance = canAdvance; self.whyNot = whyNot; self.closeList = closeList
-        self.cancel = cancel; self.back = back; self.advance = advance
+        self.cancel = cancel; self.escape = escape ?? cancel; self.back = back; self.advance = advance
         self.notices = notices()
     }
 
@@ -138,7 +151,7 @@ struct SteppedSheetFooter<Notices: View>: View {
                 SheetPrimaryButton(title: step < count ? "Continue" : createLabel, enabled: canAdvance, action: advance)
             }
             .buttonStyle(.push(.secondary))
-            .sheetEscapeKey(closeList: closeList, cancel: cancel)
+            .sheetEscapeKey(closeList: closeList, cancel: escape)
         }
     }
 }

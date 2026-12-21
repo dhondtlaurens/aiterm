@@ -116,6 +116,8 @@ struct PromptEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scroll.documentView as? NSTextView else { return }
+        // A form disabled around it — its create running — takes no more typing: what it submitted is what it sends.
+        if textView.isEditable != context.environment.isEnabled { textView.isEditable = context.environment.isEnabled }
         // Nearly every update carries back the text the view itself just wrote, and that is the very
         // same string, which compares at once. Comparing a long pasted prompt with the text view's
         // own fresh copy instead walks every character, tens of milliseconds a keystroke.

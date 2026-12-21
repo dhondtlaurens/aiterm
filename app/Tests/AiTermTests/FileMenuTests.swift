@@ -6,6 +6,7 @@ import Testing
 
 /// File › New Task, New Review and New Terminal act on the target project — the selected header's,
 /// or the selected row's — and every File item is off behind a sheet or over a locked workspace.
+/// Discard Draft is on only while a draft's form has the keyboard, which none here has.
 @MainActor
 @Suite(.serialized) struct FileMenuTests {
     private let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -34,7 +35,8 @@ import Testing
         let controller = try controller()
         #expect(controller.targetProject == nil)
         #expect(try enabled(controller) == ["New Task…": false, "New Review…": false, "New Terminal…": false,
-                                            "Add Project…": true, "Add Divider…": true, "New Signal…": true])
+                                            "Add Project…": true, "Add Divider…": true, "New Signal…": true,
+                                            "Discard Draft": false])
     }
 
     /// A task the Operator runs in `git`, which opens its section.
@@ -122,7 +124,7 @@ import Testing
         #expect(controller.targetProject == git)
         controller.focus.browse(.terminal(shell.id))
         #expect(controller.targetProject == git)
-        #expect(try enabled(controller).values.allSatisfy { $0 })
+        #expect(try enabled(controller).filter { $0.key != "Discard Draft" }.values.allSatisfy { $0 })
     }
 
     @Test func aSelectedHeaderIsTheTarget() throws {
@@ -132,7 +134,7 @@ import Testing
         #expect(controller.targetProject == folder)
         controller.focus.browse(.project(git.id))
         #expect(controller.targetProject == git)
-        #expect(try enabled(controller).values.allSatisfy { $0 })
+        #expect(try enabled(controller).filter { $0.key != "Discard Draft" }.values.allSatisfy { $0 })
     }
 
     /// A folder with no provider can hold a terminal but no task or review, as its "+" menu says.

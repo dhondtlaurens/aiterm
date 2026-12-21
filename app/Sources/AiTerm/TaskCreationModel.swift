@@ -9,6 +9,8 @@ import AiTermCore
 final class TaskCreation: CreationKind {
     typealias Draft = TaskDraft
     typealias Item = JiraTicket
+    /// The stepper's names for New Task's three steps, which its draft row says too.
+    static let stepNames = ["Task", "Agent", "Prompt"]
 
     /// Whether Jira was connected when the sheet opened: the placeholder names only GitLab's issues
     /// when it was not.
@@ -46,14 +48,14 @@ final class TaskCreation: CreationKind {
 typealias TaskCreationModel = CreationModel<TaskCreation>
 
 extension CreationModel where Kind == TaskCreation {
-    convenience init(project: Project, draft: TaskDraft, context: CreationContext,
+    convenience init(id: UUID = UUID(), project: Project, draft: TaskDraft, context: CreationContext,
                      searchIssues: @escaping @MainActor (String) async throws -> [JiraTicket],
                      jiraConnected: Bool = true,
                      owningTask: @escaping (_ branch: String, _ checkouts: [Worktree]) -> TaskItem? = { _, _ in nil },
                      createTask: @escaping @MainActor (TaskDraft) async throws -> Void,
                      recover: (@MainActor (CreationFailure.Recovery) async throws -> Void)? = nil) {
         let kind = TaskCreation(jiraConnected: jiraConnected, findOwner: owningTask, recovery: recover)
-        self.init(kind: kind, project: project, draft: draft, context: context,
+        self.init(id: id, kind: kind, project: project, draft: draft, context: context,
                   search: searchIssues, submit: createTask)
         findOwningTask()
     }

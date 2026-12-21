@@ -327,7 +327,12 @@ final class ProjectActions {
     func hasRows(_ project: Project) -> Bool {
         return state.tasks.contains(where: { $0.projectId == project.id && !$0.isUnderOperator })
             || state.terminals.contains(where: { $0.projectId == project.id })
+            || hasDrafts(project.id)
     }
+
+    /// Whether a form is left open for the project in the pane window: its draft row is one of the project's rows.
+    /// The pane coordinator's, set once it exists.
+    var hasDrafts: @MainActor (UUID) -> Bool = { _ in false }
 
     /// Stores Focus View's or List View's folds in one workspace change: the projects' collapsed states and the
     /// Operator section's own (`AppState.operatorFolded`). Saves only if a state changed; a locked workspace refuses

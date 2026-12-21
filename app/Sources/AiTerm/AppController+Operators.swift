@@ -101,7 +101,7 @@ extension AppController {
             let underOperator = switch row {
             case .operatorChat, .operatorProject: true
             case .task(let id): state.task(id: id)?.isUnderOperator == true
-            case .project, .terminal: false
+            case .project, .terminal, .draft: false
             }
             if underOperator != rows.operatorOpen { setOperatorOpen(underOperator) }
         }
@@ -111,5 +111,7 @@ extension AppController {
                 let project = state.project(id: task.projectId), project.collapsed { projects.toggleCollapsed(project) }
         else if case .terminal(let id) = row, let terminal = state.terminal(id: id),
                 let project = state.project(id: terminal.projectId), project.collapsed { projects.toggleCollapsed(project) }
+        else if case .draft(let id) = row, let draft = panes.draft(id),
+                let project = state.project(id: draft.projectId), project.collapsed { projects.toggleCollapsed(project) }
     }
 }

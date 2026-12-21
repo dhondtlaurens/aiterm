@@ -36,6 +36,21 @@ public extension View {
     func menuChrome(cornerRadius: CGFloat = Radius.panel) -> some View {
         background(RoundedRectangle(cornerRadius: cornerRadius).fill(Palette.menu))
             .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Palette.borderStrong, lineWidth: 1))
+            .menuElevation()
+    }
+
+    /// A form standing in the pane window: its card on the sheet's own `surface`, at `Radius.panel`, inside the firm
+    /// `borderStrong` edge, raised as a menu is.
+    func cardChrome() -> some View {
+        background(Palette.surface)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.panel))
+            .overlay(RoundedRectangle(cornerRadius: Radius.panel).strokeBorder(Palette.borderStrong, lineWidth: 1))
+            .menuElevation()
+    }
+
+    /// The one elevation of everything that stands over what is under it: a menu and a form's card.
+    private func menuElevation() -> some View {
+        self
             .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
     }
 

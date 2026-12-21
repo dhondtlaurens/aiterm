@@ -69,7 +69,7 @@ import Testing
         AiTermApp(controller: AppController(preferences: .scratch())).buildMenu()
         let menus = try #require(NSApplication.shared.mainMenu).items.compactMap(\.submenu)
         #expect(menus.map(\.title).contains("File"))
-        #expect(!menus.map(\.title).contains("Window"), "no Window menu, so no ⌘M or ⌘W")
+        #expect(!menus.map(\.title).contains("Window"), "no Window menu, so no ⌘M, and ⌘W only discards a draft")
         let all = menus.flatMap(\.items)
         func item(_ title: String) throws -> NSMenuItem { try #require(all.first { $0.title == title }, "\(title)") }
         #expect(Self.keys(of: try item("Add Project…")) == ["⌘", "P"])
@@ -78,9 +78,10 @@ import Testing
         #expect(Self.keys(of: try item("New Review…")) == ["⌘", "R"])
         #expect(Self.keys(of: try item("New Terminal…")) == ["⌘", "T"])
         #expect(Self.keys(of: try item("New Signal…")) == ["⌘", "S"])
+        #expect(Self.keys(of: try item("Discard Draft")) == ["⌘", "W"])
         let fileMenu = try #require(menus.first { $0.title == "File" })
         #expect(fileMenu.items.filter { !$0.isSeparatorItem }.map(\.title) == [
-            "Add Project…", "Add Divider…", "New Task…", "New Review…", "New Terminal…", "New Signal…",
+            "Add Project…", "Add Divider…", "New Task…", "New Review…", "New Terminal…", "New Signal…", "Discard Draft",
         ])
         #expect(Self.keys(of: try item("Hide AiTerm")) == ["⌘", "H"])
         #expect(Self.keys(of: try item("Hide Others")) == ["⌥", "⌘", "H"])

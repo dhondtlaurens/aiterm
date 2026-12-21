@@ -35,6 +35,45 @@ import AiTermUI
         #expect(saved.jira?.key == "#53", "a row without a ticket takes the one picked")
     }
 
+    /// From a draft, the person went on to the task that has the branch while its tab opened: they are working in it,
+    /// so the new tab is not switched to under them.
+    @Test func aDraftsTabInATaskChosenMeanwhileIsNotSwitchedTo() async throws {
+        let fixture = try await TaskFixture(windowOpen: true, provider: .gitlab)
+        let server = RecordingDaemon(holding: "tab.create")
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        controller.helper.setDaemonClient(server)
+
+        let create = Task { try await controller.launcher.createTask(draft: Self.draft(branch: "feat/work"), project: fixture.project, form: UUID()) }
+        try await server.received("tab.create")
+        controller.focus.browse(.task(fixture.task.id))
+        server.release()
+        try await create.value
+
+        #expect(controller.focus.selection == .task(fixture.task.id))
+        #expect(server.requests("session.activate").isEmpty, "the new tab is not switched to")
+    }
+
+    /// The same with the owner's window closed: this create reopens it behind, and choosing the owner meanwhile opened
+    /// nothing, so the reopened window is raised for it.
+    @Test func anOwnerChosenWhileADraftReopensItsWindowIsRaised() async throws {
+        let fixture = try await TaskFixture(windowOpen: false, provider: .gitlab)
+        let server = RecordingDaemon(holding: "window.createTask")
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        controller.helper.setDaemonClient(server)
+
+        let create = Task { try await controller.launcher.createTask(draft: Self.draft(branch: "feat/work"), project: fixture.project, form: UUID()) }
+        try await server.received("window.createTask")
+        controller.focus.browse(.task(fixture.task.id))
+        server.release()
+        try await create.value
+
+        try await server.received("window.activate")
+        let reopened = try #require(controller.state.task(id: fixture.task.id)?.windowId)
+        #expect(server.requests("window.activate").first?.params["windowId"] as? String == reopened)
+    }
+
     @Test func aNewTaskOnABranchNoTaskHasGetsARowAndWorktreeOnIt() async throws {
         let fixture = try await TaskFixture(windowOpen: true, provider: .gitlab)
         let server = RecordingDaemon()

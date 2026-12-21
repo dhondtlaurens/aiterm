@@ -31,6 +31,57 @@ struct TaskCreationModelTests {
         #expect(model.searchError == nil)
     }
 
+    /// A draft left and brought back keeps its half-typed query and what was found for it: the form's opening search
+    /// runs once, not again from empty each time its view reappears.
+    @Test func aFormBroughtBackKeepsItsSearch() async throws {
+        var searched: [String] = []
+        let model = fixture(search: { text in
+            searched.append(text)
+            return [JiraTicket(key: "MOB-\(searched.count)", summary: text, description: "", issueType: nil, status: nil, url: "https://example.com")]
+        })
+        await model.openingSearch()
+        model.query = "half"
+        await model.search(text: "half")
+        let found = model.results
+
+        await model.openingSearch()   // the form shown again
+        #expect(searched == ["", "half"])
+        #expect(model.query == "half" && model.results == found)
+    }
+
+    /// The first search cut short by leaving the form runs again when it comes back.
+    @Test func anOpeningSearchCutShortRunsAgain() async throws {
+        var searched = 0
+        let model = fixture(search: { _ in searched += 1; return [] })
+        let cut = Task { await model.openingSearch() }
+        cut.cancel()
+        await cut.value
+        await model.openingSearch()
+        await model.openingSearch()
+        #expect(searched == 1, "once when it comes back, then never again")
+    }
+
+    /// A search typed while the first was cut short is not overwritten by the first one running again.
+    @Test func aSearchTypedWhileTheOpeningOneWasCutShortStays() async throws {
+        var searched: [String] = []
+        let model = fixture(search: { text in searched.append(text); return [] })
+        let cut = Task { await model.openingSearch() }
+        cut.cancel()
+        await cut.value
+        model.query = "half"
+        await model.openingSearch()
+        #expect(searched.allSatisfy { !$0.isEmpty }, "no empty search after the typed one")
+        #expect(model.query == "half")
+    }
+
+    /// Text in the picker's search is something typed: discarding the form asks first.
+    @Test func aTypedSearchMakesTheFormEdited() {
+        let model = fixture()
+        #expect(!model.isEdited)
+        model.query = "PAY-1"
+        #expect(model.isEdited)
+    }
+
     @Test func duplicateSubmissionIsBlockedAndFailureKeepsDraft() async throws {
         var calls = 0
         var completion: CheckedContinuation<Void, Error>?
@@ -135,6 +186,21 @@ struct TaskCreationModelTests {
                             by: { model.draft.promptText = "" }))
         // The rest of the draft still redraws the sheet that shows it.
         #expect(invalidates(wholeSheet, by: { model.draft.setTitle("Fix the signup form") }))
+    }
+
+    /// A form shown again — a draft brought back to the pane window — loads its agent's catalogue again, and keeps the
+    /// model picked from it even when the saved default is one the catalogue no longer offers.
+    @Test func aFormShownAgainKeepsItsPickBesideAMissingDefault() async {
+        let models = [AgentModel(id: "sonnet", label: "Sonnet", detail: nil, efforts: ["high"], defaultEffort: "high"),
+                      AgentModel(id: "opus", label: "Opus", detail: nil, efforts: ["high"], defaultEffort: "high")]
+        let defaults = ScratchDefaults.make()
+        ModelSettings.save(ModelPreference(model: "retired", reasoning: nil), for: .claude, defaults: defaults)
+        let model = fixture(model: "retired", catalogue: { _ in models }, defaults: defaults)
+        await model.loadAgentCatalogue()
+        #expect(model.draft.model.isEmpty && model.unavailableModel == "retired")
+        model.draft.model = "opus"
+        await model.loadAgentCatalogue()   // the form shown again
+        #expect(model.draft.model == "opus")
     }
 
     /// The sheet's first load reuses the catalogue its draft was just built from: reading it again

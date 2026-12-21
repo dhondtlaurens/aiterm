@@ -2,16 +2,17 @@ import Foundation
 import AiTermCore
 
 /// The selected sidebar row: a project header, a project's header in the Operator's section, a task (or review), a
-/// terminal, or the Operator's chat. A header has no window: selecting it shows nothing and raises nothing.
+/// terminal, the Operator's chat, or a draft: a form left open in the pane window. A header has no window: selecting
+/// it shows nothing and raises nothing. A draft's window is AiTerm's own pane window, not iTerm2's.
 enum RowSelection: Equatable {
     /// `operatorProject` carries the project's id; its row has an id of its own (`id`).
-    case project(UUID), operatorProject(UUID), task(UUID), terminal(UUID), operatorChat
+    case project(UUID), operatorProject(UUID), task(UUID), terminal(UUID), operatorChat, draft(UUID)
 
     /// The row's UUID in the list. The Operator uses `OperatorSession.rowID`, independent of its session id, and a
     /// project's heading in its section `OperatorSession.projectRowID`, apart from the project's own heading.
     var id: UUID {
         switch self {
-        case .project(let id), .task(let id), .terminal(let id): return id
+        case .project(let id), .task(let id), .terminal(let id), .draft(let id): return id
         case .operatorProject(let project): return OperatorSession.projectRowID(project)
         case .operatorChat: return OperatorSession.rowID
         }
@@ -34,6 +35,17 @@ enum RowSelection: Equatable {
         case .operatorChat: self = .operatorChat
         }
     }
+}
+
+/// The pane window, as `RowFocus` drives it: a draft's row selected brings its form forward there, any other row
+/// orders the window out. The forms are the pane coordinator's, and outlive both.
+@MainActor
+protocol PanePresenting: AnyObject {
+    /// Shows `draft`'s form in the pane window, in front of the terminals; `key` gives it the keyboard, as a click
+    /// or ↩ does. A peek leaves the keyboard in the sidebar.
+    func show(_ draft: UUID, key: Bool)
+    /// Orders the pane window out, keeping its forms.
+    func hide()
 }
 
 /// Which sidebar row is selected, a peek at its window, and raising it: nothing else. Opening a row's
@@ -77,6 +89,17 @@ final class RowFocus {
     @ObservationIgnored private let selectionHooks = HookList<RowSelection?>()
     /// Where a window that would not come forward is reported.
     private let notices: Notices
+    /// The pane window a draft's row shows, once the app has made it: none in a test that does not look at it.
+    weak var pane: (any PanePresenting)?
+    /// Whether this id is an open draft's: the pane coordinator's, set once it exists.
+    @ObservationIgnored var isDraft: @MainActor (UUID) -> Bool = { _ in false }
+    /// Whether iTerm2 is the frontmost app. Unless it is, an iTerm2 window that becomes key is not the person's choice:
+    /// a window opened behind becomes key and then the one before it, and iTerm2 reports both (`windowActivated`). The
+    /// app's own answer, set at launch; a test sets its own.
+    @ObservationIgnored var itermIsFrontmost: @MainActor () -> Bool = { true }
+    /// The row clicked or given Return before it had a window — a create's new row, still opening behind — so the
+    /// create raises it as a choice, not a peek. Cleared by any selection.
+    @ObservationIgnored private var chosenBeforeItsWindow: RowSelection?
     /// The selection's own workspace hook, taken out again when the selection goes, as `PerRow`'s is.
     @ObservationIgnored private var workspaceHook: WorkspaceStore.Hook?
 
@@ -98,6 +121,8 @@ final class RowFocus {
         // Whatever took the selected row away — a window closed, a removal, a project removed, a
         // terminal closed — the selection goes with it, in the same change.
         workspaceHook = workspace.onChange { [weak self] in self?.dropStale() }
+        // A draft's row reads its cell as a task's does, though the workspace does not know it.
+        selectedRows.keeps = { [weak self] id in self?.isDraft(id) ?? false }
     }
 
     isolated deinit {
@@ -145,6 +170,7 @@ final class RowFocus {
         if state.terminal(id: id) != nil { return .terminal(id) }
         if state.project(id: id) != nil { return .project(id) }
         if OperatorSession.rowID == id { return .operatorChat }
+        if isDraft(id) { return .draft(id) }
         let project = OperatorSession.projectRowID(id)
         if state.project(id: project) != nil, state.tasks.contains(where: { $0.projectId == project && $0.isUnderOperator }) {
             return .operatorProject(project)
@@ -161,6 +187,9 @@ final class RowFocus {
     /// Every selection write: it makes whatever activation was in flight for the old one stale.
     private func setSelection(_ row: RowSelection?) {
         activation.cancel()
+        chosenBeforeItsWindow = nil
+        // Any row but a draft's has the terminals' frame to itself.
+        if case .draft? = row {} else { pane?.hide() }
         let old = selection?.id
         selection = row
         guard row?.id != old else { return }
@@ -178,6 +207,10 @@ final class RowFocus {
         switch row {
         case .project, .operatorProject:
             browse(row)
+            return nil
+        case .draft(let id):
+            setSelection(row)
+            pane?.show(id, key: true)
             return nil
         case .task(let id) where opening == nil && window(for: row) != nil:
             return activate(row, failure: "Couldn’t activate the window") { daemon in
@@ -201,8 +234,23 @@ final class RowFocus {
     @discardableResult
     func peek(_ row: RowSelection?, force: Bool = false) -> Task<Void, Never>? {
         guard force || row != selection else { return nil }
+        if case .draft(let id)? = row {
+            setSelection(row)
+            pane?.show(id, key: false)
+            return nil
+        }
         guard let row, window(for: row) != nil else { browse(row); return nil }
         return activate(row, failure: "Couldn’t show the window", focus: false)
+    }
+
+    /// A window a create opened behind, raised as a peek raises it — iTerm2 stays behind, the keyboard where it is —
+    /// if its row is still the selection, so a create that finished while the person was elsewhere takes nothing. A
+    /// row clicked or given Return while its window was still opening is raised as that choice asked: iTerm2 forward.
+    @discardableResult
+    func raiseCreated(_ row: RowSelection) -> Task<Void, Never>? {
+        guard selection == row else { return nil }
+        if chosenBeforeItsWindow == row { return select(row) }
+        return peek(row, force: true)
     }
 
     /// `peek`, for the list, which knows its rows by id alone.
@@ -219,7 +267,11 @@ final class RowFocus {
                           then: ((any DaemonCommands) async -> Void)? = nil) -> Task<Void, Never>? {
         setSelection(row)
         let known = window(for: row)
-        guard !isRemoving(row.id), let daemon = daemon(), known != nil || then != nil || opening != nil else { return nil }
+        guard !isRemoving(row.id), let daemon = daemon(), known != nil || then != nil || opening != nil else {
+            // Chosen with no window yet: a create opening it behind raises it as this choice asked (`raiseCreated`).
+            if focus, known == nil { chosenBeforeItsWindow = row }
+            return nil
+        }
         let delay = focus ? nil : peekDelay
         return activation.run { [self] isCurrent in
             var window = known
@@ -258,8 +310,14 @@ final class RowFocus {
     /// already frontmost, so re-activating it could steal focus back from an iTerm2 dialog that the
     /// notification opened. The echo of this app's own last raise is dropped once: it can arrive
     /// after the arrows have moved on to a row with no window, and would pull the selection back.
+    ///
+    /// Unless iTerm2 is the frontmost app, an iTerm2 window coming forward is not the person's: a click in iTerm2 or a
+    /// notification brings iTerm2 to the front first. It is a window AiTerm opened behind — a draft's create, an
+    /// Operator's task — and iTerm2 putting the window you had back in front of it, whether AiTerm or another app is
+    /// in front; neither moves the selection.
     func windowActivated(_ windowId: String) {
         if windowId == selfRaised { selfRaised = nil; return }
+        if !itermIsFrontmost() { return }
         // A delayed activation event must not overwrite a newer local selection.
         if activation.task != nil { return }
         let state = workspace.state
@@ -270,6 +328,11 @@ final class RowFocus {
         } else if state.operatorSession?.window == windowId {
             browse(.operatorChat)
         }
+    }
+
+    /// A draft closed or discarded: its row is gone, and the selection with it.
+    func draftClosed(_ id: UUID) {
+        if selection == .draft(id) { browse(nil) }
     }
 
     /// Drops a selection whose row has gone.
@@ -285,7 +348,7 @@ final class RowFocus {
     private func window(for row: RowSelection) -> String? {
         let state = workspace.state
         return switch row {
-        case .project, .operatorProject: nil
+        case .project, .operatorProject, .draft: nil
         case .task(let id): state.task(id: id)?.windowId
         case .terminal(let id): state.terminal(id: id)?.windowId
         case .operatorChat: state.operatorSession?.window

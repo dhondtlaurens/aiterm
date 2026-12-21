@@ -7,20 +7,19 @@ import AiTermCore
 /// task opens on its name, not on a ticket search.
 struct NewTaskSheet: View {
     @Bindable var model: TaskCreationModel
-    @State private var step = 1
     @State private var ticketsOpen = false
     @State private var branchOpen = false
     @State private var baseOpen = false
     init(model: TaskCreationModel) { self.model = model }
     var body: some View {
-        SteppedSheet(title: "New task in \(model.project.name)", height: Sheet.creationHeight, steps: steps, step: $step,
+        SteppedSheet(title: "New task in \(model.project.name)", height: Sheet.creationHeight, steps: steps, step: $model.step,
                      createLabel: model.createLabel, creating: model.creating, create: model.create) {
             content
         } notices: {
             CreationNotices(error: model.error,
                             creating: model.creating, recoverAndCreate: model.recoverAndCreate)
         } closing: {
-            CreationSummary(model: model, destination: step == TaskCreation.lastStep ? model.destination : nil)
+            CreationSummary(model: model, destination: model.step == TaskCreation.lastStep ? model.destination : nil)
         }
         .creationLoads(model)
         .task { await model.loadCheckouts() }
@@ -30,21 +29,21 @@ struct NewTaskSheet: View {
         let canChange = model.canChangeWorkspace()
         let completions = model.completions
         return [
-            Step(name: "Task", canAdvance: canChange && Self.canAdvance(step: 1, model: model), closeList: {
+            Step(name: TaskCreation.stepNames[0], canAdvance: canChange && Self.canAdvance(step: 1, model: model), closeList: {
                 if ticketsOpen { ticketsOpen = false; return true }
                 if branchOpen { branchOpen = false; return true }
                 if baseOpen { baseOpen = false; return true }
                 return false
             }),
-            Step(name: "Agent", canAdvance: canChange && Self.canAdvance(step: TaskCreation.agentStep, model: model)),
-            Step(name: "Prompt", canAdvance: canChange && Self.canAdvance(step: TaskCreation.promptStep, model: model), closeList: {
+            Step(name: TaskCreation.stepNames[1], canAdvance: canChange && Self.canAdvance(step: TaskCreation.agentStep, model: model)),
+            Step(name: TaskCreation.stepNames[2], canAdvance: canChange && Self.canAdvance(step: TaskCreation.promptStep, model: model), closeList: {
                 guard completions.isOpen else { return false }
                 completions.close(); return true
             }),
         ]
     }
     @ViewBuilder private var content: some View {
-        switch step {
+        switch model.step {
         case 1: NewTaskFirstStep(model: model, ticketsOpen: $ticketsOpen, branchOpen: $branchOpen, baseOpen: $baseOpen)
         case TaskCreation.agentStep: AgentStep(model: model)
         default:
@@ -54,6 +53,9 @@ struct NewTaskSheet: View {
                                       help: "It goes to the agent under your prompt.")
                 }
             }
+            // A create takes the prompt as it was submitted, from this last step: it takes no typing until the answer,
+            // so nothing typed meanwhile is lost — a draft left and come back to while its create runs included.
+            .disabled(model.creating)
             // In a task that has the branch, the agent runs in its worktree: its skills are that checkout's.
             .task(id: model.owningTask?.worktreePath) { await model.loadSkills(existingWorktree: model.owningTask?.worktreePath) }
         }
@@ -74,7 +76,8 @@ struct NewTaskSheet: View {
 #if DEBUG
 extension NewTaskSheet {
     func seeded(step: Int, ticketsOpen: Bool = false, branchOpen: Bool = false, baseOpen: Bool = false) -> Self {
-        var sheet = self; sheet._step = State(initialValue: step); sheet._ticketsOpen = State(initialValue: ticketsOpen)
+        model.step = step
+        var sheet = self; sheet._ticketsOpen = State(initialValue: ticketsOpen)
         sheet._branchOpen = State(initialValue: branchOpen); sheet._baseOpen = State(initialValue: baseOpen); return sheet
     }
 }

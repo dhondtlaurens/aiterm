@@ -110,6 +110,9 @@ struct ViewLayout: Equatable {
     @ObservationIgnored var workerQuestions: () -> [UUID: [String]] = { [:] }
     /// The tasks on their way out (`TaskTeardown.leaving`): their windows are closing, so none waits on you.
     @ObservationIgnored var leaving: () -> Set<UUID> = { [] }
+    /// The forms left open in the pane window, by project (`PaneCoordinator.rows`): each a row under its project's
+    /// tasks, and what makes a project holding only a draft open.
+    @ObservationIgnored var drafts: () -> [UUID: [DraftRow]] = { [:] }
     /// Each row's piece of the Operator's status line (`StatusLine`), in a cell of its own that only the row's
     /// `StatusLineCell` reads: a piece changing redraws no row. Nil for a row off the line.
     @ObservationIgnored let statusLine: PerRow<StatusLinePiece?>
@@ -141,6 +144,7 @@ struct ViewLayout: Equatable {
         var waitingDecisions: Int
         var declinedDecisions: Int
         var reviewableDecisions: Int
+        var drafts: [UUID: [DraftRow]]
     }
     /// What a task's row is derived from and nothing else, so a write to a journal, a reply marker, a launch attempt,
     /// a conversation id or a ledger entry derives nothing: what `SidebarModel.taskRow`, `SignalSidebar` and
@@ -300,6 +304,8 @@ struct ViewLayout: Equatable {
             }
         case .terminal(let id):
             !operatorOpen && sections.contains { !$0.collapsed && $0.terminals.contains { $0.id == id } }
+        case .draft(let id):
+            !operatorOpen && sections.contains { !$0.collapsed && $0.drafts.contains { $0.id == id } }
         }
     }
 
@@ -332,6 +338,9 @@ struct ViewLayout: Equatable {
         case .terminal(let id):
             guard !operatorOpen else { return nil }
             return sections.first { $0.terminals.contains { $0.id == id } }.map { .project($0.project.id) }
+        case .draft(let id):
+            guard !operatorOpen else { return nil }
+            return sections.first { $0.drafts.contains { $0.id == id } }.map { .project($0.project.id) }
         case .operatorChat, .project, .operatorProject: return nil
         }
     }
@@ -370,7 +379,7 @@ struct ViewLayout: Equatable {
             items: state.items, tasks: drawn, terminals: state.terminals, sessions: live.rowSessions,
             branches: checkouts.branchByCwd, projectBranches: checkouts.projectBranch, diffs: checkouts.diffByTask,
             leaving: leaving(), waitingDecisions: waitingDecisions, declinedDecisions: declinedDecisions,
-            reviewableDecisions: reviewableDecisions)
+            reviewableDecisions: reviewableDecisions, drafts: drafts())
         guard next != inputs else { return false }
         let leavingMoved = next.leaving != inputs?.leaving
         inputs = next; derivations += 1
@@ -379,12 +388,18 @@ struct ViewLayout: Equatable {
         let sidebar = SignalSidebar(state: state, entries: all, acts: next.acts, mergeWaits: next.mergeWaits,
                                     workerQuestions: next.workerQuestions, operatorBlocked: next.operatorBlocked,
                                     approvedDecisions: next.approvedDecisions)
+        // A draft is a row of its project's own, under its tasks.
+        let projectEntries = sidebar.projects.map { entry -> SidebarEntry in
+            guard case .project(var section) = entry, let drafts = next.drafts[section.project.id] else { return entry }
+            section.drafts = drafts
+            return .project(section)
+        }
         var changed = leavingMoved || signalOperator != next.operatorRow
-            || entries != sidebar.projects || operatorEntries != sidebar.operatorEntries
+            || entries != projectEntries || operatorEntries != sidebar.operatorEntries
         if operatorPaused != next.operatorRow.paused { operatorPaused = next.operatorRow.paused; changed = true }
         if signalOperator != next.operatorRow { signalOperator = next.operatorRow }
         if operatorEntries != sidebar.operatorEntries { operatorEntries = sidebar.operatorEntries }
-        if entries != sidebar.projects { entries = sidebar.projects }
+        if entries != projectEntries { entries = projectEntries }
         let operatorSections = sidebar.operatorSections
         if self.operatorSections != operatorSections { self.operatorSections = operatorSections }
         let sections = entries.compactMap { if case .project(let section) = $0 { return section }; return nil }
@@ -491,7 +506,7 @@ struct ViewLayout: Equatable {
         case .operatorChat:
             guard let session = workspace.state.operatorSession else { return nil }
             return SidebarModel.usageTaskRow(taskId: session.id, agent: session.agent, sessions: live.rowSessions, contexts: contexts, shown: shown)
-        case .project, .operatorProject, nil: return nil
+        case .project, .operatorProject, .draft, nil: return nil
         }
     }
 }

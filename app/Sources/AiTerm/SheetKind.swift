@@ -47,14 +47,14 @@ extension AppController {
         }
     }
 
-    /// The New Task case carries its draft: building it costs a read of the agent's config — and
-    /// git, for a default branch the checkout monitor has not read yet — and SwiftUI re-creates a
-    /// sheet's root view on every state change of the presenting view, so the draft is built once,
-    /// by `SheetCoordinator`, instead of in `NewTaskSheet.init`.
+    /// The New Review case carries its draft: building it costs a read of the agent's config, and
+    /// SwiftUI re-creates a sheet's root view on every state change of the presenting view, so the
+    /// draft is built once, by `SheetCoordinator`, instead of in `NewReviewSheet.init`. New Task is a
+    /// draft in the pane window (`PaneCoordinator`).
     enum SheetKind: Identifiable {
         case signal(SignalModel)
         case project(ProjectSheetModel)
-        case newTask(TaskCreationModel), newReview(ReviewCreationModel)
+        case newReview(ReviewCreationModel)
         case newTerminal(Project, name: String, branch: String)
         /// Add Divider…, between projects.
         case newDivider, rename(RenameTarget)
@@ -71,7 +71,6 @@ extension AppController {
             switch self {
             case .signal(let model): return "signal-\(model.id)"
             case .project(let model): return "project-\(model.id)"
-            case .newTask(let model): return "task-\(model.id)"
             case .newReview(let model): return "review-\(model.id)"
             case .newTerminal(let p, _, _): return "terminal-\(p.id)"
             case .newDivider: return "divider-new"
