@@ -717,6 +717,168 @@
   .native-reference { display:block; max-width:none; height:auto; }
 
 
+
+  /* --- 21 Dec 2026 proposal: forms as panes ------------------------------------------- */
+  /* Screens are drawn at half scale (1 CSS px = 2 pt) so a whole display fits; the sidebar rows
+     in the draft-row decision are at 1 CSS px = 1 pt. Every colour is a page token. */
+  #proposals .pn-screen { position: relative; width: 756px; height: 472px; flex: none; overflow: hidden;
+    background: var(--well); box-shadow: 0 0 0 1px var(--border-strong); border-radius: var(--radius-control); }
+  #proposals .pn-win { position: absolute; top: 0; bottom: 0; overflow: hidden; box-sizing: border-box; }
+  #proposals .pn-side { background: var(--sidebar); box-shadow: 0 0 0 1px var(--border); padding: 14px 5px 0; }
+  #proposals .pn-side .h { height: 12px; margin: 4px 4px 2px; font: 600 6px/12px var(--font); color: var(--tertiary); letter-spacing: .04em; }
+  #proposals .pn-side .r { height: 26px; margin: 0 0 2px; border-radius: 4px; display: flex; align-items: center; gap: 5px; padding: 0 4px; }
+  #proposals .pn-side .r.p { height: 14px; }
+  #proposals .pn-side .r .a { width: 9px; height: 9px; border-radius: 50%; background: var(--claude); flex: none; }
+  #proposals .pn-side .r .a.d { background: var(--badge); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  #proposals .pn-side .r .l { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+  #proposals .pn-side .r .l i { display: block; height: 4px; border-radius: 2px; background: var(--muted); width: 60%; }
+  #proposals .pn-side .r .l i + i { background: var(--tertiary); width: 40%; height: 3px; }
+  #proposals .pn-side .r.p .l i { width: 30%; background: var(--muted); }
+  #proposals .pn-side .r.sel { background: var(--selected); box-shadow: inset 0 0 0 1px var(--selected-edge); }
+  #proposals .pn-side .r.draft .l i:first-child { background: var(--text); }
+  #proposals .pn-side .r .ring { width: 5px; height: 5px; border-radius: 50%; border: 1px solid var(--green); flex: none; }
+  #proposals .pn-side .r .ring.w { border-color: var(--amber); }
+  #proposals .pn-term { background: var(--code-background); box-shadow: 0 0 0 1px var(--border); padding: 18px 10px 0;
+    font: 6px/9px var(--mono); color: var(--muted); white-space: pre; }
+  #proposals .pn-term .tb { position: absolute; top: 0; left: 0; right: 0; height: 11px; background: var(--sidebar-footer);
+    box-shadow: 0 1px 0 var(--border); }
+  #proposals .pn-term .g { color: var(--green); } #proposals .pn-term .am { color: var(--amber); }
+  #proposals .pn-term .dim { opacity: .4; }
+  #proposals .pn-sheet { position: absolute; background: var(--surface); box-shadow: 0 0 0 1px var(--border-strong), 0 10px 30px rgba(0,0,0,.55);
+    border-radius: 0 0 6px 6px; box-sizing: border-box; display: flex; flex-direction: column; }
+  #proposals .pn-sheet.window { border-radius: 6px; }
+  #proposals .pn-sheet.flat { box-shadow: 0 0 0 1px var(--border); border-radius: 0; }
+  #proposals .pn-sheet .hd { padding: 10px 12px 8px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 6px; }
+  #proposals .pn-sheet .hd b { font: 600 8px/1 var(--font); color: var(--text); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #proposals .pn-sheet .hd .st { display: flex; gap: 3px; align-items: center; }
+  #proposals .pn-sheet .hd .st span { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--muted); }
+  #proposals .pn-sheet .hd .st span.on { background: var(--text); box-shadow: none; }
+  #proposals .pn-sheet .hd .tabs { display: flex; gap: 8px; font: 6px/1 var(--font); color: var(--muted); }
+  #proposals .pn-sheet .hd .tabs span:first-child { color: var(--text); }
+  #proposals .pn-sheet .bd { flex: 1; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; overflow: hidden; }
+  #proposals .pn-sheet .bd .lb { font: 500 6px/1 var(--font); color: var(--muted); }
+  #proposals .pn-sheet .bd .f { height: 14px; border-radius: 4px; background: var(--field); box-shadow: inset 0 0 0 1px var(--border-strong); flex: none; }
+  #proposals .pn-sheet .bd .f.tall { height: 60px; }
+  #proposals .pn-sheet .bd .f.edit { height: 70px; box-shadow: inset 0 0 0 1px var(--accent); }
+  #proposals .pn-sheet .bd .row { height: 18px; border-radius: 4px; background: var(--badge); flex: none; }
+  #proposals .pn-sheet .bd .row.hi { background: var(--selected-on-sheet-solid); }
+  #proposals .pn-sheet .bd .card { height: 40px; border-radius: 5px; background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border); flex: none; }
+  #proposals .pn-sheet .ft { padding: 8px 12px; border-top: 1px solid var(--border); display: flex; gap: 4px; align-items: center; }
+  #proposals .pn-sheet .ft .grow { flex: 1; }
+  #proposals .pn-sheet .ft span { height: 13px; padding: 0 6px; border-radius: 3.5px; font: 6px/13px var(--font); color: var(--text);
+    background: var(--button); box-shadow: inset 0 0 0 1px var(--border); }
+  #proposals .pn-sheet .ft span.grow { background: none; box-shadow: none; padding: 0; }
+  #proposals .pn-sheet .ft span.pr { background: var(--accent); color: var(--on-accent); box-shadow: none; font-weight: 500; }
+  #proposals .pn-pop { position: absolute; background: var(--menu); border-radius: 6px; box-shadow: 0 0 0 1px var(--border-strong), 0 6px 16px rgba(0,0,0,.45);
+    padding: 8px; display: flex; flex-direction: column; gap: 5px; box-sizing: border-box; }
+  #proposals .pn-pop b { font: 600 7px/1 var(--font); color: var(--text); }
+  #proposals .pn-pop .f { height: 13px; border-radius: 3.5px; background: var(--field); box-shadow: inset 0 0 0 1px var(--accent); }
+  #proposals .pn-pop .ft { display: flex; justify-content: flex-end; gap: 4px; }
+  #proposals .pn-pop .ft span { height: 12px; padding: 0 5px; border-radius: 3.5px; font: 6px/12px var(--font); color: var(--on-accent); background: var(--accent); }
+  #proposals .pn-tag { position: absolute; font: 500 9px/1 var(--mono); color: var(--amber); letter-spacing: .04em; text-transform: uppercase; }
+  #proposals .pn-dim { position: absolute; inset: 0; background: rgba(0,0,0,.35); }
+  #proposals .pn-note { color: var(--muted); font-size: 12px; margin-top: var(--space-base); max-width: 756px; }
+
+  /* The draft row at 1 CSS px = 1 pt: the task row's grid (Size.row pill, Space.base padding,
+     Size.avatar mark, Space.inset gap, Typography.body title over a Size.chip line). */
+  #proposals .pn-sb { width: 360px; box-sizing: border-box; padding: var(--space-snug) var(--space-inset) var(--space-base);
+    background: var(--sidebar); box-shadow: 0 0 0 1px var(--border); font: 13px/1.2 var(--font); color: var(--text); }
+  #proposals .pn-sb .hdg { display: flex; align-items: center; justify-content: space-between; height: var(--size-menu-row);
+    padding: 0 3px 0 var(--space-base); font: 600 11px/1 var(--font); color: var(--tertiary); }
+  #proposals .pn-sb .proj { display: flex; align-items: center; gap: var(--space-base); height: var(--size-control);
+    padding: 0 var(--space-base); color: var(--text); }
+  #proposals .pn-sb .proj .fo { width: 14px; height: 11px; border-radius: 2px; background: var(--muted); opacity: .7; }
+  #proposals .pn-sb .proj .grow { flex: 1; }
+  #proposals .pn-sb .proj .bdg { display: inline-flex; align-items: center; height: var(--size-chip); padding: 0 var(--space-tight);
+    border-radius: var(--radius-chip); background: var(--badge); font: 500 10px/1 var(--font); color: var(--muted); }
+  #proposals .pn-sb .pill { display: flex; align-items: center; gap: var(--space-inset); min-height: var(--size-row); box-sizing: border-box;
+    padding: var(--space-base); margin-left: var(--size-slot); border-radius: var(--radius-control); }
+  #proposals .pn-sb .pill.sel { background: var(--selected); box-shadow: inset 0 0 0 1px var(--selected-edge); }
+  #proposals .pn-sb .pill .av { width: var(--size-avatar); height: var(--size-avatar); border-radius: 50%; background: var(--claude); flex: none; }
+  #proposals .pn-sb .pill .av.draft { background: var(--badge); box-shadow: inset 0 0 0 1px var(--border-strong);
+    display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 10px; }
+  #proposals .pn-sb .pill .ln { display: flex; flex-direction: column; gap: var(--space-tight); flex: 1; min-width: 0; }
+  #proposals .pn-sb .pill .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #proposals .pn-sb .pill .t.draft { font-style: italic; color: var(--muted); }
+  #proposals .pn-sb .pill .sub { height: var(--size-chip); display: flex; align-items: center; gap: var(--space-gap);
+    font: 11px/1 var(--mono); color: var(--muted); white-space: nowrap; }
+  #proposals .pn-sb .pill .sub.help { font: 11px/1 var(--font); }
+  #proposals .pn-sb .pill .slot { width: var(--size-slot); display: flex; justify-content: center; flex: none; }
+  #proposals .pn-sb .pill .ring { width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--green); }
+  #proposals .pn-sb .pill .ring.w { border-color: var(--amber); }
+  #proposals .pn-sb .pill .ring.none { border: 0; }
+  #proposals .pn-grid { display: flex; flex-wrap: wrap; gap: var(--space-section); margin-top: var(--space-block); }
+  #proposals .pn-mini { position: relative; width: 280px; height: 280px; flex: none; }
+  #proposals .pn-mini .pn-sheet { inset: 0; border-radius: 6px; }
+  #proposals .pn-kind { font: 500 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; margin-left: var(--space-base); }
+  #proposals .pn-kind.pane { color: var(--accent); } #proposals .pn-kind.win { color: var(--green); }
+  #proposals .pn-kind.pop { color: var(--amber); } #proposals .pn-kind.keep { color: var(--muted); }
+  #proposals .pn-table th, #proposals .pn-table td { padding-right: var(--space-block); }
+  #proposals .pn-table td:last-child { white-space: normal; font-family: var(--font); font-size: 12px; color: var(--muted); }
+  #proposals .pn-table td:nth-child(2), #proposals .pn-table td:nth-child(3) { font-family: var(--font); font-size: 12px; white-space: nowrap; }
+
+  /* --- forms as panes, decision 5: the ground behind the form (half scale) ------------- */
+  #p-panes-bg { --speed: 1; }
+  #p-panes-bg:has(.pn-fast:checked) { --speed: 10; }
+  #proposals .pn-stage { position: relative; width: 540px; height: 472px; overflow: hidden; flex: none;
+    box-shadow: 0 0 0 1px var(--border-strong); border-radius: var(--radius-control); }
+  #proposals .pn-stage > * { position: absolute; pointer-events: none; }
+  #proposals .pn-stage .pn-card { left: 130px; top: 24px; width: 280px; height: 280px; z-index: 2; pointer-events: auto;
+    border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border-strong), 0 6px 15px rgba(0,0,0,.4); }
+  #proposals .pn-stage .pn-card .ft span { pointer-events: none; }
+  #proposals .pn-anim { animation-duration: calc(var(--dur) / var(--speed)) !important; }
+  #proposals .option:has(.pn-typing:checked) .pn-anim { animation-play-state: paused; }
+  #proposals .pn-ctl { display: flex; gap: var(--space-block); align-items: center; margin-top: var(--space-base);
+    font: 11px/1 var(--mono); color: var(--muted); }
+  #proposals .pn-ctl label { display: inline-flex; gap: var(--space-snug); align-items: center; cursor: pointer; }
+  #proposals .pn-src { font: 500 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  #proposals .pn-picked { font: 500 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--green); }
+
+  /* A. Plot: a dot grid at Space.margin pitch in border; a pool of borderStrong dots drifts across. */
+  #proposals .bg-plot { inset: 0; background: radial-gradient(circle, var(--border) .7px, transparent 1px) 0 0 / 12px 12px, var(--sidebar); }
+  #proposals .bg-plot-pool { inset: 0; background: radial-gradient(circle, var(--border-strong) .7px, transparent 1px) 0 0 / 12px 12px;
+    -webkit-mask: radial-gradient(closest-side, #000, transparent) 0% 20% / 55% 80% no-repeat;
+            mask: radial-gradient(closest-side, #000, transparent) 0% 20% / 55% 80% no-repeat;
+    --dur: 40s; animation: pn-pool 40s ease-in-out infinite alternate; }
+  @keyframes pn-pool { to { -webkit-mask-position: 100% 40%; mask-position: 100% 40%; } }
+
+  /* B. Halo: a controlActive pool over well behind the card's upper third, drifting 12 pt either way. */
+  #proposals .bg-well { inset: 0; background: var(--well); }
+  #proposals .bg-halo { inset: -12px; background: radial-gradient(ellipse 72% 74% at 50% 35%, var(--control-active), transparent);
+    opacity: .46; --dur: 48s; animation: pn-halo 48s ease-in-out infinite; }
+  @keyframes pn-halo { 25% { transform: translateX(6px); } 75% { transform: translateX(-6px); } }
+
+  /* C. Aura: two blurred blooms, surfaceRaised and the agent's brand colour at 6 %. */
+  #proposals .bg-side { inset: 0; background: var(--sidebar); }
+  #proposals .bg-aura1, #proposals .bg-aura2 { width: 70%; aspect-ratio: 1; border-radius: 50%; filter: blur(40px);
+    animation: pn-drift 90s ease-in-out infinite alternate; --dur: 90s; }
+  #proposals .bg-aura1 { background: var(--surface-raised); left: -10%; top: -20%; }
+  #proposals .bg-aura2 { background: rgba(217, 119, 87, .06); right: -15%; bottom: -10%; --dur: 70s; animation-direction: alternate-reverse; }
+  @keyframes pn-drift { to { transform: translate(12%, 8%); } }
+
+  /* D. Contours: border hairlines from two origins, a terrain per project, drifting on 120 s. */
+  #proposals .bg-contours { inset: 0; background-color: var(--sidebar);
+    background-image: repeating-radial-gradient(circle at 30% 120%, transparent 0 23px, var(--border) 23px 23.5px),
+                      repeating-radial-gradient(circle at 85% -10%, transparent 0 31px, var(--border) 31px 31.5px);
+    background-size: 140% 140%; --dur: 120s; animation: pn-slide 120s linear infinite alternate; }
+  @keyframes pn-slide { to { background-position: 20% 12%, -14% 8%; } }
+
+  /* E. Step light: a controlActive ribbon on the bottom edge under the current step. */
+  #proposals .bg-step { left: 0; right: 0; bottom: 0; height: 100%;
+    background: radial-gradient(ellipse 60% 42% at var(--step-x, 80%) 100%, var(--control-active), transparent);
+    transition: --step-x .8s ease-in-out; --dur: 40s; animation: pn-steplight 40s ease-in-out infinite; }
+  @property --step-x { syntax: '<percentage>'; inherits: true; initial-value: 80%; }
+  #proposals .option:has(.pn-step1:checked) .bg-step { --step-x: 20%; }
+  #proposals .option:has(.pn-step2:checked) .bg-step { --step-x: 50%; }
+  #proposals .option:has(.pn-step3:checked) .bg-step { --step-x: 80%; }
+  @keyframes pn-steplight { 0%, 100% { opacity: .30; } 50% { opacity: .42; } }
+
+  /* F. Rails: a line per task in the project, 96 pt apart; a working task's marches down. */
+  #proposals .bg-rail { top: 0; bottom: 0; width: 1px; background: rgba(110, 113, 122, .35); }
+  #proposals .bg-rail.work { background: repeating-linear-gradient(rgba(110, 113, 122, .35) 0 1px, transparent 1px 3px);
+    --dur: 1s; animation: pn-march 1s linear infinite; }
+  @keyframes pn-march { to { background-position: 0 3px; } }
+  @media (prefers-reduced-motion: reduce) { #proposals .pn-anim { animation: none !important; } }
 </style>
 </head>
 <body>
@@ -2830,7 +2992,330 @@
 
 
 
-    <p class="no-proposals">No open proposals.</p>
+
+    <div class="section" id="p-panes">
+      <p class="eyebrow proposal-flag">Proposal · Forms as panes · 21 Dec 2026</p>
+      <h2>A form you can leave and come back to</h2>
+      <p class="why"><strong>What is wrong today.</strong> Every form is a <code>Sheet.width</code> (560 pt) sheet on the
+        sidebar window. AppKit slides the 420 pt sidebar aside to fit it (<code>SidebarTiling.sheetWillBegin</code>), so the
+        sheet covers the sidebar and the edge of the terminal beside it, and it is modal until Cancel or Create. People
+        cannot watch a running task while they write a prompt, and the only way out loses the draft. They expect a pane
+        of its own: one they can leave, look around, and come back to.</p>
+      <p class="why">Screens on this proposal are drawn at <b>half scale</b> (1 CSS px = 2 pt) so a whole display fits;
+        the sidebar rows in decision 2 are at 1 CSS px = 1 pt.</p>
+      <div class="figs"><figure class="fig"><div class="scroll"><div class="pn-screen"><div class="pn-win pn-term" style="left:216px;width:540px"><div class="tb"></div><span class="dim">~/code/atlas/.worktrees/fix-scroll-jump</span>
+<span class="g">●</span> Reading SidebarList.swift
+<span class="g">●</span> Edit  SidebarList.swift  +14 −3
+  The list keeps its offset now when a row
+  above the fold grows.
+<span class="am">●</span> Running scripts/test.sh … 41s
+  ✓ 212 passed
+<span class="dim">›</span> </div><div class="pn-win pn-side" style="left:35px;width:210px">
+  <div class="h">OPERATOR</div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+  <div class="h">PROJECTS</div>
+  <div class="r p"><span class="l"><i></i></span></div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring w"></span></div>
+  <div class="r "><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+  
+  <div class="r p"><span class="l"><i></i></span></div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+</div><div class="pn-dim" style="left:35px;width:210px;right:auto"></div><div class="pn-sheet " style="left:0;top:12px;width:280px;height:280px">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div><span class="pn-tag" style="left:300px;top:300px">The sheet and the slid sidebar cover the task</span></div></div>
+        <figcaption>Today: New Task on the sidebar, its sidebar slid aside and dimmed, the task beside it covered</figcaption></figure></div>
+    </div>
+
+    <div class="section" id="p-panes-where">
+      <p class="eyebrow proposal-flag">Proposal · Forms as panes · decision 1</p>
+      <h2>Where a form stands</h2>
+      <p class="pn-picked">Picked 21 Dec: C</p>
+      <div class="options">
+        <div class="option"><header><span class="letter">A</span><h3>Its own window</h3></header>
+<p>A normal-level window per form, as <code>OperatorDecisionPanel</code> already is: the
+          sidebar and every task stay usable, ⌘` and the Window menu bring it back. <b>Gains:</b> the least code, any number at once.
+          <b>Costs:</b> it floats over the very terminal people want to read, windows pile up, and nothing in the sidebar says a
+          draft is open.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-screen"><div class="pn-win pn-side" style="left:0px;width:210px">
+  <div class="h">OPERATOR</div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+  <div class="h">PROJECTS</div>
+  <div class="r p"><span class="l"><i></i></span></div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring w"></span></div>
+  <div class="r "><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+  
+  <div class="r p"><span class="l"><i></i></span></div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+</div><div class="pn-win pn-term" style="left:216px;width:540px"><div class="tb"></div><span class="dim">~/code/atlas/.worktrees/fix-scroll-jump</span>
+<span class="g">●</span> Reading SidebarList.swift
+<span class="g">●</span> Edit  SidebarList.swift  +14 −3
+  The list keeps its offset now when a row
+  above the fold grows.
+<span class="am">●</span> Running scripts/test.sh … 41s
+  ✓ 212 passed
+<span class="dim">›</span> </div><div class="pn-sheet window" style="left:346px;top:70px;width:280px;height:280px">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div><span class="pn-tag" style="left:346px;top:360px">Its own window, over the terminal</span></div></div></figure></div></div>
+        <div class="option"><header><span class="letter">B</span><h3>The sidebar widens into list and pane</h3></header>
+<p>The sidebar window grows by 560 pt into a list and a pane; every
+          tiled terminal re-tiles narrower while it is open. <b>Gains:</b> list, form and terminal all in sight at once.
+          <b>Costs:</b> on a 1512 pt display the terminal drops to about 520 pt, on a smaller one under <code>Snap</code>'s 400 pt
+          floor it falls back to full screen; every open and close re-frames every iTerm2 window; one pane, so a second draft
+          needs tabs.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-screen"><div class="pn-win pn-side" style="left:0px;width:210px">
+  <div class="h">OPERATOR</div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+  <div class="h">PROJECTS</div>
+  <div class="r p"><span class="l"><i></i></span></div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring w"></span></div>
+  <div class="r "><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+  
+  <div class="r p"><span class="l"><i></i></span></div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+</div><div class="pn-sheet flat" style="left:210px;top:0;width:280px;bottom:0">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div><div class="pn-win pn-term" style="left:496px;width:260px"><div class="tb"></div><span class="dim">~/code/atlas/.worktrees/fix-scroll-jump</span>
+<span class="g">●</span> Reading SidebarList.swift
+<span class="g">●</span> Edit  SidebarList.swift  +14 −3
+  The list keeps its offset now when a row
+  above the fold grows.
+<span class="am">●</span> Running scripts/test.sh … 41s
+  ✓ 212 passed
+<span class="dim">›</span> </div><span class="pn-tag" style="left:500px;top:440px">The terminal re-tiles to 520 pt</span></div></div></figure></div></div>
+        <div class="option pick"><header><span class="letter">C</span><h3>A destination where the terminal stands</h3><span class="rec">Recommended</span></header>
+<p>The form opens in the tiled frame a task's iTerm2 window
+          takes (<code>SidebarTiling.taskFrame</code>), and a <b>draft row</b> in the sidebar stands for it. Choosing another
+          task brings that task's terminal forward, as today; choosing the draft row brings the form back, where it was left.
+          Create turns the draft row into the task's row. <b>Gains:</b> the sidebar stays navigation and the frame beside it
+          shows what you chose, the model the app already has; no re-tiling; one row per draft. <b>Costs:</b> form and
+          terminal are not in sight at the same time (switching is one click); the most work of the three.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-screen"><div class="pn-win pn-side" style="left:0px;width:210px">
+  <div class="h">OPERATOR</div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+  <div class="h">PROJECTS</div>
+  <div class="r p"><span class="l"><i></i></span></div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring w"></span></div>
+  <div class="r "><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+  <div class="r draft sel"><span class="a d"></span><span class="l"><i></i><i></i></span></div>
+  <div class="r p"><span class="l"><i></i></span></div>
+  <div class="r"><span class="a"></span><span class="l"><i></i><i></i></span><span class="ring"></span></div>
+</div><div class="pn-win" style="left:216px;width:540px;background:var(--surface);box-shadow:0 0 0 1px var(--border)"><div class="pn-sheet " style="left:130px;top:24px;width:280px;height:280px;box-shadow:none">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div></div><span class="pn-tag" style="left:236px;top:440px">The form stands where a task’s terminal would</span></div></div></figure></div></div>
+      </div>
+      <p class="pn-note">Codex (gpt-6.3-astra, high) was asked the same question independently and recommends C too, A as the
+        cheaper fallback, and B only if reading a terminal while typing proves to matter more than switching.</p>
+    </div>
+
+    <div class="section" id="p-panes-row">
+      <p class="eyebrow proposal-flag">Proposal · Forms as panes · decision 2 (with C)</p>
+      <h2>How a draft is found again</h2>
+      <p class="pn-picked">Picked 21 Dec: A</p>
+      <div class="options">
+        <div class="option pick"><header><span class="letter">A</span><h3>A draft row under its project</h3><span class="rec">Recommended</span></header>
+<p>In the task row's grid, in the project's list where the task will
+          land: a <code>Size.avatar</code> mark holding <code>square.and.pencil</code> on the badge wash, the form's name in
+          <code>Palette.muted</code> italic, and under it the step it is on in <code>Typography.help</code>. Selected while its pane
+          is in front. Its context menu: Discard Draft.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-sb"><div class="hdg">PROJECTS</div><div class="proj"><span class="fo"></span><span>atlas</span><span class="grow"></span></div>
+<div class="pill"><span class="av"></span><span class="ln"><span class="t">Fix scroll jump</span>
+  <span class="sub">fix/scroll-jump</span></span><span class="slot"><span class="ring w"></span></span></div>
+<div class="pill"><span class="av"></span><span class="ln"><span class="t">Trim the export filter</span>
+  <span class="sub">feat/export-filter</span></span><span class="slot"><span class="ring "></span></span></div>
+<div class="pill sel"><span class="av draft">✎</span><span class="ln"><span class="t draft">New task</span>
+  <span class="sub help">Draft · Prompt, 3 of 3</span></span><span class="slot"><span class="ring none"></span></span></div>
+<div class="proj"><span class="fo"></span><span>harbor</span><span class="grow"></span></div>
+<div class="pill"><span class="av"></span><span class="ln"><span class="t">Rotate the signing key</span>
+  <span class="sub">chore/signing-key</span></span><span class="slot"><span class="ring "></span></span></div></div></div></figure></div></div>
+        <div class="option"><header><span class="letter">B</span><h3>A Drafts group above Projects</h3></header>
+<p>Every draft together, under its own heading at the top of the list,
+          each titled with its project. Easy to find, but a draft sits away from the tasks it will join, and New Signal's
+          drafts would mix with tasks'.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-sb"><div class="hdg">DRAFTS</div>
+<div class="pill sel"><span class="av draft">✎</span><span class="ln"><span class="t draft">New task in atlas</span>
+  <span class="sub help">Draft · Prompt, 3 of 3</span></span><span class="slot"><span class="ring none"></span></span></div>
+<div class="pill"><span class="av draft">✎</span><span class="ln"><span class="t draft">New review in harbor</span>
+  <span class="sub help">Draft · Review, 1 of 3</span></span><span class="slot"><span class="ring none"></span></span></div>
+<div class="hdg">PROJECTS</div><div class="proj"><span class="fo"></span><span>atlas</span><span class="grow"></span></div>
+<div class="pill"><span class="av"></span><span class="ln"><span class="t">Fix scroll jump</span>
+  <span class="sub">fix/scroll-jump</span></span><span class="slot"><span class="ring w"></span></span></div>
+<div class="pill"><span class="av"></span><span class="ln"><span class="t">Trim the export filter</span>
+  <span class="sub">feat/export-filter</span></span><span class="slot"><span class="ring "></span></span></div></div></div></figure></div></div>
+        <div class="option"><header><span class="letter">C</span><h3>A mark on the project row</h3></header>
+<p>No row: the project carries a <code>Badge</code> (“1 draft”) that
+          reopens it. The quietest, but a badge is not a place to navigate to, and two drafts in a project need a menu.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-sb"><div class="hdg">PROJECTS</div><div class="proj"><span class="fo"></span><span>atlas</span><span class="grow"></span><span class="bdg">1 draft</span></div>
+<div class="pill"><span class="av"></span><span class="ln"><span class="t">Fix scroll jump</span>
+  <span class="sub">fix/scroll-jump</span></span><span class="slot"><span class="ring w"></span></span></div>
+<div class="pill"><span class="av"></span><span class="ln"><span class="t">Trim the export filter</span>
+  <span class="sub">feat/export-filter</span></span><span class="slot"><span class="ring "></span></span></div>
+<div class="proj"><span class="fo"></span><span>harbor</span><span class="grow"></span></div>
+<div class="pill"><span class="av"></span><span class="ln"><span class="t">Rotate the signing key</span>
+  <span class="sub">chore/signing-key</span></span><span class="slot"><span class="ring "></span></span></div></div></div></figure></div></div>
+      </div>
+    </div>
+
+    <div class="section" id="p-panes-layout">
+      <p class="eyebrow proposal-flag">Proposal · Forms as panes · decision 3</p>
+      <h2>How the form fills the frame</h2>
+      <p class="pn-picked">Picked 21 Dec: A, on a designed ground (decision 5)</p>
+      <div class="options">
+        <div class="option pick"><header><span class="letter">A</span><h3>The form's 560 pt column, centred</h3><span class="rec">Recommended</span></header>
+<p><code>SheetLayout</code> unchanged at <code>Sheet.width</code>,
+          centred near the top of the frame on <code>Palette.surface</code>. Buttons stay beside the fields, every snapshot
+          and height rule still holds, and the frame can be any width.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-screen" style="width:540px"><div class="pn-win" style="left:0;width:540px;background:var(--surface)"><div class="pn-sheet " style="left:130px;top:24px;width:280px;height:280px;box-shadow:none">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div></div></div></div></figure></div></div>
+        <div class="option"><header><span class="letter">B</span><h3>Edge to edge</h3></header>
+<p>The header, content and footer span the frame; the prompt editor grows with it.
+          More room to write, but on a 1080 pt frame Cancel and Create sit a whole frame apart, and every form's layout needs
+          a second look.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-screen" style="width:540px"><div class="pn-win" style="left:0;width:540px;background:var(--surface)"><div class="pn-sheet flat" style="inset:0">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit" style="height:260px"></div><div class="row" style="width:280px"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div></div></div></div></figure></div></div>
+      </div>
+    </div>
+
+    <div class="section" id="p-panes-forms">
+      <p class="eyebrow proposal-flag">Proposal · Forms as panes · decision 4</p>
+      <h2>Every form, and where it goes</h2>
+      <p class="pn-picked">Agreed 21 Dec</p>
+      <p class="why">The eleven forms <code>SheetKind</code> presents today. A form you fill in over minutes, or come back to,
+        becomes a pane. Settings and Backpack Mode are app-wide, not tied to a project: they get a window of their own, as a
+        Mac app's Settings does. A form of one field becomes a popover anchored where it was asked for, which covers
+        nothing. <code>OperatorDecisionPanel</code> is already a window of its own and stays as it is.</p>
+      <table class="patterns pn-table">
+        <thead><tr><th>Form</th><th>Today</th><th>Proposed</th><th>Why, and the alternative</th></tr></thead>
+        <tbody>
+          <tr><td>New task in …</td><td>Sheet</td><td>Pane, draft row</td><td>The complaint itself. Three steps and a prompt; people look at tasks while writing.</td></tr>
+          <tr><td>New review in …</td><td>Sheet</td><td>Pane, draft row</td><td>The same flow as New Task.</td></tr>
+          <tr><td>New Operator / project signal, Edit Signal</td><td>Sheet</td><td>Pane, draft row</td><td>Five steps and a query to check against what it matches; its row sits under its section.</td></tr>
+          <tr><td>Add project, Edit …</td><td>Sheet</td><td>Pane</td><td>Jira links and SSH connections are looked up elsewhere. Its row is the project's own, selected while open. Alternative: stays a sheet.</td></tr>
+          <tr><td>Archive</td><td>Sheet</td><td>Pane</td><td>A list to browse; it keeps its search when left. Reached from its button, which shows selected.</td></tr>
+          <tr><td>Operator signals, Project signals</td><td>Sheet</td><td>Pane</td><td>As the Archive; Edit Signal… opens the signal's pane instead of replacing the sheet.</td></tr>
+          <tr><td>Settings</td><td>Sheet</td><td>Window</td><td>App-wide, ⌘, as every Mac app; one at a time. Alternative: a pane like the rest.</td></tr>
+          <tr><td>Backpack Mode</td><td>Sheet</td><td>Window</td><td>App-wide and short-lived; keeps its connection cancellation. Alternative: stays a sheet.</td></tr>
+          <tr><td>New terminal in …</td><td>Sheet</td><td>Popover</td><td>One field with a suggested name, anchored to the project's +.</td></tr>
+          <tr><td>Rename task, terminal, divider</td><td>Sheet</td><td>Popover</td><td>One field, anchored to the row it renames.</td></tr>
+          <tr><td>Add divider</td><td>Sheet</td><td>Popover</td><td>One field, anchored to the Projects +.</td></tr>
+        </tbody>
+      </table>
+      <div class="pn-grid"><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-sheet" style="position:relative;width:280px;height:280px;border-radius:6px">
+  <div class="hd" style=""><b>New task in atlas</b><span class="st"><span class="on"></span><span></span><span></span></span></div>
+  <div class="bd"><span class="lb">Where it comes from</span><div class="f"></div><span class="lb">Name</span><div class="f"></div><span class="lb">Branch</span><div class="f"></div><div class="card"></div></div><div class="ft"><span class="">Cancel</span><span class="grow"></span><span class="pr">Continue</span></div></div></div><figcaption>New task in atlas<span class="pn-kind pane">Pane</span></figcaption></figure><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-sheet" style="position:relative;width:280px;height:280px;border-radius:6px">
+  <div class="hd" style=""><b>New review in atlas</b><span class="st"><span class="on"></span><span></span><span></span></span></div>
+  <div class="bd"><span class="lb">Merge request</span><div class="f"></div><div class="f"></div><div class="card"></div></div><div class="ft"><span class="">Cancel</span><span class="grow"></span><span class="pr">Continue</span></div></div></div><figcaption>New review in atlas<span class="pn-kind pane">Pane</span></figcaption></figure><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-sheet" style="position:relative;width:280px;height:280px;border-radius:6px">
+  <div class="hd" style=""><b>New project signal</b><span class="st"><span class="on"></span><span></span><span></span><span></span><span></span></span></div>
+  <div class="bd"><span class="lb">Name</span><div class="f"></div><span class="lb">Source</span><div class="f"></div><div class="f tall"></div></div><div class="ft"><span class="">Cancel</span><span class="grow"></span><span class="pr">Continue</span></div></div></div><figcaption>New project signal<span class="pn-kind pane">Pane</span></figcaption></figure><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-sheet" style="position:relative;width:280px;height:280px;border-radius:6px">
+  <div class="hd" style=""><b>Edit atlas</b></div>
+  <div class="bd"><span class="lb">Jira projects</span><div class="f"></div><span class="lb">SSH connections</span><div class="f"></div><div class="card"></div></div><div class="ft"><span class="">Cancel</span><span class="grow"></span><span class="pr">Save</span></div></div></div><figcaption>Add project / Edit atlas<span class="pn-kind pane">Pane</span></figcaption></figure><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-sheet" style="position:relative;width:280px;height:280px;border-radius:6px">
+  <div class="hd" style=""><b>Archive</b></div>
+  <div class="bd"><div class="f"></div><div class="row hi"></div><div class="row"></div><div class="row"></div><div class="row"></div><div class="row"></div><div class="row"></div></div><div class="ft"><span class="grow"></span><span class="pr">Done</span></div></div></div><figcaption>Archive<span class="pn-kind pane">Pane</span></figcaption></figure><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-sheet" style="position:relative;width:280px;height:280px;border-radius:6px">
+  <div class="hd" style=""><b>Project signals</b></div>
+  <div class="bd"><div class="f"></div><div class="row hi"></div><div class="row"></div><div class="row"></div><div class="row"></div><div class="row"></div></div><div class="ft"><span class="">New Signal…</span><span class="grow"></span><span class="pr">Done</span></div></div></div><figcaption>Project / Operator signals<span class="pn-kind pane">Pane</span></figcaption></figure><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-sheet window" style="position:relative;width:280px;height:280px;border-radius:6px">
+  <div class="hd" style="flex-wrap:wrap"><b>Settings</b><div style="flex-basis:100%"></div><span class="tabs"><span>Agents</span><span>Operator</span><span>Integrations</span><span>Interface</span></span></div>
+  <div class="bd"><div class="card"></div><div class="card"></div></div><div class="ft"><span class="grow"></span><span class="pr">Save</span></div></div></div><figcaption>Settings<span class="pn-kind win">Window</span></figcaption></figure><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-sheet window" style="position:relative;width:280px;height:280px;border-radius:6px">
+  <div class="hd" style=""><b>Backpack Mode</b></div>
+  <div class="bd"><div class="card"></div><span class="lb">Mac</span><div class="f"></div></div><div class="ft"><span class="">Cancel</span><span class="grow"></span><span class="pr">Turn On</span></div></div></div><figcaption>Backpack Mode<span class="pn-kind win">Window</span></figcaption></figure></div>
+      <div class="pn-grid"><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-mini" style="height:120px"><div class="pn-pop" style="left:0;top:0;width:200px">
+  <b>New terminal in atlas</b><span style="font:6px/1 var(--font);color:var(--muted)">Terminal name</span><div class="f"></div>
+  <div class="ft"><span>Create</span></div></div></div></div><figcaption>New terminal in atlas<span class="pn-kind pop">Popover</span></figcaption></figure><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-mini" style="height:120px"><div class="pn-pop" style="left:0;top:0;width:200px">
+  <b>Rename task</b><span style="font:6px/1 var(--font);color:var(--muted)">Task name</span><div class="f"></div>
+  <div class="ft"><span>Create</span></div></div></div></div><figcaption>Rename task / terminal<span class="pn-kind pop">Popover</span></figcaption></figure><figure class="fig" style="width:280px"><div class="scroll"><div class="pn-mini" style="height:120px"><div class="pn-pop" style="left:0;top:0;width:200px">
+  <b>Add divider</b><span style="font:6px/1 var(--font);color:var(--muted)">Divider name</span><div class="f"></div>
+  <div class="ft"><span>Create</span></div></div></div></div><figcaption>Add divider<span class="pn-kind pop">Popover</span></figcaption></figure></div>
+    </div>
+
+
+    <div class="section" id="p-panes-bg">
+      <p class="eyebrow proposal-flag">Proposal · Forms as panes · decision 5</p>
+      <h2>The ground behind the form</h2>
+      <p class="pn-picked">Picked 21 Dec: a plain Palette.sidebar ground for now; the flowing dot grid (flow v2) comes later</p>
+      <p class="why">With the form's 560 pt column centred in a frame of 900 to 1100 pt (decision 3, A), the frame around it must
+        not read as empty. The form becomes a card floating above a designed ground that moves, slowly, and never while someone
+        types. Six concepts: Codex (gpt-6.3-astra, high) and Fable (5.2, high) were each asked for four, and three of them overlap.</p>
+      <p class="why"><b>Shared by every concept.</b> The card is the form as it is: <code>Palette.surface</code>,
+        <code>Radius.panel</code>, a 1 pt <code>borderStrong</code> edge and a shadow, no blur or vibrancy. The ground eases to
+        rest at the first keystroke and resumes three seconds after the last; it also rests while the window is not key, in
+        Backpack Mode, under Reduce Motion (<code>motionStill</code>) and in snapshots. It is decoration: no hit testing, hidden
+        from VoiceOver. Each cycle becomes a <code>Motion</code> token and each new alpha a <code>Palette</code> token.</p>
+      <div class="pn-ctl"><label><input type="checkbox" class="pn-fast"> Play 10× faster, to see the slow cycles</label></div>
+      <div class="options">
+        <div class="option pick"><header><span class="letter">A</span><h3>Plot</h3><span class="rec">Recommended</span><span class="pn-src">Fable · Codex's “Terminal paper” is the same idea</span></header>
+<p>A dot grid, the plot a terminal will
+          stand on: 2 pt dots at <code>Space.margin</code> pitch in <code>Palette.border</code>, and a soft pool about 500 pt wide
+          that lifts the dots under it to <code>borderStrong</code> and drifts across in 40 s, back and forth. <b>Why first:</b>
+          the ground is still most of the time, and a grid still fills the frame at rest where a gradient goes flat; no new colour;
+          the dots hide gradient banding. <b>Build:</b> the dots drawn once in a <code>Canvas</code>, the pool a masked copy moved
+          on Core Animation's clock, as <code>StatusMark</code>'s glow is. No per-frame drawing.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-stage"><div class="bg-plot"></div><div class="bg-plot-pool pn-anim"></div><div class="pn-sheet pn-card">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit" style="height:120px"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div></div></div><div class="pn-ctl"><label><input type="checkbox" class="pn-typing"> While typing (motion rests)</label></div></figure></div></div>
+        <div class="option"><header><span class="letter">B</span><h3>Halo</h3><span class="pn-src">Codex's first pick</span></header>
+<p>A broad pool of <code>controlActive</code> light over
+          <code>Palette.well</code> behind the card's upper third, falling away to graphite at the edges; it drifts 12 pt either way
+          over 48 s and never pulses. <b>Gains:</b> the calmest, the most depth, works for lists as well as forms. <b>Costs:</b>
+          flat at rest; dark 8-bit gradients band without a grain tile. <b>Build:</b> a static gradient layer whose offset Core
+          Animation moves.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-stage"><div class="bg-well"></div><div class="bg-halo pn-anim"></div><div class="pn-sheet pn-card">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit" style="height:120px"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div></div></div><div class="pn-ctl"><label><input type="checkbox" class="pn-typing"> While typing (motion rests)</label></div></figure></div></div>
+        <div class="option"><header><span class="letter">C</span><h3>Aura</h3><span class="pn-src">Fable</span></header>
+<p>Two slow blooms: one in <code>surfaceRaised</code>, one in the picked agent's brand
+          colour at 6 % (Claude here), drifting 12 % of the frame over 90 s and 70 s. It means the agent the task will run.
+          <b>Costs:</b> a new token weaker than <code>Brand.wash</code>, it follows Settings' Brand colours switch, and it needs a
+          grain tile against banding. <b>Build:</b> blurred ellipses rasterised once, moved by offset.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-stage"><div class="bg-side"></div><div class="bg-aura1 pn-anim"></div><div class="bg-aura2 pn-anim"></div><div class="pn-sheet pn-card">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit" style="height:120px"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div></div></div><div class="pn-ctl"><label><input type="checkbox" class="pn-typing"> While typing (motion rests)</label></div></figure></div></div>
+        <div class="option"><header><span class="letter">D</span><h3>Contours</h3><span class="pn-src">Both</span></header>
+<p>Topographic hairlines in <code>Palette.border</code> seeded by the project, so each
+          project has its own terrain and a draft is recognisable when you come back to it; the field drifts on a 120 s cycle
+          with no change in brightness. <b>Costs:</b> the busiest at rest; fine strokes can shimmer as they move. <b>Build:</b>
+          cached <code>Path</code> strokes translated as a layer (Codex), or a Metal shader that keeps the GPU awake and must render
+          once to an image on battery (Fable).</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-stage"><div class="bg-contours pn-anim"></div><div class="pn-sheet pn-card">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit" style="height:120px"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div></div></div><div class="pn-ctl"><label><input type="checkbox" class="pn-typing"> While typing (motion rests)</label></div></figure></div></div>
+        <div class="option"><header><span class="letter">E</span><h3>Step light</h3><span class="pn-src">Codex</span></header>
+<p>A soft ribbon of <code>controlActive</code> light rising from the bottom edge
+          under the current step: left on step 1, right on the last, centred for a one-step form or a list. It moves 0.8 s on a
+          step change and breathes between 30 % and 42 % over 40 s. Its one lively moment follows the person's own click.
+          <b>Costs:</b> says little on lists and one-step forms.</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-stage"><div class="bg-well"></div><div class="bg-step pn-anim"></div><div class="pn-sheet pn-card">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit" style="height:120px"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div></div></div><div class="pn-ctl"><label><input type="checkbox" class="pn-typing"> While typing (motion rests)</label><span>Step:</span><label><input type="radio" name="pn-step" class="pn-step1"> 1</label><label><input type="radio" name="pn-step" class="pn-step2"> 2</label><label><input type="radio" name="pn-step" class="pn-step3" checked> 3</label></div></figure></div></div>
+        <div class="option"><header><span class="letter">F</span><h3>Rails</h3><span class="pn-src">Fable</span></header>
+<p>The Operator's status line, enlarged: a vertical line per task in the project,
+          96 pt apart, in <code>statusLine</code> at 35 %; a working task's line is dotted and marches down at a quarter of
+          <code>Motion.march</code>, an idle one is solid. It means the work going on beside the draft. <b>Costs:</b> it moves
+          because others work, not because of anything the person did, and it repeats what the sidebar already says.
+          <b>Build:</b> the History rail's dash march (<code>DashMarch</code>).</p><div class="figs"><figure class="fig"><div class="scroll"><div class="pn-stage"><div class="bg-side"></div><div class="bg-rail" style="left:30px"></div><div class="bg-rail work pn-anim" style="left:78px"></div><div class="bg-rail" style="left:126px"></div><div class="bg-rail" style="left:174px"></div><div class="bg-rail work pn-anim" style="left:222px"></div><div class="bg-rail" style="left:270px"></div><div class="bg-rail" style="left:318px"></div><div class="bg-rail" style="left:366px"></div><div class="bg-rail" style="left:414px"></div><div class="bg-rail" style="left:462px"></div><div class="bg-rail" style="left:510px"></div><div class="pn-sheet pn-card">
+  <div class="hd"><b>New task in atlas</b><span class="st"><span class="on"></span><span class="on"></span><span class="on"></span></span></div>
+  <div class="bd"><span class="lb">Prompt (optional)</span><div class="f edit" style="height:120px"></div><div class="row"></div></div>
+  <div class="ft"><span>Cancel</span><span class="grow"></span><span>Back</span><span class="pr">Create Task ⌘↩</span></div></div></div></div><div class="pn-ctl"><label><input type="checkbox" class="pn-typing"> While typing (motion rests)</label></div></figure></div></div>
+      </div>
+      <p class="pn-note">Rankings: Fable — Plot, Aura, Rails, Contours. Codex — Halo, Terminal paper (Plot), Contours, Step light.
+        Both suggest judging a concept by how it looks once its motion has stopped: tick “While typing” on each.</p>
+    </div>
+
+    <div class="section" id="p-panes-behaviour">
+      <p class="eyebrow proposal-flag">Proposal · Forms as panes · how a pane behaves</p>
+      <h2>Keys and lifetime</h2>
+      <table class="patterns pn-table">
+        <thead><tr><th>Action</th><th>Today</th><th>As a pane</th><th>Note</th></tr></thead>
+        <tbody>
+          <tr><td>Choose another row</td><td>Blocked</td><td>Leaves the draft</td><td>Its terminal comes forward over the pane; the draft keeps its step and every field.</td></tr>
+          <tr><td>Choose the draft row</td><td>—</td><td>Back to the form</td><td>Focus returns to the field it left.</td></tr>
+          <tr><td>⌘↩</td><td>Continue / Create</td><td>Unchanged</td><td>The primary of the step.</td></tr>
+          <tr><td>⎋</td><td>Cancel</td><td>Closes a popup, then leaves</td><td>Leaving keeps the draft; ⎋ no longer throws a prompt away.</td></tr>
+          <tr><td>Cancel, ⌘W</td><td>Cancel</td><td>Discards</td><td>Asks first when something was typed.</td></tr>
+          <tr><td>Create</td><td>Closes the sheet</td><td>Draft row becomes the task</td><td>The task's terminal takes the frame.</td></tr>
+          <tr><td>Two drafts</td><td>One sheet slot</td><td>One row each</td><td>Any number, across projects.</td></tr>
+          <tr><td>Quit with a draft</td><td>Sheet lost</td><td>Asks first</td><td>Drafts live for the session; they are not saved to the workspace.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
 
   </section>
 
