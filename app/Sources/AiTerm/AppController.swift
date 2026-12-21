@@ -27,6 +27,8 @@ final class AppController {
 
     /// The sheet slot, every way into it, and the creation sheets' models.
     let sheets: SheetCoordinator
+    /// The forms left open in the pane window beside the sidebar, each with a row of its own.
+    let panes: PaneCoordinator
     /// `sheets`', forwarded: the sidebar presents it, and the menus grey behind it.
     var sheet: SheetKind? {
         get { sheets.sheet }
@@ -265,6 +267,9 @@ final class AppController {
                                   jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
                                   integrationSettings: ports.integrationSettings,
                                   launcher: launcher, defaults: preferences.defaults)
+        let panes = PaneCoordinator(sheets: sheets, focus: focus, workspace: workspace, prompter: prompter)
+        self.panes = panes
+        projects.hasDrafts = { [weak panes] id in panes?.drafts(in: id).isEmpty == false }
         projects.presentAdd = { [weak sheets] path in
             guard let sheets else { return }
             sheets.presentAddProject(path: path)
@@ -345,6 +350,8 @@ final class AppController {
         rows.operatorWaking = { [weak self] in self?.signalController.activity.waking ?? [] }
         rows.approvedDecisions = { [weak self] in self?.signalController.userDecisions.available ?? [] }
         rows.mergeWaits = { [weak self] in self?.signalController.watch.mergeWaits ?? [:] }
+        rows.drafts = { [weak panes] in panes?.rows ?? [:] }
+        panes.onChanged { [weak self] in self?.refreshRows() }
         rows.workerQuestions = { [weak self] in self?.signalController.unreferredWorkerQuestions() ?? [:] }
         signalController.onChange { [weak self] in self?.refreshRows() }
         refreshRows()
@@ -393,6 +400,7 @@ final class AppController {
         agentProbe = nil
         checkouts.stop()
         sheets.cancelPreparation()
+        panes.cancelPreparations()
         focus.cancel()
         windows.stop()
         signalController.stop()
@@ -544,6 +552,7 @@ final class AppController {
         case .project(let id), .operatorProject(let id): state.project(id: id)
         case .task(let id): state.task(id: id).flatMap { state.project(id: $0.projectId) }
         case .terminal(let id): state.terminal(id: id).flatMap { state.project(id: $0.projectId) }
+        case .draft(let id): panes.draft(id).flatMap { state.project(id: $0.projectId) }
         case .operatorChat, nil: nil
         }
     }
@@ -570,7 +579,7 @@ final class AppController {
             if projects.hasRows(project) {
                 projects.toggleCollapsed(project)
             } else if canCreateTask {
-                sheets.presentNewTask(project: project)
+                panes.newTask(project: project)
             } else if canCreateTerminal {
                 sheets.presentNewTerminal(project: project)
             }
@@ -580,7 +589,7 @@ final class AppController {
         guard let selection = focus.selection else { return nil }
         switch selection {
         case .task(let id) where state.task(id: id) != nil: return choose(selection)
-        case .operatorChat: return choose(selection)
+        case .operatorChat, .draft: return choose(selection)
         default: return focus.row(id: selection.id) != nil ? choose(selection) : nil
         }
     }
@@ -600,6 +609,8 @@ final class AppController {
             return openAndRaise(row, .terminal(id))
         case .operatorChat:
             return openAndRaise(row, .operatorChat)
+        case .draft:
+            return focus.select(row)
         }
     }
 

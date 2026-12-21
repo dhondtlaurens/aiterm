@@ -242,7 +242,7 @@ struct HeadingRow: View, Equatable {
             let id = project.id
             var groups: [[RowCommand]] = [
                 [RowCommand(title: "New Task…", enabled: enabled && project.provider != .none) {
-                    if let current = controller.state.project(id: id) { controller.sheets.presentNewTask(project: current) }
+                    if let current = controller.state.project(id: id) { controller.panes.newTask(project: current) }
                 },
                  RowCommand(title: "New Review…", enabled: enabled && project.provider != .none) {
                     if let current = controller.state.project(id: id) { controller.sheets.presentNewReview(project: current) }

@@ -9,6 +9,8 @@ import AiTermCore
 final class SidebarTiling {
     /// Set once the app has made the window.
     weak var sidebarWindow: NSWindow?
+    /// Told when the sidebar has settled somewhere new, so the pane window follows the terminals (`PaneWindow`).
+    var paneMoved: (@MainActor () -> Void)?
     private let preferences: InterfacePreferences
     /// Where the sidebar's frame is saved and the windows to tile are listed, and the connection
     /// that moves them.
@@ -48,6 +50,17 @@ final class SidebarTiling {
         let sidebar = frameBeforeSheet ?? sidebarWindow?.frame ?? Self.defaultSidebarRect
         guard let screen = sidebarWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else { return Self.defaultTaskFrame }
         return Frame(Snap.taskFrame(sidebar: sidebar, screenVisible: screen.visibleFrame))
+    }
+
+    /// Where the pane window stands: the terminals' frame, but never over the sidebar (`Snap.paneFrame`), on the
+    /// sidebar's screen.
+    func paneFrame() -> CGRect {
+        let sidebar = frameBeforeSheet ?? sidebarWindow?.frame ?? Self.defaultSidebarRect
+        guard let screen = sidebarWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else {
+            let frame = Self.defaultTaskFrame
+            return CGRect(x: frame.x, y: frame.y, width: frame.w, height: frame.h)
+        }
+        return Snap.paneFrame(sidebar: sidebar, screenVisible: screen.visibleFrame, card: Sheet.paneWidth)
     }
 
     /// Draws the sidebar at `size`, keeping its window in proportion to its content, then re-tiles
@@ -123,6 +136,7 @@ final class SidebarTiling {
         guard let window = sidebarWindow else { return nil }
         let frame = frameBeforeSheet ?? window.frame
         workspace.mutate { $0.sidebarFrame = frame }
+        paneMoved?()
         return snapAll()
     }
 

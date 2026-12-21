@@ -27,6 +27,9 @@ final class PerRow<Value: Equatable> {
     private var cells: [UUID: RowCell<Value>] = [:]
     private weak var workspace: WorkspaceStore?
     private var hook: WorkspaceStore.Hook?
+    /// Rows that are not the workspace's but whose cells stay: the drafts' rows, which a row view reads as it reads a
+    /// task's. Their owner sets it.
+    var keeps: @MainActor (UUID) -> Bool = { _ in false }
 
     init(default value: Value, workspace: WorkspaceStore) {
         defaultValue = value
@@ -64,7 +67,7 @@ final class PerRow<Value: Equatable> {
     private func dropGone(from workspace: WorkspaceStore) {
         guard !cells.isEmpty else { return }
         let rows = workspace.rowIDs
-        for (id, cell) in cells where !rows.contains(id) && cell.value == defaultValue {
+        for (id, cell) in cells where !rows.contains(id) && !keeps(id) && cell.value == defaultValue {
             cells[id] = nil
         }
     }

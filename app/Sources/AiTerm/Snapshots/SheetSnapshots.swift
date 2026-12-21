@@ -81,6 +81,10 @@ enum SheetSnapshots {
                     $0.draft.setBranch(working.branch)
                 }
             },
+            // New Task as a draft in the pane window: its card on the ground, beside a sidebar, and in the narrowest frame
+            // the tiling gives, where the ground scrolls sideways to the card.
+            Snapshot("pane-new-task.png", hostedOnly: true) { pane(width: 900) },
+            Snapshot("pane-new-task-narrow.png", hostedOnly: true) { pane(width: 400) },
             // A review that gets a worktree of its own offers the same checkbox.
             Snapshot("review-step1-worktreeinclude.png") {
                 reviewSheet(step: 1) {
@@ -302,6 +306,15 @@ enum SheetSnapshots {
                                       createTask: { _ in })
         model.results = tickets
         return model
+    }
+
+    /// New Task on its first step, a name typed, standing in the pane window at `width`.
+    private static func pane(width: CGFloat) -> some View {
+        var draft = draft()
+        draft.setTitle("Session timeout")
+        let model = taskModel(draft)
+        return PaneView(draft: PaneCoordinator.Draft(form: .newTask(model)), close: FormClose(cancel: {}, done: {}, leave: {}))
+            .frame(width: width, height: 760)
     }
 
     /// The completion popup open on the prompt's third line, where it hangs past the field and over

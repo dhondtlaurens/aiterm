@@ -44,7 +44,7 @@ enum Snapshots {
     /// images drawn after it.
     static var regressionSet: [Snapshot] {
         SidebarSnapshots.rows + SheetSnapshots.all + SettingsSnapshots.all + [SidebarSnapshots.marks]
-            + SidebarSnapshots.states + SheetSnapshots.initialization
+            + SidebarSnapshots.states + SidebarSnapshots.drafts + SheetSnapshots.initialization
             + SidebarSnapshots.backgroundWorkCards + SignalSnapshots.all + SignalSidebarSnapshots.all + SignalSettingsSnapshots.all
             + OperatorDecisionSnapshots.all
             + SignalSnapshots.scheduled + SignalSnapshots.project + SheetSnapshots.projectSignalsSheets + SignalSidebarSnapshots.errors + SignalSidebarSnapshots.cards + SignalSidebarSnapshots.line

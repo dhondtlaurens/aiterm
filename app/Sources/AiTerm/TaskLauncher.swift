@@ -32,6 +32,8 @@ final class TaskLauncher {
     private let sessionBundles: SessionBundleProvider
     /// The code hosts' connections, which find a request task's request: the Operator's, once it exists.
     var connections: @MainActor () async -> SignalConnections = { SignalConnections() }
+    /// The creation slot a recovery took, per project, held for the create that follows it (`recover`).
+    private var heldForCreate: [UUID: WorkInFlight.Token] = [:]
 
     init(workspace: WorkspaceStore, work: WorkInFlight, notices: Notices, checkouts: CheckoutMonitor, focus: RowFocus,
          tiling: SidebarTiling, workflow: TaskWorkflow, git: any GitRunning, home: URL, workerGuardExecutable: URL,
@@ -56,23 +58,29 @@ final class TaskLauncher {
     private var state: AppState { workspace.state }
 
     /// An existing branch some task has checked out opens in that task, as a review's does; any other
-    /// gets a row and worktree of its own (`TaskCreator.create`).
-    func createTask(draft: TaskDraft, project: Project) async throws {
+    /// gets a row and worktree of its own (`TaskCreator.create`). `form` is the draft it was created from, in the
+    /// pane window: what it makes is selected, and its window raised, only if that draft is still the selection when
+    /// the window has opened, behind the person's windows meanwhile.
+    func createTask(draft: TaskDraft, project: Project, form: UUID? = nil) async throws {
+        defer { releaseHeld(project) }
         if draft.branchSource == .existing, let owner = try await checkoutOwner(of: draft.existingBranch, in: project) {
-            return try await openInOwner(owner, branch: draft.existingBranch, noun: "task", project: project,
+            return try await openInOwner(owner, branch: draft.existingBranch, noun: "task", project: project, form: form,
                                          command: { [workflow] in try await workflow.tabCommand(draft: draft, in: $0) }) { state, i in
                 if let i, state.tasks[i].jira == nil, let ticket = draft.ticket { state.tasks[i].jira = JiraRef(ticket) }
                 state.rememberChoice(draft, projectId: owner.projectId)
             }
         }
         let reserved = state.reservedWorktreeSlugs(projectId: project.id)
-        try await create(draft, kind: .task, in: project) { [workflow] in try await workflow.create(draft: draft, project: project, reserved: reserved) }
+        try await create(draft, kind: .task, in: project, form: form) { [workflow] in
+            try await workflow.create(draft: draft, project: project, reserved: reserved)
+        }
     }
 
     /// A branch already checked out in a task's worktree — or an earlier review's — is reviewed
     /// there; any other gets a worktree of its own, on the branch (see `Repository.addReviewWorktree`). Which
     /// is asked of git now, not of the saved rows: a task's worktree can have moved to another branch.
     func createReview(draft: ReviewDraft, project: Project) async throws {
+        defer { releaseHeld(project) }
         if let owner = try await checkoutOwner(of: draft.branch, in: project) {
             return try await openInOwner(owner, branch: draft.branch, noun: "review", project: project,
                                          command: { [workflow] in try await workflow.reviewCommand(draft: draft, in: $0) }) { state, i in
@@ -93,25 +101,40 @@ final class TaskLauncher {
 
     /// The recovery a creation footer offered for a refused branch, run before its create is tried
     /// again: switch the project's folder, rebase a diverged branch, or explicitly initialize an
-    /// unborn base while holding the project's creation slot. Each changes what the sidebar's
-    /// checkout monitor knows, so the checkouts are read again.
+    /// unborn base. Each changes what the sidebar's checkout monitor knows, so the checkouts are read
+    /// again.
+    ///
+    /// It takes the project's creation slot and holds it for the create that follows (`createTask`,
+    /// `createReview`), which lets it go: with a form left open beside the sidebar the project could
+    /// otherwise be removed between the two, and the create would add a row to a project that is gone
+    /// (its removal is refused while the slot is held). A recovery that fails lets it go at once.
     func recover(_ recovery: CreationFailure.Recovery, in project: Project) async throws {
-        switch recovery {
-        case .switchProjectFolder(let branch, let target): try await workflow.switchProjectFolder(of: project, off: branch, to: target)
-        case .rebase(let branch): _ = try await workflow.rebaseOntoOrigin(branch, in: project)
-        case .initializeRepository(let branch):
-            guard canChangeWorkspace else { throw ActionUnavailable("Save or recover the workspace before initializing a repository.") }
-            guard let creating = work.begin(.creatingTask, onProject: project.id) else { throw CreationBusy(project: project.name) }
-            defer { work.end(creating) }
-            try await workflow.initializeRepository(project, on: branch)
+        let creating = try beginCreating("Task", in: project)
+        do {
+            switch recovery {
+            case .switchProjectFolder(let branch, let target): try await workflow.switchProjectFolder(of: project, off: branch, to: target)
+            case .rebase(let branch): _ = try await workflow.rebaseOntoOrigin(branch, in: project)
+            case .initializeRepository(let branch):
+                guard canChangeWorkspace else { throw ActionUnavailable("Save or recover the workspace before initializing a repository.") }
+                try await workflow.initializeRepository(project, on: branch)
+            }
+        } catch {
+            work.end(creating)
+            throw error
         }
+        heldForCreate[project.id] = creating
         checkouts.refresh()
+    }
+
+    /// The slot a recovery held for this create, let go as the create ends, however it ends.
+    private func releaseHeld(_ project: Project) {
+        if let held = heldForCreate.removeValue(forKey: project.id) { work.end(held) }
     }
 
     /// Start an interactive agent — a reviewer, or a New Task's — in the owner's checkout of `branch`:
     /// a tab in its window, or the first tab of a reopened window. No row or checkout is added;
     /// `record` updates the owner's row once the agent is running. Delivery errors go back to the sheet.
-    private func openInOwner(_ owner: TaskItem, branch: String, noun: String, project: Project,
+    private func openInOwner(_ owner: TaskItem, branch: String, noun: String, project: Project, form: UUID? = nil,
                              command: (TaskItem) async throws -> String,
                              record: @escaping (inout AppState, Int?) -> Void) async throws {
         guard canChangeWorkspace else { throw ActionUnavailable("Save or recover the workspace before opening a \(noun).") }
@@ -130,19 +153,22 @@ final class TaskLauncher {
         guard try await checkoutOwner(of: branch, in: project)?.id == owner.id else {
             throw ActionUnavailable("“\(owner.title)” no longer has \(branch) checked out. Try again to open it where it is now.")
         }
-        var opened = false
+        // From a draft, the agent opens behind the person's windows, and is brought forward below only if the draft is
+        // still what they have chosen.
+        let behind = form != nil
+        var opened = false, newTab: String?
         if let wid = current.windowId {
             do {
-                let tab = try await daemon.createTab(windowId: wid, cwd: current.worktreePath, agentCommand: command, tabKey: nil, background: false)
+                let tab = try await daemon.createTab(windowId: wid, cwd: current.worktreePath, agentCommand: command, tabKey: nil, background: behind)
                 if let failure = tab.commandError { throw ActionUnavailable("Opened a tab, but its agent didn’t start: \(failure)") }
                 opened = true
-                try? await daemon.activate(windowId: wid)
+                if behind { newTab = tab.id } else { try? await daemon.activate(windowId: wid) }
             }
             // Closed since the last poll: reopened below, as a task with no window is.
             catch let error as DaemonError where error.isNotFound {}
         }
         if !opened {
-            guard let window = try await openWindow(for: current, command: command, with: daemon) else {
+            guard let window = try await openWindow(for: current, command: command, with: daemon, background: behind) else {
                 throw ActionUnavailable("The task was removed while opening its \(noun).")
             }
             if let failure = window.commandError { throw ActionUnavailable("Opened the window, but its agent didn’t start: \(failure)") }
@@ -150,7 +176,24 @@ final class TaskLauncher {
         workspace.mutate { state in
             record(&state, state.tasks.firstIndex(where: { $0.id == owner.id }))
         }
-        focus.browse(.task(owner.id))
+        guard let form else { focus.browse(.task(owner.id)); return }
+        // An owner chosen meanwhile whose window this create reopened had none to work in, and choosing it opened
+        // nothing (`.reviewing`): it is raised as the new row of a create is. One whose window was there is left be.
+        let reopened = newTab == nil
+        guard (reopened && focus.selection == .task(owner.id)) || takeSelection(from: form, to: .task(owner.id)) else { return }
+        let raising = focus.raiseCreated(.task(owner.id))
+        guard let newTab else { return }
+        // The new agent's tab is the one shown, not whichever its window showed last.
+        await raising?.value
+        guard focus.selection == .task(owner.id) else { return }
+        try? await daemon.activate(sessionId: newTab)
+    }
+
+    /// The row a draft's create made, or opened its agent in, takes the selection, if the draft still has it.
+    private func takeSelection(from form: UUID, to row: RowSelection) -> Bool {
+        guard focus.selection == .draft(form) else { return false }
+        focus.browse(row)
+        return true
     }
 
     /// The row whose worktree has `branch` checked out, by git's own worktree listing.
@@ -168,13 +211,17 @@ final class TaskLauncher {
     /// forward: the agent is already working on the prompt, so the keyboard stays in the sidebar,
     /// as after a peek, and Return commits. A new terminal, which has nothing running, does come
     /// forward (see `TerminalActions.newTerminal(project:name:)`).
-    private func create(_ draft: some AgentDraft, kind: TaskKind, in project: Project,
+    private func create(_ draft: some AgentDraft, kind: TaskKind, in project: Project, form: UUID? = nil,
                         checkout: () async throws -> TaskWorkflow.Created) async throws {
         let noun = kind == .review ? "Review" : "Task"
-        let creating = try beginCreating(noun, in: project)
+        // A recovery just held the slot for this create (`recover`): taken over, not taken again.
+        let creating = try heldForCreate.removeValue(forKey: project.id) ?? beginCreating(noun, in: project)
         defer { work.end(creating) }
         let result = try await checkout()
         let task = result.task
+        // The slot keeps the project's removal out, but a project gone all the same takes no row: it would fail every
+        // save after it.
+        guard state.project(id: project.id) != nil else { throw ActionUnavailable("\(project.name) was removed.") }
         // The row is in the workspace before its window: until this create has opened it — or given
         // up — the row is this work's, and choosing it opens no second window (`RowWindows`).
         let opening = work.begin(.opening, onTask: task.id)
@@ -184,19 +231,31 @@ final class TaskLauncher {
             state.rememberChoice(draft, projectId: project.id)
         }
         checkouts.refresh()
-        focus.browse(.task(task.id))
+        // From a sheet, the new row is selected at once; from a draft, once its window has opened behind, and only if
+        // the draft is still selected then — so the selection stays on the draft while iTerm2 reports the new window
+        // and the one before it coming forward (`RowFocus.windowActivated`).
+        let row = RowSelection.task(task.id)
+        // The new row chosen while its window was still opening counts as the draft's: choosing it then opened nothing
+        // (`RowWindows`), so this is the one raise it gets. Not so for a branch owner's row (`openInOwner`), whose own
+        // window was there to work in.
+        let select = { [self] in form.map { focus.selection == row || takeSelection(from: $0, to: row) } ?? false }
+        if form == nil { focus.browse(row) }
         // A row that could not be saved gets no window: a relaunch would not know the window was its.
-        guard workspace.flush(), let say = reportMade(result, noun: noun) else { return }
+        guard workspace.flush(), let say = reportMade(result, noun: noun) else { _ = select(); return }
         guard let daemon = daemon() else {
+            _ = select()
             say(OperationIssue(title: "\(noun) created. Choose it to open its window once AiTerm reconnects, then start the agent there."))
             return
         }
         do {
             // The window is there, but its agent command was never typed: a plain shell, said on the row.
-            if let failure = try await openWindow(for: task, command: result.command, with: daemon)?.commandError {
+            let opened = try await openWindow(for: task, command: result.command, with: daemon, background: form != nil)
+            if select() { focus.raiseCreated(row) }
+            if let failure = opened?.commandError {
                 say(OperationIssue(title: "Opened the window, but its agent didn’t start.", reason: failure, subject: task.id))
             }
         } catch {
+            _ = select()
             say(OperationIssue(title: "\(noun) created. Couldn’t confirm its window opened; if it isn’t there once AiTerm reconnects, choose the task to open it.",
                                error: error))
         }

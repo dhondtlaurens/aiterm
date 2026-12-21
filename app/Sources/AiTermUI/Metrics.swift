@@ -285,6 +285,12 @@ public enum Sheet {
     /// An SSH connection's name field in Edit Project: room for `dev`, `acc`, `prd` and a little more, as the
     /// heading's chip says it; the host takes the rest of the row.
     public static let connectionNameWidth: CGFloat = 72
+    /// How far a form's card stands below the top of the pane window, and the ground under it: twice the sheet
+    /// gutter. Either side of it, the ground is one gutter (`paneWidth`).
+    public static let paneInset: CGFloat = Space.margin * 2
+    /// The pane window's narrowest frame that shows a card whole: the card and the gutter either side. Below it the
+    /// ground scrolls sideways.
+    public static let paneWidth: CGFloat = width + Space.margin * 2
 }
 
 /// How far a control fades while it can't be used: a segment `SegmentedControl`'s or a tab `TabBar`'s `isSelectable` rejects, Settings ›

@@ -77,6 +77,10 @@ struct SidebarView: View {
             TaskRowView(row: row, controller: controller)
                 .tag(row.id)
         }
+        // Where what each draft creates will land: under the tasks.
+        ForEach(section.drafts) { row in
+            DraftRowView(row: row, project: section.project.name, controller: controller).tag(row.id)
+        }
     }
 
     /// The OPERATOR heading and, while its section is open (`SidebarProjection.operatorOpen`), what it holds, as the
@@ -408,7 +412,6 @@ struct SidebarSheet: View {
         Group {
             switch kind {
                 case .project(let model): ProjectSheet(model: model)
-                case .newTask(let model): NewTaskSheet(model: model)
                 case .newReview(let model): NewReviewSheet(model: model)
                 case .newTerminal(let project, let name, let branch): NameSheet.newTerminal(project: project, suggestedName: name, branch: branch, canCreate: controller.canChangeWorkspace, createTerminal: { controller.terminals.newTerminal(project: project, name: $0) })
                 case .newDivider:

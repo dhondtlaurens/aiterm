@@ -44,10 +44,16 @@ struct CreationRecoveryButton: View {
     let creating: Bool
     let recoverAndCreate: () async -> Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.formClose) private var formClose
 
     var body: some View {
         if let recovery {
-            Button(recovery.title) { Task { if await recoverAndCreate() { dismiss() } } }
+            Button(recovery.title) {
+                Task {
+                    guard await recoverAndCreate() else { return }
+                    if let formClose { formClose.done() } else { dismiss() }
+                }
+            }
                 .help(recovery.help).disabled(creating).buttonStyle(.push(.secondary))
         }
     }
@@ -56,7 +62,8 @@ struct CreationRecoveryButton: View {
 extension View {
     /// What New Task and New Review load as they open: the picker's first results, the agent's
     /// catalogue (again when the agent changes), the branches, the worktree's copied files and the
-    /// project's files for the prompt's completions. The search stops when the sheet goes.
+    /// project's files for the prompt's completions. The search stops when a sheet goes; a draft in the
+    /// pane window keeps it while another draft or row is chosen, and stops it only when it is closed.
     func creationLoads<Kind: CreationKind>(_ model: CreationModel<Kind>) -> some View {
         modifier(CreationLoads(model: model))
     }
@@ -64,14 +71,15 @@ extension View {
 
 private struct CreationLoads<Kind: CreationKind>: ViewModifier {
     let model: CreationModel<Kind>
+    @Environment(\.formClose) private var formClose
 
     func body(content: Content) -> some View {
         content
-            .task { await model.search(text: "") }
+            .task { await model.openingSearch() }
             .task(id: model.draft.agent) { await model.loadAgentCatalogue() }
             .task { await model.loadBranches() }
             .task { await model.loadWorktreeIncludes() }
             .task { await model.loadProjectFiles() }
-            .onDisappear { model.cancelSearch() }
+            .onDisappear { if formClose == nil { model.cancelSearch() } }
     }
 }

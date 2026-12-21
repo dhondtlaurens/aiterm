@@ -57,6 +57,8 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         super.init()
     }
     var window: NSWindow!
+    /// Where the drafts stand, beside the sidebar: made with the sidebar, its window on first use.
+    private(set) var pane: PaneWindow?
     private lazy var archiveShortcut = ArchiveShortcut { [weak self] in self?.showArchive() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -81,17 +83,34 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         let tiling = controller.tiling
         tiling.sidebarWindow = window
+        let pane = PaneWindow(controller: controller)
+        self.pane = pane
+        controller.focus.pane = pane
+        controller.focus.itermIsFrontmost = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ItermPreferences.bundleIdentifier }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { [weak tiling] _ in MainActor.assumeIsolated { tiling?.sidebarMoved() } }
         NotificationCenter.default.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) { [weak tiling] _ in MainActor.assumeIsolated { tiling?.sidebarMoved() } }
-        NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: window, queue: .main) { [weak tiling] _ in MainActor.assumeIsolated { tiling?.sheetWillBegin() } }
-        NotificationCenter.default.addObserver(forName: NSWindow.didEndSheetNotification, object: window, queue: .main) { [weak tiling] _ in MainActor.assumeIsolated { tiling?.sheetDidEnd() } }
+        NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: window, queue: .main) { [weak tiling, weak pane] _ in
+            MainActor.assumeIsolated { tiling?.sheetWillBegin(); pane?.sheetWillBegin() }
+        }
+        NotificationCenter.default.addObserver(forName: NSWindow.didEndSheetNotification, object: window, queue: .main) { [weak tiling, weak pane] _ in
+            MainActor.assumeIsolated { tiling?.sheetDidEnd(); pane?.sheetDidEnd() }
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak tiling] _ in MainActor.assumeIsolated { tiling?.sidebarMoved() } }
+        // Closing the sidebar quits, as it always has: the drafts' pane window would otherwise keep the app open
+        // with no sidebar to reach anything from.
+        // Asked once the close is done, as AppKit asks after the last window: a quit cancelled then brings the sidebar
+        // back (`applicationShouldTerminate`), where during the close it would be closed again under it.
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
         buildMenu()
         archiveShortcut.start()
         controller.start()
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// The sidebar's own close quits (`willCloseNotification`), whatever other window is up: asked here too, it would
+    /// ask a cancelled quit's question twice.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let controller = built, controller.workspaceLoaded else { return .terminateNow }
@@ -204,8 +223,8 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         appItem.submenu = appMenu
         // What the "+" menus create, in their order: PROJECTS, a project, then OPERATOR. The first three New
         // items act on the target project — the selected header's, or the selected row's. Each key
-        // is plain ⌘ and the item's initial. No Window menu: the sidebar is the app's one window,
-        // and ⌘W on a task would close it without a word (docs/keyboard.md).
+        // is plain ⌘ and the item's initial. No Window menu: the sidebar and the drafts' pane are the
+        // app's windows, and a Close item's ⌘W on the sidebar would quit without a word (docs/keyboard.md).
         let fileItem = NSMenuItem(); main.addItem(fileItem)
         let fileMenu = NSMenu(title: "File")
         fileMenu.addItem(withTitle: "Add Project…", action: #selector(addProject), keyEquivalent: "p")
@@ -215,6 +234,10 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         fileMenu.addItem(withTitle: "New Review…", action: #selector(newReview), keyEquivalent: "r")
         fileMenu.addItem(withTitle: "New Terminal…", action: #selector(newTerminal), keyEquivalent: "t")
         fileMenu.addItem(withTitle: "New Signal…", action: #selector(newSignal), keyEquivalent: "s")
+        fileMenu.addItem(.separator())
+        // Only while a draft's form has the keyboard: the pane window has no close button, and the sidebar none
+        // that ⌘W should reach.
+        fileMenu.addItem(withTitle: "Discard Draft", action: #selector(discardDraft), keyEquivalent: "w")
         fileItem.submenu = fileMenu
         // The standard Edit menu: without it the app has no Cut/Copy/Paste/Undo key equivalents,
         // so the text fields in the New Task and Settings sheets could not be edited normally.
@@ -271,10 +294,14 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
     }
 
     @objc func openSettings() { controller.sheets.presentSettings() }
-    @objc func newTask() { if let project = controller.targetProject { controller.sheets.presentNewTask(project: project) } }
+    @objc func newTask() { if let project = controller.targetProject { controller.panes.newTask(project: project) } }
     @objc func newReview() { if let project = controller.targetProject { controller.sheets.presentNewReview(project: project) } }
     @objc func newTerminal() { if let project = controller.targetProject { controller.sheets.presentNewTerminal(project: project) } }
     @objc func newSignal() { controller.presentNewSignalInOpenSection() }
+    @objc func discardDraft() {
+        guard let pane, pane.isKey, let id = pane.front else { return }
+        Task { await controller.panes.discard(id) }
+    }
     @objc func addProject() { Task { await controller.projects.addProject() } }
     /// File › Add Divider… (⌘D): always between projects, whichever section is open.
     @objc func addDivider() { controller.sheets.presentNewDivider() }
@@ -308,6 +335,7 @@ extension AiTermApp: NSMenuItemValidation {
         case #selector(newTerminal): return controller.canCreateTerminal
         case #selector(newSignal): return controller.canPresentNewSignal
         case #selector(addProject), #selector(addDivider): return controller.canUseFileMenu
+        case #selector(discardDraft): return pane?.isKey == true && pane?.front.flatMap(controller.panes.draft)?.creating == false
         case #selector(zoomIn): return zoomable && controller.preferences.interfaceSize.bigger != nil
         case #selector(zoomOut): return zoomable && controller.preferences.interfaceSize.smaller != nil
         case #selector(actualSize): return zoomable && controller.preferences.interfaceSize != .standard

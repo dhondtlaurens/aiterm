@@ -47,6 +47,7 @@ enum KeyBindings {
             KeyBinding(action: "New Review…", keys: ["⌘", "R"]),
             KeyBinding(action: "New Terminal…", keys: ["⌘", "T"]),
             KeyBinding(action: "New Signal…", keys: ["⌘", "S"]),
+            KeyBinding(action: "Discard Draft", keys: ["⌘", "W"]),
             KeyBinding(action: "Zoom In", keys: ["⌘", "+"]),
             KeyBinding(action: "Zoom Out", keys: ["⌘", "−"]),
             KeyBinding(action: "Actual Size", keys: ["⌘", "0"]),
@@ -65,10 +66,10 @@ enum KeyBindings {
             KeyBinding(action: "Go to the row’s window, fold or open a project or signal, or open an empty project’s menu", keys: ["↩"]),
             KeyBinding(action: "Remove the task, review or terminal", keys: ["⌘", "⌫"]),
         ]),
-        KeyBindingGroup(title: "Sheets", help: "New Task, New Review, New Terminal, Add Project, Edit Project, Add Divider, Rename, Archive, Settings and New Signal.", bindings: [
+        KeyBindingGroup(title: "Sheets", help: "New Task’s draft, New Review, New Terminal, Add Project, Edit Project, Add Divider, Rename, Archive, Settings and New Signal.", bindings: [
             KeyBinding(action: "Go to a completed creation step", keys: ["⌘", "1–4"]),
             KeyBinding(action: "Continue, create or save", keys: ["⌘", "↩"]),
-            KeyBinding(action: "Close the list, or cancel", keys: ["⎋"]),
+            KeyBinding(action: "Close the list, or cancel; in a draft, back to the sidebar", keys: ["⎋"]),
             // One row for the four: the tabs are numbered in the order the tab bar draws them.
             KeyBinding(action: "Switch Settings tabs", keys: ["⌘", "1–4"]),
             KeyBinding(action: "Remove the selected Archive item", keys: ["⌘", "⌫"]),

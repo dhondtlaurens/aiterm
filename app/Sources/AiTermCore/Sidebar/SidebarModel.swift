@@ -194,15 +194,25 @@ public struct StatusCount: Equatable, Sendable {
 public struct ProjectSection: Equatable, Identifiable, Sendable {
     public var id: UUID { project.id }; public var project: Project, tasks: [TaskRow], terminals: [TerminalRow]
     public var canMoveUp = false, canMoveDown = false
-    /// No task and no terminal of its own: nothing to disclose. A project left with only the Operator's
-    /// tasks is empty too: they are drawn under their signals.
-    public var isEmpty: Bool { tasks.isEmpty && terminals.isEmpty }
+    /// The forms left open for this project, drawn under its tasks: where what they create will land.
+    public var drafts: [DraftRow] = []
+    /// No task, no terminal and no draft of its own: nothing to disclose. A project left with only the
+    /// Operator's tasks is empty too: they are drawn under their signals.
+    public var isEmpty: Bool { tasks.isEmpty && terminals.isEmpty && drafts.isEmpty }
     /// Whether the section draws collapsed. An empty project always does, whatever it stored, and
     /// returns to its stored state once a row lands in it — so nothing is written for it.
     public var collapsed: Bool { project.collapsed || isEmpty }
     /// Whether a row in it is waiting on you: finished (blue) or asking (orange).
     public var needsAttention: Bool { tasks.contains(where: \.needsYou) || terminals.contains(where: \.needsYou) }
     public func canMove(_ move: ItemMove) -> Bool { move.isUpward ? canMoveUp : canMoveDown }
+}
+/// A form left open in the pane window, as the projection places it: which draft, and which form. Its id is the
+/// draft's, so it is a row of the list like any other; the step it is on is read from the draft as the row draws.
+public struct DraftRow: Equatable, Identifiable, Sendable {
+    public var id: UUID
+    /// The form's name, as its row says it: "New task".
+    public var form: String
+    public init(id: UUID, form: String) { self.id = id; self.form = form }
 }
 /// A divider as the sidebar draws it: the rule, and which way it can move, as ``ProjectSection``.
 public struct DividerEntry: Equatable, Identifiable, Sendable {

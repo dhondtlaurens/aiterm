@@ -253,9 +253,9 @@ import Testing
         let model = try #require(ScratchHome.catalogue(.claude).dropFirst().first).id
         ModelSettings.save(ModelPreference(model: model, reasoning: nil), for: .claude,
                            defaults: fixture.controller.preferences.defaults)
-        fixture.controller.sheets.presentNewTask(project: fixture.project)
-        await fixture.controller.sheets.preparingSheet?.value
-        guard case .newTask(let creation)? = fixture.controller.sheets.sheet else {
+        fixture.controller.panes.newTask(project: fixture.project)
+        for preparing in fixture.controller.panes.preparing { await preparing.value }
+        guard case .newTask(let creation)? = fixture.controller.panes.drafts.first?.form else {
             Issue.record("New Task did not open"); return
         }
         #expect(creation.draft.model == model)
@@ -455,17 +455,17 @@ import Testing
         #expect(server.requests("interface.setMatchItermBackground").map { $0.params["interfaceScale"] as? Double } == [1.15, 1])
     }
 
-    /// New Task, New Review, New Terminal and Settings each read something off the main actor
-    /// before they open. A sheet the person opens in that gap — the menu is still enabled — is
-    /// the one they are typing into: the late one is dropped, not put over it.
-    enum SlowSheet: CaseIterable { case newTask, newReview, newTerminal, settings }
+    /// New Review, New Terminal and Settings each read something off the main actor before they
+    /// open. A sheet the person opens in that gap — the menu is still enabled — is the one they are
+    /// typing into: the late one is dropped, not put over it. New Task is a draft beside the sidebar,
+    /// which never takes a sheet's place (`PaneCoordinatorTests`).
+    enum SlowSheet: CaseIterable { case newReview, newTerminal, settings }
 
     @Test(arguments: SlowSheet.allCases) func aSheetOpenedWhileAnotherPreparesIsNotReplacedByIt(_ slow: SlowSheet) async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
         switch slow {
-        case .newTask: controller.sheets.presentNewTask(project: fixture.project)
         case .newReview: controller.sheets.presentNewReview(project: fixture.project)
         case .newTerminal: controller.sheets.presentNewTerminal(project: fixture.project)
         case .settings: controller.sheets.presentSettings()
@@ -484,7 +484,6 @@ import Testing
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
         switch slow {
-        case .newTask: controller.sheets.presentNewTask(project: fixture.project)
         case .newReview: controller.sheets.presentNewReview(project: fixture.project)
         case .newTerminal: controller.sheets.presentNewTerminal(project: fixture.project)
         case .settings: controller.sheets.presentSettings()
@@ -518,12 +517,12 @@ import Testing
         ]
         for (name, present) in presenters {
             controller.sheet = nil
-            controller.sheets.presentNewTask(project: fixture.project)
+            controller.sheets.presentNewReview(project: fixture.project)
             let preparing = try #require(controller.sheets.preparingSheet)
             present()
             await preparing.value
             #expect(preparing.isCancelled, "\(name) cancels the preparation")
-            #expect(controller.sheet?.id.hasPrefix("task-") == false, "\(name) is not replaced by New Task")
+            #expect(controller.sheet?.id.hasPrefix("review-") == false, "\(name) is not replaced by New Review")
             #expect(controller.sheet != nil, "\(name) opened its own sheet")
         }
     }

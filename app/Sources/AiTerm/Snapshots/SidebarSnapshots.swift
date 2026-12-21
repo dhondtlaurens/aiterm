@@ -807,6 +807,27 @@ enum SidebarSnapshots {
         }
     }
 
+    /// A project with two tasks and a New Task draft under them, on its second step: chosen or not.
+    static var drafts: [Snapshot] {
+        [false, true].map { selected in
+            Snapshot(selected ? "sidebar-draft-selected.png" : "sidebar-draft.png") {
+                let fixture = Fixture(), controller = fixture.controller()
+                controller.workspace.mutate { $0.tasks = [fixture.working, fixture.other] }
+                let model = TaskCreationModel(project: fixture.project, draft: TaskDraft(ticket: nil, baseBranch: "main", agent: .claude,
+                                                                                         model: "opus", reasoning: nil),
+                                              context: CreationContext(home: Fixture.home, catalogue: Fixture.catalogue,
+                                                                       defaults: Fixture.defaults, git: Fixture.git),
+                                              searchIssues: { _ in [] }, createTask: { _ in })
+                model.step = 2
+                controller.panes.seedSnapshotDraft(.newTask(model))
+                if selected { controller.focus.browse(.draft(model.id)) }
+                return SnapshotColumn(verticalInset: Space.tight) {
+                    SidebarView.rows(of: controller.rows.entries[0], in: controller.rows, controller: controller)
+                }
+            }
+        }
+    }
+
     private static func selectedHeader(_ file: String, collapsed: Bool) -> Snapshot {
         Snapshot(file) {
             let fixture = Fixture(), controller = fixture.controller()

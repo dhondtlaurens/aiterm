@@ -14,7 +14,12 @@ import AiTermCore
 final class SheetCoordinator {
     typealias SheetKind = AppController.SheetKind
 
-    var sheet: SheetKind?
+    var sheet: SheetKind? {
+        didSet { if sheet != nil, sheet?.id != oldValue?.id { presentations += 1 } }
+    }
+    /// How many sheets have filled the slot: a draft read while one opened, even one closed again since, does not take
+    /// the keyboard when it is ready (`PaneCoordinator.newTask`).
+    @ObservationIgnored private(set) var presentations = 0
     /// The preparation on its way to the slot, if any; tests await it.
     @ObservationIgnored private(set) var preparingSheet: Task<Void, Never>?
 
@@ -197,19 +202,19 @@ final class SheetCoordinator {
         }
     }
 
-    /// Builds the draft once, here, and hands it to the sheet (see `SheetKind`): SwiftUI re-creates
-    /// a sheet's root view on every state change of the presenting view, and a draft costs a read of
-    /// the agent's model catalogue.
-    func presentNewTask(project: Project) {
+    /// New Task's model, its draft read off the main actor as a sheet's is (`prepared`): the pane coordinator's to
+    /// keep as a draft. Nil when the workspace can't change, or the project went, by the time it is read.
+    func prepareNewTask(project: Project) async -> TaskCreationModel? {
         nonisolated(unsafe) let defaults = defaults
         let git = self.git
         let jira = jiraSettings, gitLab = gitLabSettings
-        prepareSheet(for: project, draft: { TaskDraft.initial(project: project, state: $0, git: git, agent: $1, catalog: $2, defaults: defaults) },
-                     search: { (jira: jira(), gitLab: gitLab(),
-                                remote: ProviderDetector.detect(remoteUrl: project.remoteUrl, repoPath: project.path)) }) { [unowned self] in
-            .newTask(makeCreationModel(project: project, draft: $0, catalogue: $1, catalogueFailure: $2,
-                                       jira: $3.jira, gitLab: $3.gitLab, remote: $3.remote))
-        }
+        guard let ready = await prepared(for: project,
+                                         draft: { TaskDraft.initial(project: project, state: $0, git: git, agent: $1, catalog: $2, defaults: defaults) },
+                                         search: { (jira: jira(), gitLab: gitLab(),
+                                                    remote: ProviderDetector.detect(remoteUrl: project.remoteUrl, repoPath: project.path)) })
+        else { return nil }
+        return makeCreationModel(project: project, draft: ready.draft, catalogue: ready.catalog, catalogueFailure: ready.failure,
+                                 jira: ready.search.jira, gitLab: ready.search.gitLab, remote: ready.search.remote)
     }
 
     func presentNewReview(project: Project) {
@@ -237,19 +242,31 @@ final class SheetCoordinator {
         where Draft: AgentDraft & Sendable, Search: Sendable {
         guard canChangeWorkspace else { return }
         preparingSheet?.cancel()
+        preparingSheet = Task {
+            guard let ready = await prepared(for: project, draft: build, search: resolve), sheet == nil else { return }
+            sheet = makeSheet(ready.draft, ready.catalog, ready.failure, ready.search)
+        }
+    }
+
+    /// What a creation form opens on, read off the main actor: the draft, the agent's catalogue — or why it could not
+    /// be read — and what its search needs. Nil when cancelled, when the workspace can't change, or when the project
+    /// went meanwhile.
+    private func prepared<Draft, Search>(for project: Project,
+                                         draft build: @escaping @Sendable (AppState, AgentKind, [AgentModel]) -> Draft,
+                                         search resolve: @escaping @Sendable () -> Search) async
+        -> (draft: Draft, catalog: [AgentModel], failure: String?, search: Search)?
+        where Draft: AgentDraft & Sendable, Search: Sendable {
+        guard canChangeWorkspace else { return nil }
         let state = self.state, available = agents.availableAgents, catalogue = agents.catalogue
         let agent = AgentAvailability.agent(preferring: state.lastAgentByProject[project.id] ?? .defaultAgent, available: available)
-        preparingSheet = Task {
-            let prepared = await BackgroundWork.run {
-                // A catalogue that cannot be read opens the sheet with no models, saying why.
-                var catalog: [AgentModel] = [], failure: String?
-                do { catalog = try catalogue.models(for: agent) } catch { failure = error.localizedDescription }
-                return (draft: build(state, agent, catalog), catalog: catalog, failure: failure, search: resolve())
-            }
-            guard !Task.isCancelled, canChangeWorkspace, sheet == nil,
-                  self.state.project(id: project.id) != nil else { return }
-            sheet = makeSheet(prepared.draft, prepared.catalog, prepared.failure, prepared.search)
+        let ready = await BackgroundWork.run {
+            // A catalogue that cannot be read opens the form with no models, saying why.
+            var catalog: [AgentModel] = [], failure: String?
+            do { catalog = try catalogue.models(for: agent) } catch { failure = error.localizedDescription }
+            return (draft: build(state, agent, catalog), catalog: catalog, failure: failure, search: resolve())
         }
+        guard !Task.isCancelled, canChangeWorkspace, self.state.project(id: project.id) != nil else { return nil }
+        return ready
     }
 
     private func creationContext(project: Project, catalogue: [AgentModel]?, failure: String?) -> CreationContext {
@@ -266,15 +283,16 @@ final class SheetCoordinator {
     /// why it is empty if reading it failed; `jira` is the connection read when the sheet was prepared.
     func makeCreationModel(project: Project, draft: TaskDraft, catalogue: [AgentModel]? = nil, catalogueFailure: String? = nil,
                            jira: JiraConfig?, gitLab: GitLabConfig? = nil, remote: RemoteInfo? = nil) -> TaskCreationModel {
-        let launcher = self.launcher
-        return TaskCreationModel(project: project, draft: draft,
+        // The model's id is the draft's: its create knows which draft it came from.
+        let launcher = self.launcher, id = UUID()
+        return TaskCreationModel(id: id, project: project, draft: draft,
                                  context: creationContext(project: project, catalogue: catalogue, failure: catalogueFailure),
                                  searchIssues: TaskCreationModel.ticketSearcher(for: project, jira: jira, gitLab: gitLab, remote: remote),
                                  jiraConnected: jira != nil,
                                  owningTask: { [weak workspace] branch, checkouts in
                                      workspace?.state.task(checkingOut: branch, in: project.id, worktrees: checkouts)
                                  },
-                                 createTask: { try await launcher.createTask(draft: $0, project: project) },
+                                 createTask: { try await launcher.createTask(draft: $0, project: project, form: id) },
                                  recover: { try await launcher.recover($0, in: project) })
     }
 

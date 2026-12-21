@@ -129,7 +129,8 @@ final class CreationModel<Kind: CreationKind> {
     typealias Draft = Kind.Draft
     typealias Item = Kind.Item
 
-    nonisolated let id = UUID()
+    /// The form's own id: a draft's in the pane window, its row's too.
+    nonisolated let id: UUID
     let project: Project
     let kind: Kind
     /// The agent CLIs this machine has, read live: one Settings installs while the sheet is up is
@@ -167,6 +168,14 @@ final class CreationModel<Kind: CreationKind> {
     private(set) var catalogueFailure: String?
     private(set) var creating = false
     private(set) var error: CreationFailure?
+    /// The step the form is on, from 1: the form's, kept here so a draft's row can say it and the form comes back on
+    /// it.
+    var step = 1
+    /// The draft as the form opened on it, for `isEdited`.
+    @ObservationIgnored private let opened: Draft
+    /// Whether the opening search has answered: a form brought back is not searched again from empty over what was
+    /// typed into it.
+    @ObservationIgnored private var openingSearchDone = false
     let completions = PromptCompletions()
     private let context: CreationContext
     var canChangeWorkspace: @MainActor () -> Bool { context.canChangeWorkspace }
@@ -182,11 +191,12 @@ final class CreationModel<Kind: CreationKind> {
     /// Written while a body reads `worktreeSlug`, so it must not count as a change to the model.
     @ObservationIgnored private var unusedSlugMemo: (slug: String, unused: String)?
 
-    init(kind: Kind, project: Project, draft: Draft, context: CreationContext,
+    init(id: UUID = UUID(), kind: Kind, project: Project, draft: Draft, context: CreationContext,
          search: @escaping @MainActor (String) async throws -> [Item], submit: @escaping @MainActor (Draft) async throws -> Void) {
+        self.id = id
         var fields = draft
         fields.promptText = ""
-        self.kind = kind; self.project = project; self.fields = fields; self.prompt = draft.promptText
+        self.kind = kind; self.project = project; self.fields = fields; self.prompt = draft.promptText; self.opened = draft
         self.context = context
         self.initialCatalogue = context.initialCatalogue.map { (draft.agent, $0, context.initialCatalogueFailure) }
         itemSearch = DebouncedSearch(lookup: search); self.submit = submit
@@ -261,6 +271,8 @@ final class CreationModel<Kind: CreationKind> {
         resetModel = true
     }
 
+    /// The agent's models, read again each time the form is shown (a draft brought back included). A model the
+    /// catalogue still offers stays picked: only one it no longer offers, or a new agent's, falls back to the default.
     func loadAgentCatalogue() async {
         catalogueGeneration += 1
         let generation = catalogueGeneration, agent = draft.agent
@@ -282,13 +294,12 @@ final class CreationModel<Kind: CreationKind> {
         catalogueFailure = catalogue.failure
         catalogueLoaded = true
         let preference: ModelPreference
-        let savedModelIsMissing: Bool
         switch catalogue.resolution {
-        case .valid(let value): preference = value; savedModelIsMissing = false; unavailableModel = nil
-        case .missing(let value): preference = ModelPreference(model: "", reasoning: nil); savedModelIsMissing = true; unavailableModel = value.model
-        case .empty: preference = ModelPreference(model: "", reasoning: nil); savedModelIsMissing = false; unavailableModel = nil
+        case .valid(let value): preference = value; unavailableModel = nil
+        case .missing(let value): preference = ModelPreference(model: "", reasoning: nil); unavailableModel = value.model
+        case .empty: preference = ModelPreference(model: "", reasoning: nil); unavailableModel = nil
         }
-        if resetModel || savedModelIsMissing || !models.contains(where: { $0.id == draft.model }) {
+        if resetModel || !models.contains(where: { $0.id == draft.model }) {
             draft.model = preference.model
             draft.reasoning = preference.reasoning
             resetModel = false
@@ -353,6 +364,19 @@ final class CreationModel<Kind: CreationKind> {
         }
         guard !Task.isCancelled else { return }
         worktreeIncludes = found
+    }
+
+    /// Whether anything was typed or picked since the form opened, a search included: what makes discarding it ask
+    /// first.
+    var isEdited: Bool { draft != opened || !query.isEmpty }
+
+    /// The picker's first results, as the form first appears: once. A form left and brought back keeps its query and
+    /// what was found for it; a first search cut short by leaving runs again, unless a search was typed meanwhile.
+    func openingSearch() async {
+        guard !openingSearchDone else { return }
+        guard query.isEmpty else { openingSearchDone = true; return }
+        await search(text: "")
+        if !Task.isCancelled { openingSearchDone = true }
     }
 
     /// Lets the picker's search go: an answer still to come is dropped.

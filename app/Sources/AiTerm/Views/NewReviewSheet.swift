@@ -62,6 +62,8 @@ struct NewReviewSheet: View {
                                       help: "When it has one, under the merge request’s.")
                 }
             }
+            // A create takes the prompt as it was submitted: no typing until the answer (`NewTaskSheet`).
+            .disabled(model.creating)
             .task(id: model.owningTask?.worktreePath) { await model.loadSkills(existingWorktree: model.owningTask?.worktreePath) }
         }
     }

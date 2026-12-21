@@ -11,6 +11,24 @@ import Testing
 
 @MainActor
 @Suite struct PromptEditorTests {
+    /// A form disabled around the prompt — its create running — takes no more typing, and takes it again after.
+    @Test func aDisabledFormsPromptTakesNoTyping() throws {
+        let text = TextBox()
+        let enabled = EnabledBox()
+        let host = testHost(EnabledEditor(text: Binding(get: { text.value }, set: { text.value = $0 }), enabled: enabled),
+                            size: CGSize(width: 420, height: 150))
+        host.layoutSubtreeIfNeeded()
+        let textView = try #require(host.firstDescendant(NSScrollView.self)?.documentView as? NSTextView)
+        #expect(textView.isEditable)
+
+        enabled.value = false
+        settle(host) { !textView.isEditable }
+        #expect(!textView.isEditable)
+        enabled.value = true
+        settle(host) { textView.isEditable }
+        #expect(textView.isEditable)
+    }
+
     @Test func longPromptScrollsToTheInsertionPoint() throws {
         let text = TextBox()
         let completions = PromptCompletions()
@@ -464,4 +482,18 @@ import Testing
 
     private final class TextBox { var value = "" }
 
+}
+
+@Observable private final class EnabledBox { var value = true }
+
+/// The prompt as a form draws it, enabled or not as the form is.
+private struct EnabledEditor: View {
+    let text: Binding<String>
+    let enabled: EnabledBox
+    @State private var completions = PromptCompletions()
+    var body: some View {
+        PromptEditor(text: text, agent: .claude, completions: completions)
+            .frame(width: 420, height: 150)
+            .disabled(!enabled.value)
+    }
 }
