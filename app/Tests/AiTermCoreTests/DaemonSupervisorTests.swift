@@ -135,12 +135,13 @@ bootstrap=json.loads(sys.stdin.readline())
 path,records,release=sys.argv[1:]
 try: os.unlink(path)
 except FileNotFoundError: pass
-s=socket.socket(socket.AF_UNIX);s.bind(path);s.listen()
 secret=bootstrap['credential']
 record={'pid':os.getpid(),'appPID':bootstrap['appPID'],
         'digest':hashlib.sha256(secret.encode()).hexdigest(),
         'exposed':any(secret in value for value in [*sys.argv,*os.environ.values()])}
 with open(records,'a') as f: f.write(json.dumps(record)+'\\n')
+# Listening last: the test reads the record once the supervisor sees the socket.
+s=socket.socket(socket.AF_UNIX);s.bind(path);s.listen()
 while not os.path.exists(release): time.sleep(.01)
 os.unlink(release)
 """
