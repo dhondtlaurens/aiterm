@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en" data-state="now">
+<head><meta charset="utf-8"><title>AiTerm · Expanded task</title>
+<style>
+/* Tokens: transcribed from Palette.swift and Metrics.swift. Do not change a value; add a proposed one as --new-… */
+:root {
+    color-scheme: dark;
+
+    /* Palette, grounds, darkest first. The same with or without Increase Contrast. */
+    --well: #111214;                 /* 0x111214 */
+    --code-background: var(--well);  /* codeBackground = well */
+    --sidebar-footer: #131416;       /* 0x131416 */
+    --field: #141518;                /* 0x141518 */
+    --sidebar: #17181B;              /* 0x17181B, the window */
+    --surface: #1E1F23;              /* 0x1E1F23, the sheet */
+    --surface-raised: #26272C;       /* 0x26272C, cards */
+    --menu: #2A2C31;                 /* 0x2A2C31, popovers */
+    --button: #2F3137;               /* 0x2F3137 */
+    --control-active: #383A41;       /* 0x383A41 */
+
+    /* Palette, inks and hairlines (standard; Increase Contrast in the comment) */
+    --text: #ECEDEF;                 /* IC #FFFFFF */
+    --muted: #A1A4AC;                /* IC #C6C9D0 */
+    --tertiary: #6E717A;             /* IC #9DA0A9 */
+    --border: rgba(255, 255, 255, 0.07);        /* IC white 22 % */
+    --border-strong: rgba(255, 255, 255, 0.12); /* IC white 32 % */
+    --placeholder: rgba(255, 255, 255, 0.247);  /* AppKit .placeholderTextColor */
+    --faint: rgba(161, 164, 172, 0.8);          /* muted.opacity(0.8) */
+
+    /* Palette, accent and status (AppKit, resolved) */
+    --accent: #007AFF;               /* .controlAccentColor */
+    --accent-pressed: rgba(0, 122, 255, 0.8);   /* accent.opacity(0.8) */
+    --focus-ring: rgba(0, 122, 255, 0.22);      /* accent.opacity(0.22), the 3 pt halo */
+    --focus-edge: var(--accent-pressed);        /* focusEdge = accentPressed, the 1 pt edge */
+    --link: #419CFF;                 /* .linkColor */
+    --green: #30D158;                /* .systemGreen */
+    --amber: #FF9230;                /* .systemOrange */
+    --destructive: #FF4245;          /* .systemRed */
+    --diff-added: var(--green);      /* diffAdded = green */
+    --diff-removed: var(--destructive); /* diffRemoved = destructive */
+
+    /* Palette, on the accent */
+    --on-accent: #FFFFFF;
+    --on-accent-secondary: rgba(255, 255, 255, 0.75);
+    --keycap-fill: rgba(255, 255, 255, 0.22);
+    --keycap-stroke: rgba(255, 255, 255, 0.16);
+    --spinner-track-on-accent: rgba(255, 255, 255, 0.3);
+
+    /* Palette, brand marks */
+    --claude: #D97757;
+    --jira: #2684FF;
+    --gitlab: #FC6D26;
+    --vscode: #23A9F2;
+
+    /* Palette, selection and washes, over a ground */
+    --selected: rgba(255, 255, 255, 0.09);
+    --selected-edge: var(--badge);   /* selectedEdge = badge */
+    --selected-solid: #2C2D30;       /* selected over sidebar */
+    --selected-on-sheet-solid: #323337; /* selected over surface */
+    --badge: rgba(255, 255, 255, 0.06);
+    --badge-hovered: rgba(255, 255, 255, 0.12);
+    --badge-selected: rgba(255, 255, 255, 0.11);
+    --badge-selected-hovered: rgba(255, 255, 255, 0.17);
+    --menu-highlight: rgba(255, 255, 255, 0.10);
+    --menu-highlight-pressed: rgba(255, 255, 255, 0.14);
+    --row-hover: rgba(255, 255, 255, 0.045);
+    --row-hover-solid: #212225;      /* rowHover over sidebar */
+    --row-hover-on-sheet-solid: #28292D; /* rowHover over surface */
+    --operator-row: rgba(255, 255, 255, 0.035);
+    --operator-row-solid: #1F2023;   /* operatorRow over sidebar */
+    --operator-row-hovered-solid: #333436; /* badgeHovered over sidebar */
+    --idle-ring: var(--tertiary);    /* idleRing = tertiary */
+    --status-line: var(--idle-ring); /* statusLine = idleRing */
+    --spinner-track: rgba(143, 143, 143, 0.28);
+    --status-chip-attention-fill: rgba(255, 146, 48, 0.16);
+    --status-chip-attention-stroke: rgba(255, 146, 48, 0.38);
+    --status-chip-done-fill: rgba(0, 122, 255, 0.17);
+    --status-chip-done-stroke: rgba(0, 122, 255, 0.42);
+
+    /* Metrics.Space */
+    --space-hairline: 2px; --space-tight: 4px; --space-snug: 6px; --space-base: 8px;
+    --space-inset: 10px;  --space-gap: 12px;  --space-block: 16px; --space-section: 20px;
+    --space-margin: 24px;
+
+    /* Metrics.Radius */
+    --radius-chip: 5px; --radius-control: 7px; --radius-group: 10px; --radius-panel: 12px;
+
+    /* Metrics.Size */
+    --size-chip: 16px; --size-slot: 20px; --size-menu-row: 24px; --size-control: 28px;
+    --size-avatar: 18px; --size-row: 52px; --size-tab-indicator: 2px;
+
+    /* The two faces the app has. No third one is introduced here. The monospaced face is for code. */
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Roboto Mono", monospace;
+  }
+/* ---- the pane, Settings and Backpack Mode, as the app draws them today ---- */
+
+/* Every height, radius, gap and text size is a token of the app: --size-control 28 for each one-line control, --size-menu-row 24 for a small
+   button or menu row, --size-row 52 for a two-line row; --radius-chip 5 inside a control, -control 7 for a control or row, -group 10 for a box,
+   -panel 12 for what floats. New are only the column widths: --new-cover 360 (300 under 1200), --new-inspector 340 (280), --new-label 168. */
+.pane,.rows{--h:var(--size-control);--title:600 17px/24px var(--font);--body:13px/16px var(--font);--caption:12px/16px var(--font);--help:11px/16px var(--font);--micro:600 10px/16px var(--font);--chipf:500 10px/16px var(--font);--code:12px/16px var(--mono)}
+.pane{--new-cover:360px;--new-inspector:340px;--new-label:168px;--pad:calc(2*var(--space-margin))}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+h1,h2,h3,h4,h5,p{margin:0;font-weight:inherit}button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:1px}
+.pane,.rows{font:var(--body);color:var(--text);-webkit-font-smoothing:antialiased}
+.cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}code{font:11px/16px var(--mono)}em{font-style:normal}
+.ph{color:var(--muted)}.sp{flex:1}.tab{font-variant-numeric:tabular-nums}
+.help,.chk small{font:var(--caption);color:var(--muted);max-width:640px}
+/* frame */
+.pane{width:100%;height:100%;display:grid;grid-template-columns:var(--new-cover) minmax(0,1fr);background:var(--surface);overflow:hidden}
+header{position:relative;display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:calc(2*var(--space-margin)) 0 0 var(--space-margin);border-right:1px solid var(--border);background:radial-gradient(ellipse 90% 46% at 50% 78%,var(--surface-raised),transparent),var(--sidebar-footer)}
+h1,h2{font:var(--title)}h1 span{color:var(--muted)}.sub{font:var(--caption);color:var(--muted);margin-top:var(--space-snug)}.sub code{color:var(--muted)}
+nav{display:flex;flex-direction:column;margin-top:var(--space-margin);gap:var(--space-base);padding-right:var(--space-section)}
+.nv{position:relative;display:flex;gap:var(--space-gap);align-items:flex-start;min-height:36px;color:var(--muted);cursor:default}
+.nv i{width:var(--size-slot);height:var(--size-slot);border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px var(--border-strong);font:var(--micro);font-variant-numeric:tabular-nums}
+.nv .ck{display:none;width:10px;height:10px}.nv span{min-width:0;display:flex;flex-direction:column}.nv b{font:500 13px/20px var(--font)}.nv small{font:var(--help);visibility:hidden}
+.nv+.nv::before{content:"";position:absolute;left:9.5px;top:-22px;height:20px;width:1px;background:var(--border-strong)}
+.nv.done{cursor:pointer}.nv.done em{display:none}.nv.done .ck{display:block}.nv.done small{visibility:visible}.nv.done i{color:var(--text)}.nv.done:hover b{color:var(--text)}
+.nv.on{color:var(--text)}.nv.on b{font-weight:600}.nv.on i{background:var(--text);color:var(--sidebar-footer);box-shadow:none}
+.plates{width:calc(100% - 8px);margin:auto 0 var(--space-margin) -12px;flex:0 1 auto;min-height:0;max-height:300px;overflow:visible}
+.right{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
+section{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr)}section.has-ins{grid-template-columns:minmax(0,1fr) var(--new-inspector)}
+.main{container:main/inline-size;min-width:0;min-height:0;display:flex;flex-direction:column;padding:calc(2*var(--space-margin)) var(--pad) 0}h2{margin-bottom:var(--space-section);flex:none}
+.body{flex:1;min-height:0;overflow:auto;margin:0 calc(-1*var(--space-tight));padding:0 var(--space-tight) var(--space-margin);scrollbar-width:none}
+aside{border-left:1px solid var(--border);background:var(--sidebar);padding:calc(2*var(--space-margin)) var(--space-margin) var(--space-margin);display:flex;flex-direction:column;gap:var(--space-block);overflow:auto;scrollbar-width:none}
+footer{flex:none;display:flex;align-items:center;gap:var(--space-base);padding:var(--space-block) var(--pad);border-top:1px solid var(--border);background:var(--surface)}
+/* the one form row: label left, control right, on one line; the explanation under the control, as wide as it */
+.r{display:grid;grid-template-columns:var(--new-label) minmax(0,1fr);gap:0 var(--space-margin);padding:var(--space-block) 0;border-top:1px solid var(--border)}.r:first-child{border-top:0;padding-top:0}
+.lb>span{font:500 13px/var(--h) var(--font)}.ct{display:flex;flex-direction:column;gap:var(--space-snug);align-items:stretch;min-width:0}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 236px;gap:var(--space-gap)}.pair>div{min-width:0;display:grid;gap:var(--space-snug)}.from{display:flex;align-items:center;gap:var(--space-gap);color:var(--muted)}.from>span{width:28px;flex:none}.from .fld{color:var(--text)}.pair>div+div .help{padding-left:calc(28px + var(--space-gap))}
+.lead{color:var(--muted);line-height:20px;max-width:680px;padding-bottom:var(--space-section)}.lead b{color:var(--text);font-weight:600}.lead+.r{border-top:1px solid var(--border);padding-top:var(--space-block)}
+/* one-line controls: one height, one radius, one inset */
+.fld,.seg,.btn{height:var(--h);border-radius:var(--radius-control)}
+.fld{width:100%;display:flex;align-items:center;gap:var(--space-base);padding:0 var(--space-inset);background:var(--field);border:1px solid var(--border-strong);min-width:0}
+.fld.mono{font:var(--code)}.fld.sel{justify-content:space-between}.fld.sel .cut{flex:1}.fld>.cut:nth-last-child(2),.fld .key+.cut{flex:1}.ud{width:8px;height:12px;color:var(--muted);flex:none}
+.focus{border-color:var(--focus-edge)!important;box-shadow:0 0 0 3px var(--focus-ring)}
+.key{color:var(--muted);flex:none;font-variant-numeric:tabular-nums}.lg{width:13px;height:13px;flex:none}.lg.jira{fill:var(--jira)}.lg.gitlab{fill:var(--gitlab)}.lg.github{fill:#fff}
+.gl{width:13px;height:13px;flex:none;color:var(--muted)}.x{width:9px;height:9px;color:var(--muted)}.clr{width:var(--size-slot);height:var(--size-slot);display:flex;align-items:center;justify-content:center;border-radius:var(--radius-chip);flex:none}.fld .clr{margin-right:calc(-1*var(--space-snug))}.clr:hover{background:var(--badge)}
+.seg{display:inline-flex;align-self:flex-start;padding:1px;gap:var(--space-hairline);background:var(--field);border:1px solid var(--border-strong);max-width:100%}
+.seg button{display:flex;align-items:center;gap:var(--space-snug);height:24px;padding:0 var(--space-gap);border-radius:var(--radius-chip);color:var(--muted);white-space:nowrap}.seg [aria-pressed=true]{background:var(--control-active);color:var(--text)}.seg .lg{width:11px;height:11px}
+.btn{padding:0 var(--space-gap);display:inline-flex;align-items:center;gap:var(--space-base);background:var(--button);border:1px solid var(--border);white-space:nowrap;flex:none;align-self:center}.btn.sm{height:var(--size-menu-row);font:var(--caption);align-self:flex-start}
+.btn.pr{background:var(--accent);border-color:transparent;color:var(--on-accent);font-weight:500}.keys{display:inline-flex;gap:var(--space-hairline)}kbd{font:500 10px/14px var(--font);width:var(--size-chip);height:var(--size-chip);text-align:center;border-radius:var(--radius-chip);background:var(--keycap-fill);border:1px solid var(--keycap-stroke)}
+.chk{display:flex;gap:var(--space-base);min-height:var(--h);align-items:flex-start;padding:var(--space-snug) 0}.chk i{width:14px;height:14px;margin-top:1px;border-radius:4px;flex:none;display:flex;align-items:center;justify-content:center;color:transparent;background:var(--field);box-shadow:inset 0 0 0 1px var(--border-strong)}.chk[aria-pressed=true] i{background:var(--accent);box-shadow:none;color:#fff}.chk .ck{width:9px;height:9px}
+.chk b{font-weight:400;display:block}.chk small{display:block}.under{display:flex;flex-wrap:wrap;gap:0 var(--space-margin)}
+.sw{width:32px;height:18px;border-radius:9px;background:var(--control-active);padding:var(--space-hairline);flex:none}.sw i{display:block;width:14px;height:14px;border-radius:50%;background:#fff}.sw[aria-pressed=true]{background:var(--accent)}.sw[aria-pressed=true] i{transform:translateX(14px)}
+.mark{width:var(--size-avatar);height:var(--size-avatar);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none;background:#fff}.mark .lg{width:61%;height:61%;fill:#000}.mark.claude{background:var(--claude)}.mark.claude .lg{fill:#fff}.fld .mark{width:var(--size-chip);height:var(--size-chip)}
+.mark.agy .lg{width:84%;height:84%;background:url(data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTgwIiBoZWlnaHQ9IjE4MCIgdmlld0JveD0iMCAwIDE4MCAxODAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+IDxwYXRoIGQ9Ik0xNDQuMjQ4IDE0OS4wNjJDMTUxLjc0OCAxNTQuNjg4IDE2Mi45OTggMTUwLjkzOCAxNTIuNjg1IDE0MC42MjVDMTIxLjc0OCAxMTAuNjI1IDEyOC4zMSAyOC4xMjUgODkuODcyNyAyOC4xMjVDNTEuNDM1MiAyOC4xMjUgNTcuOTk3NyAxMTAuNjI1IDI3LjA2MDIgMTQwLjYyNUMxNS44MTAyIDE1MS44NzUgMjcuOTk3NyAxNTQuNjg4IDM1LjQ5NzcgMTQ5LjA2MkM2NC41NjAyIDEyOS4zNzUgNjIuNjg1MiA5NC42ODc1IDg5Ljg3MjcgOTQuNjg3NUMxMTcuMDYgOTQuNjg3NSAxMTUuMTg1IDEyOS4zNzUgMTQ0LjI0OCAxNDkuMDYyWiIgZmlsbD0iIzMxODZGRiIvPiA8bWFzayBpZD0ibWFzazBfNjAwMV80MDkiIHN0eWxlPSJtYXNrLXR5cGU6YWxwaGEiIG1hc2tVbml0cz0idXNlclNwYWNlT25Vc2UiIHg9IjIyIiB5PSIyOCIgd2lkdGg9IjEzNiIgaGVpZ2h0PSIxMjUiPiA8cGF0aCBkPSJNMTQ0LjI0OCAxNDkuMDYyQzE1MS43NDggMTU0LjY4OCAxNjIuOTk4IDE1MC45MzggMTUyLjY4NSAxNDAuNjI1QzEyMS43NDggMTEwLjYyNSAxMjguMzEgMjguMTI1IDg5Ljg3MjcgMjguMTI1QzUxLjQzNTIgMjguMTI1IDU3Ljk5NzcgMTEwLjYyNSAyNy4wNjAyIDE0MC42MjVDMTUuODEwMiAxNTEuODc1IDI3Ljk5NzcgMTU0LjY4OCAzNS40OTc3IDE0OS4wNjJDNjQuNTYwMiAxMjkuMzc1IDYyLjY4NTIgOTQuNjg3NSA4OS44NzI3IDk0LjY4NzVDMTE3LjA2IDk0LjY4NzUgMTE1LjE4NSAxMjkuMzc1IDE0NC4yNDggMTQ5LjA2MloiIGZpbGw9IndoaXRlIi8+IDwvbWFzaz4gPGcgbWFzaz0idXJsKCNtYXNrMF82MDAxXzQwOSkiPiA8ZyBmaWx0ZXI9InVybCgjZmlsdGVyMF9mXzYwMDFfNDA5KSI+IDxlbGxpcHNlIGN4PSIzNi42MjI1IiBjeT0iNDMuMDg3MiIgcng9IjM2LjYyMjUiIHJ5PSI0My4wODcyIiB0cmFuc2Zvcm09Im1hdHJpeCgtMC4xMTI3ODQgMC45OTM2MiAtMC45OTM2MiAtMC4xMTI3ODEgMTA2LjU1NyAtMjYuNDg0NykiIGZpbGw9IiNGRkU0MzIiLz4gPC9nPiA8ZyBmaWx0ZXI9InVybCgjZmlsdGVyMV9mXzYwMDFfNDA5KSI+IDxlbGxpcHNlIGN4PSIxNTUuMTYzIiBjeT0iNTQuOTI5MiIgcng9IjQ3LjQxMTgiIHJ5PSI0OC40NTQxIiB0cmFuc2Zvcm09InJvdGF0ZSg3Ni45MjQzIDE1NS4xNjMgNTQuOTI5MikiIGZpbGw9IiNGQzQxM0QiLz4gPC9nPiA8ZyBmaWx0ZXI9InVybCgjZmlsdGVyMl9mXzYwMDFfNDA5KSI+IDxlbGxpcHNlIGN4PSIxNC42MDA2IiBjeT0iNjUuNDQyNSIgcng9IjQ5LjU1MTUiIHJ5PSI2NC4xOTIiIHRyYW5zZm9ybT0icm90YXRlKDc0LjEyNTcgMTQuNjAwNiA2NS40NDI1KSIgZmlsbD0iIzAwQjk1QyIvPiA8L2c+IDxnIGZpbHRlcj0idXJsKCNmaWx0ZXIzX2ZfNjAwMV80MDkpIj4gPGVsbGlwc2UgY3g9IjE0LjYwMDYiIGN5PSI2NS40NDI1IiByeD0iNDkuNTUxNSIgcnk9IjY0LjE5MiIgdHJhbnNmb3JtPSJyb3RhdGUoNzQuMTI1NyAxNC42MDA2IDY1LjQ0MjUpIiBmaWxsPSIjMDBCOTVDIi8+IDwvZz4gPGcgZmlsdGVyPSJ1cmwoI2ZpbHRlcjRfZl82MDAxXzQwOSkiPiA8ZWxsaXBzZSBjeD0iMTguMTIyNiIgY3k9IjY3LjQxNCIgcng9IjQ4LjU2NzkiIHJ5PSI1My40Njg4IiB0cmFuc2Zvcm09InJvdGF0ZSg0NS42MDY1IDE4LjEyMjYgNjcuNDE0KSIgZmlsbD0iIzAwQjk1QyIvPiA8L2c+IDxnIGZpbHRlcj0idXJsKCNmaWx0ZXI1X2ZfNjAwMV80MDkpIj4gPGVsbGlwc2UgY3g9IjEyMS44MzciIGN5PSIxNjYuOTQ1IiByeD0iNDYuNjM1NiIgcnk9IjQ0LjkwODQiIHRyYW5zZm9ybT0icm90YXRlKDc2LjkyNDMgMTIxLjgzNyAxNjYuOTQ1KSIgZmlsbD0iIzMxODZGRiIvPiA8L2c+IDxnIGZpbHRlcj0idXJsKCNmaWx0ZXI2X2ZfNjAwMV80MDkpIj4gPGVsbGlwc2UgY3g9IjUzLjk0NTYiIGN5PSI1Ni44OTk3IiByeD0iNTMuOTQ1NiIgcnk9IjU2Ljg5OTciIHRyYW5zZm9ybT0ibWF0cml4KC0wLjQwOTUzOSAwLjkxMjI5MyAtMC45MTIyOTQgLTAuNDA5NTM3IDE2Mi44MTEgLTI1Ljg5NSkiIGZpbGw9IiNGQkJDMDQiLz4gPC9nPiA8ZyBmaWx0ZXI9InVybCgjZmlsdGVyN19mXzYwMDFfNDA5KSI+IDxwYXRoIGQ9Ik00LjIxNTU3IDIzOS4wNjNDLTI1LjMyMzEgMjI3LjQ2NyAyNS4xNTc3IDEzMi4wNjEgMzcuNzEwNSAxMDAuMDg1QzUwLjI2MzQgNjguMTA5NyA4NC4zODUzIDUxLjU4ODggMTEzLjkyNCA2My4xODQ4QzE0My40NjMgNzQuNzgwOSAxNzguNDc0IDEzOC42NSAxNjUuOTIxIDE3MC42MjZDMTUzLjM2OCAyMDIuNjAxIDMzLjc1NDMgMjUwLjY1OSA0LjIxNTU3IDIzOS4wNjNaIiBmaWxsPSIjMzE4NkZGIi8+IDwvZz4gPGcgZmlsdGVyPSJ1cmwoI2ZpbHRlcjhfZl82MDAxXzQwOSkiPiA8cGF0aCBkPSJNMTgzLjE5NyAxMjAuMzE1QzE3NS4yODkgMTI5LjU0NSAxNTQuNjUyIDEyNC44MzkgMTM3LjEwMiAxMDkuODAzQzExOS41NTMgOTQuNzY2OCAxMTEuNzM4IDc1LjA5NTUgMTE5LjY0NiA2NS44NjU2QzEyNy41NTQgNTYuNjM1NyAxNDguMTkxIDYxLjM0MjMgMTY1Ljc0IDc2LjM3ODJDMTgzLjI4OSA5MS40MTQgMTkxLjEwNSAxMTEuMDg1IDE4My4xOTcgMTIwLjMxNVoiIGZpbGw9IiM3NDlCRkYiLz4gPC9nPiA8ZyBmaWx0ZXI9InVybCgjZmlsdGVyOV9mXzYwMDFfNDA5KSI+IDxlbGxpcHNlIGN4PSIxNDguOTI4IiBjeT0iMzYuNzI1MiIgcng9IjcxLjEwMTgiIHJ5PSI0NC4xOTkiIHRyYW5zZm9ybT0icm90YXRlKDM0LjA3NjMgMTQ4LjkyOCAzNi43MjUyKSIgZmlsbD0iI0ZDNDEzRCIvPiA8L2c+IDxnIGZpbHRlcj0idXJsKCNmaWx0ZXIxMF9mXzYwMDFfNDA5KSI+IDxlbGxpcHNlIGN4PSIzNy44NDgiIGN5PSI0Ni4wMzQ2IiByeD0iMzguMTAwOCIgcnk9IjIyLjE1NzUiIHRyYW5zZm9ybT0icm90YXRlKDExMi41MTYgMzcuODQ4IDQ2LjAzNDYpIiBmaWxsPSIjRkZFRTQ4Ii8+IDwvZz4gPC9nPiA8ZGVmcz4gPGZpbHRlciBpZD0iZmlsdGVyMF9mXzYwMDFfNDA5IiB4PSI0LjA5NTkxIiB5PSItNDQuMTc2MSIgd2lkdGg9IjExMS4wMzciIGhlaWdodD0iOTguNDQxNiIgZmlsdGVyVW5pdHM9InVzZXJTcGFjZU9uVXNlIiBjb2xvci1pbnRlcnBvbGF0aW9uLWZpbHRlcnM9InNSR0IiPiA8ZmVHYXVzc2lhbkJsdXIgc3RkRGV2aWF0aW9uPSI2LjI1MjM0Ii8+IDwvZmlsdGVyPiA8ZmlsdGVyIGlkPSJmaWx0ZXIxX2ZfNjAwMV80MDkiIHg9IjQ2LjI5NzQiIHk9Ii01My4wMDA5IiB3aWR0aD0iMjE3LjczMSIgaGVpZ2h0PSIyMTUuODYiIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIj4gPGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iMzAuMjI2OCIvPiA8L2ZpbHRlcj4gPGZpbHRlciBpZD0iZmlsdGVyMl9mXzYwMDFfNDA5IiB4PSItMTAwLjAxOCIgeT0iLTM2Ljc1NTgiIHdpZHRoPSIyMjkuMjM4IiBoZWlnaHQ9IjIwNC4zOTciIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIj4gPGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iMjUuNjk1NyIvPiA8L2ZpbHRlcj4gPGZpbHRlciBpZD0iZmlsdGVyM19mXzYwMDFfNDA5IiB4PSItMTAwLjAxOCIgeT0iLTM2Ljc1NTgiIHdpZHRoPSIyMjkuMjM4IiBoZWlnaHQ9IjIwNC4zOTciIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIj4gPGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iMjUuNjk1NyIvPiA8L2ZpbHRlcj4gPGZpbHRlciBpZD0iZmlsdGVyNF9mXzYwMDFfNDA5IiB4PSItODQuMzk4NSIgeT0iLTM1LjAwMyIgd2lkdGg9IjIwNS4wNDIiIGhlaWdodD0iMjA0LjgzNCIgZmlsdGVyVW5pdHM9InVzZXJTcGFjZU9uVXNlIiBjb2xvci1pbnRlcnBvbGF0aW9uLWZpbHRlcnM9InNSR0IiPiA8ZmVHYXVzc2lhbkJsdXIgc3RkRGV2aWF0aW9uPSIyNS42OTU3Ii8+IDwvZmlsdGVyPiA8ZmlsdGVyIGlkPSJmaWx0ZXI1X2ZfNjAwMV80MDkiIHg9IjI3Ljk5MTUiIHk9IjcxLjU0OTMiIHdpZHRoPSIxODcuNjkxIiBoZWlnaHQ9IjE5MC43OTEiIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIj4gPGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iMjQuNDE4NCIvPiA8L2ZpbHRlcj4gPGZpbHRlciBpZD0iZmlsdGVyNl9mXzYwMDFfNDA5IiB4PSItMTEuODgwOCIgeT0iLTk4LjcwODUiIHdpZHRoPSIyMDEuMzgiIGhlaWdodD0iMTk3LjQ1IiBmaWx0ZXJVbml0cz0idXNlclNwYWNlT25Vc2UiIGNvbG9yLWludGVycG9sYXRpb24tZmlsdGVycz0ic1JHQiI+IDxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjIyLjEzMDEiLz4gPC9maWx0ZXI+IDxmaWx0ZXIgaWQ9ImZpbHRlcjdfZl82MDAxXzQwOSIgeD0iLTQ0LjQ0MzIiIHk9IjE5Ljk1MjIiIHdpZHRoPSIyNTIuNTEzIiBoZWlnaHQ9IjI2MC40MDQiIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIj4gPGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iMTkuNzYzMSIvPiA8L2ZpbHRlcj4gPGZpbHRlciBpZD0iZmlsdGVyOF9mXzYwMDFfNDA5IiB4PSI4MS4xOTE1IiB5PSIyNS43NzIyIiB3aWR0aD0iMTQwLjQ2IiBoZWlnaHQ9IjEzNC42MzciIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIj4gPGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iMTcuNjg0MyIvPiA8L2ZpbHRlcj4gPGZpbHRlciBpZD0iZmlsdGVyOV9mXzYwMDFfNDA5IiB4PSI1NS4xNDk5IiB5PSItNDcuMjUzMSIgd2lkdGg9IjE4Ny41NTUiIGhlaWdodD0iMTY3Ljk1NyIgZmlsdGVyVW5pdHM9InVzZXJTcGFjZU9uVXNlIiBjb2xvci1pbnRlcnBvbGF0aW9uLWZpbHRlcnM9InNSR0IiPiA8ZmVHYXVzc2lhbkJsdXIgc3RkRGV2aWF0aW9uPSIxNC45MzY1Ii8+IDwvZmlsdGVyPiA8ZmlsdGVyIGlkPSJmaWx0ZXIxMF9mXzYwMDFfNDA5IiB4PSItMjQuMjYzMyIgeT0iLTI3LjE1MTUiIHdpZHRoPSIxMjQuMjIzIiBoZWlnaHQ9IjE0Ni4zNzIiIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIj4gPGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iMTguNDg2NSIvPiA8L2ZpbHRlcj4gPC9kZWZzPiA8L3N2Zz4=) center/contain no-repeat}.mark.jira .lg{fill:var(--jira)}.mark.gitlab .lg{fill:var(--gitlab)}.mark .sy{color:#000;width:11px;height:11px}.mark.big{width:var(--h);height:var(--h)}.mark.pi{background:#000}.mark.pi .lg{fill:#fff;width:48%;height:48%;transform:translateX(7%)}.sy{width:12px;height:12px;flex:none}.warn{color:var(--amber)}
+/* editors: a field's box, taller */
+.editor{font:13px/16px var(--mono);white-space:pre-wrap;background:var(--field);border:1px solid var(--border-strong);border-radius:var(--radius-control);padding:var(--space-snug) var(--space-inset);outline:none;overflow:auto}.editor:focus{border-color:var(--focus-edge);box-shadow:0 0 0 3px var(--focus-ring)}.editor.fill{flex:1;min-height:150px;line-height:20px}.editor.q{height:56px}
+.write{height:100%;display:flex;flex-direction:column;gap:var(--space-snug)}.fl{display:flex;align-items:center;justify-content:space-between;font:500 12px/20px var(--font);color:var(--muted)}
+/* the one agent picker, in the open or behind a field */
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-base)}.tiles.n4{grid-template-columns:repeat(4,minmax(0,1fr))}.tiles.n2{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{display:flex;align-items:center;gap:var(--space-inset);height:var(--size-row);padding:0 var(--space-gap);border-radius:var(--radius-group);background:var(--surface-raised);border:1px solid var(--border);color:var(--muted);font-weight:500;white-space:nowrap}.tile[aria-pressed=true]{background:var(--control-active);border-color:var(--muted);color:var(--text)}
+.list{border:1px solid var(--border);border-radius:var(--radius-group);overflow:hidden;background:var(--surface-raised)}.mo{width:100%;display:flex;align-items:center;gap:var(--space-inset);height:var(--h);padding:0 var(--space-gap);box-shadow:inset 0 1px var(--border)}.mo:first-child{box-shadow:none}.mo i{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--tertiary);flex:none}.mo[aria-pressed=true] i{box-shadow:inset 0 0 0 4px var(--text)}.mo span{width:130px;flex:none}.list.pi .mo span{width:210px}.list.pi{max-height:184px;overflow:auto}.mo em{color:var(--muted);font:var(--caption)}.mo[aria-pressed=true]{background:var(--selected)}
+.afw,.rel{position:relative}.afm{display:flex}.af b{font-weight:400}.af .cut span{color:var(--muted);margin-left:var(--space-base)}.af .cut b:empty+span{color:var(--text);margin:0}
+.pop,.apop{position:absolute;left:0;top:calc(100% + var(--space-tight));background:var(--menu);border-radius:var(--radius-panel);box-shadow:0 0 0 1px var(--border-strong),0 6px 32px rgba(0,0,0,.45)}
+.apop{z-index:6;width:min(100%,560px);padding:var(--space-block);container:main/inline-size}.apop.up{top:auto;bottom:calc(100% + var(--space-tight))}.apop .r:first-child .lb{display:none}.apop .r{border-top:0}.apop .r:last-child{padding-bottom:0}
+.pop{z-index:5;right:0;padding:var(--space-snug)}.po{display:flex;align-items:center;gap:var(--space-base);height:var(--size-menu-row);padding:0 var(--space-base);border-radius:var(--radius-chip)}.po.on{background:var(--menu-highlight)}.po .key{width:74px;font:var(--caption)}.po .cut{flex:1}.po em{color:var(--muted);font:var(--help)}
+/* lists you add to */
+.acc{margin-top:var(--space-tight)}.el{display:flex;flex-direction:column;gap:var(--space-base)}.ei{display:grid;grid-template-columns:minmax(0,1fr) var(--size-slot);gap:var(--space-base)}.ei .clr{margin-top:4px}
+.folder{display:flex;gap:var(--space-gap)}.folder code{flex:1;font:var(--code);line-height:var(--h)}.cn{display:grid;grid-template-columns:110px minmax(0,1fr) 130px;gap:var(--space-base)}.cn.pw{margin-top:var(--space-snug)}.cn.pw .fld{grid-column:2/4}.chips{gap:var(--space-snug);padding:0 var(--space-tight)}.chip{display:flex;align-items:center;gap:var(--space-tight);height:var(--size-slot);padding:0 var(--space-snug);border-radius:var(--radius-chip);background:var(--badge-hovered);font:var(--caption);flex:none}.chips .ph{padding-left:var(--space-tight)}
+/* what follows */
+h3,aside h4{font:600 13px/16px var(--font)}aside h4{display:flex;justify-content:space-between}aside h4 span{color:var(--muted);font-weight:400}aside>div{display:flex;flex-direction:column;gap:var(--space-gap)}
+.mi{display:flex;flex-wrap:wrap;gap:var(--space-hairline) var(--space-base);align-items:baseline;padding:var(--space-base) 0;border-top:1px solid var(--border);font:var(--caption)}.mi .cut{flex:1}.mi .key{color:var(--link)}.mi em{color:var(--muted);font:var(--help)}.mi .wn{flex-basis:100%;font:var(--help)}.wn{color:var(--amber)}
+.does{display:flex;flex-direction:column;gap:var(--space-snug);background:var(--well);border-radius:var(--radius-group);padding:var(--space-gap);font:12px/18px var(--font)}.does code{word-break:break-all}.does p:first-child:not(:only-child){color:var(--muted)}.does p:first-child code{color:var(--text)}.does b{font-weight:600}
+.notice{display:flex;gap:var(--space-base);align-items:center;padding:var(--space-gap) var(--pad) 0;border-top:1px solid var(--border);font:500 12px/16px var(--font)}.notice:not([hidden])+footer{border-top:0;padding-top:var(--space-gap)}
+/* lists are tables */
+.lst .search{margin-bottom:var(--space-gap);flex:none}.lst .body{padding-top:var(--space-tight)}.lr{display:grid;align-items:center;gap:var(--space-gap);height:var(--h);padding:0 var(--space-base);border-radius:var(--radius-control)}.lr+.lr{margin-top:var(--space-tight)}.lr.on{background:var(--selected);box-shadow:inset 0 0 0 1px var(--selected-edge)}
+.ar{grid-template-columns:18px minmax(0,1.500fr) 72px 78px 62px minmax(0,1fr) 16px}.sr{grid-template-columns:18px minmax(0,220px) minmax(0,1fr) minmax(0,250px) 16px}.lr em,.lr code,.de,.st{color:var(--muted)}.lr em,.de,.st{font:var(--caption)}.lr code.de{font:11px/16px var(--mono)}.st{display:flex;gap:var(--space-snug);align-items:center;min-width:0}.st.wn{color:var(--amber)}.sr.off>*:not(.gr){opacity:.4}
+.gear{width:14px;height:14px;color:var(--muted);display:block}h5{font:600 11px/24px var(--font);color:var(--muted);padding-top:var(--space-gap)}h5:first-child{padding-top:0}
+.bdg{display:inline-flex;align-items:center;gap:var(--space-tight);font:var(--chipf);color:var(--muted);font-variant-numeric:tabular-nums}.bdg .lg{width:10px;height:10px}
+/* Settings and Backpack: windows of their own, the same parts */
+.win{display:flex;flex-direction:column;--pad:var(--space-margin);border-radius:var(--radius-panel)}.wh{padding:calc(2*var(--space-margin)) var(--space-margin) 0;border-bottom:1px solid var(--border)}.wh>.help{padding:var(--space-tight) 0 var(--space-block)}.tabs{display:flex;gap:var(--space-section);margin-top:var(--space-base)}.tb{height:var(--h);color:var(--muted)}.tb.on{color:var(--text);box-shadow:inset 0 -2px var(--text)}
+.win .main{padding-top:var(--space-section)}.win .body{display:flex;flex-direction:column;gap:var(--space-block)}.win[data-form=backpack] .body{gap:0}.win footer{position:relative;z-index:1}.win:has(.apop:not([hidden])) .body{overflow:visible}
+.card{border:1px solid var(--border);border-radius:var(--radius-group);background:var(--surface-raised);padding:var(--space-block);display:flex;flex-direction:column;gap:var(--space-gap);flex:none}.ch{display:flex;align-items:center;gap:var(--space-inset);padding-bottom:var(--space-gap);border-bottom:1px solid var(--border)}.ch>div{flex:1;min-width:0}.ch b{display:flex;align-items:center;gap:var(--space-snug);font:600 13px/16px var(--font)}.ch small{display:flex;align-items:center;gap:var(--space-tight);font:var(--help);margin-top:var(--space-hairline)}.ch .help{margin-top:var(--space-hairline)}.tr{width:8px;height:8px}.ok{color:var(--green)}.at{color:var(--amber)}.id{color:var(--muted)}
+.cc{display:inline-flex;align-items:center;gap:var(--space-tight);height:var(--size-chip);font:var(--chipf);color:var(--muted);background:var(--badge);border-radius:var(--radius-chip);padding:0 var(--space-tight)}.cc .ck{width:8px;height:8px;color:var(--green)}.card .r{padding:0;border-top:0}ul,ol{margin:0;padding:0 0 0 var(--space-block)}ul{font:12px/20px var(--font);color:var(--muted)}ol{font:12px/20px var(--font)}ol li::marker{color:var(--muted)}
+/* the form row in a column too narrow for two: its label goes above, its button to the label's end */
+@container main (max-width:800px){.tiles.n4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container main (max-width:640px){.r{grid-template-columns:minmax(0,1fr);padding:var(--space-gap) 0}.r:first-child{padding-top:0}.lb{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;margin-bottom:var(--space-snug)}.lb>span{font:500 12px/20px var(--font);color:var(--muted)}.acc{margin:0;grid-row:1;grid-column:2}.cn{grid-template-columns:84px minmax(0,1fr) 112px}.apop .r{padding:var(--space-snug) 0}}
+@container pane (max-width:1199.980px){.pane{--new-cover:300px;--new-inspector:280px;--pad:var(--space-margin)}aside{padding-inline:var(--space-section)}.pair{grid-template-columns:minmax(0,1fr) 190px}
+ .lr{height:var(--size-row);grid-auto-rows:16px;align-content:center;row-gap:var(--space-tight)}.ar{grid-template-columns:18px auto auto minmax(0,1fr) auto 16px;column-gap:var(--space-inset)}.ar .mark,.ar .gr,.sr .mark,.sr .gr{grid-row:1/3;align-self:center}.ar .ti{grid-column:2/5}.ar .pj{grid-column:5}.ar .gr{grid-column:6;grid-row:1/3}.ar .tk{grid-column:2;grid-row:2}.ar .mr{grid-column:3;grid-row:2}.ar .br{display:block;grid-column:4/6;grid-row:2}
+ .sr{grid-template-columns:18px minmax(0,1fr) auto 16px;column-gap:var(--space-inset)}.sr .ti{grid-column:2}.sr .de{grid-column:2/4;grid-row:2}.sr .st{display:flex;grid-column:3;grid-row:1;max-width:300px}.sr .gr{grid-column:4}
+}
+@container pane (max-height:780px) and (min-width:961px){.plates{max-height:180px}}
+@container pane (max-width:960.980px){
+ .pane:not(.win){grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}header{padding:calc(2*var(--space-margin)) var(--space-margin) var(--space-block);border-right:0;border-bottom:1px solid var(--border);background:radial-gradient(ellipse 50% 120% at 86% 50%,var(--surface-raised),transparent),var(--sidebar-footer)}
+ nav{flex-direction:row;margin-top:var(--space-gap);gap:var(--space-margin);padding:0 128px 0 0}.nv{min-height:0;gap:var(--space-snug);align-items:center}.nv small{display:none}.nv+.nv::before{left:-18px;top:10px;width:12px;height:1px}
+ .pane[data-many] .nv:not(.on) span{display:none}
+ .plates{position:absolute;right:14px;top:50%;width:132px;margin:0;transform:translateY(-50%)}
+ .main{padding-top:var(--space-section)}h2{display:none}section.has-ins{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}aside{border-left:0;border-top:1px solid var(--border);padding:var(--space-block) var(--space-margin);max-height:264px;gap:var(--space-gap)}
+ .body{padding-top:var(--space-tight)}
+}
+
+
+/* ---- the sidebar, proposed: "Quiet grid". One grid from the first heading to the last reading, three distances that
+   group by space, and colour kept for status. Values are the app's tokens; the one new value is named --new-… ---- */
+.side{
+  /* the grid's columns, each from tokens: the gutter (headings, chevrons), the marks, the words, the status */
+  --marks:calc(2*var(--size-avatar) - 5px);                      /* AvatarGroupView.columnWidth: two marks, overlapping */
+  --trail:calc(var(--space-base) - (var(--size-slot) - 10px)/2); /* SidebarRowLayout.trailingInset: ink ends Space.base in */
+  --gutter:calc(var(--space-inset) + var(--space-base));         /* the list's inset and a row's leading padding */
+  --new-space-part:32px}                                         /* proposed Space.part: one section to the next */
+body{margin:0;background:#000;font:13px/16px var(--font);color:var(--text);-webkit-font-smoothing:antialiased;overflow:hidden}
+.desk{position:relative;width:100vw;height:100vh;overflow:hidden;background:#000}
+.side{position:absolute;left:0;top:0;bottom:0;width:420px;background:var(--sidebar);border-radius:var(--radius-panel);box-shadow:inset 0 0 0 1px var(--border-strong);display:flex;flex-direction:column;overflow:hidden}
+.panebox{position:absolute;left:432px;top:0;right:0;bottom:0;border-radius:var(--radius-panel);overflow:hidden;container:pane/size;box-shadow:0 0 0 1px var(--border-strong)}
+.winbox{position:absolute;left:50%;top:50%;width:760px;height:min(720px,calc(100vh - 48px));transform:translate(-50%,-50%);border-radius:var(--radius-panel);overflow:hidden;container:pane/size;box-shadow:0 0 0 1px var(--border-strong),0 16px 64px rgba(0,0,0,.6)}.winbox.fit{width:560px;height:min(612px,calc(100vh - 48px))}
+/* iTerm2's own window, in the pane's place: not AiTerm's to restyle */
+.term{position:absolute;left:432px;top:0;right:0;bottom:0;border-radius:var(--radius-panel);background:var(--sidebar);box-shadow:inset 0 0 0 1px var(--border-strong);overflow:hidden}.t-bar{height:28px;display:flex;gap:8px;align-items:center;padding-left:14px;position:relative}.t-bar i{width:12px;height:12px;border-radius:50%;background:#FF5F57}.t-bar i+i{background:#FEBC2E}.t-bar i+i+i{background:#28C840}.t-bar b{position:absolute;left:0;right:0;text-align:center;font:600 13px/28px var(--font)}.term pre{margin:12px 16px;font:12px/17px var(--mono);white-space:pre-wrap;color:var(--text)}.term pre b{color:var(--green)}.term .q{background:var(--badge-hovered)}
+.s-title{height:28px;flex:none;display:flex;gap:8px;align-items:center;padding-left:14px}.s-title i{width:12px;height:12px;border-radius:50%;background:#FF5F57}.s-title i+i{background:#FEBC2E}.s-title i+i+i{background:#28C840}
+/* 1. Three distances. What belongs together stands Space.tight apart: a heading and its tasks, a task and the next,
+      headings with nothing open. A new group (a project after another's tasks, a divider) stands Space.section off,
+      a section Space.part. The gap above a row is the row's own, so the status line crosses it. */
+.s-list{flex:1;min-height:0;overflow:auto;scrollbar-width:none;padding:var(--space-tight) var(--space-inset) var(--space-block);display:flex;flex-direction:column}
+.s-list>*{flex:none;position:relative;--above:var(--space-tight);margin-top:var(--above)}
+.s-list>.s-row+.s-proj,.s-list>*+.s-div{--above:var(--space-section)}
+.s-list>*+.s-sec{--above:var(--new-space-part)}
+.s-list>.s-sec+.s-sec{--above:var(--space-block)}
+.s-list>.s-sec+.s-div,.s-list>:first-child{--above:var(--space-tight)}
+/* 2. Three headings, three plain steps: a section is muted and semibold, a divider a tertiary word on its rule,
+      a project a name in the text ink on the words' edge. */
+.s-sp{flex:1;min-width:var(--space-tight)}.s-h{font:600 11px/16px var(--font);color:var(--muted);white-space:pre}.s-h.green{color:var(--green)}.amber{color:var(--amber)!important}
+.s-div .s-h{font-weight:400;color:var(--tertiary)}
+.s-sec{display:flex;align-items:center;gap:var(--space-base);height:var(--size-menu-row);padding:0 var(--trail) 0 var(--space-base)}
+.s-add,.s-slot{width:20px;height:20px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--muted);position:relative}
+.s-n{display:inline-flex;align-items:center;gap:var(--space-tight);font:500 10px/16px var(--font);color:var(--muted);font-variant-numeric:tabular-nums}.s-sig{width:12px;height:12px}
+.s-add{border-radius:var(--radius-chip)}.s-add:hover{background:var(--badge-hovered);color:var(--text)}
+.s-chev{width:10px;height:10px;flex:none;color:var(--muted)}
+/* a project: its chevron in the gutter, its tile in the marks' column, its name where every title starts.
+   Its + and chevron wait in the tertiary ink and take the text ink under the pointer. */
+.s-proj{display:flex;align-items:center;gap:var(--space-base);height:var(--size-control);padding:0 var(--trail) 0 var(--space-base)}
+.s-proj>.s-chev{margin-right:var(--space-hairline);color:var(--tertiary)}.s-proj .s-add{color:var(--tertiary)}.s-proj:hover .s-add,.s-proj:hover>.s-chev{color:var(--text)}
+.s-prov{width:var(--size-avatar);height:var(--size-avatar);margin-right:calc(var(--marks) - var(--size-avatar) + var(--space-hairline));display:flex;align-items:center;justify-content:center;flex:none;color:var(--text)}.s-prov.q{color:var(--muted)}.s-prov .s-i{width:15px;height:15px;fill:currentColor}
+.s-name{font:500 13px/16px var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.s-ssh{display:inline-flex;align-items:center;gap:var(--space-tight);height:16px;padding:0 var(--space-tight);border-radius:var(--radius-chip);font:500 10px/16px var(--font);color:var(--muted);flex:none}.s-ssh.box{background:var(--badge);color:var(--text)}
+.s-chip{display:inline-flex;align-items:center;gap:var(--space-tight);height:16px;box-sizing:border-box;padding:0 var(--space-tight);border-radius:var(--radius-chip);font:500 10px/14px var(--font);font-variant-numeric:tabular-nums;color:var(--muted);border:1px solid transparent;flex:none}
+/* a count chip keeps its box for the two states that wait on you; the others are their mark and their number */
+.s-chip:hover{background:var(--badge-hovered)}
+.s-chip.needs{color:var(--amber);background:var(--status-chip-attention-fill);border-color:var(--status-chip-attention-stroke)}.s-chip.done{color:var(--accent);background:var(--status-chip-done-fill);border-color:var(--status-chip-done-stroke)}
+.s-div{display:flex;align-items:center;gap:var(--space-base);height:var(--size-menu-row);padding:0 var(--trail) 0 var(--space-base)}.s-div i{flex:1;height:1px;background:var(--border)}
+/* 3. The row: marks, words, status. Its height and its two lines are today's. --ground is what its rings are cut from. */
+.s-row{display:flex;align-items:center;gap:var(--space-inset);min-height:var(--size-row);box-sizing:border-box;padding:var(--space-base) var(--trail) var(--space-base) var(--space-base);margin-left:var(--space-section);border-radius:var(--radius-control);--ground:var(--sidebar)}
+.s-row.wash{background:var(--operator-row);--ground:var(--operator-row-solid)}.s-row:hover,.s-row.hov{background:var(--row-hover);--ground:var(--row-hover-solid)}
+.s-row.sel{background:var(--selected);box-shadow:inset 0 0 0 1px var(--selected-edge);--ground:var(--selected-solid)}.s-row.sel .s-t{color:#fff}
+/* a task that waits on you reads like unread mail: its title a step heavier, beside its glowing ring */
+.s-row:has(.s-slot .needs) .s-t,.s-row:has(.s-slot .done) .s-t{font-weight:600}
+.s-avs{width:var(--marks);height:var(--size-avatar);display:flex;flex:none;position:relative}.s-av{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none;background:#fff;color:#000;overflow:hidden}.s-avs .s-av+.s-av{margin-left:-5px;box-shadow:0 0 0 2px var(--ground)}
+.s-av .s-i{width:11px;height:11px;fill:currentColor}.s-claude{background:var(--claude);color:#fff}.s-pi,.s-shell{background:#000;color:#fff}.s-shell b{font:700 10px/18px var(--mono);color:#1AC528}.s-shell u{width:2px;height:9px;margin-left:1px;background:#0A7A13}.s-more.s-av,.s-av.s-more{background:var(--control-active);color:var(--text);font:600 9px/18px var(--font)}.s-av.dim{opacity:.4}
+.s-disc{position:absolute;left:11px;top:11px;width:9px;height:9px;border-radius:50%;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px var(--ground);overflow:hidden}.s-disc .s-sig{width:7px;height:7px}
+.s-stack{width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:1.1;stroke-linejoin:round;stroke-linecap:round}
+.s-col{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-tight)}.s-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.s-l2{display:flex;align-items:center;gap:var(--space-gap);height:16px;min-width:0;color:var(--muted)}
+.s-b{display:inline-flex;align-items:center;gap:var(--space-tight);font:500 10px/16px var(--font);color:var(--muted);font-variant-numeric:tabular-nums;flex:none}.s-bi{position:relative;display:inline-flex}.s-thr{display:inline-flex;gap:3px;align-items:center;margin-left:2px}.del{margin-left:-2px}
+/* 4. Colour at rest, as in the app: a badge's mark, a project's tile and a diff keep their own colours. The calm comes from
+      the space, the one left edge and the plain headings. (The grey version is kept in proposal-grey.html.) */
+.s-b .s-i{width:10px;height:10px;fill:var(--own,currentColor)}.s-prov .s-i{fill:var(--own,currentColor)!important}.s-b .add{color:var(--diff-added)}.s-b .del{color:var(--diff-removed)}
+.s-i:has([href='#jira']){--own:var(--jira)}.s-i:has([href='#gitlab']){--own:var(--gitlab)}.s-i:has([href='#github']){--own:#fff}.s-i:has([href='#vscode']){--own:var(--vscode)}
+.s-row:is(:hover,.hov,.sel) .s-b .s-i,.s-proj:hover :is(.s-b,.s-prov) .s-i{fill:var(--own,currentColor)}
+.s-row:is(:hover,.hov,.sel) .add{color:var(--diff-added)}.s-row:is(:hover,.hov,.sel) .del{color:var(--diff-removed)}
+.s-corner{position:absolute;right:-3px;bottom:-3px;width:8px;height:8px;fill:var(--green);border-radius:50%;box-shadow:0 0 0 1px var(--ground)}.s-corner.amber{fill:var(--amber)}.s-merged{width:10px;height:10px}
+.s-br{font:11px/16px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.s-more:not(.s-av){font:500 10px/16px var(--font);height:var(--size-chip);padding:0 var(--space-tight);border-radius:var(--radius-chip);background:var(--badge);color:var(--muted);flex:none}
+.s-row:is(:hover,.hov,.sel) .s-more:not(.s-av),.s-more:not(.s-av):hover{color:var(--text)}.s-more:not(.s-av):hover{background:var(--badge-hovered)}
+.s-act{font:500 10px/16px var(--font);color:var(--muted)}.s-dc{font:500 10px/14px var(--font);padding:0 var(--space-tight);border-radius:var(--radius-chip);border:1px solid var(--border-strong);color:var(--muted);margin-right:-4px}.s-cap{font:11px/16px var(--font);color:var(--amber);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.s-help{display:flex;margin-right:-6px}.s-help .s-av{width:16px;height:16px}
+.s-m{flex:none;overflow:visible;fill:none;stroke-width:1.5;stroke:var(--idle-ring)}.s-m.working{stroke:var(--spinner-track)}.s-m .arc{stroke:var(--muted);transform-origin:5px 5px;animation:spin 1s linear infinite}.s-m.needs,.s-m.failed{stroke:var(--amber)}.s-m.done{stroke:var(--accent)}.s-m.on{stroke:var(--green)}.s-m.waiting{stroke:var(--muted);transform-origin:center;animation:spin 6s linear infinite}.s-m.finished{fill:var(--green);stroke:none}.s-m.finished path{stroke:#fff}.s-slot .needs{filter:drop-shadow(0 0 3px var(--amber))}.s-slot .done{filter:drop-shadow(0 0 3px var(--accent))}
+@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* a row too narrow for every badge drops the diff, as the app does, before anything overlaps */
+@media(max-width:419px){.s-row:has(.s-thr) .add,.s-row:has(.s-thr) .del{display:none}}.s-l2{overflow:hidden}.s-l2:has(.s-corner){overflow:visible}
+/* 5. The Operator's status line: one line down the status column, through each task it runs. Each row draws its piece
+      from the top of its own gap to its foot, stopping Space.base from a mark's centre; the dots keep one phase. */
+.s-list>:has(>.l-mid)::before,.s-list>:has(>.l-end)::before,.s-list>:has(>.l-thru)::before,.s-list>:has(>.l-start)::after,.s-list>:has(>.l-mid)::after{content:"";position:absolute;right:calc(var(--trail) + var(--size-slot)/2 - .5px);width:1px;background:var(--status-line);pointer-events:none}
+.s-list>:has(>.l-mid)::before,.s-list>:has(>.l-end)::before{top:calc(-1*var(--above));bottom:calc(50% + var(--space-base))}
+.s-list>:has(>.l-thru)::before{top:calc(-1*var(--above));bottom:0}
+.s-list>:has(>.l-start)::after,.s-list>:has(>.l-mid)::after{top:calc(50% + var(--space-base));bottom:0}
+.s-list>:has(>.act)::before,.s-list>:has(>.act)::after,.s-list>:has(>.act2)::before{background:repeating-linear-gradient(var(--text) 0 var(--space-hairline),transparent var(--space-hairline) var(--space-snug)) fixed}
+/* 6. The footer, on the list's grid: its headings in the gutter, its marks under the avatars, its readings on the
+      words' edge. Space parts System from Usage. A reading is muted, so one over its limit is the bright one. */
+.s-foot{flex:none;background:var(--sidebar-footer);border-top:1px solid var(--border);padding:var(--space-tight) 0 var(--space-gap)}.s-g{padding:0 var(--gutter)}.s-g+.s-g{margin-top:var(--space-base)}.s-fh{height:var(--size-menu-row);display:flex;align-items:center}.s-fr{height:var(--size-slot);display:flex;align-items:center;gap:var(--space-inset)}
+.s-fr>.s-av{width:16px;height:16px;margin-left:calc(var(--space-section) + 1px);margin-right:calc(var(--marks) - var(--size-avatar) + 1px)}.s-cols{flex:1;min-width:0;display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-gap)}
+.s-r{display:inline-flex;align-items:center;gap:3px;font:11px/16px var(--font);font-variant-numeric:tabular-nums;color:var(--muted)}.s-r em{color:var(--tertiary);width:23px;font-style:normal}.s-r svg{fill:none;stroke-width:1.5;stroke:var(--spinner-track)}.s-r .v{stroke:currentColor;stroke-linecap:round;transform:rotate(-90deg);transform-origin:center}
+
+
+
+/* ---- corrected against macOS's own picture of the app, 22 Dec 2026 ---- */
+body,.side{-webkit-font-smoothing:auto}
+.s-avs{--g:var(--ground,var(--sidebar))}.s-row.sel .s-avs{--g:var(--ground,var(--selected-solid))}
+.s-avs .s-av,.s-avs .s-av+.s-av,.s-row.sel .s-av+.s-av{box-sizing:border-box;border:1px solid var(--g);box-shadow:0 0 0 1px var(--g)}
+.s-pi .s-i{width:8.6px;height:8.6px;transform:translateX(.6px)}
+.s-fr .s-av .s-i{width:9.8px;height:9.8px}
+.s-agy .s-i{display:none}.s-agy{background:#fff url("data:image/svg+xml,%3Csvg width=%22180%22 height=%22180%22 viewBox=%220 0 180 180%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E %3Cpath d=%22M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z%22 fill=%22%233186FF%22/%3E %3Cmask id=%22mask0_6001_409%22 style=%22mask-type:alpha%22 maskUnits=%22userSpaceOnUse%22 x=%2222%22 y=%2228%22 width=%22136%22 height=%22125%22%3E %3Cpath d=%22M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z%22 fill=%22white%22/%3E %3C/mask%3E %3Cg mask=%22url(%23mask0_6001_409)%22%3E %3Cg filter=%22url(%23filter0_f_6001_409)%22%3E %3Cellipse cx=%2236.6225%22 cy=%2243.0872%22 rx=%2236.6225%22 ry=%2243.0872%22 transform=%22matrix(-0.112784 0.99362 -0.99362 -0.112781 106.557 -26.4847)%22 fill=%22%23FFE432%22/%3E %3C/g%3E %3Cg filter=%22url(%23filter1_f_6001_409)%22%3E %3Cellipse cx=%22155.163%22 cy=%2254.9292%22 rx=%2247.4118%22 ry=%2248.4541%22 transform=%22rotate(76.9243 155.163 54.9292)%22 fill=%22%23FC413D%22/%3E %3C/g%3E %3Cg filter=%22url(%23filter2_f_6001_409)%22%3E %3Cellipse cx=%2214.6006%22 cy=%2265.4425%22 rx=%2249.5515%22 ry=%2264.192%22 transform=%22rotate(74.1257 14.6006 65.4425)%22 fill=%22%2300B95C%22/%3E %3C/g%3E %3Cg filter=%22url(%23filter3_f_6001_409)%22%3E %3Cellipse cx=%2214.6006%22 cy=%2265.4425%22 rx=%2249.5515%22 ry=%2264.192%22 transform=%22rotate(74.1257 14.6006 65.4425)%22 fill=%22%2300B95C%22/%3E %3C/g%3E %3Cg filter=%22url(%23filter4_f_6001_409)%22%3E %3Cellipse cx=%2218.1226%22 cy=%2267.414%22 rx=%2248.5679%22 ry=%2253.4688%22 transform=%22rotate(45.6065 18.1226 67.414)%22 fill=%22%2300B95C%22/%3E %3C/g%3E %3Cg filter=%22url(%23filter5_f_6001_409)%22%3E %3Cellipse cx=%22121.837%22 cy=%22166.945%22 rx=%2246.6356%22 ry=%2244.9084%22 transform=%22rotate(76.9243 121.837 166.945)%22 fill=%22%233186FF%22/%3E %3C/g%3E %3Cg filter=%22url(%23filter6_f_6001_409)%22%3E %3Cellipse cx=%2253.9456%22 cy=%2256.8997%22 rx=%2253.9456%22 ry=%2256.8997%22 transform=%22matrix(-0.409539 0.912293 -0.912294 -0.409537 162.811 -25.895)%22 fill=%22%23FBBC04%22/%3E %3C/g%3E %3Cg filter=%22url(%23filter7_f_6001_409)%22%3E %3Cpath d=%22M4.21557 239.063C-25.3231 227.467 25.1577 132.061 37.7105 100.085C50.2634 68.1097 84.3853 51.5888 113.924 63.1848C143.463 74.7809 178.474 138.65 165.921 170.626C153.368 202.601 33.7543 250.659 4.21557 239.063Z%22 fill=%22%233186FF%22/%3E %3C/g%3E %3Cg filter=%22url(%23filter8_f_6001_409)%22%3E %3Cpath d=%22M183.197 120.315C175.289 129.545 154.652 124.839 137.102 109.803C119.553 94.7668 111.738 75.0955 119.646 65.8656C127.554 56.6357 148.191 61.3423 165.74 76.3782C183.289 91.414 191.105 111.085 183.197 120.315Z%22 fill=%22%23749BFF%22/%3E %3C/g%3E %3Cg filter=%22url(%23filter9_f_6001_409)%22%3E %3Cellipse cx=%22148.928%22 cy=%2236.7252%22 rx=%2271.1018%22 ry=%2244.199%22 transform=%22rotate(34.0763 148.928 36.7252)%22 fill=%22%23FC413D%22/%3E %3C/g%3E %3Cg filter=%22url(%23filter10_f_6001_409)%22%3E %3Cellipse cx=%2237.848%22 cy=%2246.0346%22 rx=%2238.1008%22 ry=%2222.1575%22 transform=%22rotate(112.516 37.848 46.0346)%22 fill=%22%23FFEE48%22/%3E %3C/g%3E %3C/g%3E %3Cdefs%3E %3Cfilter id=%22filter0_f_6001_409%22 x=%224.09591%22 y=%22-44.1761%22 width=%22111.037%22 height=%2298.4416%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%226.25234%22/%3E %3C/filter%3E %3Cfilter id=%22filter1_f_6001_409%22 x=%2246.2974%22 y=%22-53.0009%22 width=%22217.731%22 height=%22215.86%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%2230.2268%22/%3E %3C/filter%3E %3Cfilter id=%22filter2_f_6001_409%22 x=%22-100.018%22 y=%22-36.7558%22 width=%22229.238%22 height=%22204.397%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%2225.6957%22/%3E %3C/filter%3E %3Cfilter id=%22filter3_f_6001_409%22 x=%22-100.018%22 y=%22-36.7558%22 width=%22229.238%22 height=%22204.397%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%2225.6957%22/%3E %3C/filter%3E %3Cfilter id=%22filter4_f_6001_409%22 x=%22-84.3985%22 y=%22-35.003%22 width=%22205.042%22 height=%22204.834%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%2225.6957%22/%3E %3C/filter%3E %3Cfilter id=%22filter5_f_6001_409%22 x=%2227.9915%22 y=%2271.5493%22 width=%22187.691%22 height=%22190.791%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%2224.4184%22/%3E %3C/filter%3E %3Cfilter id=%22filter6_f_6001_409%22 x=%22-11.8808%22 y=%22-98.7085%22 width=%22201.38%22 height=%22197.45%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%2222.1301%22/%3E %3C/filter%3E %3Cfilter id=%22filter7_f_6001_409%22 x=%22-44.4432%22 y=%2219.9522%22 width=%22252.513%22 height=%22260.404%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%2219.7631%22/%3E %3C/filter%3E %3Cfilter id=%22filter8_f_6001_409%22 x=%2281.1915%22 y=%2225.7722%22 width=%22140.46%22 height=%22134.637%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%2217.6843%22/%3E %3C/filter%3E %3Cfilter id=%22filter9_f_6001_409%22 x=%2255.1499%22 y=%22-47.2531%22 width=%22187.555%22 height=%22167.957%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%2214.9365%22/%3E %3C/filter%3E %3Cfilter id=%22filter10_f_6001_409%22 x=%22-24.2633%22 y=%22-27.1515%22 width=%22124.223%22 height=%22146.372%22 filterUnits=%22userSpaceOnUse%22 color-interpolation-filters=%22sRGB%22%3E %3CfeGaussianBlur stdDeviation=%2218.4865%22/%3E %3C/filter%3E %3C/defs%3E %3C/svg%3E") center/84% no-repeat}
+.s-av[title=Mac] svg{display:none}.s-av[title=Mac]{background:#fff url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Cpath d=%22M5.2 7.2h13.6v8.6H5.2z%22 fill=%22%23bdbdbd%22 stroke=%22%23111%22 stroke-width=%221.3%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M10.4 7h3.2v1h-3.2z%22 fill=%22%23111%22/%3E%3Cpath d=%22M2.6 16.2h18.8c0 .9-.6 1.5-1.5 1.5H4.1c-.9 0-1.5-.6-1.5-1.5z%22 fill=%22%23111%22/%3E%3C/svg%3E") center/90% no-repeat}
+.s-prov .s-i{width:13px;height:13px}.s-prov .gl4{fill:none!important;background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Cpath fill=%22%23E24329%22 d=%22M12 23.6 7.6 10h8.8z%22/%3E%3Cpath fill=%22%23FC6D26%22 d=%22M12 23.6 2 10h5.6zM12 23.6 22 10h-5.6z%22/%3E%3Cpath fill=%22%23FCA326%22 d=%22M2 10 .6 14.2c-.1.4 0 .9.4 1.1L12 23.6zM22 10l1.4 4.2c.1.4 0 .9-.4 1.1L12 23.6z%22/%3E%3Cpath fill=%22%23E24329%22 d=%22M2 10 4.6 1.9c.1-.4.7-.4.9 0L7.6 10zM22 10 19.4 1.9c-.1-.4-.7-.4-.9 0L16.4 10z%22/%3E%3C/svg%3E") center/100% no-repeat}.s-prov .gl4 use{display:none}
+.s-prov.q>svg[viewBox='0 0 15 12']{width:11px;height:9px;background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 22 18%22%3E%3Cpath d=%22M0 5.1V2.6C0 1 .9 0 2.5 0h3.8c.7 0 1.2.2 1.7.6l.8.7c.4.3.7.4 1.2.4h9.3c1.7 0 2.7.9 2.7 2.6v.8zM0 6.5h22v8.8c0 1.7-1 2.700-2.700 2.700H2.600C.9 18 0 17 0 15.3z%22 fill=%22%23A1A4AC%22/%3E%3C/svg%3E") center/100% 100% no-repeat}.s-prov.q>svg[viewBox='0 0 15 12'] *{display:none}
+
+
+
+/* The row owns its details. Only the list can move the header. */
+.side{width:100%}
+.s-list{overflow-anchor:none}
+.s-slot[role=button]{cursor:pointer;border-radius:var(--radius-chip)}
+.s-slot[role=button]:hover{background:var(--badge-hovered)}
+.s-slot[role=button]:active{background:var(--badge-selected-hovered)}
+.side :is(button,[role=button]):focus-visible{outline:var(--size-tab-indicator) solid var(--accent);outline-offset:0}
+.s-row.open{
+  margin-left:0;display:block;padding:0;overflow:hidden;border-radius:var(--radius-panel);
+  background:var(--surface);box-shadow:none
+}
+.s-row.open::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  box-shadow:inset 0 0 0 var(--stroke) var(--border-strong)
+}
+.side{--stroke:calc(var(--size-tab-indicator)/2)}
+.identity{display:contents}
+.open .identity{
+  display:flex;align-items:center;gap:var(--space-inset);padding:var(--space-gap) var(--space-tight) var(--space-tight) var(--space-gap);
+  background:var(--sidebar-footer)
+}
+.open .s-t{font-weight:600;white-space:normal;text-wrap:pretty}
+.open .identity .s-av+.s-av{box-shadow:0 0 0 var(--space-hairline) var(--sidebar-footer)}
+.open .s-help{margin-right:0}
+.open .s-slot{width:var(--size-control);justify-content:flex-end;gap:var(--space-snug);padding-right:var(--space-tight)}
+.open .s-slot::before{
+  position:static;content:"";width:var(--space-snug);height:var(--space-snug);
+  border:solid currentColor;border-width:var(--stroke) var(--stroke) 0 0;
+  transform:translateY(var(--stroke)) rotate(-45deg)
+}
+.open .s-slot:hover{color:var(--text)}
+.s-slot[role=button]::after{content:"";position:absolute;inset:calc(-1 * var(--space-tight));width:auto}
+.open .s-slot[role=button]::after{inset-inline:0}
+
+.open[data-row=p2] .identity{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;
+  gap:var(--space-snug)
+}
+.open[data-row=p2] .s-col{display:contents}
+.open[data-row=p2] .s-l2{
+  grid-area:2/1/3/-1;gap:var(--space-snug);padding-right:var(--space-base)
+}
+.open[data-row=p2] .s-br{flex:1;display:flex}
+.open .s-br span{overflow:hidden;text-overflow:ellipsis}
+.open .s-br span+span{flex:none}
+.open .s-more:not(.s-av){margin-left:var(--space-tight)}
+
+.open .s-br{margin-right:calc(-1 * var(--space-tight))}
+.open[data-row=t1] .identity{padding-bottom:var(--space-gap);border-bottom:var(--stroke) solid var(--border)}
+.card4{cursor:default;font:var(--body);color:var(--text);background:var(--surface)}
+.c-r{display:flex;align-items:center;gap:var(--space-base);min-width:0;width:100%;text-align:left}
+.c-tabs{
+  background:var(--sidebar-footer);gap:var(--space-section);padding:0 var(--space-gap);
+  box-shadow:inset 0 calc(-1 * var(--stroke)) var(--border)
+}
+.c-tabs button{
+  height:calc(var(--size-control) + var(--space-base));color:var(--muted);
+  font:var(--body);position:relative
+}
+.c-tabs button::before{content:"";position:absolute;inset:0 calc(-1 * var(--space-base))}
+.c-tabs button:hover,.c-tabs button[aria-selected=true]{color:var(--text)}
+.c-tabs button[aria-selected=true]{box-shadow:inset 0 calc(-1 * var(--size-tab-indicator)) var(--text)}
+.c-tabs button:active{color:var(--muted)}
+.c-tabs .c-time{margin-left:auto}
+.c-time{font:var(--caption);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+.c-t{min-width:0;flex:1;text-wrap:pretty;overflow-wrap:anywhere}
+.card4 .s-sp,.card4 .c-time:empty{display:none}
+.c-chip{display:inline-flex;align-items:center;gap:var(--space-tight);height:var(--size-chip);padding-inline:var(--space-tight);
+ border-radius:var(--radius-chip);background:var(--badge);font:var(--help);color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.c-chip.mono{font-family:var(--mono)}
+.c-chip.run{color:var(--text)}
+.deck{
+  padding:var(--space-gap);display:flex;flex-direction:column;gap:var(--space-gap);
+  overflow:auto;scrollbar-width:none;overscroll-behavior:contain
+}
+.deck>*{flex:none}
+.group{
+  background:var(--surface-raised);border-radius:var(--radius-group);
+  box-shadow:inset 0 0 0 var(--stroke) var(--border);
+  padding:var(--space-snug) var(--space-gap)
+}
+.c-h{color:var(--muted);font:var(--help);font-weight:600;justify-content:space-between;margin-bottom:var(--space-snug)}
+.c-h.fold{justify-content:start;min-height:var(--size-control);margin-block:calc(-1 * var(--space-snug)) 0}
+.c-h.fold::after{margin-left:auto}
+.group .c-r{min-height:var(--size-control);padding-block:var(--space-snug)}
+.mut{color:var(--muted);font:var(--caption)}
+.card4 .s-av{width:var(--size-chip);height:var(--size-chip)}
+.card4 .s-av .s-i{width:var(--space-inset);height:var(--space-inset)}
+.c-avs{display:inline-flex;flex:none}
+.c-avs .s-av+.s-av{margin-left:calc(-1 * var(--space-tight));box-shadow:0 0 0 var(--stroke) var(--surface-raised)}
+.work .mut{border-top:var(--stroke) solid var(--border);margin-top:var(--space-tight);padding-top:var(--space-inset)}
+.work .c-r:has(>.s-av){text-wrap:balance}
+.work .c-t{text-wrap:balance}
+.servers .group .c-r{font:var(--caption)}
+.servers .c-time{min-width:calc(var(--size-row) + var(--space-tight));text-align:right}
+.servers .c-chip+.c-chip{margin-left:calc(-1 * var(--space-tight))}
+.teammates{padding:0 var(--space-gap);min-height:var(--size-control)}
+.teammates .c-time{font:var(--help)}
+.fold,.h-stop[aria-expanded]{cursor:pointer}
+.fold::after,.h-stop[aria-expanded] .c-time::before{
+ content:"";display:inline-block;width:var(--space-snug);height:var(--space-snug);
+ transform:rotate(45deg);border:solid var(--muted);border-width:var(--stroke) var(--stroke) 0 0
+}
+.fold[aria-expanded=true]::after,.h-stop[aria-expanded=true] .c-time::before{transform:translateY(calc(-1 * var(--stroke))) rotate(135deg)}
+.fold:hover,.h-stop[aria-expanded]:hover{background:var(--row-hover);border-radius:var(--radius-chip);color:var(--text)}
+.fold:active,.h-stop[aria-expanded]:active{background:var(--selected)}
+.empty{padding:var(--space-block) var(--space-gap);color:var(--muted);font:var(--caption)}
+.question{position:sticky;top:0;background:var(--surface);z-index:1}
+.question .c-h{color:var(--amber)}
+.question .group{box-shadow:inset 0 0 0 var(--stroke) var(--status-chip-attention-stroke);font-weight:600}
+
+/* A stop opens in place. The main rail and the branches use the same centers. */
+.history{display:flex;flex-direction:column-reverse}
+.recent{order:-1}
+.h-stop,.h-line{position:relative}
+.h-stop{cursor:default}
+.h-stop[aria-expanded=true],.recent .h-stop{font:var(--body);font-weight:600}
+.h-stop[aria-expanded] .c-time::before{margin-right:var(--space-gap);vertical-align:middle}
+.h-m{width:var(--size-chip);height:var(--size-chip);display:flex;align-items:center;justify-content:center;flex:none}
+.h-dot,.h-disc{display:block;width:var(--radius-chip);height:var(--radius-chip);background:var(--idle-ring);border-radius:50%}
+.h-disc{width:var(--space-inset);height:var(--space-inset)}
+.h-disc.bad{background:var(--destructive)}
+.h-line{padding-left:var(--space-section);font:var(--caption)}
+.h-line:has(.bad) .c-time{color:var(--destructive);font-weight:500;background:var(--field);
+ padding-inline:var(--space-tight);border-radius:var(--radius-chip)}
+.h-line:has(.h-disc:not(.bad)){color:var(--muted)}
+.h-line[data-rail=ask]{font:var(--body);font-weight:600;color:var(--amber)}
+.h-line[data-rail=ask] .c-time{color:var(--amber)}
+.h-line::before,.event:not(:last-child) .h-stop::before,.event:not(:first-child) .h-stop::after,.event:not(:first-child) .h-line.last::after{
+ content:"";position:absolute;left:var(--space-base);border-left:var(--stroke) solid var(--status-line)
+}
+.h-stop::before{bottom:calc(50% + var(--space-base));top:0}
+.h-stop::after{top:calc(50% + var(--space-base));bottom:0}
+.h-line::before{bottom:50%;height:100%;width:var(--space-gap);border-bottom:var(--stroke) solid var(--status-line)}
+.h-stop+.h-line::before{height:calc(50% + var(--space-snug))}
+.recent .h-line.last::before,.event:first-child .h-line.last::before{border-bottom-left-radius:var(--radius-chip)}
+.event:not(:first-child) .h-line.last::after{top:50%;bottom:0}
+.h-line[data-rail=run]::before{border-left:var(--stroke) dashed var(--text)}
+.h-line:has(.waiting)::before{border-bottom:var(--stroke) dashed var(--text)}
+.h-line[data-rail=ask]::before{border-color:var(--amber)}
+.h-stop:has(+.h-line:not([hidden]))::after{display:none}
+.h-stop:has(.h-dot),.h-stop:has(.h-dot) .c-time{font:var(--help)}
+
+/* The plotted area starts after the longest lane name. */
+.chart{padding:var(--space-inset) var(--space-gap) 0;font:var(--caption)}
+.t-plot{position:relative;display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:var(--space-gap)}
+.t-lane{display:grid;grid-template-columns:subgrid;grid-column:1/-1;column-gap:inherit;height:var(--size-control)}
+.t-n{color:var(--muted);white-space:nowrap}
+.t-lane.hot .t-n{color:var(--text)}
+[data-card=timeline-asks] .t-lane:has(.ask) .t-n{color:var(--amber);font-weight:500}
+.t-bars{position:relative;height:var(--size-chip);display:flex;align-items:center}
+.t-bars::before{content:"";width:100%;height:var(--stroke);background:var(--border)}
+.t-b{position:absolute;height:var(--space-inset);min-width:var(--space-hairline);border-radius:var(--space-hairline);background:var(--idle-ring)}
+.t-b.me{background:var(--accent);height:var(--space-block);border-radius:var(--stroke)}
+.t-b.ask{background:var(--amber)}
+.t-b.on{box-shadow:0 0 0 var(--stroke) var(--text)}
+.t-over{position:absolute;grid-column:2;inset:0;pointer-events:none}
+.t-gap,.t-at{position:absolute;inset-block:0;border-left:var(--stroke) dashed var(--muted)}
+.t-at{border-left:var(--stroke) solid var(--text)}
+.t-axis{width:auto;padding:var(--space-tight) 0 var(--space-inset);display:block}
+.t-ax{position:relative;display:flex;justify-content:space-between;color:var(--muted);font:var(--help);font-variant-numeric:tabular-nums}
+.t-ax b{position:absolute;transform:translateX(-50%);white-space:nowrap;font-weight:500;color:var(--text)}
+.t-ax span[hidden]{display:block!important;visibility:hidden}
+.t-key{display:inline-block;height:var(--space-inset);border-left:var(--stroke) dashed var(--muted);margin-right:var(--space-snug)}
+.t-foot{color:var(--muted);border-top:var(--stroke) solid var(--border);padding-block:var(--space-inset);font:var(--help)}
+.t-foot.on{color:var(--text);font:var(--caption);font-weight:500}
+
+/* As drawn: thin text, the list on the footer's edge. As macOS draws the app today: its heavier text, and its List's own inset around the rows. */
+html,html body,html .side,html .pane,html .rows{-webkit-font-smoothing:antialiased}
+html[data-render=mac],html[data-render=mac] :is(body,.side,.pane,.rows){-webkit-font-smoothing:auto}
+html[data-render=mac] .s-list{padding-inline:16px;padding-top:21.5px}
+html[data-render=mac] .s-row:not(.open) .s-l2:has(.s-thr){gap:var(--space-base)}
+
+/* ---- the pane on Quiet grid's columns: opening a row moves nothing in it. Gutter (cards and their headings), marks, words, status. ---- */
+.side{--to-marks:calc(var(--space-section) + var(--space-base));--to-words:calc(var(--to-marks) + var(--marks) + var(--space-inset));
+  --in-marks:calc(var(--to-marks) + var(--stroke) - var(--space-base));--to-word:calc(var(--marks) - var(--size-chip) - var(--stroke) + var(--space-hairline))}
+.s-row.open{--ground:var(--sidebar-footer)}.s-row.open,.s-row.open:hover{background:var(--surface)}
+.s-row.open .identity,.s-row.open[data-row] .identity{display:flex;align-items:flex-start;gap:var(--space-inset);padding:var(--space-base) var(--trail) var(--space-base) var(--to-marks)}
+.s-row.open[data-row] .s-col{display:flex}.open .s-avs{margin-top:9px}.open .s-help{margin:10px var(--space-base) 0 0}
+.open .s-slot,.open .s-slot[role=button]{width:var(--size-slot);margin-top:var(--space-base);justify-content:center;padding:0}
+.open .s-slot[role=button]::before{position:absolute;left:calc(-1*var(--space-base));top:7.5px;bottom:auto;width:6px;height:6px;background:none}
+/* the branch has a line of its own, so its whole name reads */
+.s-row.open[data-row] .s-l2{height:auto;flex-wrap:wrap;gap:2px var(--space-gap);padding:0}
+.s-row.open .s-l2:has(.s-b+.s-b)::after{content:"";order:1;flex-basis:100%}.open .s-l2 .s-br{order:2;flex:0 1 auto;margin:0;display:flex}.open .s-l2>.s-more{order:3;margin:0}
+.open .c-tabs,.s-row.open .c-tabs{padding:0 calc(var(--space-base) + var(--space-inset)) 0 var(--to-words)}
+.deck{padding:var(--space-gap) var(--space-base) var(--space-base)}
+.group,.chart.group{padding-left:var(--in-marks);padding-right:var(--space-inset)}.teammates{padding:0 var(--space-inset) 0 var(--in-marks)}
+:is(.group,.deck) .c-r>:is(.s-av,.h-m):first-child{margin-right:var(--to-word)}
+.group .c-r>.c-avs:first-child{margin-right:calc(var(--to-word) - var(--space-gap))}
+.group .h-line{padding-left:var(--size-chip)}.group .h-line>.h-m:first-child{margin-right:0}
+.desk .side{width:420px}@media(max-width:700px){.desk .side{width:100%}.term{display:none}}
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="claude" viewBox="0 0 24 24"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></symbol>
+<symbol id="openai" viewBox="0 0 24 24"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></symbol>
+<symbol id="jira" viewBox="0 0 24 24"><path d="M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z"/></symbol>
+<symbol id="gitlab" viewBox="0 0 24 24"><path d="m23.6004 9.5927-.0337-.0862L20.3.9814a.851.851 0 0 0-.3362-.405.8748.8748 0 0 0-.9997.0539.8748.8748 0 0 0-.29.4399l-2.2055 6.748H7.5375l-2.2057-6.748a.8573.8573 0 0 0-.29-.4412.8748.8748 0 0 0-.9997-.0537.8585.8585 0 0 0-.3362.4049L.4332 9.5015l-.0325.0862a6.0657 6.0657 0 0 0 2.0119 7.0105l.0113.0087.03.0213 4.976 3.7264 2.462 1.8633 1.4995 1.1321a1.0085 1.0085 0 0 0 1.2197 0l1.4995-1.1321 2.4619-1.8633 5.006-3.7489.0125-.01a6.0682 6.0682 0 0 0 2.0094-7.003z"/></symbol>
+<symbol id="github" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+<symbol id="vscode" viewBox="0 0 24 24"><path d="M23.15 2.587L18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z"/></symbol></svg>
+<div class="desk"><div class="side"><div class="s-title" aria-hidden="true"><i></i><i></i><i></i></div><div class="s-list">
+<div class="s-sec"><span class="s-h">Operator</span><span class="s-sp"></span><span class="s-chip working" title="Working"><svg class="s-m working" width="8" height="8" viewBox="0 0 10 10" role="img" aria-label="Working"><circle cx="5" cy="5" r="4.25"/><circle class="arc" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="28 100"/></svg>3</span><span class="s-chip finished" title="Finished"><svg class="s-m finished" width="8" height="8" viewBox="0 0 10 10" role="img" aria-label="Finished"><circle cx="5" cy="5" r="5"/><path d="M2.8 5.2 4.4 6.8 7.3 3.5" fill="none" stroke="#fff" stroke-width="1.5"/></svg>1</span><svg class="s-chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.5 7 5 3.5 8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="s-n amber" title="Decisions waiting for you"><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6c0 5.500-3.500 9-8 11-4.500-2-8-5.500-8-11V5zM8.500 12l2.500 2.500 4.500-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>1</span><span class="s-n" title="Signals"><svg class="s-sig" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0" fill="currentColor"/><path d="M10 7.5a6.5 6.5 0 0 1 0 9M14 4.5a11 11 0 0 1 0 15M18 2a16 16 0 0 1 0 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>3</span><button class="s-add" aria-label="Add"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button></div>
+<div class="s-sec "><span class="s-h">Projects</span><span class="s-sp"></span><span class="s-n" title="Signals"><svg class="s-sig" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0" fill="currentColor"/><path d="M10 7.5a6.5 6.5 0 0 1 0 9M14 4.5a11 11 0 0 1 0 15M18 2a16 16 0 0 1 0 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>2</span><button class="s-add" aria-label="Add"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button></div>
+<div class="s-proj"><svg class="s-chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="s-prov"><svg class="s-i gl4" viewBox="0 0 24 24" aria-hidden="true"><use href="#gitlab"/></svg></span><span class="s-name">atlas</span><span class="s-ssh box" title="SSH connection Connected"><svg class="s-m on" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Connected"><circle cx="5" cy="5" r="4.25"/></svg>dev</span><span class="s-ssh " title="SSH connection Failed"><svg class="s-m failed" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Failed"><circle cx="5" cy="5" r="4.25"/></svg>acc</span><span class="s-sp"></span><span class="s-b" title="Jira project, 2 tickets"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#jira"/></svg>2</span><button class="s-add" aria-label="Add"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button></div>
+<div class="s-row" data-row="t1"><span class="s-avs"><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span></span><span class="s-col"><span class="s-t">Dev server</span><span class="s-l2"><span class="s-b" title="Open in VS Code"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#vscode"/></svg></span></span><code class="s-br">main</code></span></span><span class="s-slot "><svg class="s-m waiting" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Waiting on background work"><circle cx="5" cy="5" r="4.25" pathLength=100 stroke-dasharray="7 5.5"/></svg></span><div class="card4" data-card="terminal" hidden><div class="c-r c-h"><span>Working</span><i class="s-sp"></i></div><div class="c-r " ><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span><span class="c-t">Review the checkout changes and native integrations while the build runs</span><i class="s-sp"></i><span class="c-time">6m</span></div></div></div>
+<div class="s-row sel" data-row="p2"><span class="s-avs"><span class="s-av s-claude" title="Claude Code"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#claude"/></svg></span><span class="s-av s-more" title="+2 more agents">+2</span></span><span class="s-col"><span class="s-t">Add Apple Pay to the checkout flow</span><span class="s-l2"><span class="s-b" title="Jira ticket"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#jira"/></svg></span>ATL-214</span><span class="s-b" title="Open merge request, 12 of 14 threads resolved"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#gitlab"/></svg></span>!405<span class="s-thr"><svg width="11" height="10" viewBox="0 0 22 20" aria-hidden="true"><path d="M3 2h16v12H9l-4 4v-4H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>12/14</span></span><span class="s-b" title="Open in VS Code"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#vscode"/></svg></span><span class="add">+618</span><span class="del">−106</span></span><code class="s-br">feat/atl-214-apple-pay</code><span class="s-more" title="Another branch">+1</span></span></span><span class="s-help" title="Reviewers in helper tabs"><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span></span><span class="s-slot "><svg class="s-m waiting" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Waiting on background work"><circle cx="5" cy="5" r="4.25" pathLength=100 stroke-dasharray="7 5.5"/></svg></span><div class="card4" data-card="now" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="true">Now</button><button type="button" role="tab" data-tab="history" aria-selected="false">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="false">Timeline</button><i class="s-sp"></i><span class="c-time">1d 5h</span></div><div class="c-line"></div><div class="c-r c-h"><span>Working</span><i class="s-sp"></i></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Run the second review round on the plan</span><i class="s-sp"></i><span class="c-avs"><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span><span class="mark agy s-av" title="Antigravity"><i class="lg"></i></span></span><span class="c-time">2m</span></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Start the Safari WebDriver server</span><i class="s-sp"></i><span class="c-time">1h 36m</span></div><div class="c-r mut " ><span class="c-avs"><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span><span class="mark agy s-av" title="Antigravity"><i class="lg"></i></span></span><span class="c-t">Reviewers of a stopped round</span><i class="s-sp"></i><span class="c-time">3m</span></div><div class="c-r c-h"><span>Left running</span><i class="s-sp"></i></div><div class="c-r fold" data-go="now-servers" title="Show each server"><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">7 servers</span><i class="s-sp"></i><span class="c-chip">:3011</span><span class="c-chip">:3443</span><span class="c-chip">+5</span><span class="c-time">1h 49m</span></div><div class="c-r mut " ><span class="s-av s-claude" title="Claude Code"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#claude"/></svg></span><span class="c-t">12 teammates finished</span><i class="s-sp"></i><span class="c-time">since Tue 10:00</span></div></div><div class="card4" data-card="now-servers" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="true">Now</button><button type="button" role="tab" data-tab="history" aria-selected="false">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="false">Timeline</button><i class="s-sp"></i><span class="c-time">1d 5h</span></div><div class="c-line"></div><div class="c-r c-h"><span>Working</span><i class="s-sp"></i></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Run the second review round on the plan</span><i class="s-sp"></i><span class="c-avs"><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span><span class="mark agy s-av" title="Antigravity"><i class="lg"></i></span></span><span class="c-time">2m</span></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Start the Safari WebDriver server</span><i class="s-sp"></i><span class="c-time">1h 36m</span></div><div class="c-r mut " ><span class="c-avs"><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span><span class="mark agy s-av" title="Antigravity"><i class="lg"></i></span></span><span class="c-t">Reviewers of a stopped round</span><i class="s-sp"></i><span class="c-time">3m</span></div><div class="c-r c-h fold" data-go="now" title="Fold"><span>Left running · 7 servers</span></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Local test proxy</span><i class="s-sp"></i><span class="c-chip">:3443</span><span class="c-time">1h 49m</span></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Second API, live mode off</span><i class="s-sp"></i><span class="c-chip">:8081</span><span class="c-time">1h 49m</span></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Appium server</span><i class="s-sp"></i><span class="c-chip">:4723</span><span class="c-time">1h 24m</span></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Production build</span><i class="s-sp"></i><span class="c-chip">:3011</span><span class="c-time">1h 2m</span></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Preview server</span><i class="s-sp"></i><span class="c-chip">:3446</span><span class="c-time">32m</span></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Mock mail server</span><i class="s-sp"></i><span class="c-chip">:8025</span><span class="c-time">31m</span></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Docs site</span><i class="s-sp"></i><span class="c-chip">:4000</span><span class="c-time">12m</span></div></div><div class="card4" data-card="now-asks" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="true">Now</button><button type="button" role="tab" data-tab="history" aria-selected="false">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="false">Timeline</button><i class="s-sp"></i><span class="c-time">4h</span></div><div class="c-line"></div><div class="c-r c-h"><span>Needs input</span><i class="s-sp"></i></div><div class="c-r " ><span class="s-av s-claude" title="Claude Code"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#claude"/></svg></span><span class="c-t">Merge !405 now that its checks pass?</span><i class="s-sp"></i><span class="c-time"></span></div><div class="c-r c-h"><span>Working</span><i class="s-sp"></i><span class="c-avs"><span class="s-av s-claude" title="Claude Code"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#claude"/></svg></span><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span></span></div><div class="c-r " ><span class="s-av s-claude" title="Claude Code"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#claude"/></svg></span><span class="c-t">Review the diff for regressions</span><i class="s-sp"></i><span class="c-time">4m</span></div><div class="c-r " ><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span><span class="c-t">Inspect the payment fixtures</span><i class="s-sp"></i><span class="c-time">3m</span></div><div class="c-r " ><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span><span class="c-t">Shell <span class="c-chip mono">npm run dev -- --port 5173</span></span><i class="s-sp"></i><span class="c-time">21m</span></div><div class="c-r mut " ><span class="s-av s-claude" title="Claude Code"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#claude"/></svg></span><span class="c-t">2 teammates finished</span><i class="s-sp"></i><span class="c-time">since 11:20</span></div></div><div class="card4" data-card="now-quiet" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="true">Now</button><button type="button" role="tab" data-tab="history" aria-selected="false">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="false">Timeline</button><i class="s-sp"></i><span class="c-time">4m</span></div><div class="c-line"></div><div class="c-r c-h"><span>Nothing runs in the background.</span></div></div><div class="card4" data-card="history" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="false">Now</button><button type="button" role="tab" data-tab="history" aria-selected="true">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="false">Timeline</button><i class="s-sp"></i><span class="c-time">1d 5h</span></div><div class="c-line"></div><button type="button" class="c-r h-stop mut" data-rail="solid"><span class="h-m"><i class="h-dot"></i></span><span class="c-t">Task opened</span><i class="s-sp"></i><span class="c-time">Tue 06:30</span></button><button type="button" class="c-r h-stop mut" data-rail="solid"><span class="h-m"><i class="h-dot"></i></span><span class="c-t">Claude Code tab opened</span><i class="s-sp"></i><span class="c-time">Tue 06:36</span></button><button type="button" class="c-r h-stop" data-rail="solid"><span class="h-m"><svg class="s-m done" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Done, not seen yet"><circle cx="5" cy="5" r="4.25"/></svg></span><span class="c-t">Remove the hybrid option</span><i class="s-sp"></i><span class="c-chip">+5</span><span class="c-time">Tue 06:42</span></button><button type="button" class="c-r h-stop" data-rail="solid"><span class="h-m"><svg class="s-m done" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Done, not seen yet"><circle cx="5" cy="5" r="4.25"/></svg></span><span class="c-t">Deploy both branches to dev</span><i class="s-sp"></i><span class="c-chip">+2</span><span class="c-time">07:00</span></button><button type="button" class="c-r h-stop" data-rail="run" aria-expanded=true><span class="h-m"><svg class="s-m waiting" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Waiting on background work"><circle cx="5" cy="5" r="4.25" pathLength=100 stroke-dasharray="7 5.5"/></svg></span><span class="c-t">Rework the mobile sheets</span><i class="s-sp"></i><span class="c-time">10:00</span></button><div class="c-r h-line" data-rail="run"><span class="h-m"><i class="h-disc bad" role="img" aria-label="Failed"></i></span><span class="c-t">Serve the production build</span><i class="s-sp"></i><span class="c-time">failed</span></div><div class="c-r h-line" data-rail="run"><span class="h-m"><i class="h-disc" role="img" aria-label="Stopped"></i></span><span class="c-t">Second review round</span><i class="s-sp"></i><span class="c-time">stopped</span></div><div class="c-r h-line last" data-rail="run"><span class="h-m"><svg class="s-m waiting" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Waiting on background work"><circle cx="5" cy="5" r="4.25" pathLength=100 stroke-dasharray="7 5.5"/></svg></span><span class="c-t">Second review round, corrected plan</span><i class="s-sp"></i><span class="c-time">2m</span></div></div><div class="card4" data-card="history-asks" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="false">Now</button><button type="button" role="tab" data-tab="history" aria-selected="true">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="false">Timeline</button><i class="s-sp"></i><span class="c-time">4h</span></div><div class="c-line"></div><button type="button" class="c-r h-stop mut" data-rail="solid"><span class="h-m"><i class="h-dot"></i></span><span class="c-t">Started by “Review requests”</span><i class="s-sp"></i><span class="c-time">08:00</span></button><button type="button" class="c-r h-stop" data-rail="solid"><span class="h-m"><svg class="s-m done" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Done, not seen yet"><circle cx="5" cy="5" r="4.25"/></svg></span><span class="c-t">Plan</span><i class="s-sp"></i><span class="c-chip">+2</span><span class="c-time">08:00</span></button><button type="button" class="c-r h-stop mut" data-rail="solid"><span class="h-m"><i class="h-dot"></i></span><span class="c-t">Claude Code tab opened</span><i class="s-sp"></i><span class="c-time">08:01</span></button><button type="button" class="c-r h-stop" data-rail="solid"><span class="h-m"><svg class="s-m done" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Done, not seen yet"><circle cx="5" cy="5" r="4.25"/></svg></span><span class="c-t">Implement</span><i class="s-sp"></i><span class="c-chip">+4</span><span class="c-time">09:00</span></button><button type="button" class="c-r h-stop" data-rail="ask" aria-expanded=true><span class="h-m"><svg class="s-m needs" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Needs input"><circle cx="5" cy="5" r="4.25"/></svg></span><span class="c-t">Ship</span><i class="s-sp"></i><span class="c-time">11:40</span></button><div class="c-r h-line last" data-rail="ask"><span class="h-m"><svg class="s-m needs" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Needs input"><circle cx="5" cy="5" r="4.25"/></svg></span><span class="c-t">Asked you: Merge !405?</span><i class="s-sp"></i><span class="c-time">11:54</span></div></div><div class="card4" data-card="history-watch" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="false">Now</button><button type="button" role="tab" data-tab="history" aria-selected="true">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="false">Timeline</button><i class="s-sp"></i><span class="c-time">15m</span></div><div class="c-line"></div><button type="button" class="c-r h-stop" data-rail="solid"><span class="h-m"><svg class="s-m done" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Done, not seen yet"><circle cx="5" cy="5" r="4.25"/></svg></span><span class="c-t">Prepare the release</span><i class="s-sp"></i><span class="c-chip">+1</span><span class="c-time">11:45</span></button><button type="button" class="c-r h-stop" data-rail="run" aria-expanded=true><span class="h-m"><svg class="s-m done" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Done, not seen yet"><circle cx="5" cy="5" r="4.25"/></svg></span><span class="c-t">Watch the release</span><i class="s-sp"></i><span class="c-time">11:58</span></button><div class="c-r h-line" data-rail="run"><span class="h-m"><svg class="s-m finished" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Finished"><circle cx="5" cy="5" r="5"/><path d="M2.8 5.2 4.4 6.8 7.3 3.5" fill="none" stroke="#fff" stroke-width="1.5"/></svg></span><span class="c-t">Watch release</span><i class="s-sp"></i><span class="c-time">&lt;1m</span></div><div class="c-r h-line last" data-rail="run"><span class="h-m"><svg class="s-m waiting" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Waiting on background work"><circle cx="5" cy="5" r="4.25" pathLength=100 stroke-dasharray="7 5.5"/></svg></span><span class="c-t">Watch release · Wait for next check</span><i class="s-sp"></i><span class="c-time">1m</span></div><button type="button" class="c-r h-stop" data-rail="solid"><span class="h-m"><svg class="s-m done" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Done, not seen yet"><circle cx="5" cy="5" r="4.25"/></svg></span><span class="c-t">Check the build</span><i class="s-sp"></i><span class="c-chip run"><svg class="s-m waiting" width="8" height="8" viewBox="0 0 10 10" role="img" aria-label="Waiting on background work"><circle cx="5" cy="5" r="4.25" pathLength=100 stroke-dasharray="7 5.5"/></svg>2 running</span><span class="c-time">11:59</span></button><button type="button" class="c-r h-stop" data-rail="none"><span class="h-m"><svg class="s-m waiting" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Waiting on background work"><circle cx="5" cy="5" r="4.25" pathLength=100 stroke-dasharray="7 5.5"/></svg></span><span class="c-t">What changed?</span><i class="s-sp"></i><span class="c-time">11:59</span></button></div><div class="card4" data-card="history-begun" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="false">Now</button><button type="button" role="tab" data-tab="history" aria-selected="true">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="false">Timeline</button><i class="s-sp"></i><span class="c-time">4m</span></div><div class="c-line"></div><button type="button" class="c-r h-stop mut" data-rail="solid"><span class="h-m"><i class="h-dot"></i></span><span class="c-t">History starts here</span><i class="s-sp"></i><span class="c-time">11:56</span></button><button type="button" class="c-r h-stop" data-rail="none"><span class="h-m"><svg class="s-m waiting" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Waiting on background work"><circle cx="5" cy="5" r="4.25" pathLength=100 stroke-dasharray="7 5.5"/></svg></span><span class="c-t">Check the totals on the order page</span><i class="s-sp"></i><span class="c-time">11:56</span></button></div><div class="card4" data-card="timeline" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="false">Now</button><button type="button" role="tab" data-tab="history" aria-selected="false">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="true">Timeline</button><i class="s-sp"></i><span class="c-time">1d 5h elapsed</span></div><div class="c-line"></div><div class="t-plot"><div class="c-r t-lane"><span class="t-n">Your input</span><span class="t-bars"><i class="t-b me" style="left:0%;width:0%"></i><i class="t-b me" style="left:60%;width:0%"></i><i class="t-b me" style="left:72%;width:0%"></i></span></div><div class="c-r t-lane"><span class="t-n">Waiting for you</span><span class="t-bars"><i class="t-b ask" style="left:4.5%;width:1.6%"></i></span></div><div class="c-r t-lane"><span class="t-n">Agents</span><span class="t-bars"><i class="t-b " style="left:0%;width:4.3%"></i><i class="t-b " style="left:6%;width:41%"></i><i class="t-b " style="left:60%;width:7%"></i><i class="t-b " style="left:71.5%;width:28.5%"></i></span></div><div class="c-r t-lane"><span class="t-n">Helper tabs</span><span class="t-bars"><i class="t-b " style="left:7.3%;width:5.7%"></i><i class="t-b " style="left:63%;width:1.2%"></i></span></div><div class="c-r t-lane"><span class="t-n">Commands</span><span class="t-bars"><i class="t-b " style="left:7.3%;width:5.7%"></i><i class="t-b " style="left:61.5%;width:4.5%"></i><i class="t-b " style="left:77%;width:1.5%"></i><i class="t-b " style="left:97%;width:3%"></i></span></div><div class="c-r t-lane"><span class="t-n">Monitors</span><span class="t-bars"><i class="t-b " style="left:77%;width:23%"></i></span></div><div class="c-r t-lane"><span class="t-n">Other tools</span><span class="t-bars"><i class="t-b " style="left:91%;width:9%"></i></span></div><div class="c-r t-lane"><span class="t-n">Servers</span><span class="t-bars"><i class="t-b " style="left:33%;width:21.5%"></i></span></div><div class="t-over"><i class="t-gap" style="left:57%"></i><i class="t-gap" style="left:69%"></i></div></div><div class="c-r t-axis"><span class="t-n"></span><span class="t-ax"><span>Tue 06:30</span><span>Wed · now</span></span></div><div class="c-line t-line"></div><div class="c-r t-foot"><span class="c-t"><i class="t-key"></i>2 quiet gaps shortened (over 30 min each)</span><i class="s-sp"></i><span class="c-time"></span></div></div><div class="card4" data-card="timeline-bar" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="false">Now</button><button type="button" role="tab" data-tab="history" aria-selected="false">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="true">Timeline</button><i class="s-sp"></i><span class="c-time">1d 5h elapsed</span></div><div class="c-line"></div><div class="t-plot"><div class="c-r t-lane"><span class="t-n">Your input</span><span class="t-bars"><i class="t-b me" style="left:0%;width:0%"></i><i class="t-b me" style="left:60%;width:0%"></i><i class="t-b me" style="left:72%;width:0%"></i></span></div><div class="c-r t-lane"><span class="t-n">Waiting for you</span><span class="t-bars"><i class="t-b ask" style="left:4.5%;width:1.6%"></i></span></div><div class="c-r t-lane"><span class="t-n">Agents</span><span class="t-bars"><i class="t-b " style="left:0%;width:4.3%"></i><i class="t-b " style="left:6%;width:41%"></i><i class="t-b " style="left:60%;width:7%"></i><i class="t-b  on" style="left:71.5%;width:28.5%"></i></span></div><div class="c-r t-lane"><span class="t-n">Helper tabs</span><span class="t-bars"><i class="t-b " style="left:7.3%;width:5.7%"></i><i class="t-b " style="left:63%;width:1.2%"></i></span></div><div class="c-r t-lane"><span class="t-n">Commands</span><span class="t-bars"><i class="t-b " style="left:7.3%;width:5.7%"></i><i class="t-b " style="left:61.5%;width:4.5%"></i><i class="t-b " style="left:77%;width:1.5%"></i><i class="t-b " style="left:97%;width:3%"></i></span></div><div class="c-r t-lane"><span class="t-n">Monitors</span><span class="t-bars"><i class="t-b " style="left:77%;width:23%"></i></span></div><div class="c-r t-lane"><span class="t-n">Other tools</span><span class="t-bars"><i class="t-b " style="left:91%;width:9%"></i></span></div><div class="c-r t-lane"><span class="t-n">Servers</span><span class="t-bars"><i class="t-b " style="left:33%;width:21.5%"></i></span></div><div class="t-over"><i class="t-gap" style="left:57%"></i><i class="t-gap" style="left:69%"></i><i class="t-at" style="left:88%"></i></div></div><div class="c-r t-axis"><span class="t-n"></span><span class="t-ax"><span>Tue 06:30</span><b style="left:88%">Wed 11:13</b><span hidden>Wed · now</span></span></div><div class="c-line t-line"></div><div class="c-r t-foot on"><span class="c-t">Rework the mobile sheets</span><i class="s-sp"></i><span class="c-time">10:00–now</span></div></div><div class="card4" data-card="timeline-gap" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="false">Now</button><button type="button" role="tab" data-tab="history" aria-selected="false">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="true">Timeline</button><i class="s-sp"></i><span class="c-time">1d 5h elapsed</span></div><div class="c-line"></div><div class="t-plot"><div class="c-r t-lane"><span class="t-n">Your input</span><span class="t-bars"><i class="t-b me" style="left:0%;width:0%"></i><i class="t-b me" style="left:60%;width:0%"></i><i class="t-b me" style="left:72%;width:0%"></i></span></div><div class="c-r t-lane"><span class="t-n">Waiting for you</span><span class="t-bars"><i class="t-b ask" style="left:4.5%;width:1.6%"></i></span></div><div class="c-r t-lane"><span class="t-n">Agents</span><span class="t-bars"><i class="t-b " style="left:0%;width:4.3%"></i><i class="t-b " style="left:6%;width:41%"></i><i class="t-b " style="left:60%;width:7%"></i><i class="t-b " style="left:71.5%;width:28.5%"></i></span></div><div class="c-r t-lane"><span class="t-n">Helper tabs</span><span class="t-bars"><i class="t-b " style="left:7.3%;width:5.7%"></i><i class="t-b " style="left:63%;width:1.2%"></i></span></div><div class="c-r t-lane"><span class="t-n">Commands</span><span class="t-bars"><i class="t-b " style="left:7.3%;width:5.7%"></i><i class="t-b " style="left:61.5%;width:4.5%"></i><i class="t-b " style="left:77%;width:1.5%"></i><i class="t-b " style="left:97%;width:3%"></i></span></div><div class="c-r t-lane"><span class="t-n">Monitors</span><span class="t-bars"><i class="t-b " style="left:77%;width:23%"></i></span></div><div class="c-r t-lane"><span class="t-n">Other tools</span><span class="t-bars"><i class="t-b " style="left:91%;width:9%"></i></span></div><div class="c-r t-lane"><span class="t-n">Servers</span><span class="t-bars"><i class="t-b " style="left:33%;width:21.5%"></i></span></div><div class="t-over"><i class="t-gap" style="left:57%"></i><i class="t-gap" style="left:69%"></i><i class="t-at" style="left:57%"></i></div></div><div class="c-r t-axis"><span class="t-n"></span><span class="t-ax"><span>Tue 06:30</span><b style="left:57%">20:13–10:50</b><span>Wed · now</span></span></div><div class="c-line t-line"></div><div class="c-r t-foot on"><span class="c-t">14h 37m quiet</span><i class="s-sp"></i><span class="c-time">20:13–10:50</span></div></div><div class="card4" data-card="timeline-asks" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="false">Now</button><button type="button" role="tab" data-tab="history" aria-selected="false">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="true">Timeline</button><i class="s-sp"></i><span class="c-time">4h elapsed</span></div><div class="c-line"></div><div class="t-plot"><div class="c-r t-lane"><span class="t-n">Your input</span><span class="t-bars"><i class="t-b me" style="left:87%;width:0%"></i></span></div><div class="c-r t-lane"><span class="t-n">Waiting for you</span><span class="t-bars"><i class="t-b ask" style="left:78.5%;width:8.5%"></i><i class="t-b ask" style="left:97%;width:3%"></i></span></div><div class="c-r t-lane"><span class="t-n">Agents</span><span class="t-bars"><i class="t-b " style="left:0%;width:9%"></i><i class="t-b " style="left:10%;width:14%"></i><i class="t-b " style="left:25%;width:50%"></i><i class="t-b " style="left:92%;width:5%"></i></span></div><div class="c-r t-lane"><span class="t-n">Commands</span><span class="t-bars"><i class="t-b " style="left:49.5%;width:3.5%"></i><i class="t-b " style="left:60%;width:3%"></i></span></div><div class="t-over"></div></div><div class="c-r t-axis"><span class="t-n"></span><span class="t-ax"><span>08:00</span><span>now</span></span></div><div class="c-line t-line"></div><div class="c-r t-foot"><span class="c-t">Hover over a row or bar for details</span><i class="s-sp"></i><span class="c-time"></span></div></div><div class="card4" data-card="timeline-short" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="false">Now</button><button type="button" role="tab" data-tab="history" aria-selected="false">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="true">Timeline</button><i class="s-sp"></i><span class="c-time">4m elapsed</span></div><div class="c-line"></div><div class="t-plot"><div class="c-r t-lane"><span class="t-n">Your input</span><span class="t-bars"><i class="t-b me" style="left:0%;width:0%"></i></span></div><div class="c-r t-lane"><span class="t-n">Agents</span><span class="t-bars"><i class="t-b " style="left:0%;width:100%"></i></span></div><div class="t-over"></div></div><div class="c-r t-axis"><span class="t-n"></span><span class="t-ax"><span>11:56</span><span>now</span></span></div><div class="c-line t-line"></div><div class="c-r t-foot"><span class="c-t">Hover over a row or bar for details</span><i class="s-sp"></i><span class="c-time"></span></div></div><div class="card4" data-card="timeline-empty" hidden><div class="c-r c-tabs" role="tablist"><button type="button" role="tab" data-tab="now" aria-selected="false">Now</button><button type="button" role="tab" data-tab="history" aria-selected="false">History</button><button type="button" role="tab" data-tab="timeline" aria-selected="true">Timeline</button><i class="s-sp"></i><span class="c-time"></span></div><div class="c-line"></div><div class="c-r c-h"><span>Nothing has run yet.</span></div></div></div>
+<div class="s-row" data-row="p3"><span class="s-avs"><span class="s-av s-pi" title="PI"><svg class="s-i" viewBox="-60 -60 680 680" aria-hidden="true"><path d="M420 280H280V140H0V0H420V280ZM560 560H420V280H560V560ZM140 560H0V140H140V280H280V420H140V560Z"/></svg></span></span><span class="s-col"><span class="s-t">Fix rounding in cart totals</span><span class="s-l2"><span class="s-b" title="Open in VS Code"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#vscode"/></svg></span><span class="add">+7</span><span class="del">−2</span></span><code class="s-br">fix/cart-total-rounding</code></span></span><span class="s-slot "><svg class="s-m done" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Done, not seen yet"><circle cx="5" cy="5" r="4.25"/></svg></span></div>
+<div class="s-row" data-row="p4"><span class="s-avs"><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span></span><span class="s-col"><span class="s-t">Write the release notes for v2.4</span><span class="s-l2"><span class="s-b" title="Merged"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#gitlab"/></svg></span>!398<svg class="s-merged" viewBox="0 0 24 24" aria-label="Merged"><path d="M6 9v12M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 9q0 9 9 9" fill="none" stroke="currentColor" stroke-width="2.4"/></svg></span><span class="s-b" title="Open in VS Code"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#vscode"/></svg></span></span><code class="s-br">docs/release-notes-2-4</code></span></span><span class="s-slot "><svg class="s-m idle" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Idle"><circle cx="5" cy="5" r="4.25"/></svg></span></div>
+<div class="s-div"><span class="s-h">Work</span><i></i></div>
+<div class="s-proj"><svg class="s-chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="s-prov"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#github"/></svg></span><span class="s-name">beacon</span><span class="s-sp"></span><span class="s-b" title="Jira project, 2 tickets"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#jira"/></svg>2</span><button class="s-add" aria-label="Add"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button></div>
+<div class="s-row" data-row="b1"><span class="s-avs"><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span><span class="s-av s-shell" title="Terminal"><b>$</b><u></u></span></span><span class="s-col"><span class="s-t">Cut product page load time in half</span><span class="s-l2"><span class="s-b" title="Jira ticket"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#jira"/></svg></span>BCN-91</span><span class="s-b" title="Open in VS Code"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#vscode"/></svg></span><span class="add">+3</span></span><code class="s-br">perf/bcn-91-product-page</code></span></span><span class="s-slot "><svg class="s-m needs" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Needs input"><circle cx="5" cy="5" r="4.25"/></svg></span></div>
+<div class="s-row" data-row="b2"><span class="s-avs"><span class="s-av s-claude" title="Claude Code"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#claude"/></svg></span></span><span class="s-col"><span class="s-t">Index the orders table by customer</span><span class="s-l2"><span class="s-b" title="Jira ticket"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#jira"/></svg></span>BCN-94</span><span class="s-b" title="Approved"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#github"/></svg><svg class="s-corner green" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5"/><path d="M2.8 5.2 4.4 6.8 7.3 3.5" fill="none" stroke="#fff" stroke-width="1.5"/></svg></span>#57</span><span class="s-b" title="Open in VS Code"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#vscode"/></svg></span><span class="add">+41</span><span class="del">−6</span></span><code class="s-br">feat/bcn-94-orders-index</code></span></span><span class="s-slot "><svg class="s-m working" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Working"><circle cx="5" cy="5" r="4.25"/><circle class="arc" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="28 100"/></svg></span></div>
+<div class="s-proj"><span class="s-chev"></span><span class="s-prov"><svg class="s-i gl4" viewBox="0 0 24 24" aria-hidden="true"><use href="#gitlab"/></svg></span><span class="s-name">infra</span><span class="s-sp"></span><span class="s-b" title="Jira project, 2 tickets"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#jira"/></svg>2</span><button class="s-add" aria-label="Add"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button></div>
+<div class="s-proj"><span class="s-chev"></span><span class="s-prov"><svg class="s-i gl4" viewBox="0 0 24 24" aria-hidden="true"><use href="#gitlab"/></svg></span><span class="s-name">docs-site</span><span class="s-sp"></span><span class="s-b" title="Jira project, 2 tickets"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#jira"/></svg>2</span><button class="s-add" aria-label="Add"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button></div>
+<div class="s-div"><span class="s-h">Personal</span><i></i></div>
+<div class="s-proj"><svg class="s-chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="s-prov q"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M7 13V8M7 8 3 3M7 8l4-5M3 6V3h3M8 3h3v3" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></span><span class="s-name">dotfiles</span><span class="s-sp"></span><button class="s-add" aria-label="Add"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button></div>
+<div class="s-row" data-row="d1"><span class="s-avs"><span class="s-av s-claude dim" title="Claude Code"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#claude"/></svg></span></span><span class="s-col"><span class="s-t">Tidy the shell prompt theme</span><span class="s-l2"><span class="s-b" title="Jira ticket"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#jira"/></svg></span>OPS-12</span><span class="s-b" title="Open in VS Code"><span class="s-bi"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#vscode"/></svg></span><span class="add">+9</span><span class="del">−1</span></span><code class="s-br">chore/ops-12-prompt</code></span></span><span class="s-slot "><svg class="s-m idle" width="10" height="10" viewBox="0 0 10 10" role="img" aria-label="Idle"><circle cx="5" cy="5" r="4.25"/></svg></span></div>
+<div class="s-proj"><span class="s-chev"></span><span class="s-prov q"><svg width="15" height="12" viewBox="0 0 15 12"><path d="M1 2.2C1 1.500 1.500 1 2.200 1h3l1.400 1.600h6.200c.7 0 1.200.5 1.200 1.200v6c0 .7-.5 1.200-1.200 1.200H2.200C1.500 11 1 10.500 1 9.800Z" fill="currentColor"/></svg></span><span class="s-name">notes</span><span class="s-sp"></span><button class="s-add" aria-label="Add"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button></div>
+</div>
+<div class="s-foot"><div class="s-g"><div class="s-fh"><span class="s-h">System</span><span class="s-h green"> · backpack mode</span></div><div class="s-fr"><span class="s-av s-claude" title="Claude Code"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#claude"/></svg></span><span class="s-cols"><span><span class="s-r amber"><em>ctx</em><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25"/><circle class="v" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="84 100"/></svg>84%</span></span><span></span><span></span></span></div><div class="s-fr"><span class="s-av s-codex" title="Mac"><svg width="11" height="9" viewBox="0 0 22 18" aria-hidden="true"><path d="M4 2h14v11H4zM1 15h20" fill="#bbb" stroke="#000" stroke-width="2"/></svg></span><span class="s-cols"><span><span class="s-r"><em>cpu</em><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25"/><circle class="v" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="23 100"/></svg>23%</span></span><span><span class="s-r"><em>ram</em><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25"/><circle class="v" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="61 100"/></svg>61%</span></span><span><span class="s-r"><em>bat</em><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25"/><circle class="v" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="64 100"/></svg>64%</span></span></span></div></div><div class="s-g"><div class="s-fh"><span class="s-h">Usage</span></div><div class="s-fr"><span class="s-av s-claude" title="Claude Code"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#claude"/></svg></span><span class="s-cols"><span><span class="s-r"><em>wk</em><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25"/><circle class="v" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="61 100"/></svg>61%</span></span><span><span class="s-r"><em>5h</em><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25"/><circle class="v" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="42 100"/></svg>42%</span></span><span></span></span></div><div class="s-fr"><span class="s-av s-codex" title="Codex"><svg class="s-i " viewBox="0 0 24 24" aria-hidden="true"><use href="#openai"/></svg></span><span class="s-cols"><span><span class="s-r amber"><em>wk</em><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25"/><circle class="v" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="88 100"/></svg>88%</span></span><span></span><span><span class="s-more">3 resets</span></span></span></div><div class="s-fr"><span class="mark agy s-av" title="Antigravity"><i class="lg"></i></span><span class="s-cols"><span><span class="s-r"><em>wk</em><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25"/><circle class="v" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="12 100"/></svg>12%</span></span><span><span class="s-r"><em>5h</em><svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.25"/><circle class="v" cx="5" cy="5" r="4.25" pathLength="100" stroke-dasharray="3 100"/></svg>3%</span></span><span></span></span></div></div></div></div><div class="term" data-terminal><div class="t-bar"><i></i><i></i><i></i><b>fix/cart-total-rounding</b></div><pre><span class="q">&gt; Fix the rounding in cart totals: they are a cent off when a discount applies.</span>
+
+<b>●</b> The discount is rounded per line and the total again. Rounding once, at the end.
+
+<b>●</b> Update(src/cart/totals.ts)
+  ⎿  Added 7 lines, removed 2 lines
+
+<b>●</b> Bash(npm test cart)
+  ⎿  42 passed
+
+<b>●</b> Totals now match the invoice for all 42 cases, the three from the ticket included.
+
+────────────────────────────────────────────────────────────
+&gt; ▉
+────────────────────────────────────────────────────────────</pre></div></div>
+<script>/* The comparison page drives this file: leave this block as it is. It keeps <html data-state> current. */
+(function(){var r=document.documentElement;function set(s){if(s&&r.dataset.state!==s){r.dataset.state=s;dispatchEvent(new Event('statechange'));}}
+set((location.hash||'').slice(1));addEventListener('hashchange',function(){set(location.hash.slice(1));});
+addEventListener('message',function(e){if(e.data&&e.data.aitermState)set(e.data.aitermState);});
+addEventListener('keydown',function(e){if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!/INPUT|TEXTAREA/.test(e.target.tagName)&&!e.target.isContentEditable&&parent!==window)parent.postMessage({aitermKey:e.key},'*');});})();</script>
+<script>
+(() => {
+  const root=document.documentElement, list=document.querySelector('.s-list')
+  const $=(node,q)=>node.querySelector(q), all=(node,q)=>Array.from(node.querySelectorAll(q))
+  const el=(name,...children)=>{
+    const node=document.createElement('div')
+    node.className=name
+    node.append(...children)
+    return node
+  }
+  const task=$(list,'[data-row=p2]'), terminal=$(list,'[data-row=t1]')
+  const mark=$(task,'.s-slot'), normal=mark.innerHTML, asks=$(list,'[data-row=b1] .s-slot').innerHTML
+  const cards=all(list,'[data-card]')
+  const find=name=>cards.find(c=>c.dataset.card===name)
+  const to=s=>{root.dataset.state=s;dispatchEvent(new Event('statechange'))}
+  const active=()=>find(root.dataset.state)
+  const group=(...items)=>el('group',...items)
+  const label=text=>{const h=el('c-h',text);return h}
+  const button=(node,expanded)=>{
+    node.setAttribute('role','button')
+    node.tabIndex=0
+    node.setAttribute('aria-expanded',expanded)
+  }
+  for(const row of [task,terminal]){
+    const identity=el('identity',...all(row,':scope > span'))
+    row.prepend(identity)
+    const slot=$(identity,'.s-slot')
+    button(slot,false)
+    slot.addEventListener('click',()=>row.classList.contains('open')?close():to(row===task?firstTab:'terminal'))
+  }
+
+  const branch=$(task,'.s-br')
+  const branchName=branch.textContent
+  const head=document.createElement('span'), tail=document.createElement('span')
+  head.textContent=branchName.slice(0,branchName.lastIndexOf('-',branchName.lastIndexOf('-')-1)+1)
+  tail.textContent=branchName.slice(head.textContent.length)
+  branch.title=branchName
+  branch.replaceChildren(head,tail)
+  function buildNow(deck,rows){
+    let pack
+    for(const row of rows){
+      if(row.classList.contains('c-h')){
+        const heading=row.textContent
+        const kind=heading==='Needs input'?'question':heading.startsWith('Left running')?'servers':'work'
+        pack=group()
+        deck.append(el(kind,row,pack))
+        if(row.dataset.go)button(row,true)
+      }else if(row.textContent.includes('teammates finished')){
+        row.classList.add('teammates')
+        deck.append(row)
+      }else {
+        if(row.dataset.go)button(row,false)
+        pack.append(row)
+      }
+    }
+  }
+
+  function buildHistory(card,deck,rows){
+    const stops=[]
+    for(const row of rows){
+      if(row.matches('.h-stop'))stops.unshift([row])
+      else stops[0].push(row)
+    }
+    // Retain chronological reading order, newest group visually nearest the tabs.
+    const [latest,...older]=stops
+    const history=records=>el('group history',...records.slice().reverse().map(lines=>el('event',...lines)))
+    if(stops.length>2){
+      const current=el('recent',label('Latest'),group(...latest))
+      if(latest[0].dataset.rail==='ask')current.classList.add('question')
+      deck.append(el('older',label('Earlier'),history(older)),current)
+    }else deck.append(history(stops))
+    for(const [stop,...items] of stops){
+      if(!items.length){
+        // The comparison supplies counts but no records for the other stops.
+        const staticLine=el(stop.className,...Array.from(stop.children))
+        stop.replaceWith(staticLine)
+        continue
+      }
+      const summary=el('c-chip')
+      const working=items.filter(item=>$(item,'.waiting'))
+      if(working.length){
+        summary.classList.add('run')
+        const glyph=$(working[0],'.waiting').cloneNode(true)
+        glyph.removeAttribute('role');glyph.removeAttribute('aria-label');glyph.setAttribute('aria-hidden','true')
+        glyph.setAttribute('width','8')
+        glyph.setAttribute('height','8')
+        summary.append(glyph,working.length+' running')
+      }else summary.textContent='+'+items.length
+      $(stop,'.c-time').before(summary)
+      summary.hidden=true
+      stop.addEventListener('click',()=>{
+        const open=stop.getAttribute('aria-expanded')!=='true'
+        stop.setAttribute('aria-expanded',open)
+        summary.hidden=open
+        for(const item of items)item.hidden=!open
+        fit()
+      })
+    }
+  }
+
+  function buildTimeline(card,deck,rows){
+    const plot=$(card,'.t-plot'), axis=$(card,'.t-axis'), foot=$(card,'.t-foot')
+    deck.append(el('group chart',plot,axis,foot))
+    const over=$(plot,'.t-over'), ax=$(axis,'.t-ax'), bars=all(plot,'.t-b')
+    const line=$(over,'.t-at')||document.createElement('i')
+    const stamp=$(ax,'b')||document.createElement('b')
+    const ends=all(ax,'span')
+    const initial=$(plot,'.on')
+    if(initial)initial.closest('.t-lane').classList.add('hot')
+    const gaps=all(plot,'.t-gap')
+    const long=gaps.length>0, short=card.dataset.card==='timeline-short'
+    const hint=long?'<i class="t-key"></i>2 quiet gaps shortened (over 30 min each)':'Hover over a row or bar for details'
+    let moved=false
+    const reset=()=>{
+      for(const b of bars)b.classList.remove('on')
+      for(const lane of all(plot,'.hot'))lane.classList.remove('hot')
+      line.remove();stamp.remove()
+      for(const end of ends)end.hidden=false
+      foot.classList.remove('on')
+      $(foot,'.c-t').innerHTML=hint
+      $(foot,'.c-time').textContent=''
+    }
+    const saved=card.innerHTML
+    const read=(name,time='')=>{
+      foot.classList.add('on')
+      $(foot,'.c-t').textContent=name
+      $(foot,'.c-time').textContent=time
+    }
+    const clock=n=>[Math.floor(n/60),Math.floor(n%60)].map(n=>String(n).padStart(2,'0')).join(':')
+    function point(event){
+      moved=true
+      reset()
+      const lane=event.target.closest('.t-lane')
+      const box=over.getBoundingClientRect(), x=event.clientX-box.left
+      const pct=100*x/box.width
+      const gap=gaps.find(g=>Math.abs(g.getBoundingClientRect().left-event.clientX)<=parseFloat(getComputedStyle(card).getPropertyValue('--space-snug')))
+      const bar=event.target.closest('.t-b')
+      if(lane)lane.classList.add('hot')
+      const name=lane?$(lane,'.t-n').textContent:''
+      if(x<0){if(name)read(name);return}
+      if(x>box.width)return
+      let moment=''
+      if(gap){
+        if(gap===gaps[0]){moment='20:13–10:50';read('14h 37m quiet',moment)}
+        else read('Quiet gap')
+      }else if(!long){
+        moment=pct>=99.9?'now':clock((short?716:480)+pct*(short?4:240)/100)
+      }else if(pct>=71.5){
+        // Only the final bar and first break have detail records in the sample.
+        // The illustration gives no projection outside the example reading.
+        if(Math.abs(pct-88)<1)moment='Wed 11:13'
+        if(pct>=99.9)moment='Wed · now' 
+      }
+      if(bar){
+        bar.classList.add('on')
+        if(long && name==='Agents' && bar.style.left==='71.5%')read('Rework the mobile sheets','10:00–now')
+        else read(name)
+      }
+      line.className='t-at'
+      line.style.left=gap?gap.style.left:pct+'%'
+      over.append(line)
+      if(!moment)return
+      stamp.textContent=moment
+      ax.append(stamp)
+      const half=stamp.offsetWidth/2
+      const pos=gap?Math.min(ax.clientWidth-half-ends[1].offsetWidth-parseFloat(getComputedStyle(card).getPropertyValue('--space-snug')),gap.offsetLeft):Math.max(half,Math.min(ax.clientWidth-half,x))
+      stamp.style.left=pos+'px'
+      const pad=parseFloat(getComputedStyle(card).getPropertyValue('--space-snug'))
+      ends[0].hidden=pos-half<ends[0].offsetWidth+pad
+      ends[1].hidden=pos+half>ax.clientWidth-ends[1].offsetWidth-pad
+    }
+    plot.addEventListener('pointermove',point)
+    plot.addEventListener('pointerleave',()=>{if(moved)reset()})
+    card.restore=()=>{
+      if(!moved)return
+      moved=false
+      reset()
+      const old=el('')
+      old.innerHTML=saved
+      if(!$(old,'.t-at'))return
+      line.style.left=$(old,'.t-at').style.left;over.append(line)
+      stamp.style.left=$(old,'.t-ax b').style.left;stamp.textContent=$(old,'.t-ax b').textContent;ax.append(stamp)
+      ends[1].hidden=!!$(old,'.t-ax [hidden]')
+      if(initial){initial.classList.add('on');initial.closest('.t-lane').classList.add('hot')}
+      read($(old,'.t-foot .c-t').textContent,$(old,'.t-foot .c-time').textContent)
+    }
+  }
+
+  for(const card of cards){
+    const tabs=$(card,'.c-tabs'), rows=all(card,':scope > :not(.c-tabs,.c-line)')
+    const deck=el('deck')
+    card.classList.add('rows')
+    all(card,'.c-line').forEach(line=>line.remove())
+    card.append(deck)
+    if(tabs)for(const tab of all(tabs,'button'))tab.tabIndex=tab.getAttribute('aria-selected')==='true'?0:-1
+    if(rows.length===1){deck.append(el('group empty',rows[0].firstChild));rows[0].remove()}
+    else if($(card,'.h-stop'))buildHistory(card,deck,rows)
+    else if($(card,'.t-plot'))buildTimeline(card,deck,rows)
+    else buildNow(deck,rows)
+  }
+  let firstTab='now', localClose=false
+  function dismiss(){localClose=true;to('closed');localClose=false}
+  function close(){
+    const row=$(list,'.open')
+    if(!row)return
+    dismiss()
+    $(row,'.s-slot').focus({preventScroll:true})
+  }
+  function fit(){
+    const card=active()
+    if(!card)return
+    const row=card.parentElement, deck=$(card,'.deck'), plot=$(card,'.t-plot')
+    if(plot){
+      const axis=$(card,'.t-axis'), ax=$(axis,'.t-ax'), stamp=$(ax,'b')
+      axis.style.marginLeft=($(plot,'.t-over').getBoundingClientRect().left-plot.getBoundingClientRect().left)+'px'
+      if(stamp){
+        const half=stamp.offsetWidth/2, ends=all(ax,'span')
+        const endSpace=ends[1].hidden?0:ends[1].offsetWidth+parseFloat(getComputedStyle(card).getPropertyValue('--space-snug'))
+        stamp.style.left=Math.min(ax.clientWidth-half-endSpace,$(plot,'.t-at').offsetLeft)+'px'
+      }
+    }
+    const pad=parseFloat(getComputedStyle(deck).paddingTop)
+    const room=list.clientHeight-(deck.getBoundingClientRect().top-row.getBoundingClientRect().top)-2*pad
+    deck.style.maxHeight=Math.max(0,room)+'px'
+    const bounds=list.getBoundingClientRect(), rect=row.getBoundingClientRect()
+    if(rect.bottom>bounds.bottom-pad)list.scrollTop+=rect.bottom-bounds.bottom+pad
+    else if(rect.top<bounds.top)list.scrollTop+=rect.top-bounds.top-pad
+  }
+  function draw(){
+    const s=root.dataset.state, showing=find(s)
+    if(!showing && !localClose)firstTab='now'
+    if(showing && s!=='terminal')firstTab=s.endsWith('-asks')?'now-asks':(['now-quiet','timeline-short','history-begun'].includes(s)?'history-begun':'now')
+    mark.innerHTML=firstTab==='now-asks'?asks:normal
+    for(const c of cards)c.hidden=c!==showing
+    for(const row of [task,terminal]){
+      const open=showing?.parentElement===row
+      row.classList.toggle('open',open)
+      const slot=$(row,'.s-slot'), action=open?'Close activity':'Show activity'
+      slot.title=action
+      slot.setAttribute('aria-label',action+' · '+$(row,'.s-t').textContent)
+      slot.setAttribute('aria-expanded',open)
+    }
+    if(!showing)return
+    showing.restore?.()
+    $(showing,'.deck').scrollTop=0
+    fit()
+  }
+  function choose(tab){
+    const s=root.dataset.state
+    if(tab.getAttribute('aria-selected')!=='true'){
+      const kind=tab.dataset.tab
+      const short={now:'now-quiet',history:'history-begun',timeline:'timeline-short'}
+      to(firstTab==='history-begun'?short[kind]:kind+(s.endsWith('-asks')?'-asks':''))
+    }
+    $(active(),'[aria-selected=true]').focus({preventScroll:true})
+  }
+  document.addEventListener('click',event=>{
+    const tab=event.target.closest('[data-tab]'), fold=event.target.closest('[data-go]')
+    if(tab)choose(tab)
+    else if(fold){
+      to(fold.dataset.go)
+      $(active(),'.fold').focus({preventScroll:true})
+    }
+  })
+  document.addEventListener('keydown',event=>{
+    const control=event.target.closest('[role=button]')
+    if(event.key==='Escape')close()
+    else if(control&&['Enter',' '].includes(event.key)){event.preventDefault();control.click()}
+    else if(event.target.matches('[data-tab]')&&['ArrowRight','ArrowLeft'].includes(event.key)){
+      event.stopImmediatePropagation();event.preventDefault()
+      const tabs=all(active(),'[data-tab]')
+      choose(tabs[(tabs.indexOf(event.target)+(event.key==='ArrowRight'?1:2))%3])
+    }
+  },true)
+  list.addEventListener('scroll',()=>{
+    const row=$(list,'.open')
+    if(!row)return
+    const header=$(row,'.identity').getBoundingClientRect(), bounds=list.getBoundingClientRect()
+    if(header.top<bounds.top || header.bottom>bounds.bottom){
+      const top=list.scrollTop
+      dismiss()
+      list.scrollTop=top
+    }
+  })
+  addEventListener('resize',fit)
+  addEventListener('statechange',draw)
+  draw()
+})()
+</script>
+<script>
+/* a branch too long for its row is cut in the middle, as the app cuts it */
+(()=>{const fit=()=>document.querySelectorAll('.s-br').forEach(e=>{if(e.children.length)return;const f=e.dataset.full??=e.textContent;e.textContent=f;if(!e.clientWidth||e.scrollWidth<=e.clientWidth)return;
+const cw=e.scrollWidth/f.length,n=Math.max(4,Math.floor((e.clientWidth-15)/cw)-1),h=Math.floor(n/2);e.textContent=f.slice(0,h)+'…'+f.slice(f.length-(n-h));e.title=f});
+fit();addEventListener('resize',fit);document.fonts?.ready.then(fit);new MutationObserver(()=>requestAnimationFrame(fit)).observe(document.documentElement,{attributes:true,attributeFilter:['data-state']})})();
+</script><script>addEventListener('message',function(e){if(e.data&&e.data.aitermRender){document.documentElement.dataset.render=e.data.aitermRender;dispatchEvent(new Event('resize'));}});if(/mac/.test(location.search))document.documentElement.dataset.render='mac';</script></body></html>
