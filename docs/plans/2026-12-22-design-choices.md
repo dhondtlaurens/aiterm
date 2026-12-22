@@ -55,7 +55,7 @@ the standing rule that subagents run on Opus.) No Swift changes in this round.
 - [x] The briefs.
 - [x] The plan and briefs challenged by another model (Codex, gpt-6.3-astra, high).
 - [x] The twelve runs, checked, each faulty one sent back once.
-- [x] The three sections on the Proposals tab, with a recommendation per ask, and which picks fit together.
+- [x] The proposals side by side, with a recommendation per ask: on local pages, not on the Proposals tab.
 - [x] Stop for the picks. The Swift work is a plan of its own; deleting `SheetLayout` also needs the popovers left open in
       `2026-12-21-panes.md`.
 

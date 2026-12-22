@@ -20,6 +20,12 @@ enum SidebarRowLayout {
     /// How far the list reaches past the sidebar at each side, so that its rows stand `Space.inset` from the edge, as the
     /// footer's do: the list style offers no smaller inset of its own.
     static func listOverhang(_ scale: InterfaceScale) -> CGFloat { listInset - scale(Space.inset) }
+    /// What the list leaves above its first row, at every scale.
+    static let listTopInset: CGFloat = 10
+    /// How far the list reaches up under the title bar, so its first row stands `Space.base` below it.
+    static func listRise(_ scale: InterfaceScale) -> CGFloat { listTopInset + RowDistance.within.above(scale) - scale(Space.base) }
+    /// What the list leaves between two rows, half in each, at every scale.
+    static let listGap: CGFloat = 8
     /// The project row's own leading disclosure chevron width.
     static func chevronWidth(_ scale: InterfaceScale) -> CGFloat { scale(Size.chevron) }
 }
@@ -31,6 +37,8 @@ enum SidebarRowLayout {
 struct AddMenu<Items: View>: View {
     let help: String?
     let enabled: Bool
+    /// Its ink at rest where it waits for the pointer, a project's; else the surface's secondary ink.
+    var ink: Color? = nil
     @ViewBuilder let items: () -> Items
     @Environment(\.interfaceScale) private var scale
     /// A selected project header's "+" sits on the selection, in its secondary ink.
@@ -38,7 +46,7 @@ struct AddMenu<Items: View>: View {
 
     var body: some View {
         Menu(content: items) {
-            Image(systemName: "plus").font(Typography.label).foregroundStyle(surface.secondaryInk)
+            Image(systemName: "plus").font(Typography.label).foregroundStyle(ink ?? surface.secondaryInk)
         }
         .disabled(!enabled)
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
@@ -118,8 +126,7 @@ struct SelectableRow<Content: View>: View {
             .padding(.leading, scale(Space.base)).padding(.trailing, SidebarRowLayout.trailingInset(scale))
             .padding(.vertical, scale(Space.base))
             .frame(minHeight: scale(Size.row))
-            .modifier(StatusLineOverlay(id: id, rows: statusLine, reach: StatusLineReach.halfGap,
-                                        trailing: SidebarRowLayout.trailingInset(scale)))
+            .modifier(StatusLineOverlay(id: id, rows: statusLine, trailing: SidebarRowLayout.trailingInset(scale)))
             .modifier(RowPill(selected: selected, hovered: drawsHover, washed: washed))
             // The pill is inset from the project row, so the indent goes *outside* the background —
             // painting it inside made the blue run all the way to the sidebar's edge. Selection is drawn
@@ -210,12 +217,17 @@ struct RowTitle: View {
     var dimmed = false
     /// Tabular figures for a title whose digits change, such as the Operator row's counts.
     var tabular = false
+    /// Set a step heavier, as unread mail is: the row waits on you.
+    var waits = false
     @Environment(\.surface) private var surface
 
-    init(_ text: String, dimmed: Bool = false, tabular: Bool = false) { self.text = text; self.dimmed = dimmed; self.tabular = tabular }
+    init(_ text: String, dimmed: Bool = false, tabular: Bool = false, waits: Bool = false) {
+        self.text = text; self.dimmed = dimmed; self.tabular = tabular; self.waits = waits
+    }
 
     var body: some View {
-        Text(text).font(tabular ? Typography.body.tabular : Typography.body).foregroundStyle(dimmed ? surface.secondaryInk : surface.ink).lineLimit(1)
+        let style = waits ? Typography.bodyWaiting : Typography.body
+        return Text(text).font(tabular ? style.tabular : style).foregroundStyle(dimmed ? surface.secondaryInk : surface.ink).lineLimit(1)
     }
 }
 
@@ -261,7 +273,7 @@ struct TaskRowView: View {
         SelectableRow(id: row.id, selected: selected, statusLine: controller.rows, activate: activate) {
             SidebarRowContent(avatars: row.avatars, signalDisc: row.startedBySignal != nil) {
                 VStack(alignment: .leading, spacing: scale(Space.tight)) {
-                    RowTitle(row.title, dimmed: removing)
+                    RowTitle(row.title, dimmed: removing, waits: !removing && row.mark.waitsOnYou)
                     if let progress = caption.progress {
                         // In the badge line's place and at its height, so the row keeps its own.
                         HelpText(progress, fixedVerticalSize: false).frame(height: scale(Size.chip))
@@ -410,7 +422,7 @@ struct TerminalRowView: View {
         SelectableRow(id: row.id, selected: selected, activate: activate) {
             SidebarRowContent(avatars: row.avatars) {
                 VStack(alignment: .leading, spacing: scale(Space.tight)) {
-                    RowTitle(row.name)
+                    RowTitle(row.name, waits: row.status == .needsInput || row.status == .done)
                     HStack(spacing: scale(Space.gap)) {
                         if ExternalApps.vscode != nil {
                             Badge(icon: .brand(Palette.vscode), help: "Open in VS Code", style: .quiet,

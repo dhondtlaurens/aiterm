@@ -47,6 +47,8 @@ Measured on macOS 27.2 on a Retina display, app and drawing side by side:
 - **The status line aims at the mark, not at the row's middle.** `StatusLineSegment` takes the row's height halved today; with
   a top distance, and later an open pane, the mark is no longer there. The row reports its mark's own centre, and the line runs
   from the row's top, through that, to its foot.
+- **The list takes the small sidebar row size** whatever System Settings' Sidebar icon size says: at medium AppKit holds every
+  row to 32 pt, taller than a heading's.
 - Scaling (×1, ×1.15, ×1.3), the badge fits of a narrow row and what each row says to VoiceOver stay.
 
 ### Now, History and Timeline in the row
@@ -167,7 +169,7 @@ card presenter.
 ## To-dos
 
 - [x] **1. Rendering:** the setting, the list's inset, the mono tracking, the comparison script.
-- [ ] **2. The sidebar on its grid**, with the README's rules for it.
+- [x] **2. The sidebar on its grid**, with the README's rules for it.
 - [ ] **3. Now, History and Timeline in the row**, with the shared empty state. Then a full test run and a merge: the sidebar ships first.
 - [ ] **4a. The frame**, with every form and list that stands in the old one: they share it, so they move together.
 - [ ] **4b. The rules from the drawing round** in those forms: fix button, Add buttons, empty states.

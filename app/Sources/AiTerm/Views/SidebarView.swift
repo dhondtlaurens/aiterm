@@ -56,14 +56,15 @@ struct SidebarView: View {
     @ViewBuilder static func rows(of entry: SidebarEntry, in rows: SidebarProjection, controller: AppController) -> some View {
         switch entry {
         case .divider(let divider):
-            DividerRow(entry: divider, controller: controller).selectionDisabled()
+            DividerRow(entry: divider, controller: controller).standing(rows.distance(of: divider.divider.id)).selectionDisabled()
         case .project(let section):
             // On the arrow path, as a Finder outline's folders are; a divider is not.
-            HeadingRow(value: HeadingValue(section), controller: controller).equatable().tag(section.project.id)
+            HeadingRow(value: HeadingValue(section), controller: controller).equatable()
+                .standing(rows.distance(of: section.project.id)).tag(section.project.id)
             if !section.collapsed {
                 ForEach(section.terminals) { row in
                     TerminalRowView(row: row, terminal: rows.terminals[row.id], project: section.project, controller: controller)
-                        .tag(row.id)
+                        .standing(.within).tag(row.id)
                 }
                 taskRows(of: section, in: rows, controller: controller)
             }
@@ -75,11 +76,11 @@ struct SidebarView: View {
     @ViewBuilder static func taskRows(of section: ProjectSection, in rows: SidebarProjection, controller: AppController) -> some View {
         ForEach(section.tasks) { row in
             TaskRowView(row: row, controller: controller)
-                .tag(row.id)
+                .standing(.within).tag(row.id)
         }
         // Where what each draft creates will land: under the tasks.
         ForEach(section.drafts) { row in
-            DraftRowView(row: row, project: section.project.name, controller: controller).tag(row.id)
+            DraftRowView(row: row, project: section.project.name, controller: controller).standing(.within).tag(row.id)
         }
     }
 
@@ -90,24 +91,24 @@ struct SidebarView: View {
     /// the rest is on it, the Operator's row using the fixed `OperatorSession.rowID` and a project's heading
     /// `OperatorSession.projectRowID`, apart from the project's own heading.
     @ViewBuilder static func operatorRows(in rows: SidebarProjection, controller: AppController) -> some View {
-        SectionHeading(controller: controller, kind: .operator).selectionDisabled()
+        SectionHeading(controller: controller, kind: .operator).standing(.within).selectionDisabled()
         // A signal's form, where its tasks will be.
         ForEach(rows.operatorOpen ? rows.operatorDrafts : []) { row in
-            DraftRowView(row: row, project: nil, controller: controller).tag(row.id)
+            DraftRowView(row: row, project: nil, controller: controller).standing(.within).tag(row.id)
         }
         ForEach(rows.operatorOpen && rows.signalOperator.shown ? [rows.signalOperator] : []) { value in
-            SignalOperatorRow(value: value, controller: controller).tag(value.id)
+            SignalOperatorRow(value: value, controller: controller).standing(.within).tag(value.id)
         }
         ForEach(rows.operatorOpen ? rows.operatorEntries : []) { entry in
             switch entry {
             case .divider(let divider):
-                DividerRow(label: divider, rows: rows).selectionDisabled()
+                DividerRow(label: divider, rows: rows).standing(rows.distance(of: divider.id)).selectionDisabled()
             case .project(let section):
                 let heading = HeadingValue(operatorSection: section)
-                HeadingRow(value: heading, controller: controller).equatable().tag(heading.id)
+                HeadingRow(value: heading, controller: controller).equatable().standing(rows.distance(of: heading.id)).tag(heading.id)
                 if !section.collapsed {
                     ForEach(section.tasks) { row in
-                        TaskRowView(row: row, controller: controller).tag(row.id)
+                        TaskRowView(row: row, controller: controller).standing(.within).tag(row.id)
                     }
                 }
             }
@@ -117,13 +118,13 @@ struct SidebarView: View {
     /// The PROJECTS heading and, unless they are folded while the Operator's section is open, every entry's rows:
     /// what the list draws under the Operator's, and the snapshots stack.
     @ViewBuilder static func projectRows(in rows: SidebarProjection, controller: AppController) -> some View {
-        SectionHeading(controller: controller, kind: .projects).selectionDisabled()
+        SectionHeading(controller: controller, kind: .projects).standing(rows.projectsDistance).selectionDisabled()
         if !rows.operatorOpen {
-            ForEach(rows.projectDrafts) { row in DraftRowView(row: row, project: nil, controller: controller).tag(row.id) }
-            if !rows.hasProjects { SidebarEmptyState(controller: controller).selectionDisabled() }
+            ForEach(rows.projectDrafts) { row in DraftRowView(row: row, project: nil, controller: controller).standing(.within).tag(row.id) }
+            if !rows.hasProjects { SidebarEmptyState(controller: controller).standing(.within).selectionDisabled() }
             ForEach(rows.entries) { Self.rows(of: $0, in: rows, controller: controller) }
             // A project being added stands where it will land.
-            ForEach(rows.newProjectDrafts) { row in DraftRowView(row: row, project: nil, controller: controller).tag(row.id) }
+            ForEach(rows.newProjectDrafts) { row in DraftRowView(row: row, project: nil, controller: controller).standing(.within).tag(row.id) }
         }
     }
 
@@ -142,6 +143,9 @@ struct SidebarView: View {
                         .listRowSeparator(.hidden)
                     }
                     .listStyle(.sidebar)
+                    // System Settings' sidebar icon size sets the list's least row height, which at medium is taller than
+                    // a heading's row. The app has its own interface sizes.
+                    .environment(\.sidebarRowSize, .small)
                     // Selection is drawn by the row so it can stay blue while iTerm2 is key. The table
                     // still owns keyboard navigation; only its focus-dependent gray highlight is hidden.
                     .scrollContentBackground(.hidden)
@@ -173,6 +177,7 @@ struct SidebarView: View {
                         RunLoop.main.perform { MainActor.assumeIsolated { proxy.scrollTo(selection.id) } }
                     })
                     .padding(.horizontal, -SidebarRowLayout.listOverhang(scale))
+                    .padding(.top, -SidebarRowLayout.listRise(scale))
                 }
             }
             // List's native scroll-edge extension must not paint a row or its selection into the

@@ -176,10 +176,10 @@ import AiTermUI
         let bitmap = try drawn([connection])
         let nameBase = try #require(points(bitmap, 0..<nameEnd + 1).filter { ink(bitmap, $0.0, $0.1).min > 0.6 }.map(\.1).max())
         #expect(nameBase == named.map(\.1).max(), "at ×\(scale.factor) the name stays where it is with no tunnels")
-        // The chip: the ink between the name and the row's middle, where nothing else is drawn, at half its peak over the
+        // The chip: the ink between the name and the row's last quarter, where nothing else is drawn, at half its peak over the
         // ground (above a boxed chip's wash), as the name's threshold is about half its own; then its last letter.
         let ground = ink(bitmap, 0, 0).max
-        let region = points(bitmap, nameEnd + 2..<bitmap.pixelsWide / 2)
+        let region = points(bitmap, nameEnd + 2..<bitmap.pixelsWide * 3 / 4)
         let peak = try #require(region.map { ink(bitmap, $0.0, $0.1).max }.max())
         #expect(peak > ground + 0.1, "the tunnel is drawn after the name")
         let chip = region.filter { ink(bitmap, $0.0, $0.1).max > (ground + peak) / 2 }

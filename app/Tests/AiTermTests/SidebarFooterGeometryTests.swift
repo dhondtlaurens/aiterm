@@ -51,16 +51,16 @@ struct SidebarFooterGeometryTests {
     }
 
     /// From the footer's leading edge to a row's first column: the list's inset and `Space.base`, the
-    /// mark, `Space.inset`.
+    /// rows' indent, the avatars' column, `Space.inset`: where every title starts.
     private static func firstColumn(scale: InterfaceScale = .standard) -> CGFloat {
-        scale(Space.inset) + scale(Space.base) + scale(Size.vendorMark) + scale(Space.inset)
+        scale(Space.inset) + scale(Space.base) + scale(Space.section) + AvatarGroupView.columnWidth(scale) + scale(Space.inset)
     }
 
     /// One column's width in a footer `width` wide: what is left after the edges, the mark, its
     /// inset and the gaps between the columns, shared equally.
     private static func column(_ width: CGFloat, scale: InterfaceScale = .standard) -> CGFloat {
         let gaps = CGFloat(SidebarFooter.columns - 1) * scale(Space.gap)
-        return (width - 2 * (scale(Space.inset) + scale(Space.base)) - scale(Size.vendorMark) - scale(Space.inset) - gaps)
+        return (width - scale(Space.inset) - scale(Space.base) - firstColumn(scale: scale) - gaps)
             / CGFloat(SidebarFooter.columns)
     }
 
@@ -84,16 +84,15 @@ struct SidebarFooterGeometryTests {
         return host
     }
 
-    /// The USAGE group: its heading and one `Size.menuRow` line per provider, even when a provider
-    /// reports every segment, inside the group's `Space.tight` above and `Space.base` below — 84 pt
-    /// for two providers. The ring is round ink inside the row, not a reason for it to grow.
+    /// The USAGE group: its heading and one `Size.slot` line per provider, even when a provider
+    /// reports every segment, `Space.base` under the group before it. The ring is round ink inside the row, not a reason for it to grow.
     @Test func everyProviderUsesOneLine() {
         let rows = [
             UsageVendorRow(vendor: .claude, lines: [week, fiveHour], note: nil),
             UsageVendorRow(vendor: .codex, lines: [week, fiveHour], note: nil),
         ]
-        // SYSTEM's heading and the Mac's readings, the rule, then USAGE's heading and two providers.
-        let expected = (Space.tight + Size.menuRow * 2 + Space.base) + 1 + (Space.tight + Size.menuRow * 3 + Space.base)
+        // SYSTEM's heading and the Mac's readings, then USAGE's heading and two providers.
+        let expected = Space.tight + (Size.menuRow + Size.slot) + Space.base + (Size.menuRow + Size.slot * 2) + Space.gap
         #expect(abs(host(rows).fittingSize.height - expected) < 0.5)
     }
 
@@ -112,15 +111,14 @@ struct SidebarFooterGeometryTests {
     }
 
     /// With a task selected the context row adds one line to SYSTEM.
-    @Test func theTaskRowAddsOneLineAndARule() {
+    @Test func theTaskRowAddsOneLine() {
         let rows = [
             UsageVendorRow(vendor: .claude, lines: [week, fiveHour], note: nil),
             UsageVendorRow(vendor: .codex, lines: [week], note: nil),
         ]
         let task = UsageTaskRow(agent: .claude, context: context)
-        let usage = Space.tight + Size.menuRow * 3 + Space.base
-        // SYSTEM's heading, the context row and the Mac's readings, then the rule.
-        let expected = usage + Space.tight + Size.menuRow * 3 + Space.base + 1
+        // SYSTEM's heading, the context row and the Mac's readings, then USAGE.
+        let expected = Space.tight + 2 * (Size.menuRow + Size.slot * 2) + Space.base + Space.gap
         #expect(abs(host(rows, task: task).fittingSize.height - expected) < 0.5)
     }
 
@@ -129,9 +127,9 @@ struct SidebarFooterGeometryTests {
     @Test func theTaskRowDrawsOnlyItsMarkAndContext() throws {
         let host = host([], task: UsageTaskRow(agent: .claude, context: context), width: 600)
         let expected = Self.numberStart(Self.firstColumn()) + Self.width("84%")
-        // Below the SYSTEM heading, above the rule: the context row alone.
+        // Below the SYSTEM heading: the context row alone.
         let top = Int(Space.tight + Size.menuRow)
-        let right = try paintedWidth(host, band: top..<(top + Int(Size.menuRow)))
+        let right = try paintedWidth(host, band: top..<(top + Int(Size.slot)))
         #expect(abs(right - expected) < 2,
                 "the task row's ink ends at \(right) pt; a mark and one ctx segment end at \(expected) pt")
     }
@@ -196,7 +194,7 @@ struct SidebarFooterGeometryTests {
         let before = try capture(resting), after = try capture(hovered)
         let factor = CGFloat(after.pixelsWide) / width
         // The middle of the raised chip lies in the heading just above the only vendor row.
-        let rowCenter = hovered.bounds.height - scale(Space.base) - scale(Size.menuRow) / 2
+        let rowCenter = hovered.bounds.height - scale(Space.gap) - scale(Size.slot) / 2
         let readingHeight = Typography.help.tabular.scaled(by: scale).nsFont
         let lineHeight = ceil(readingHeight.ascender - readingHeight.descender)
         let y = Int((rowCenter - lineHeight / 2 - scale(Space.hairline) - scale(Size.chip) / 2) * factor)
@@ -235,7 +233,7 @@ struct SidebarFooterGeometryTests {
         let ink = try paintedWidth(vendor, width: width)
         #expect(abs(ink - second) < 2, "the 5-hour window ends at \(ink) pt; a second column's ends at \(second) pt")
         let top = Int(Space.tight + Size.menuRow)
-        let band = top..<(top + Int(Size.menuRow))
+        let band = top..<(top + Int(Size.slot))
         let pair = [UsageLine(window: .cpu, percent: 84, warning: false), UsageLine(window: .ram, percent: 84, warning: false)]
         let ram = try paintedWidth(host([], machine: pair, width: width), band: band)
         #expect(abs(ram - ink) < 1, "the Mac's RAM ends at \(ram) pt, the vendor's 5-hour window at \(ink) pt")
@@ -250,7 +248,7 @@ struct SidebarFooterGeometryTests {
     func theWidestContextRowFitsTheMinimumSidebarWidth(scale: InterfaceScale) throws {
         let task = UsageTaskRow(agent: .claude, context: UsageLine(window: .context, percent: 100, reset: nil, warning: true))
         let top = Int(scale(Space.tight) + scale(Size.menuRow))
-        let band = top..<(top + Int(scale(Size.menuRow)))
+        let band = top..<(top + Int(scale(Size.slot)))
         let natural = try paintedWidth(host([], task: task, width: 900, scale: scale), band: band)
         let atMinimum = try paintedWidth(host([], task: task, width: scale(Size.sidebarMinWidth), scale: scale), band: band)
         #expect(abs(atMinimum - natural) < 1,
@@ -267,12 +265,10 @@ extension SidebarFooterGeometryTests {
     /// only the pixels say how wide the row's ink runs. Rasterise it over a backdrop far wider than
     /// the sidebar and find the rightmost painted column.
     private func paintedWidth(_ rows: [UsageVendorRow], width: CGFloat, scale: InterfaceScale = .standard) throws -> CGFloat {
-        // Two 1 pt rules run the footer's full width: the top one, and the one between SYSTEM and
-        // USAGE. The band below the second holds the USAGE heading, which is narrower than any row,
-        // and the rows.
+        // The band below SYSTEM holds the USAGE heading, which is narrower than any row, and the rows.
         let host = host(rows, width: width, scale: scale)
-        let system = scale(Space.tight) + scale(Size.menuRow) * 2 + scale(Space.base)
-        return try paintedWidth(host, band: Int((system + 2).rounded(.up))..<Int(host.bounds.height.rounded(.up)))
+        let system = scale(Space.tight) + scale(Size.menuRow) + scale(Size.slot) + scale(Space.base)
+        return try paintedWidth(host, band: Int(system.rounded(.up))..<Int(host.bounds.height.rounded(.up)))
     }
 
     /// `band` is in points from the top; it has to leave out every full-width rule.
@@ -321,20 +317,20 @@ extension SidebarFooterGeometryTests {
     }
 
     /// SYSTEM is always there: with nothing selected it still holds the Mac's readings, one
-    /// `Size.menuRow` line in the group's padding, then the rule and USAGE when a vendor has a row. At the desk that is all
+    /// `Size.slot` line under its heading, then USAGE when a vendor has a row. At the desk that is all
     /// the Mac draws (proposal 3A).
     @Test func withNothingSelectedSystemHoldsTheMacsReadings() {
         let rows = [UsageVendorRow(vendor: .claude, lines: [week, fiveHour], note: nil)]
-        let usage = Space.tight + Size.menuRow * 2 + Space.base
-        let system = Space.tight + Size.menuRow * 2 + Space.base
-        #expect(abs(host(rows).fittingSize.height - (system + 1 + usage)) < 0.5)
+        let usage = Space.base + Size.menuRow + Size.slot
+        let system = Space.tight + Size.menuRow + Size.slot + Space.gap
+        #expect(abs(host(rows).fittingSize.height - (system + usage)) < 0.5)
     }
 
     /// Backpack Mode is said on the System heading's own line (proposal 1B, 18 Nov 2026), so the
     /// footer is the desk's height in every mode: turning the mode on or off moves nothing above it.
     @Test(arguments: [MacMode.desk, .turningOn, .on, .needsYou(.lostHotspot), .needsYou(.lowBattery(level: 13)), .turningOff])
     func everyModeKeepsTheDesksHeight(mode: MacMode) {
-        let system = Space.tight + Size.menuRow * 2 + Space.base
+        let system = Space.tight + Size.menuRow + Size.slot + Space.gap
         #expect(abs(host([], mode: mode).fittingSize.height - system) < 0.5)
     }
 
@@ -344,28 +340,28 @@ extension SidebarFooterGeometryTests {
     func theBatteryJoinsTheReadingsRow(mode: MacMode) {
         let machine = [UsageLine(window: .cpu, percent: 23, warning: false), UsageLine(window: .ram, percent: 61, warning: false),
                        UsageLine(window: .battery, percent: 74, warning: false)]
-        let system = Space.tight + Size.menuRow * 2 + Space.base
+        let system = Space.tight + Size.menuRow + Size.slot + Space.gap
         #expect(abs(host([], machine: machine, mode: mode).fittingSize.height - system) < 0.5)
     }
 
-    /// With no vendor row (no agent CLI installed, or PI alone) there is no Usage group: no heading, and no rule
-    /// above it (3 Dec 2026).
+    /// With no vendor row (no agent CLI installed, or PI alone) there is no Usage group: no heading, and no
+    /// distance above it (3 Dec 2026).
     @Test func noVendorRowDrawsNoUsageGroup() {
-        let system = Space.tight + Size.menuRow * 2 + Space.base
+        let system = Space.tight + Size.menuRow + Size.slot + Space.gap
         #expect(abs(host([]).fittingSize.height - system) < 0.5)
     }
 
-    /// Antigravity's row is one more `Size.menuRow` under Claude's and Codex's.
+    /// Antigravity's row is one more `Size.slot` under Claude's and Codex's.
     @Test func eachVendorIsOneRow() {
         let rows = [
             UsageVendorRow(vendor: .claude, lines: [week, fiveHour], note: nil),
             UsageVendorRow(vendor: .codex, lines: [week], note: nil),
             UsageVendorRow(vendor: .agy, lines: [week, fiveHour], note: nil),
         ]
-        let system = Space.tight + Size.menuRow * 2 + Space.base
+        let system = Space.tight + Size.menuRow + Size.slot + Space.gap
         for count in 1...3 {
-            let usage = Space.tight + Size.menuRow * CGFloat(count + 1) + Space.base
-            #expect(abs(host(Array(rows.prefix(count))).fittingSize.height - (system + 1 + usage)) < 0.5)
+            let usage = Space.base + Size.menuRow + Size.slot * CGFloat(count)
+            #expect(abs(host(Array(rows.prefix(count))).fittingSize.height - (system + usage)) < 0.5)
         }
     }
 }

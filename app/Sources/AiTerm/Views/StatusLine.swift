@@ -6,7 +6,8 @@ import AiTermCore
 /// One row's part of the Operator's status line (decision 7): a line down the trailing slot from the row's top edge to
 /// its bottom edge, stopping `Space.base` short of a status mark's centre (3 pt clear of the ring) and
 /// `Size.statusStop` short of a stop's, which it draws filled at `Size.statusStop` across. The row's neighbour paints
-/// the rest: the list's 8 pt gap between two rows is theirs half each, and nothing here draws into another row
+/// the rest: the distance between two rows (`RowDistance`) is the lower one's, bar half the least, and nothing here
+/// draws into another row
 /// (`StatusLineSeamTests`).
 ///
 /// The stroke is `RingGeometry`'s for the row's trailing glyph, with round ends. At rest it is `Palette.statusLine`,
@@ -18,12 +19,15 @@ import AiTermCore
 /// `ImageRenderer` cannot draw a layer.
 struct StatusLineSegment: View {
     let piece: StatusLinePiece
+    /// How much further the segment reaches above its row's drawn box than under it.
+    var lead: CGFloat = 0
     @Environment(\.interfaceScale) private var scale
     @Environment(\.motionStill) private var motionStill
 
     /// What the segment strokes, in its own top-down points, for a segment `height` tall.
-    static func strokes(_ piece: StatusLinePiece, height: CGFloat, scale: InterfaceScale) -> [StatusLineStroke] {
-        let width = lineWidth(scale), centre = height / 2
+    /// The mark's or the stop's centre is `centre` down it: a row reaches further above its mark than under it.
+    static func strokes(_ piece: StatusLinePiece, height: CGFloat, centre: CGFloat, scale: InterfaceScale) -> [StatusLineStroke] {
+        let width = lineWidth(scale)
         let gap: CGFloat
         switch piece.node {
         case .none: gap = 0
@@ -54,7 +58,8 @@ struct StatusLineSegment: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let strokes = Self.strokes(piece, height: proxy.size.height, scale: scale)
+            let centre = (proxy.size.height + lead) / 2
+            let strokes = Self.strokes(piece, height: proxy.size.height, centre: centre, scale: scale)
             ZStack {
                 if motionStill == .snapshot {
                     StillStatusLine(strokes: strokes, width: Self.lineWidth(scale), dash: Self.dash(scale))
@@ -64,6 +69,7 @@ struct StatusLineSegment: View {
                 }
                 if case .stop(let ink) = piece.node {
                     Circle().fill(Self.color(ink)).frame(width: scale(Size.statusStop), height: scale(Size.statusStop))
+                        .offset(y: lead / 2)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -284,6 +290,7 @@ enum DashMarch {
 struct StatusLineCell: View {
     let id: UUID
     let rows: SidebarProjection
+    var lead: CGFloat = 0
     #if DEBUG
     @Environment(\.rowBodyCounter) private var bodyCounter
     #endif
@@ -292,36 +299,31 @@ struct StatusLineCell: View {
         #if DEBUG
         let _ = bodyCounter?.countLine(id)
         #endif
-        if let piece = rows.statusLine[id] { StatusLineSegment(piece: piece) }
+        if let piece = rows.statusLine[id] { StatusLineSegment(piece: piece, lead: lead) }
     }
 }
 
 /// A row's piece of the status line behind its trailing slot (`trailing` in from the view's trailing edge), reaching
-/// `reach` above and below the view, to its row's edges: over the pill's fill, under the row's content. Nothing
+/// up through the row's distance to the one before it and down its half of the gap under it, to its row's edges: over the pill's fill, under the row's content. Nothing
 /// without `rows`.
 struct StatusLineOverlay: ViewModifier {
     let id: UUID
     let rows: SidebarProjection?
-    let reach: CGFloat
     var trailing: CGFloat = 0
     @Environment(\.interfaceScale) private var scale
+    @Environment(\.rowDistance) private var distance
 
     func body(content: Content) -> some View {
         content.background(alignment: .trailing) {
             if let rows {
-                StatusLineCell(id: id, rows: rows)
+                let above = distance.above(scale), below = RowDistance.below(scale)
+                StatusLineCell(id: id, rows: rows, lead: above - below)
                     .frame(width: SidebarRowLayout.trailingSlot(scale))
-                    .padding(.vertical, -reach)
+                    .padding(.top, -above).padding(.bottom, -below)
                     .padding(.trailing, trailing)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
         }
     }
-}
-
-/// How far a row's status line reaches past the row's drawn box: half the list's gap between two rows, which does not
-/// scale (`StatusLineSeamTests`). The neighbour reaches the other half.
-enum StatusLineReach {
-    static let halfGap = Space.tight
 }

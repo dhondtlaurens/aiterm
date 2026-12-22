@@ -203,7 +203,7 @@ import AiTermUI
                 if Snapshots.hosted {
                     SidebarView(controller: controller).frame(width: scale(Size.sidebarWidth), height: scale(Size.row) * 15)
                 } else {
-                    VStack(alignment: .leading, spacing: 2 * StatusLineReach.halfGap) {
+                    VStack(alignment: .leading, spacing: SidebarRowLayout.listGap) {
                         SidebarView.operatorRows(in: controller.rows, controller: controller)
                     }
                     .padding(.horizontal, scale(Space.inset)).padding(.vertical, Space.base)

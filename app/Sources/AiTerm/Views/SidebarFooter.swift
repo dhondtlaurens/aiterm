@@ -2,11 +2,11 @@ import SwiftUI
 import AiTermUI
 import AiTermCore
 
-/// The sidebar's foot, on the list's grid: System, then Usage, split by a rule. System is the
+/// The sidebar's foot, on the list's grid: System, then Usage, with room between them. System is the
 /// selected task's or terminal's context, under its active tab's mark, then the Mac under its
 /// `macbook` mark. Usage is one row per vendor with its account windows: Claude, Codex and
 /// Antigravity, each while its CLI is installed or its row still has a live reading or resets (3 Dec 2026). With nothing selected System
-/// holds the Mac alone, and with no vendor row Usage and the rule above it are not drawn at all.
+/// holds the Mac alone, and with no vendor row Usage is not drawn at all.
 ///
 /// Every row is its mark and three columns of equal width, `Space.gap` apart (16 Nov 2026, after
 /// "Equal halves" of 15 Nov), and every column is one reading built the same way: its label, its
@@ -27,11 +27,10 @@ import AiTermCore
 /// tabular figures in the system face (`Typography.help.tabular`), on a ground of its own a step
 /// darker than the window (`Palette.sidebarFooter`).
 ///
-/// It sits on the list's grid rather than its own (proposal A, 23 Sep 2026): the headings are the
-/// Projects header's treatment, the rows are ``Size/menuRow`` like the header and `DividerRow`,
-/// and the ink runs from the header's leading edge to the status column's — the list's inset plus
-/// `Space.base` on both sides. Each group has the footer's own padding, `Space.tight` above and
-/// `Space.base` below, so the rule between them reads like the scroll-edge hairline above both.
+/// It sits on the list's grid rather than its own: the headings are the sections' treatment in their place, each mark
+/// stands under the rows' avatars, and the readings start where the titles do, in `Palette.muted` with their labels in
+/// `tertiary`, so one past its limit, in amber, stands out. A heading is `Size.menuRow` high and a line `Size.slot`; the
+/// groups stand `Space.base` apart, `Space.tight` under the footer's edge and `Space.gap` above its foot.
 ///
 /// When a window clears is shown under the pointer only, as a chip on the popover's ground just
 /// above the reading, `resets Sat 12:00` (``ResetBadge``): at rest the row is the numbers alone, and
@@ -101,11 +100,10 @@ struct SidebarFooter: View {
                 }
                 macRows
             }
-            if !rows.isEmpty {
-                Hairline()
-                usage
-            }
+            if !rows.isEmpty { usage.padding(.top, scale(Space.base)) }
         }
+        .padding(.top, scale(Space.tight))
+        .padding(.bottom, scale(Space.gap))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.sidebarFooter)
         .overlay(alignment: .top) { Hairline() }
@@ -204,22 +202,28 @@ struct SidebarFooter: View {
             rows()
         }
         .padding(.horizontal, edge)
-        .padding(.top, scale(Space.tight))
-        .padding(.bottom, scale(Space.base))
+    }
+
+    /// A line's mark, under the rows' avatars: past the rows' indent, centred on an avatar's place in their column.
+    private func gridMark(_ mark: some View) -> some View {
+        mark.frame(width: scale(Size.avatar))
+            .frame(width: AvatarGroupView.columnWidth(scale), alignment: .leading)
+            .padding(.leading, scale(Space.section))
     }
 
     private func vendorMark(_ agent: SessionAgent) -> VendorMark { VendorMark(agent: agent, size: scale(Size.vendorMark)) }
 
-    /// One footer line: a mark in the ``Size/vendorMark`` column, `Space.inset`, then what it holds,
+    /// One footer line on the list's grid: a mark under the avatars, `Space.inset`, then what it holds from the words'
+    /// edge on,
     /// in the telemetry's face: the system's, with tabular figures so a changing number keeps its width.
     private func telemetryRow(mark: some View, @ViewBuilder content: () -> some View) -> some View {
         HStack(alignment: .center, spacing: scale(Space.inset)) {
-            mark
+            gridMark(mark)
             content()
         }
         .font(Typography.help.tabular)
         .lineLimit(1)
-        .frame(height: scale(Size.menuRow), alignment: .leading)
+        .frame(height: scale(Size.slot), alignment: .leading)
     }
 
     /// A row's columns, equal because each takes all it is offered; a missing column is empty, and
@@ -299,12 +303,12 @@ private struct Reading: View {
     private func reading(_ number: String) -> some View {
         HStack(spacing: 0) {
             SidebarFooter.widest(line.window.shortLabel, among: UsageLine.Window.allCases.map(\.shortLabel))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(Palette.tertiary)
                 .padding(.trailing, scale(Space.tight))
             UsageRing(percent: line.percent, warning: line.warning, size: scale(Size.statusMark))
             Text(" ")
             Text(number)
-                .foregroundStyle(line.warning ? Palette.amber : Palette.text)
+                .foregroundStyle(line.warning ? Palette.amber : Palette.muted)
         }
     }
 }
@@ -342,7 +346,7 @@ struct UsageRing: View {
             Circle().strokeBorder(Palette.spinnerTrack, lineWidth: RingGeometry.strokeWidth(size))
             Circle()
                 .trim(from: 0, to: Self.fill(percent))
-                .stroke(warning ? Palette.amber : Palette.text,
+                .stroke(warning ? Palette.amber : Palette.muted,
                         style: StrokeStyle(lineWidth: RingGeometry.strokeWidth(size), lineCap: .round))
                 // `trim` starts at three o'clock; a fill reads as rising from the top.
                 .rotationEffect(.degrees(-90))

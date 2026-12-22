@@ -23,6 +23,7 @@ struct HeadingRow: View, Equatable {
     @Environment(\.interfaceScale) private var scale
     /// The heading's own width, so a connection's hover chip can stop at its trailing edge.
     @State private var width: CGFloat = 0
+    @State private var hovering = false
     #if DEBUG
     @Environment(\.rowBodyCounter) private var bodyCounter
     #endif
@@ -37,11 +38,17 @@ struct HeadingRow: View, Equatable {
         let commands = commands()
         let details = controller.preferences.badgeDetails
         let parts = Self.trailingParts(of: value, showsJiraCount: details.jiraProject)
+        // The chevron and the "+" wait in the tertiary ink and take the text's under the pointer.
+        let ink = selected ? nil : hovering ? Palette.text : Palette.tertiary
         HStack(spacing: scale(Space.base)) {
             HStack(spacing: scale(Space.base)) {
-                HeaderChevron(collapsed: value.collapsed).frame(width: SidebarRowLayout.chevronWidth(scale))
-                    .opacity(value.empty ? 0 : 1)
-                ProviderIcon(value.mark)
+                // The rows' grid: the chevron in the gutter, the mark in the avatars' column, the name where titles start.
+                HStack(spacing: scale(Space.inset)) {
+                    HeaderChevron(collapsed: value.collapsed, ink: ink).frame(width: SidebarRowLayout.chevronWidth(scale))
+                        .opacity(value.empty ? 0 : 1)
+                    ProviderIcon(value.mark).frame(width: AvatarGroupView.columnWidth(scale), alignment: .leading)
+                }
+                .padding(.trailing, scale(Space.hairline))
                 if Self.connectionParts(of: value).isEmpty {
                     HeaderTitle(text: value.title)
                 } else {
@@ -55,20 +62,21 @@ struct HeadingRow: View, Equatable {
                     }
                 }
                 Spacer(minLength: scale(Space.tight))
-                ForEach(parts.filter(\.folds), id: \.id) { part($0, markInk: details.markInk, commands: commands) }
+                ForEach(parts.filter(\.folds), id: \.id) { part($0, markInk: details.markInk, addInk: ink, commands: commands) }
             }
             .modifier(FoldOnTap(enabled: collapses, selected: selected, action: toggleCollapsed))
             .modifier(RowCommandActions(groups: commands))
-            ForEach(parts.filter { !$0.folds }, id: \.id) { part($0, markInk: details.markInk, commands: commands) }
+            ForEach(parts.filter { !$0.folds }, id: \.id) { part($0, markInk: details.markInk, addInk: ink, commands: commands) }
         }
         .frame(height: scale(Size.projectRow))
         .coordinateSpace(.named(Self.space))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A failed tunnel's hover chip, over everything after its badge.
         .drawingLaidHoverChips()
-        .modifier(StatusLineOverlay(id: value.id, rows: value.isOperatorProject ? controller.rows : nil, reach: StatusLineReach.halfGap))
+        .modifier(StatusLineOverlay(id: value.id, rows: value.isOperatorProject ? controller.rows : nil))
         .modifier(SidebarHeadingInset())
         .modifier(RowPill(selected: selected))
+        .onHover { hovering = $0 }
         .modifier(RowHelp(text: value.help))
         .modifier(RowCommandContextMenu(groups: commands))
         .task(id: value.id) {
@@ -89,7 +97,7 @@ struct HeadingRow: View, Equatable {
             HeaderTitle(text: value.title, floor: floor)
                 .alignmentGuide(.headingTitleCenter) { $0[VerticalAlignment.center] }
             HStack(alignment: alignment, spacing: scale(Space.base)) {
-                ForEach(Self.connectionParts(of: value, shown: shown), id: \.id) { part($0, markInk: markInk, commands: commands) }
+                ForEach(Self.connectionParts(of: value, shown: shown), id: \.id) { part($0, markInk: markInk, addInk: nil, commands: commands) }
             }
             .layoutPriority(1)
         }
@@ -183,7 +191,7 @@ struct HeadingRow: View, Equatable {
     /// The heading's coordinate space, in which a connection finds how far it stands from the heading's trailing edge.
     nonisolated static let space = "HeadingRow"
 
-    @ViewBuilder private func part(_ part: Part, markInk: Badge.MarkInk, commands: [[RowCommand]]) -> some View {
+    @ViewBuilder private func part(_ part: Part, markInk: Badge.MarkInk, addInk: Color?, commands: [[RowCommand]]) -> some View {
         switch part {
         case .counts:
             StatusCountChips(counts: value.counts, finished: value.finished)
@@ -207,7 +215,7 @@ struct HeadingRow: View, Equatable {
                 if let current = controller.state.project(id: projectId) { controller.panes.edit(project: current) }
             }
         case .add:
-            AddMenu(help: "New task, review or terminal", enabled: controller.canChangeWorkspace) {
+            AddMenu(help: "New task, review or terminal", enabled: controller.canChangeWorkspace, ink: addInk) {
                 RowCommandMenu(groups: Array(commands.prefix(1)))
             }
         case .statusLineSlot:
@@ -336,7 +344,6 @@ struct SectionHeading: View {
             }
         }
         .frame(height: scale(Size.menuRow)).modifier(SidebarHeadingInset())
-        .padding(.top, scale(Space.base)).padding(.bottom, scale(Space.tight))
         .onHover { hovering = $0 }
         .modifier(RowCommandContextMenu(groups: commands))
     }
@@ -554,14 +561,15 @@ private extension VerticalAlignment {
     static let headingTitleCenter = VerticalAlignment(HeadingTitleCenter.self)
 }
 
-/// A project header's disclosure chevron, in its surface's secondary ink.
+/// A project header's disclosure chevron, in its surface's secondary ink unless it is given one.
 struct HeaderChevron: View {
     let collapsed: Bool
+    var ink: Color? = nil
     @Environment(\.surface) private var surface
 
     var body: some View {
         Image(systemName: collapsed ? "chevron.right" : "chevron.down")
-            .font(Typography.micro).foregroundStyle(surface.secondaryInk)
+            .font(Typography.micro).foregroundStyle(ink ?? surface.secondaryInk)
     }
 }
 

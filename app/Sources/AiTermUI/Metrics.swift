@@ -40,6 +40,8 @@ public enum Space {
     public static let section: CGFloat = 20
     /// The sheet gutter.
     public static let margin: CGFloat = 24
+    /// One section of the sidebar to the next: past ``section``, which parts two groups within one.
+    public static let part: CGFloat = 32
 }
 
 /// The house radii, a step rounder than AppKit's (4, 6, 8 and a popover's 10): the layered
@@ -233,6 +235,8 @@ public enum Typography {
     /// `.body` at medium weight — more presence than plain body text, short of semibold: a project
     /// name, a settings row's own title, a selected segment's label.
     public static let bodyEmphasis = TypeStyle(size: 13, weight: .medium)
+    /// A sidebar row's title while the row waits on you.
+    public static let bodyWaiting = TypeStyle(size: 13, weight: .semibold)
     /// `.callout` — a field's label. Also the sidebar's own `+` add glyph.
     public static let label = TypeStyle(size: 12, weight: .medium)
     /// `.callout` — a sheet's subtitle, an error, a step's name.

@@ -93,6 +93,10 @@ struct ViewLayout: Equatable {
     private(set) var operatorPaused = false
     private(set) var operatorHeading = SectionFold()
     private(set) var projectsHeading = SectionFold()
+    /// The rows that stand further from the row before them than its own group does, and how far.
+    private(set) var distances: [UUID: RowDistance] = [:]
+    /// How far PROJECTS stands from what is drawn of the Operator's section.
+    private(set) var projectsDistance = RowDistance.headings
     @ObservationIgnored private(set) var derivations = 0
     @ObservationIgnored var operatorIssue: () -> String? = { nil }
     /// Whether Operator wake delivery is currently blocked (a wake or session issue, not an unrelated log/reply error).
@@ -450,7 +454,38 @@ struct ViewLayout: Equatable {
         if operatorHeading != operatorFold { operatorHeading = operatorFold }
         if projectsHeading != projectsFold { projectsHeading = projectsFold }
         writeStatusLine(questions: Set(questions.keys), inputs: next)
+        if writeDistances() { changed = true }
         return changed
+    }
+
+    /// How far this row, a project's heading, a divider or a task's, stands from the one before it.
+    func distance(of row: UUID) -> RowDistance { distances[row] ?? .within }
+
+    /// Works out the distances from the rows as they are drawn; whether any moved.
+    private func writeDistances() -> Bool {
+        var next: [UUID: RowDistance] = [:]
+        // A project starts a group after another's rows, a divider after anything but the section's own heading.
+        func walk(_ entries: [SidebarEntry], drafts: Bool, heading: (UUID) -> UUID) {
+            var afterRow = drafts, first = !drafts
+            for entry in entries {
+                switch entry {
+                case .divider(let divider):
+                    if !first { next[divider.divider.id] = .group }
+                    afterRow = false
+                case .project(let section):
+                    if afterRow { next[heading(section.project.id)] = .group }
+                    afterRow = !section.collapsed && !(section.tasks.isEmpty && section.terminals.isEmpty && section.drafts.isEmpty)
+                }
+                first = false
+            }
+        }
+        if operatorOpen { walk(operatorEntries, drafts: signalOperator.shown || !operatorDrafts.isEmpty, heading: OperatorSession.projectRowID) }
+        else { walk(entries, drafts: !projectDrafts.isEmpty) { $0 } }
+        let projects = operatorOpen && (signalOperator.shown || !operatorDrafts.isEmpty || !operatorEntries.isEmpty) ? RowDistance.section : .headings
+        guard distances != next || projectsDistance != projects else { return false }
+        if distances != next { distances = next }
+        if projectsDistance != projects { projectsDistance = projects }
+        return true
     }
 
     /// The open Operator section's rows as the line sees them, in drawn order: its row, then each entry's divider, or

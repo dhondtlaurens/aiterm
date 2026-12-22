@@ -13,7 +13,7 @@ enum SidebarSnapshots {
         [
             // The real `SidebarView`, list and all; the images after it stack the list's rows by hand.
             Snapshot("sidebar-native.png", hostedOnly: true) {
-                SidebarView(controller: Fixture().controller()).frame(width: Size.sidebarMinWidth, height: 600)
+                SidebarView(controller: Fixture().controller()).frame(width: Size.sidebarMinWidth, height: 760)
             },
             // The rows and the footer at each size, as tall as they are: a frame of a fixed height
             // clipped the `PROJECTS` heading off the top once the rows outgrew it.
@@ -709,7 +709,7 @@ enum SidebarSnapshots {
             if brandColours { preferences.badgeDetails.brandColours = true }
             let controller = Fixture().controller(preferences: preferences)
             return VStack(alignment: .leading, spacing: scale(Space.hairline)) {
-                VStack(alignment: .leading, spacing: scale(Space.hairline)) { listRows(controller) }
+                VStack(alignment: .leading, spacing: SidebarRowLayout.listGap) { listRows(controller) }
                     .padding(.horizontal, scale(Space.inset))
                 footer(controller)
             }
@@ -802,7 +802,7 @@ enum SidebarSnapshots {
 
     private static func taskRows(_ controller: AppController) -> some View {
         let rows = controller.rows
-        return SnapshotColumn {
+        return SnapshotColumn(spacing: SidebarRowLayout.listGap, verticalInset: Space.tight) {
             SidebarView.taskRows(of: rows.sections[0], in: rows, controller: controller)
         }
     }
@@ -821,7 +821,7 @@ enum SidebarSnapshots {
                 model.step = 2
                 controller.panes.seedSnapshotDraft(.newTask(model))
                 if selected { controller.focus.browse(.draft(model.id)) }
-                return SnapshotColumn(verticalInset: Space.tight) {
+                return SnapshotColumn(spacing: SidebarRowLayout.listGap, verticalInset: Space.tight) {
                     SidebarView.rows(of: controller.rows.entries[0], in: controller.rows, controller: controller)
                 }
             }
@@ -836,7 +836,7 @@ enum SidebarSnapshots {
                 signal.step = SignalModel.promptStep
                 controller.panes.seedSnapshotDraft(.signal(signal))
                 controller.panes.seedSnapshotDraft(.project(SettingsSnapshots.projectModel(editing: false)))
-                return SnapshotColumn(verticalInset: Space.tight) { SidebarView.projectRows(in: controller.rows, controller: controller) }
+                return SnapshotColumn(spacing: SidebarRowLayout.listGap, verticalInset: Space.tight) { SidebarView.projectRows(in: controller.rows, controller: controller) }
             }
         ]
     }
@@ -846,7 +846,7 @@ enum SidebarSnapshots {
             let fixture = Fixture(), controller = fixture.controller()
             controller.focus.browse(.project(fixture.project.id))
             controller.workspace.mutate { $0.updateProject(id: fixture.project.id) { $0.collapsed = collapsed } }
-            return SnapshotColumn(verticalInset: Space.tight) {
+            return SnapshotColumn(spacing: SidebarRowLayout.listGap, verticalInset: Space.tight) {
                 SidebarView.rows(of: controller.rows.entries[0], in: controller.rows, controller: controller)
             }
         }

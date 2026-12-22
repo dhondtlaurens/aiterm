@@ -158,6 +158,9 @@ public enum TaskRowMark: Equatable, Sendable {
         else if line?.look == .ended, ![.working, .needsInput, .background].contains(status) { self = .ended }
         else { self = .status(status) }
     }
+
+    /// It needs your input, or is done and you have not looked yet.
+    public var waitsOnYou: Bool { self == .status(.needsInput) || self == .status(.done) }
 }
 /// How far a task's checkout has moved from the branch it started at — a task's base, a review's
 /// merge-request target. The VS Code badge draws only the counts, `+12 −3`; the base it measures

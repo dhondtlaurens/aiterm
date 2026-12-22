@@ -99,6 +99,9 @@ struct BadgeTests {
         // selected row and on the accent too.
         #expect(Badge.labelInk(surface: .sidebar, style: .quiet) == Surface.sidebar.secondaryInk)
         #expect(Badge.labelInk(surface: .selected, style: .quiet) == Palette.muted)
+        // A recessed badge takes the same ink and keeps its box.
+        #expect(Badge.labelInk(surface: .sidebar, style: .recessed) == Surface.sidebar.secondaryInk)
+        #expect(Badge.fill(surface: .sidebar, hovered: false, style: .recessed) == Surface.sidebar.badgeWash)
         #expect(Badge.labelInk(surface: .accent, style: .quiet) == Surface.accent.secondaryInk)
     }
 

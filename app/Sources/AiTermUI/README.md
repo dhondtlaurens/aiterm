@@ -145,17 +145,28 @@ one-field name sheet's field presses its primary); ⌘Return invokes a form's pr
 Escape closes an open popup first. Cancel stands at a footer's leading edge, the primary at its trailing one.
 [Keyboard rules](../../../docs/keyboard.md) cover the product wiring.
 
+The sidebar stands on one grid. Everything starts `Space.inset` + `Space.base` from its edge: headings, a project's
+chevron, the footer's headings. Marks stand in one column, a row's avatars, a project's mark and the footer's, and words
+start at one edge after it: titles, project names, readings. Space alone says what belongs together (`RowDistance`):
+`Space.tight` within a group, `Space.section` before the next one or a divider, `Space.part` before a section after rows,
+`Space.block` between two section headings with nothing between them. The projection gives each row its distance, which is
+the row's own room above what it draws. Headings step down in ink: a section's `muted` and semibold, a divider's name
+`tertiary` and regular; a project's chevron and "+" wait in `tertiary` and take the text's ink under the pointer.
+Weight means waiting: only a row that needs your input, or is done and unseen, sets its title in `Typography.bodyWaiting`,
+and only those two keep a box round their count.
+
 The sidebar keeps an empty titlebar band in `Palette.sidebar` at AppKit's native titlebar height,
 independent of sidebar zoom. Clip scrolling content below it so pills/marks cannot reach the
 traffic-light controls. Focus/selection and surface declaration must work while the app is inactive.
-Its list always uses the overlay scroller, whatever macOS's Show scroll bars says, so rows keep the
+Its list takes the small sidebar row size, whatever macOS's Sidebar icon size says, because that sets the least height of
+a row, and always uses the overlay scroller, whatever macOS's Show scroll bars says, so rows keep the
 sidebar's full width; sheets and cards follow the system setting.
 
 ## Primitive inventory
 
 | Type | Responsibility |
 | --- | --- |
-| `Badge` | Boxed, quiet or faint (quiet, its label in the surface's `tertiaryInk`) chip with a leading icon, diff, suffix, action/menu and accessibility label. The icon supports an optional tint and brand or label ink. In place of the icon, a caller's mark view drawn in the icon's square: a state no `IconSource` draws, such as an SSH connection's; it offers no baseline, so a badge's baseline is its words' whatever the mark is. A suffix draws its icon and optional text in the label ink. A merged request ends in joined branches. An approved request wears an orange corner check while threads remain open, green once all are resolved; a done ticket stays green. The check at `Size.cornerBadge` is ringed in the surface’s `occludingBackground`. The badge raises its state word on hover, centred on it or, for a mark-led badge near a row's end, ending at its trailing edge, or near its start, starting at its leading edge; a mark-led badge in a row that clips past its pill lays it on its own line instead (`HoverChipPlacement.onLine`), over its wash, inside a `drawingLaidHoverChips()` container; either capped by `hoverChipMaxWidth`. A debug build's `badgeHoverSeeded` draws it hovered for snapshots and tests. |
+| `Badge` | Boxed, recessed (boxed, its label in the surface's `secondaryInk`), quiet or faint (quiet, its label in the surface's `tertiaryInk`) chip with a leading icon, diff, suffix, action/menu and accessibility label. The icon supports an optional tint and brand or label ink. In place of the icon, a caller's mark view drawn in the icon's square: a state no `IconSource` draws, such as an SSH connection's; it offers no baseline, so a badge's baseline is its words' whatever the mark is. A suffix draws its icon and optional text in the label ink. A merged request ends in joined branches. An approved request wears an orange corner check while threads remain open, green once all are resolved; a done ticket stays green. The check at `Size.cornerBadge` is ringed in the surface’s `occludingBackground`. The badge raises its state word on hover, centred on it or, for a mark-led badge near a row's end, ending at its trailing edge, or near its start, starting at its leading edge; a mark-led badge in a row that clips past its pill lays it on its own line instead (`HoverChipPlacement.onLine`), over its wash, inside a `drawingLaidHoverChips()` container; either capped by `hoverChipMaxWidth`. A debug build's `badgeHoverSeeded` draws it hovered for snapshots and tests. |
 | `SettledMark` | A filled disc marks a settled state. A ring marks a state that can still move. The finished disc is green with a white check stroked at one sixth of the disc’s diameter; attention uses the same check in `amber` for a checked state still needing action. The paused disc uses `idleRing` with two bars cut out in the surface’s occluding background. On the accent every kind uses an `onAccent` disc with the glyph in the ground colour. Drawn at the caller’s size for a badge corner, a row’s trailing mark or a count chip. Decorative at every size. |
 | `HoverChip` | A one-line chip shown immediately over a hovered badge or Usage reading. `raisingHoverChip(_:shown:alignment:)` centers it on its target, ends it at the target's trailing edge (`.trailing`) or starts it at the leading edge (`.leading`), with its foot `Space.hairline` above. `layingHoverChip(_:shown:leadingOutset:)` lays it on the target's own line instead, centred on its height and starting `leadingOutset` before it, for a target whose list row clips past its pill (a project heading's failed tunnel); the nearest `drawingLaidHoverChips()` container draws it over all its content. `maxWidth` cuts its words at the tail past a cap. It takes no clicks. Uses `Size.chip`, `Typography.help` and `text` on `menu` inside `borderStrong`. |
 | `Icon` / `IconSource` | SF Symbol, joined-branches glyph, branded glyph or full-colour artwork with a fallback. Caller supplies size. |
@@ -168,7 +179,7 @@ sidebar's full width; sheets and cards follow the system setting.
 | `TabBar` | Underline tabs at the foot of a sheet's header: selected/unselected/rejected per its matrix, one focusable control answering ← →, the focus ring only for keyboard focus, `.isSelected` trait; the command-number keys are the sheet's (`TabShortcuts`). |
 | `Kbd` | Shortcut keycaps using the current surface's ink/wash. |
 | `PushButtonStyle` | The house push button, `.push(.primary)` (accent, declares `.surface(.accent)`) or `.push(.secondary)` (`button` ground, `border` edge); field-shaped, pressed/disabled/focus per its matrix; a native `Button` underneath. Under `.controlSize(.small)` it is `Size.menuRow` tall with a `caption` label, for an action beside a field's label. |
-| `SidebarHeading` | Sentence-case section heading: `Typography.section` in `Palette.tertiary`, words as given. |
+| `SidebarHeading` | Sentence-case section heading: `Typography.section` in `Palette.muted`, words as given; `quiet`, a name on a rule, `Typography.help` in `Palette.tertiary`. |
 | `SymbolMark` | SF Symbol on the standard paper/ink disc. |
 | `Hairline` | Shared unscaled border/separator, `Hairline.thickness` (1 pt), soft (`border`) or `.firm` (`borderStrong`, a stepper's connectors); use instead of a bare Divider. |
 
