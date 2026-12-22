@@ -81,10 +81,10 @@ enum SheetSnapshots {
                     $0.draft.setBranch(working.branch)
                 }
             },
-            // New Task as a draft in the pane window: its card on the ground, beside a sidebar, and in the narrowest frame
-            // the tiling gives, where the ground scrolls sideways to the card.
-            Snapshot("pane-new-task.png", hostedOnly: true) { pane(width: 900) },
+            // New Task as a draft in the pane window: each step in a wide, a middling and the narrowest window it is laid
+            // out for, and the narrowest frame the tiling gives, where the pane scrolls sideways.
             Snapshot("pane-new-task-narrow.png", hostedOnly: true) { pane(width: 400) },
+        ] + creationPanes + [
             // A review that gets a worktree of its own offers the same checkbox.
             Snapshot("review-step1-worktreeinclude.png") {
                 reviewSheet(step: 1) {
@@ -129,28 +129,41 @@ enum SheetSnapshots {
     /// The Archive with seven rows, one matching request, no archived tasks, and no matching tasks.
     private static var archiveSheets: [Snapshot] {
         [
-            Snapshot("archive.png") { ArchiveSheet(model: ArchiveSnapshots.model(query: "")) },
-            Snapshot("archive-search.png") { ArchiveSheet(model: ArchiveSnapshots.model(query: "482")) },
-            Snapshot("archive-empty.png") { ArchiveSheet(model: ArchiveSnapshots.model(entries: [], query: "")) },
+            Snapshot("archive.png") { list(ArchiveSheet(model: ArchiveSnapshots.model(query: ""))) },
+            Snapshot("archive-search.png") { list(ArchiveSheet(model: ArchiveSnapshots.model(query: "482"))) },
+            Snapshot("archive-empty.png") { list(ArchiveSheet(model: ArchiveSnapshots.model(entries: [], query: ""))) },
             // Not the proposal's "paymnet": the fuzzy tier finds "payment" in it.
-            Snapshot("archive-no-match.png") { ArchiveSheet(model: ArchiveSnapshots.model(query: "refund")) },
+            Snapshot("archive-no-match.png") { list(ArchiveSheet(model: ArchiveSnapshots.model(query: "refund"))) },
 
         ]
+    }
+
+    /// A list in a pane window as the forms' snapshots have it, or `width` across.
+    static func list(_ list: some View, width: CGFloat? = nil) -> some View {
+        list.interfaceScale(.standard).surface(.sheet).frame(width: width ?? paneSize.width, height: paneSize.height)
+    }
+
+    /// The lists in a wide and in the narrowest pane, for what each says in columns and on two lines.
+    static var listWidths: [Snapshot] {
+        [1536, Sheet.paneWidth].flatMap { width in
+            [Snapshot("pane-archive-\(Int(width)).png", hostedOnly: true) { list(ArchiveSheet(model: ArchiveSnapshots.model(query: "")), width: width) },
+             Snapshot("pane-signals-\(Int(width)).png", hostedOnly: true) { list(SignalsSheet(model: signalsModel()), width: width) }]
+        }
     }
 
     /// The Operator's signals sheet: a query signal, one with a failing read and a skipped item, a schedule with its
     /// next run, and one switched off; and the sheet with no signal.
     private static var signalsSheets: [Snapshot] {
         [
-            Snapshot("signals-sheet-operator.png") { SignalsSheet(model: signalsModel()) },
-            Snapshot("signals-sheet-empty.png") { SignalsSheet(model: SignalsSheetModel(section: .operator, rows: { [] })) },
+            Snapshot("signals-sheet-operator.png") { list(SignalsSheet(model: signalsModel())) },
+            Snapshot("signals-sheet-empty.png") { list(SignalsSheet(model: SignalsSheetModel(section: .operator, rows: { [] }))) },
         ]
     }
 
     /// The projects' signals sheet: a review signal done on approval, and a weekly schedule you decide on. Drawn last
     /// with the project signals' sheets, so no earlier image moves.
     static var projectSignalsSheets: [Snapshot] {
-        [Snapshot("signals-sheet-projects.png") { SignalsSheet(model: projectSignalsModel()) }]
+        [Snapshot("signals-sheet-projects.png") { list(SignalsSheet(model: projectSignalsModel())) }]
     }
 
     /// The projects' signals sheet with two sources failing, each with when AiTerm tries again, and a scheduled run skipped.
@@ -283,12 +296,16 @@ enum SheetSnapshots {
 
     /// New Task on `step`, its ticket search answered with `tickets`, and `worktreeIncludes` as if
     /// the project's `.worktreeinclude` had selected them.
+    /// A pane as a middling window gives it; it fills whatever it is given.
+    private static let paneSize = CGSize(width: 1080, height: 860)
+
     private static func taskSheet(step: Int, draft: TaskDraft, ticketsOpen: Bool = false,
-                                  worktreeIncludes: [String] = [], results: [JiraTicket]? = nil, owner: TaskItem? = nil) -> NewTaskSheet {
+                                  worktreeIncludes: [String] = [], results: [JiraTicket]? = nil, owner: TaskItem? = nil,
+                                  size: CGSize = paneSize) -> some View {
         let model = taskModel(draft, owner: owner)
         if let results { model.results = results }
         model.worktreeIncludes = worktreeIncludes
-        return NewTaskSheet(model: model).seeded(step: step, ticketsOpen: ticketsOpen)
+        return NewTaskSheet(model: model).seeded(step: step, open: ticketsOpen ? .tickets : nil).frame(width: size.width, height: size.height)
     }
 
     /// The draft on an existing `branch`, named as a person would name it.
@@ -308,13 +325,14 @@ enum SheetSnapshots {
         return model
     }
 
-    /// New Task on its first step, a name typed, standing in the pane window at `width`.
-    private static func pane(width: CGFloat) -> some View {
-        var draft = draft()
-        draft.setTitle("Session timeout")
+    /// New Task on `step`, a ticket picked, in a pane window `width` across.
+    private static func pane(width: CGFloat, step: Int = 1) -> some View {
+        var draft = picked()
+        draft.promptText = "Start with the worker's shutdown path and the queue drain."
         let model = taskModel(draft)
-        return PaneView(draft: PaneCoordinator.Draft(form: .newTask(model)), close: FormClose(cancel: {}, done: {}, leave: {}))
-            .frame(width: width, height: 760)
+        model.step = step
+        return PaneView(content: .draft(PaneCoordinator.Draft(form: .newTask(model))), close: FormClose(cancel: {}, done: {}, leave: {}))
+            .frame(width: width, height: 860)
     }
 
     /// The completion popup open on the prompt's third line, where it hangs past the field and over
@@ -336,15 +354,37 @@ enum SheetSnapshots {
         // The screenshot illustrates these eight rows regardless of the renderer's checkout or caret.
         let example = PromptCompletions()
         example.visible = skills
-        example.anchor = CGPoint(x: Space.snug, y: 64)
-        example.fieldWidth = Sheet.width - 2 * Space.margin
+        example.line = CGRect(x: Space.snug, y: 48, width: 0, height: 16)
+        example.fieldWidth = 452
         return NewTaskSheet(model: model).seeded(step: TaskCreation.promptStep).environment(example)
+            .frame(width: paneSize.width, height: paneSize.height)
+    }
+
+    /// New Task's and New Review's steps, each at the three widths.
+    private static var creationPanes: [Snapshot] {
+        let widths = [1536, 1080, Int(Sheet.paneWidth)]
+        let tasks = widths.flatMap { width in
+            (1...TaskCreation.lastStep).map { step in
+                Snapshot("pane-new-task-\(width)-\(step).png", hostedOnly: true) { pane(width: CGFloat(width), step: step) }
+            }
+        }
+        let reviews = widths.flatMap { width in
+            (1...ReviewCreation.lastStep).map { step in
+                Snapshot("pane-new-review-\(width)-\(step).png", hostedOnly: true) {
+                    reviewSheet(step: step, size: CGSize(width: width, height: 860)) {
+                        $0.draft.apply(mr: mergeRequests[0])
+                        $0.promptText = "/code-review"
+                    }
+                }
+            }
+        }
+        return tasks + reviews
     }
 
     /// New Review on `step`, its merge request search answered with `mergeRequests`, and `prepare`
     /// run on its model first. `owner` is the task that already has the review's branch, if any.
-    private static func reviewSheet(step: Int, mergeRequestsOpen: Bool = false, owner: TaskItem? = nil,
-                                    prepare: (ReviewCreationModel) -> Void = { _ in }) -> NewReviewSheet {
+    private static func reviewSheet(step: Int, mergeRequestsOpen: Bool = false, owner: TaskItem? = nil, size: CGSize = paneSize,
+                                    prepare: (ReviewCreationModel) -> Void = { _ in }) -> some View {
         let task = draft()
         let model = ReviewCreationModel(project: Fixture().project,
                                         draft: ReviewDraft(mr: nil, agent: .claude, model: task.model, reasoning: task.reasoning),
@@ -353,7 +393,8 @@ enum SheetSnapshots {
                                         searchMergeRequests: { _ in mergeRequests }, createReview: { _ in }, recover: { _ in })
         model.results = mergeRequests
         prepare(model)
-        return NewReviewSheet(model: model).seeded(step: step, mergeRequestsOpen: mergeRequestsOpen)
+        return NewReviewSheet(model: model).seeded(step: step, open: mergeRequestsOpen ? .requests : nil)
+            .frame(width: size.width, height: size.height)
     }
 
     /// What the footer makes of a refused `worktree add`: the `fatal:` line as a sentence
@@ -375,7 +416,7 @@ enum SheetSnapshots {
 
     /// The last of three steps' footer showing `failure`, as wide as a sheet.
     private static func footer(_ failure: CreationFailure, createLabel: String = "Create Review") -> some View {
-        SteppedSheetFooter(step: 3, count: 3, createLabel: createLabel, creating: false, canAdvance: true,
+        StepFooter(step: 3, count: 3, createLabel: createLabel, creating: false, canAdvance: true,
                            closeList: { false }, cancel: {}, back: {}, advance: {}) {
             CreationNotices(error: failure, creating: false, recoverAndCreate: { false })
         }

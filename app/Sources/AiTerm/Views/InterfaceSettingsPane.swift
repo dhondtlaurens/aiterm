@@ -71,8 +71,8 @@ struct InterfaceSettingsPane: View {
         .padding(Space.block).groupChrome()
     }
 
-    /// The sidebar's size. The sheet itself keeps Apple's sizes, so the change shows in the sidebar
-    /// behind it, as soon as it is picked; Cancel puts the old size back.
+    /// The sidebar's size. Settings itself keeps Apple's sizes, so the change shows in the sidebar
+    /// beside it, as soon as it is picked; Cancel puts the old size back.
     private var sizeGroup: some View {
         SettingsGroup(title: "Sidebar size",
                       help: "Draws the sidebar’s text, rows and badges larger, and AiTerm’s terminal text with them when it matches AiTerm’s look. View › Zoom In (⌘+), Zoom Out (⌘−) and Actual Size (⌘0) pick the same sizes.") {

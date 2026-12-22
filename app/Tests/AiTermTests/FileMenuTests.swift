@@ -75,9 +75,9 @@ import Testing
                                                 timestamp: 0, windowNumber: 0, context: nil,
                                                 characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1))
         #expect(menu.performKeyEquivalent(with: event))
-        #expect(await eventually(describing: "⌘S opens New Signal") { controller.sheet != nil })
-        guard case .signal(let sheet)? = controller.sheet else { Issue.record("no New Signal sheet"); return }
-        #expect(sheet.projects == [git, folder])
+        #expect(await eventually(describing: "⌘S opens New Signal") { !controller.panes.drafts.isEmpty })
+        guard case .signal(let form)? = controller.panes.drafts.last?.form else { Issue.record("no New Signal draft"); return }
+        #expect(form.projects == [git, folder])
     }
 
     /// ⌘S makes the open section's kind (O4): a project signal with Projects open, the default; an Operator signal with
@@ -91,17 +91,16 @@ import Testing
         app.buildMenu()
         #expect(!controller.rows.operatorOpen)
         app.newSignal()
-        #expect(await eventually(describing: "New Signal opens") { controller.sheet != nil })
-        guard case .signal(let project)? = controller.sheet else { Issue.record("no New Signal sheet"); return }
+        #expect(await eventually(describing: "New Signal opens") { controller.panes.drafts.count == 1 })
+        guard case .signal(let project)? = controller.panes.drafts.last?.form else { Issue.record("no New Signal draft"); return }
         #expect(project.kind == .project && project.title == "New project signal")
-        controller.sheet = nil
         var world = SignalWorld(); world.signal()
         let task = held(by: world.state.signals[0])
         controller.workspace.mutate { $0.signals = world.state.signals; $0.tasks = [task]; $0.operatorOpen = true }
         #expect(controller.rows.operatorOpen)
         app.newSignal()
-        #expect(await eventually(describing: "New Signal opens") { controller.sheet != nil })
-        guard case .signal(let operatorSignal)? = controller.sheet else { Issue.record("no New Signal sheet"); return }
+        #expect(await eventually(describing: "New Signal opens beside the first") { controller.panes.drafts.count == 2 })
+        guard case .signal(let operatorSignal)? = controller.panes.drafts.last?.form else { Issue.record("no New Signal draft"); return }
         #expect(operatorSignal.kind == .operator && operatorSignal.title == "New Operator signal")
     }
 

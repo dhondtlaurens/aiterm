@@ -79,10 +79,11 @@ final class TaskLauncher {
     /// A branch already checked out in a task's worktree — or an earlier review's — is reviewed
     /// there; any other gets a worktree of its own, on the branch (see `Repository.addReviewWorktree`). Which
     /// is asked of git now, not of the saved rows: a task's worktree can have moved to another branch.
-    func createReview(draft: ReviewDraft, project: Project) async throws {
+    /// `form` is the draft it was created from, as `createTask`'s.
+    func createReview(draft: ReviewDraft, project: Project, form: UUID? = nil) async throws {
         defer { releaseHeld(project) }
         if let owner = try await checkoutOwner(of: draft.branch, in: project) {
-            return try await openInOwner(owner, branch: draft.branch, noun: "review", project: project,
+            return try await openInOwner(owner, branch: draft.branch, noun: "review", project: project, form: form,
                                          command: { [workflow] in try await workflow.reviewCommand(draft: draft, in: $0) }) { state, i in
                 if let i {
                     if let mr = draft.mr { state.tasks[i].mr = MergeRequestRef(iid: mr.iid, title: mr.title, url: mr.url) }
@@ -94,7 +95,7 @@ final class TaskLauncher {
             }
         }
         let reserved = state.reservedWorktreeSlugs(projectId: project.id)
-        try await create(draft, kind: .review, in: project) { [workflow] in
+        try await create(draft, kind: .review, in: project, form: form) { [workflow] in
             try await workflow.createReview(draft: draft, project: project, reserved: reserved)
         }
     }

@@ -8,15 +8,15 @@ import AiTermCore
 
 @MainActor
 @Suite(.serialized, .blocking) struct NewTaskSheetKeyboardTests {
-    @Test func theBaseFieldFiltersAndPicksABranchAndEscapeClosesBothLists() throws {
+    @Test func theBaseFieldFiltersAndPicksABranchAndOneListIsOpenAtATime() throws {
         let project = Project.make(name: "Repo", path: "/tmp/repo")
         var draft = TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil)
         draft.setTitle("Fix header")
         let model = TaskCreationModel(project: project, draft: draft, context: .scratch(), searchIssues: { _ in [] }, createTask: { _ in })
         model.branches = ["main", "release/current", "release/next"]
         model.results = [JiraTicket(key: "APP-1", summary: "Header", description: nil, issueType: nil, status: nil, url: "https://example.com/APP-1")]
-        let host = testHost(NewTaskSheet(model: model).seeded(step: 1, ticketsOpen: true, baseOpen: true),
-                            size: CGSize(width: Sheet.width, height: Sheet.creationHeight))
+        let host = testHost(NewTaskSheet(model: model).seeded(step: 1, open: .base),
+                            size: CGSize(width: Sheet.paneWidth, height: Sheet.height))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         settle(host)
@@ -26,9 +26,7 @@ import AiTermCore
         let base = try #require(host.descendants(NSTextField.self).first { $0.placeholderString == "main" })
         let ticket = try #require(host.descendants(NSTextField.self).first { $0.placeholderString == "Search by key or title" })
         let escape = keyDown("\u{1b}", code: 53, in: window)!
-        _ = window.performKeyEquivalent(with: escape)
-        settle(host)
-        #expect(!send(#selector(NSResponder.moveDown(_:)), to: ticket))
+        #expect(!send(#selector(NSResponder.moveDown(_:)), to: ticket), "the ticket list is closed while the base's is open")
         #expect(send(#selector(NSResponder.moveDown(_:)), to: base))
         _ = window.performKeyEquivalent(with: escape)
         settle(host)
@@ -59,7 +57,7 @@ import AiTermCore
         let model = controller.sheets.makeCreationModel(project: project, draft: draft, jira: nil)
         // The search's answer, as `.task` would land it; a bare `NSHostingView` never runs it.
         model.results = tickets
-        let sheet = NewTaskSheet(model: model).seeded(step: 1, ticketsOpen: true)
+        let sheet = NewTaskSheet(model: model).seeded(step: 1, open: .tickets)
         let host = testHost(sheet, size: CGSize(width: Sheet.width, height: Sheet.height))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
@@ -168,7 +166,7 @@ import AiTermCore
         @ObservedObject var state: StepState
         var body: some View {
             if state.onPrompt {
-                PromptStep(text: $state.text, agent: .claude, completions: PromptCompletions())
+                PromptField(text: $state.text, agent: .claude, completions: PromptCompletions())
             } else {
                 Text("Agent")
             }

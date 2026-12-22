@@ -47,38 +47,18 @@ extension AppController {
         }
     }
 
-    /// The New Review case carries its draft: building it costs a read of the agent's config, and
-    /// SwiftUI re-creates a sheet's root view on every state change of the presenting view, so the
-    /// draft is built once, by `SheetCoordinator`, instead of in `NewReviewSheet.init`. New Task is a
-    /// draft in the pane window (`PaneCoordinator`).
+    /// A case carries its model where building one costs a read: SwiftUI re-creates a sheet's root view on every state
+    /// change of the presenting view, so the model is built once, by `SheetCoordinator`. New Task and New Review are
+    /// drafts in the pane window (`PaneCoordinator`).
     enum SheetKind: Identifiable {
-        case signal(SignalModel)
-        case project(ProjectSheetModel)
-        case newReview(ReviewCreationModel)
         case newTerminal(Project, name: String, branch: String)
         /// Add Divider…, between projects.
         case newDivider, rename(RenameTarget)
-        /// Settings opens on the saved credentials, read from the Keychain once when it is presented;
-        /// on `tab`, or at `agent`'s card on Agents.
-        case settings(integrations: IntegrationSettingsState, gitHub: GitHubConfig?, tab: SettingsTab?, agent: AgentKind?)
-        /// Backpack Mode's sheet: its model is built once, as New Task's is.
-        case backpack(BackpackSheetModel)
-        /// The Archive sheet: its model holds the query and highlight across redraws, as New Task's does.
-        case archive(ArchiveSheetModel)
-        /// A section's signals sheet: its model reads the rows whenever it draws, as the Archive's does.
-        case signals(SignalsSheetModel)
         var id: String {
             switch self {
-            case .signal(let model): return "signal-\(model.id)"
-            case .project(let model): return "project-\(model.id)"
-            case .newReview(let model): return "review-\(model.id)"
             case .newTerminal(let p, _, _): return "terminal-\(p.id)"
             case .newDivider: return "divider-new"
             case .rename(let target): return "rename-\(target.id)"
-            case .settings: return "settings"
-            case .backpack: return "backpack"
-            case .archive: return "archive"
-            case .signals(let model): return model.section == .operator ? "signals-operator" : "signals-projects"
             }
         }
     }

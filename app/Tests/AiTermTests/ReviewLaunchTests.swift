@@ -17,11 +17,7 @@ import Testing
         fixture.controller.agents.availableAgents = [.claude]
         let daemon = RecordingDaemon()
         fixture.controller.helper.setDaemonClient(daemon)
-        fixture.controller.sheets.presentNewReview(project: fixture.project)
-        await fixture.controller.sheets.preparingSheet?.value
-        guard case .newReview(let model) = fixture.controller.sheets.sheet else {
-            Issue.record("New Review did not prepare its form"); return
-        }
+        let model = try await fixture.openReview()
         model.draft.apply(mr: MergeRequest(iid: 7, title: "Review work", sourceBranch: "feat/work", targetBranch: "main",
                                           author: nil, state: "opened", draft: false,
                                           url: "https://example.com/repo/merge_requests/7", description: "Omitted request description"))
@@ -29,23 +25,20 @@ import Testing
                                              issueType: nil, status: nil, url: "https://example.com/DEMO-7"))
         model.draft.appendRequest = false; model.draft.appendTicket = false
         model.promptText = "Start on my prompt now"
-        let presentation = ReviewPresentation()
-        let host = testHost(Color.clear.sheet(isPresented: Binding(get: { presentation.open }, set: { presentation.open = $0 })) {
-            NewReviewSheet(model: model).seeded(step: ReviewCreation.promptStep)
-        }, size: CGSize(width: 700, height: 800))
+        var closed = false
+        let form = NewReviewSheet(model: model).seeded(step: ReviewCreation.promptStep)
+            .environment(\.formClose, FormClose(cancel: {}, done: { closed = true }, leave: {}))
+        let host = testHost(form, size: CGSize(width: 1080, height: 800))
         let window = testWindow(hosting: host)
         defer { window.orderOut(nil) }
-        try #require(await eventually { window.attachedSheet != nil && model.agentIsReady })
-        let sheet = try #require(window.attachedSheet)
-        settle(try #require(sheet.contentView))
-        let event = try #require(keyDown("\r", code: 36, modifiers: [.command], in: sheet))
-        _ = sheet.performKeyEquivalent(with: event)
-        try #require(await eventually { !presentation.open })
+        try #require(await eventually { model.agentIsReady })
+        settle(host)
+        let event = try #require(keyDown("\r", code: 36, modifiers: [.command], in: window))
+        _ = window.performKeyEquivalent(with: event)
+        try #require(await eventually { closed })
         let method = existing ? "tab.create" : "window.createTask"
         let command = try #require(daemon.requests(method).first?.params["agentCommand"] as? String)
         #expect(command.hasPrefix("claude ") && command.contains("Start on my prompt now"))
         #expect(!command.contains("Omitted"))
     }
 }
-
-@MainActor @Observable private final class ReviewPresentation { var open = true }

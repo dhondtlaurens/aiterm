@@ -25,65 +25,55 @@ enum SheetHeight: Equatable {
 /// footer included, is on the sheet's own ground (`Palette.surface`); a hairline under the header and one
 /// over the footer set the content off.
 ///
-/// The header is the title row — the title in `Typography.title`, cut in the middle, and an optional
-/// trailing `accessory` (a stepped sheet's `SheetStepper`) that never gives way to it — then the optional
+/// The header is the title in `Typography.title`, cut in the middle, then the optional
 /// `header` content `Space.tight` under it: a `SheetSubtitle`, the Archive's search field or
 /// Settings' tabs. It is `Space.section` from the top and `Space.margin` from the sides,
 /// and `Space.block` from its rule, except when its last line is a `TabBar` (`headerEndsInTabs`): then the
 /// tabs stand on the rule and the selected one's underline covers it.
-struct SheetLayout<Accessory: View, Header: View, Content: View, Footer: View>: View {
+///
+/// It frames a form in a window of its own too (`FormWindow`), which has its own `width` and, under its close button,
+/// more room over the title (`titleTop`). The lists its fields open are drawn over all of it (`fieldListHost`).
+struct SheetLayout<Header: View, Content: View, Footer: View>: View {
     let title: String
+    let width: CGFloat
     let height: SheetHeight
+    let titleTop: CGFloat
     /// The header ends in a `TabBar`, whose selected underline lies on the header's rule.
     let headerEndsInTabs: Bool
-    /// The axes the content scrolls on, as one, between the rules and from edge to edge, its margins inside the
-    /// scroll: down for a form, down and sideways for a row of columns.
-    let scrolls: Axis.Set
-    /// The content's inset from the rules above and below it: a sheet's margin, or less for a list of
-    /// rows whose own pills already pad them (the Archive sheet's).
-    let contentVerticalPadding: CGFloat
-    let onBackgroundTap: (() -> Void)?
     #if DEBUG
     @Environment(\.snapshotRendering) private var isSnapshot
     #else
     private let isSnapshot = false
     #endif
-    let accessory: Accessory
     let header: Header
     let content: Content
     let footer: Footer
 
-    init(title: String, height: SheetHeight, headerEndsInTabs: Bool = false, scrolls: Axis.Set = .vertical,
-         contentVerticalPadding: CGFloat = Space.margin, onBackgroundTap: (() -> Void)? = nil,
-         @ViewBuilder accessory: () -> Accessory,
+    init(title: String, width: CGFloat = Sheet.width, height: SheetHeight, titleTop: CGFloat = Space.section, headerEndsInTabs: Bool = false,
          @ViewBuilder header: () -> Header,
          @ViewBuilder content: () -> Content,
          @ViewBuilder footer: () -> Footer) {
         self.title = title
+        self.width = width
         self.height = height
+        self.titleTop = titleTop
         self.headerEndsInTabs = headerEndsInTabs
-        self.scrolls = scrolls
-        self.contentVerticalPadding = contentVerticalPadding
-        self.onBackgroundTap = onBackgroundTap
-        self.accessory = accessory()
         self.header = header()
         self.content = content()
         self.footer = footer()
     }
 
     var body: some View {
-        SheetStack(width: Sheet.width, height: resolvedHeight) {
+        SheetStack(width: width, height: resolvedHeight) {
             headerBlock
             Group {
                 if isSnapshot {
-                    // ImageRenderer cannot materialise a ScrollView’s contents: what lies past the edges is cut. A sideways
-                    // scroll's content is laid out whole first, so it is cut rather than squeezed; `minWidth: 0`, or the
-                    // frame would be as wide as that content and widen the sheet.
-                    paddedContent.fixedSize(horizontal: scrolls.contains(.horizontal), vertical: false)
-                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+                    // ImageRenderer cannot materialise a ScrollView’s contents: what lies past the edges is cut.
+                    paddedContent
+                        .frame(minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                         .clipped()
                 } else {
-                    ScrollView(scrolls) { paddedContent }.scrollBounceBehavior(.basedOnSize)
+                    ScrollView { paddedContent }.scrollBounceBehavior(.basedOnSize)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -95,11 +85,7 @@ struct SheetLayout<Accessory: View, Header: View, Content: View, Footer: View>: 
             }
             .background(Palette.surface)
         }
-        .background {
-            if let onBackgroundTap {
-                Color.clear.contentShape(Rectangle()).onTapGesture(perform: onBackgroundTap)
-            }
-        }
+        .fieldListHost()
         .background(Palette.surface)
     }
 
@@ -113,15 +99,12 @@ struct SheetLayout<Accessory: View, Header: View, Content: View, Footer: View>: 
 
     private var headerBlock: some View {
         VStack(alignment: .leading, spacing: Space.tight) {
-            HStack(spacing: Space.gap) {
-                Text(title).font(Typography.title).foregroundStyle(Palette.text)
-                    .lineLimit(1).truncationMode(.middle).help(title)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                accessory.fixedSize().layoutPriority(1)
-            }
+            Text(title).font(Typography.title).foregroundStyle(Palette.text)
+                .lineLimit(1).truncationMode(.middle).help(title)
+                .frame(maxWidth: .infinity, alignment: .leading)
             header
         }
-        .padding(.horizontal, Space.margin).padding(.top, Space.section)
+        .padding(.horizontal, Space.margin).padding(.top, titleTop)
         .padding(.bottom, headerEndsInTabs ? 0 : Space.block)
         .frame(maxWidth: .infinity, alignment: .leading)
         // Behind the header, so a tab's underline is drawn over it.
@@ -130,20 +113,7 @@ struct SheetLayout<Accessory: View, Header: View, Content: View, Footer: View>: 
 
     private var paddedContent: some View {
         content.frame(maxWidth: .infinity, alignment: .topLeading)
-            .padding(.horizontal, Space.margin).padding(.vertical, contentVerticalPadding)
-    }
-}
-
-extension SheetLayout where Accessory == EmptyView {
-    /// A sheet with no steps: its title, and what its header shows under it.
-    init(title: String, height: SheetHeight, headerEndsInTabs: Bool = false, scrolls: Axis.Set = .vertical,
-         contentVerticalPadding: CGFloat = Space.margin, onBackgroundTap: (() -> Void)? = nil,
-         @ViewBuilder header: () -> Header,
-         @ViewBuilder content: () -> Content,
-         @ViewBuilder footer: () -> Footer) {
-        self.init(title: title, height: height, headerEndsInTabs: headerEndsInTabs, scrolls: scrolls,
-                  contentVerticalPadding: contentVerticalPadding, onBackgroundTap: onBackgroundTap,
-                  accessory: { EmptyView() }, header: header, content: content, footer: footer)
+            .padding(Space.margin)
     }
 }
 
@@ -196,7 +166,7 @@ struct SheetSubtitle: View {
 
     var body: some View {
         Text(text).font(Typography.caption).foregroundStyle(Palette.muted)
-            .lineLimit(1).truncationMode(.tail).help(text)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -221,7 +191,7 @@ struct SheetPrimaryButton: View {
     }
 }
 
-/// The foot of every one-step sheet (a stepped sheet's is `SteppedSheetFooter`): Cancel, or whatever
+/// The foot of every one-step sheet (a stepped form’s is `StepFooter`): Cancel, or whatever
 /// `secondary` says, and the primary action at the trailing edge, with optional `status` text before
 /// them. A nil `secondary` or `primary` is an action the sheet does not offer at that moment, absent
 /// rather than disabled: the Backpack sheet has only Cancel while it connects, and only Done once it is safe.
@@ -257,9 +227,10 @@ struct SheetFooter<Status: View>: View {
 
     var body: some View {
         HStack(spacing: Space.base) {
+            // At the leading edge, where a stepped form's Cancel is (`StepFooter`).
+            if let secondary { Button(secondary, action: cancel).disabled(!canCancel) }
             status
             Spacer(minLength: Space.base)
-            if let secondary { Button(secondary, action: cancel).disabled(!canCancel) }
             if let primary {
                 SheetPrimaryButton(title: primary, enabled: canSubmit, action: submit)
             }
@@ -276,91 +247,5 @@ extension View {
         overlay {
             if active { Button("Close") { if !closeList() { cancel() } }.keyboardShortcut(.cancelAction).hidden() }
         }
-    }
-}
-
-/// A stepped sheet's steps, at the trailing edge of its title row: ✓ —— **2 Agent** —— 3. Each step a
-/// `Size.chip` circle; the current one filled in `Palette.text` with its number in the sheet's own ground,
-/// its name after it in `Typography.label`; an earlier one a `Palette.borderStrong` ring round a check in
-/// `Palette.muted`; a later one the ring round its number in `Palette.tertiary`. A firm `Hairline`
-/// `Space.gap` long joins them, `Space.base` clear either side. No accent: it says where you are; only a
-/// completed step is a button back to it (`onSelect`, ⌘1…). VoiceOver reads "Step 2 of 3, Agent".
-/// New Task's and New Review's three and New Signal's five are drawn the same.
-struct SheetStepper: View {
-    let step: Int
-    /// New Task's first step names a ticket; New Review's names a branch; New Signal has five.
-    let names: [String]
-
-    var onSelect: ((Int) -> Void)? = nil
-    static func canNavigate(from step: Int, to target: Int, count: Int) -> Bool {
-        target > 0 && target < step && target <= count
-    }
-
-    /// How a step is drawn.
-    enum Mark: Equatable {
-        /// Behind the current step: a check.
-        case done
-        /// The step you are on, with its name.
-        case current(String)
-        /// Still to come: its number.
-        case ahead(Int)
-    }
-
-    static func marks(step: Int, names: [String]) -> [Mark] {
-        names.enumerated().map { index, name in
-            let number = index + 1
-            if number < step { return .done }
-            if number == step { return .current(name) }
-            return .ahead(number)
-        }
-    }
-
-    static func accessibilityLabel(step: Int, names: [String]) -> String {
-        let name = names.indices.contains(step - 1) ? ", \(names[step - 1])" : ""
-        return "Step \(step) of \(names.count)\(name)"
-    }
-
-    var body: some View {
-        let marks = Self.marks(step: step, names: names)
-        HStack(spacing: Space.base) {
-            ForEach(Array(marks.enumerated()), id: \.offset) { index, mark in
-                if index > 0 { Hairline(.firm).frame(width: Space.gap) }
-                if let onSelect, Self.canNavigate(from: step, to: index + 1, count: names.count) {
-                    Button { onSelect(index + 1) } label: { Self.draw(mark, number: index + 1) }
-                        .buttonStyle(.plain)
-                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
-                        .help(names[index] + " · ⌘" + String(index + 1))
-                        .accessibilityLabel("Go to " + names[index])
-                } else { Self.draw(mark, number: index + 1) }
-            }
-        }
-        .fixedSize()
-        .accessibilityElement(children: onSelect == nil ? .ignore : .contain)
-        .accessibilityLabel(Self.accessibilityLabel(step: step, names: names))
-    }
-
-    @ViewBuilder
-    private static func draw(_ mark: Mark, number: Int) -> some View {
-        switch mark {
-        case .done:
-            Image(systemName: "checkmark").font(Typography.micro).foregroundStyle(Palette.muted).ring()
-        case .current(let name):
-            HStack(spacing: Space.snug) {
-                Text("\(number)").font(Typography.micro.tabular).foregroundStyle(Palette.surface)
-                    .frame(width: Size.chip, height: Size.chip)
-                    .background(Circle().fill(Palette.text))
-                Text(name).font(Typography.label).foregroundStyle(Palette.text).lineLimit(1)
-            }
-        case .ahead(let number):
-            Text("\(number)").font(Typography.micro.tabular).foregroundStyle(Palette.tertiary).ring()
-        }
-    }
-}
-
-private extension View {
-    /// A step's `Size.chip` circle drawn as a 1 pt `Palette.borderStrong` ring round its mark.
-    func ring() -> some View {
-        frame(width: Size.chip, height: Size.chip)
-            .overlay(Circle().strokeBorder(Palette.borderStrong, lineWidth: 1))
     }
 }

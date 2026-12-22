@@ -330,7 +330,7 @@ import Testing
             "enum:.agy": 2,
             "enum:.claude": 3,
             "enum:.codex": 1,
-            "enum:.pi": 4,
+            "enum:.pi": 2,
             "name:agy": 1,
             "name:antigravity": 1,
             "name:pi": 1,

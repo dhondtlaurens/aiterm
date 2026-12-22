@@ -58,12 +58,14 @@ struct InterfaceSizeTests {
         #expect(enabled(#selector(AiTermApp.actualSize)))
     }
 
-    /// With a sheet open the sheet does not scale, and Settings holds an unsaved size of its own:
-    /// the menu must not change a size nobody can see change.
-    @Test func zoomItemsAreDisabledWhileASheetIsOpen() throws {
+    /// A sheet does not scale, and Settings puts back the size it opened on: a zoom made meanwhile would be undone.
+    @Test(arguments: [false, true]) func zoomItemsAreDisabledWhileASheetOrSettingsIsOpen(settings: Bool) async throws {
         let app = AiTermApp(controller: try controller())
         app.controller.preferences.interfaceSize = .large
-        app.controller.sheet = .newDivider
+        if settings {
+            app.controller.sheets.presentSettings()
+            await app.controller.sheets.preparingSheet?.value
+        } else { app.controller.sheet = .newDivider }
         for action in [#selector(AiTermApp.zoomIn), #selector(AiTermApp.zoomOut), #selector(AiTermApp.actualSize)] {
             #expect(!app.validateMenuItem(NSMenuItem(title: "", action: action, keyEquivalent: "")))
         }

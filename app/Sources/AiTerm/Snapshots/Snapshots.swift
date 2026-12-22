@@ -46,7 +46,7 @@ enum Snapshots {
         SidebarSnapshots.rows + SheetSnapshots.all + SettingsSnapshots.all + [SidebarSnapshots.marks]
             + SidebarSnapshots.states + SidebarSnapshots.drafts + SheetSnapshots.initialization
             + SidebarSnapshots.backgroundWorkCards + SignalSnapshots.all + SignalSidebarSnapshots.all + SignalSettingsSnapshots.all
-            + OperatorDecisionSnapshots.all
+            + OperatorDecisionSnapshots.all + SheetSnapshots.listWidths + SettingsSnapshots.projectWidths + SignalSnapshots.widths
             + SignalSnapshots.scheduled + SignalSnapshots.project + SheetSnapshots.projectSignalsSheets + SignalSidebarSnapshots.errors + SignalSidebarSnapshots.cards + SignalSidebarSnapshots.line
     }
 

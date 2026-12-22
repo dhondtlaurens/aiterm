@@ -50,6 +50,21 @@ import Testing
         #expect(h.calls.closes == 1 && h.calls.cancels == 1, "the second finds none, and cancels")
     }
 
+    /// As in a stepped form: Cancel at the leading edge, the primary action at the trailing one.
+    @Test func cancelStandsAcrossFromThePrimaryAction() throws {
+        let h = harness()
+        defer { h.window.orderOut(nil) }
+        func frame(_ label: String) throws -> CGRect {
+            let node = try #require(AccessibilityTree.with {
+                AccessibilityTree.elements(h.host).first { AccessibilityTree.role(of: $0) == "AXButton" && AccessibilityTree.label(of: $0)?.hasPrefix(label) == true }
+            })
+            let frame = try #require(AccessibilityTree.frame(of: node))
+            return h.window.convertFromScreen(frame)
+        }
+        let cancel = try frame("Cancel"), save = try frame("Save")
+        #expect(abs(cancel.minX) < 1 && abs(save.maxX - Sheet.width) < 1)
+    }
+
     @Test func escapeWithNoListCancels() {
         let h = harness()
         defer { h.window.orderOut(nil) }

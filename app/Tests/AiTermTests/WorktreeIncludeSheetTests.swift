@@ -48,8 +48,8 @@ import Testing
 
     /// The tooltip is the files, one a line; past `namedInHelp`, how many more.
     @Test func theTooltipListsTheFiles() {
-        #expect(WorktreeIncludeToggle.help([".env", "certs/dev.pem"]) == ".env\ncerts/dev.pem")
+        #expect(WorktreeFilesRow.help([".env", "certs/dev.pem"]) == ".env\ncerts/dev.pem")
         let many = (1...14).map { "f\($0)" }
-        #expect(WorktreeIncludeToggle.help(many) == (1...12).map { "f\($0)" }.joined(separator: "\n") + "\nand 2 more")
+        #expect(WorktreeFilesRow.help(many) == (1...12).map { "f\($0)" }.joined(separator: "\n") + "\nand 2 more")
     }
 }

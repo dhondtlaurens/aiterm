@@ -2,7 +2,47 @@ import SwiftUI
 import AiTermUI
 import AiTermCore
 
-/// What New Task and New Review put in their `SteppedSheet`'s closing block: where the window opens,
+/// Whether a description read off a ticket or request says anything.
+func hasText(_ text: String?) -> Bool { text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
+
+/// The Prompt step of New Task and New Review: the editor, which takes the height that is left, and `extras`, what goes
+/// to the agent with it.
+struct CreationPromptStep<Kind: CreationKind, Extras: View>: View {
+    @Bindable var model: CreationModel<Kind>
+    /// The task that has the branch: the agent runs in its worktree, so its skills are that checkout's.
+    let owner: TaskItem?
+    @ViewBuilder let extras: () -> Extras
+
+    var body: some View {
+        FilledPrompt(label: "Prompt (optional)") {
+            PromptField(text: $model.promptText, agent: model.draft.agent, completions: model.completions)
+        } extras: { extras() }
+        // A create takes the prompt as it was submitted, from this last step: it takes no typing until the answer, so
+        // nothing typed meanwhile is lost, a draft left and come back to while its create runs included.
+        .disabled(model.creating)
+        .task(id: owner?.worktreePath) { await model.loadSkills(existingWorktree: owner?.worktreePath) }
+    }
+}
+
+/// The row that offers to copy what `.worktreeinclude` selects into the new worktree; its tooltip names the files.
+struct WorktreeFilesRow: View {
+    let files: [String]
+    @Binding var isOn: Bool
+    /// The most files the tooltip names.
+    static let namedInHelp = 12
+
+    var body: some View {
+        FormRow("Files") { CheckRow("Copy files listed in .worktreeinclude", isOn: $isOn, tooltip: Self.help(files)) }
+    }
+
+    /// The files, one a line; past `namedInHelp`, how many more.
+    static func help(_ files: [String]) -> String {
+        let named = files.prefix(namedInHelp).joined(separator: "\n")
+        return files.count > namedInHelp ? named + "\nand \(files.count - namedInHelp) more" : named
+    }
+}
+
+/// What New Task and New Review put in their closing block: where the window opens,
 /// when that is known, and the agent and model that run in it.
 struct CreationSummary<Kind: CreationKind>: View {
     let model: CreationModel<Kind>
@@ -38,12 +78,11 @@ struct CreationNotices: View {
 
 /// A failure's fix (`CreationFailure.recovery`), under the failure's notice: a secondary push button with
 /// no key, since it moves a branch — ⌘↩ stays the create. It runs the fix and the create it stopped, and
-/// closes the sheet when that create went through.
+/// closes the form when that create went through.
 struct CreationRecoveryButton: View {
     let recovery: CreationFailure.Recovery?
     let creating: Bool
     let recoverAndCreate: () async -> Bool
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.formClose) private var formClose
 
     var body: some View {
@@ -51,7 +90,7 @@ struct CreationRecoveryButton: View {
             Button(recovery.title) {
                 Task {
                     guard await recoverAndCreate() else { return }
-                    if let formClose { formClose.done() } else { dismiss() }
+                    formClose?.done()
                 }
             }
                 .help(recovery.help).disabled(creating).buttonStyle(.push(.secondary))
@@ -62,8 +101,8 @@ struct CreationRecoveryButton: View {
 extension View {
     /// What New Task and New Review load as they open: the picker's first results, the agent's
     /// catalogue (again when the agent changes), the branches, the worktree's copied files and the
-    /// project's files for the prompt's completions. The search stops when a sheet goes; a draft in the
-    /// pane window keeps it while another draft or row is chosen, and stops it only when it is closed.
+    /// project's files for the prompt's completions. A draft keeps its search while
+    /// another row is chosen; only closing the draft stops it (`PaneForm.stop`).
     func creationLoads<Kind: CreationKind>(_ model: CreationModel<Kind>) -> some View {
         modifier(CreationLoads(model: model))
     }
@@ -71,7 +110,6 @@ extension View {
 
 private struct CreationLoads<Kind: CreationKind>: ViewModifier {
     let model: CreationModel<Kind>
-    @Environment(\.formClose) private var formClose
 
     func body(content: Content) -> some View {
         content
@@ -80,6 +118,5 @@ private struct CreationLoads<Kind: CreationKind>: ViewModifier {
             .task { await model.loadBranches() }
             .task { await model.loadWorktreeIncludes() }
             .task { await model.loadProjectFiles() }
-            .onDisappear { if formClose == nil { model.cancelSearch() } }
     }
 }

@@ -91,6 +91,10 @@ struct SidebarView: View {
     /// `OperatorSession.projectRowID`, apart from the project's own heading.
     @ViewBuilder static func operatorRows(in rows: SidebarProjection, controller: AppController) -> some View {
         SectionHeading(controller: controller, kind: .operator).selectionDisabled()
+        // A signal's form, where its tasks will be.
+        ForEach(rows.operatorOpen ? rows.operatorDrafts : []) { row in
+            DraftRowView(row: row, project: nil, controller: controller).tag(row.id)
+        }
         ForEach(rows.operatorOpen && rows.signalOperator.shown ? [rows.signalOperator] : []) { value in
             SignalOperatorRow(value: value, controller: controller).tag(value.id)
         }
@@ -115,8 +119,11 @@ struct SidebarView: View {
     @ViewBuilder static func projectRows(in rows: SidebarProjection, controller: AppController) -> some View {
         SectionHeading(controller: controller, kind: .projects).selectionDisabled()
         if !rows.operatorOpen {
+            ForEach(rows.projectDrafts) { row in DraftRowView(row: row, project: nil, controller: controller).tag(row.id) }
             if !rows.hasProjects { SidebarEmptyState(controller: controller).selectionDisabled() }
             ForEach(rows.entries) { Self.rows(of: $0, in: rows, controller: controller) }
+            // A project being added stands where it will land.
+            ForEach(rows.newProjectDrafts) { row in DraftRowView(row: row, project: nil, controller: controller).tag(row.id) }
         }
     }
 
@@ -412,8 +419,6 @@ struct SidebarSheet: View {
         // not grow, so a scaled sheet's fields would outgrow them.
         Group {
             switch kind {
-                case .project(let model): ProjectSheet(model: model)
-                case .newReview(let model): NewReviewSheet(model: model)
                 case .newTerminal(let project, let name, let branch): NameSheet.newTerminal(project: project, suggestedName: name, branch: branch, canCreate: controller.canChangeWorkspace, createTerminal: { controller.terminals.newTerminal(project: project, name: $0) })
                 case .newDivider:
                     NameSheet.newDivider(canSubmit: controller.canChangeWorkspace, submit: { controller.projects.addDivider(name: $0) })
@@ -425,25 +430,6 @@ struct SidebarSheet: View {
                         case .terminal(let terminal): controller.projects.rename(terminal: terminal, to: name)
                         }
                     })
-                case .settings(let integrations, let gitHub, let tab, let agent):
-                    SettingsView(jiraConfig: integrations.jira.config, gitLabConfig: integrations.gitLab.config, gitHubConfig: gitHub,
-                                 preparedIntegrations: integrations,
-                                 harnessModel: controller.agents.harnessSettingsModel(),
-                                 agents: controller.agents,
-                                 messaging: controller.messaging,
-                                 itermConnection: { controller.helper.itermConnection },
-                                 checkIterm: controller.helper.checkIterm,
-                                 preferences: controller.preferences,
-                                 setMatchItermBackground: { controller.helper.setMatchItermBackground($0) },
-                                 setInterfaceSize: { controller.tiling.setInterfaceSize($0) },
-                                 initialTab: tab,
-                                 initialAgent: agent,
-                                 prompter: controller.prompter,
-                                 backpack: controller.backpack)
-                case .backpack(let model): BackpackSheet(model: model)
-                case .archive(let model): ArchiveSheet(model: model)
-                case .signals(let model): SignalsSheet(model: model)
-                case .signal(let model): SignalSheet(model: model)
             }
         }
         .interfaceScale(.standard)

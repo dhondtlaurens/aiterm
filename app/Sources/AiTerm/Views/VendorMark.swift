@@ -8,27 +8,51 @@ struct VendorMark: View {
     let agent: SessionAgent
     let size: CGFloat
     var body: some View {
+        let art = VendorArt(agent)
         ZStack {
-            switch agent {
-            case .claude:
-                Circle().fill(Palette.claude.color)
-                Icon(.brand(Palette.claude), size: size * LogoFit.standard.scale, tint: Palette.markPaper)
-            case .codex:
-                Circle().fill(Palette.markPaper)
-                Icon(.brand(Palette.openai), size: size * LogoFit.standard.scale)
-            case .pi:
-                Circle().fill(Palette.markInk)
-                Icon(.piBadge, size: size * LogoFit.pi.scale, tint: Palette.markPaper)
-                    .offset(x: size * LogoFit.pi.dx, y: size * LogoFit.pi.dy)
-            case .agy:
-                Circle().fill(Palette.markPaper)
-                Icon(.antigravity, size: size * LogoFit.agy.scale)
-            case .shell:
-                Circle().fill(Palette.markInk)
-                ShellPrompt().frame(width: size * LogoFit.iterm.scale, height: size * LogoFit.iterm.scale)
-                    .offset(x: size * LogoFit.iterm.dx, y: size * LogoFit.iterm.dy)
-            }
+            Circle().fill(art.disc)
+            Group {
+                if let logo = art.logo { Icon(logo, size: size * art.fit.scale, tint: art.tint) }
+                else { ShellPrompt().frame(width: size * art.fit.scale, height: size * art.fit.scale) }
+            }.offset(x: size * art.fit.dx, y: size * art.fit.dy)
         }.frame(width: size, height: size)
+    }
+}
+
+/// An agent's logo without its disc, on a dark ground: on a pane's stack.
+struct VendorLogo: View {
+    let agent: SessionAgent
+    let size: CGFloat
+    var body: some View {
+        let art = VendorArt(agent)
+        if let logo = art.logo { Icon(logo, size: size, tint: art.bareTint) }
+        else { ShellPrompt().frame(width: size, height: size) }
+    }
+}
+
+/// What each agent's mark is drawn from: the one place in the views that tells agents apart.
+private struct VendorArt {
+    let disc: Color
+    /// Nil for iTerm2's prompt, which is drawn rather than a logo.
+    let logo: IconSource?
+    /// The logo's ink on the disc, and without it; nil keeps the logo's own.
+    var tint: Color?
+    var bareTint: Color?
+    var fit = LogoFit.standard
+
+    init(_ agent: SessionAgent) {
+        switch agent {
+        case .claude:
+            disc = Palette.claude.color; logo = .brand(Palette.claude); tint = Palette.markPaper
+        case .codex:
+            disc = Palette.markPaper; logo = .brand(Palette.openai); bareTint = Palette.text
+        case .pi:
+            disc = Palette.markInk; logo = .piBadge; tint = Palette.markPaper; bareTint = Palette.text; fit = .pi
+        case .agy:
+            disc = Palette.markPaper; logo = .antigravity; fit = .agy
+        case .shell:
+            disc = Palette.markInk; logo = nil; fit = .iterm
+        }
     }
 }
 

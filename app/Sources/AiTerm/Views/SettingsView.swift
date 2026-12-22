@@ -23,6 +23,24 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// Which agent picker is open: one at a time, closed by ⎋ before Settings is, and by another tab.
+enum SettingsPicker: Hashable { case agent(AgentKind), operatorAgent, oracleAgent }
+
+extension Binding where Value == SettingsPicker? {
+    func isOpen(_ picker: SettingsPicker) -> Binding<Bool> {
+        Binding<Bool>(get: { wrappedValue == picker },
+                      set: { if $0 { wrappedValue = picker } else if wrappedValue == picker { wrappedValue = nil } })
+    }
+}
+
+extension View {
+    /// How a tab's rows read inside its cards: the label beside its field, the explanations at a form's own size.
+    func settingsForm() -> some View {
+        environment(\.formLabels, FormLabels(columnWidth: Sheet.settingsWidth - 2 * (Space.margin + Space.block)))
+            .environment(\.helpStyle, Typography.caption)
+    }
+}
+
 /// A service's connection test, held per card so its answer lands on that card. It runs when
 /// Settings opens and again shortly after the card's fields stop changing; there is no Test button.
 enum ConnectionTest: Equatable {
@@ -49,10 +67,10 @@ struct SettingsView: View {
     /// Stores the switch and, when it moved, applies it to iTerm2.
     let setMatchItermBackground: (Bool) -> Void
     /// Stores the size and, when it moved, redraws the sidebar and resizes its window. Called as a
-    /// size is picked, so the sidebar behind the sheet follows at once, and by Cancel to put back
+    /// size is picked, so the sidebar beside the window follows at once, and by Cancel to put back
     /// `openingSize`.
     let setInterfaceSize: (InterfaceSize) -> Void
-    /// The size the sheet opened on, which Cancel restores.
+    /// The size Settings opened on, which Cancel restores.
     private let openingSize: InterfaceSize
     /// Handed to the Agents tab, which is its one observer: this view only starts its load and
     /// its save, so a probe landing redraws that tab and not the whole sheet.
@@ -64,7 +82,8 @@ struct SettingsView: View {
     let itermConnection: () -> ItermConnection
     /// Asks the helper for a fresh snapshot and reads iTerm2's own installation and API setting.
     let checkIterm: () async -> ItermEnvironment
-    @Environment(\.dismiss) private var dismiss
+    /// How its window closes; none in a drawing.
+    @Environment(\.formClose) private var close
     /// The Integrations tab's fields and tests, kept from the first init of a presentation.
     @State private var integrations: IntegrationSettingsModel
     /// Settings › Operator's edits, staged until Save and handed to the Operator tab, its one
@@ -72,6 +91,7 @@ struct SettingsView: View {
     /// runs again on every redraw of the view that presents it; a test or a snapshot hands one in.
     @State var operatorSettings: OperatorSettingsModel?
     @State var tab: SettingsTab = .agents
+    @State var openPicker: SettingsPicker?
     @State var matchItermBackground: Bool
     @State var badgeDetails: BadgeDetails
     @State var interfaceSize: InterfaceSize
@@ -84,8 +104,8 @@ struct SettingsView: View {
     let messaging: MessagingChecks
     /// The CLI versions this build was checked with (`compat/verified.json`), a line on each agent's card.
     let verified: CompatVerified
-    /// The agent card it opened at, scrolled to on Agents (`SheetCoordinator.presentSettings(tab:agent:)`).
-    let initialAgent: AgentKind?
+    /// Where it was asked for: a tab, or an agent's card, scrolled to on Agents (`SheetCoordinator.presentSettings(tab:agent:)`).
+    let opening: SettingsOpening
 
     init(jiraConfig: JiraConfig?, gitLabConfig: GitLabConfig?, gitHubConfig: GitHubConfig? = nil,
          preparedIntegrations: IntegrationSettingsState = .empty, harnessModel: HarnessSettingsModel,
@@ -98,21 +118,21 @@ struct SettingsView: View {
          preferences: InterfacePreferences,
          setMatchItermBackground: @escaping (Bool) -> Void,
          setInterfaceSize: @escaping (InterfaceSize) -> Void,
+         opening: SettingsOpening? = nil,
          initialTab: SettingsTab? = nil,
-         initialAgent: AgentKind? = nil,
          testRecord: ServiceTestRecord = .shared,
          // Asks before a saved key is reused; without one, as in previews and snapshots, nothing is approved.
          prompter: (any Prompter)? = nil,
          backpack: BackpackController = .inert(),
          operatorSettings: OperatorSettingsModel? = nil) {
-        // An agent's card is on Agents, whatever tab is asked for with it.
-        _tab = State(initialValue: initialAgent.map { _ in .agents } ?? initialTab
+        let opening = opening ?? SettingsOpening(tab: initialTab)
+        self.opening = opening
+        _tab = State(initialValue: opening.tab
                      ?? .opening(iterm: itermConnection(), serviceTestFailed: testRecord.anyFailed))
         self.harnessModel = harnessModel
         self.agents = agents
         self.messaging = messaging
         self.verified = verified
-        self.initialAgent = initialAgent
         _operatorSettings = State(initialValue: operatorSettings)
         _integrations = State(initialValue: IntegrationSettingsModel(jira: jiraConfig, gitLab: gitLabConfig, gitHub: gitHubConfig,
                                                                      defaults: preferences.defaults,
@@ -137,19 +157,25 @@ struct SettingsView: View {
     }
 
     private func sheet(_ scroll: ScrollViewProxy) -> some View {
-        SheetLayout(title: "Settings", height: .fixed(Sheet.settingsHeight), headerEndsInTabs: true) {
+        SheetLayout(title: "Settings", width: Sheet.settingsWidth, height: .fixed(Sheet.windowHeight), titleTop: Pane.gutter, headerEndsInTabs: true) {
             tabBar.padding(.top, Space.base)
         } content: {
-            settingsContent(scroll)
+            settingsContent(scroll).settingsForm()
+                // A click anywhere closes Instructions' `/` popup, as one elsewhere in a pane does.
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { operatorSettings?.completions.close() })
         } footer: {
-            SheetFooter(primary: "Save", closeList: closeOpenList, cancel: { cancel(); dismiss.afterThisEvent() },
-                        submit: { if save() { dismiss.afterThisEvent() } }) {
+            SheetFooter(primary: "Save", closeList: closeOpenList, cancel: { close?.cancel() },
+                        submit: { if save() { close?.done() } }) {
                 if let result { Text(result).font(Typography.caption).foregroundStyle(Palette.muted).lineLimit(2) }
             }
         }
         // ⌘1–⌘4, on hidden buttons: a view carries one shortcut, and the tab bar's tabs are
         // not buttons of their own.
         .modifier(TabShortcuts(items: SettingsTab.allCases, title: \.rawValue, key: \.key, select: select))
+
+        .onChange(of: openPicker) { _, picker in if picker != nil { operatorSettings?.completions.close() } }
+        .onChange(of: opening.asks) { if let asked = opening.tab { select(asked) } }
 
         // A result is only true for the moment it was taken, so every opening checks again rather
         // than showing a remembered answer: iTerm2, each saved service, every harness and the Mac.
@@ -169,9 +195,10 @@ struct SettingsView: View {
         .task { await messaging.watch() }
     }
 
-    /// ⎋ closes Instructions' `/` popup while it is open, and only then Settings: the popup is the
-    /// footer's to close, not the text view's, because the footer's hidden ⎋ button hears the key first.
+    /// ⎋ closes an open agent picker or Instructions' `/` popup, and only then Settings: they are the
+    /// footer's to close, because the footer's hidden ⎋ button hears the key first.
     private func closeOpenList() -> Bool {
+        if openPicker != nil { openPicker = nil; return true }
         guard let completions = operatorSettings?.completions, completions.isOpen else { return false }
         completions.close()
         return true
@@ -181,8 +208,8 @@ struct SettingsView: View {
         Group {
             switch tab {
             case .agents: HarnessSettingsPane(model: harnessModel, agents: agents, messaging: messaging, verified: verified,
-                                                 focus: initialAgent, scroll: scroll)
-            case .operator: if let operatorSettings { OperatorSettingsPane(model: operatorSettings) }
+                                                 openPicker: $openPicker, focus: opening.agent, scroll: scroll)
+            case .operator: if let operatorSettings { OperatorSettingsPane(model: operatorSettings, openPicker: $openPicker) }
             case .integrations: integrationSettings
             case .interface:
                 InterfaceSettingsPane(matchItermBackground: $matchItermBackground,
@@ -212,59 +239,41 @@ struct SettingsView: View {
             }
             SettingsSection("Services") {
                 ServiceCard(title: "Jira", service: .jira, connection: integrations.jira) { fields in
-                    FormField("Site URL") { Input(placeholder: "https://yourcompany.atlassian.net", text: fields.site) }
-                    HStack(alignment: .top, spacing: Space.gap) {
-                        FormField("Email") { savedKeyButton(integrations.jira, ghost: true) } content: {
-                            Input(placeholder: "you@company.com", text: fields.email)
-                        }
-                        .frame(maxWidth: .infinity)
-                        FormField("API token") { savedKeyButton(integrations.jira) } content: {
-                            Input(placeholder: "Atlassian API token", text: fields.token, secure: true)
-                        }
-                        .frame(maxWidth: .infinity)
+                    FormRow("Site URL") { Input(placeholder: "https://yourcompany.atlassian.net", text: fields.site) }
+                    FormRow("Email") { Input(placeholder: "you@company.com", text: fields.email) }
+                    FormRow("API token") { savedKeyButton(integrations.jira) } content: {
+                        Input(placeholder: "Atlassian API token", text: fields.token, secure: true)
+                        savedKeyHelp(fields.wrappedValue)
+                        if !fields.wrappedValue.token.isEmpty { HelpText("Save stores your token in Keychain.") }
                     }
-                    savedKeyHelp(fields.wrappedValue)
-                    if !fields.wrappedValue.token.isEmpty { HelpText("Save stores your token in Keychain.") }
                 }
                 ServiceCard(title: "GitLab", service: .gitlab, connection: integrations.gitLab) { fields in
-                    HStack(alignment: .top, spacing: Space.gap) {
-                        FormField("Host URL") { savedKeyButton(integrations.gitLab, ghost: true) } content: {
-                            Input(placeholder: "https://gitlab.com", text: fields.host)
-                        }
-                        .frame(maxWidth: .infinity)
-                        FormField("Access token") { savedKeyButton(integrations.gitLab) } content: {
-                            Input(placeholder: "Personal access token", text: fields.token, secure: true)
-                        }
-                        .frame(maxWidth: .infinity)
+                    FormRow("Host URL") { Input(placeholder: "https://gitlab.com", text: fields.host) }
+                    FormRow("Access token") { savedKeyButton(integrations.gitLab) } content: {
+                        Input(placeholder: "Personal access token", text: fields.token, secure: true)
+                        savedKeyHelp(fields.wrappedValue)
+                        HelpText("Reading merge requests and issues needs read_api. An operator that opens or merges merge requests needs api.")
+                        if !fields.wrappedValue.token.isEmpty { HelpText("Save stores your token in Keychain.") }
                     }
-                    savedKeyHelp(fields.wrappedValue)
-                    HelpText("Reading merge requests and issues needs read_api. An operator that opens or merges merge requests needs api.")
-                    if !fields.wrappedValue.token.isEmpty { HelpText("Save stores your token in Keychain.") }
                 }
                 ServiceCard(title: "GitHub", service: .github, connection: integrations.gitHub) { fields in
-                    FormField("Access token") {
+                    FormRow("Access token") {
                         Input(placeholder: "Fine-grained or classic personal access token", text: fields.token, secure: true)
+                        HelpText("Needs read access to pull requests. An operator that opens or merges them needs write access to pull requests and contents, and read access to administration to see branch protection.")
+                        if !fields.wrappedValue.token.isEmpty { HelpText("Save stores your token in Keychain.") }
                     }
-                    HelpText("Needs read access to pull requests. An operator that opens or merges them needs write access to pull requests and contents, and read access to administration to see branch protection.")
-                    if !fields.wrappedValue.token.isEmpty { HelpText("Save stores your token in Keychain.") }
                 }
             }
         }
     }
 
-    /// Offered on the token's label row for a key saved before origins were bound. The native
-    /// question it opens names the server; nothing is sent or stored before it is answered. The
-    /// `ghost` copy, hidden, gives the field beside it a label row as tall, so both labels and fields line up.
+    /// Offered under the token's label for a key saved before origins were bound. The native question it opens names the
+    /// server; nothing is sent or stored before it is answered.
     @ViewBuilder
-    private func savedKeyButton<Fields: ServiceFields>(_ connection: ServiceConnection<Fields>, ghost: Bool = false) -> some View {
+    private func savedKeyButton<Fields: ServiceFields>(_ connection: ServiceConnection<Fields>) -> some View {
         if connection.canUseSavedKey {
-            if ghost {
-                Button("Use Saved Key…") {}.buttonStyle(.push(.secondary)).controlSize(.small)
-                    .hidden().accessibilityHidden(true)
-            } else {
-                Button("Use Saved Key…") { Task { await connection.useSavedKey() } }
-                    .buttonStyle(.push(.secondary)).controlSize(.small)
-            }
+            Button("Use Saved Key…") { Task { await connection.useSavedKey() } }
+                .buttonStyle(.push(.secondary)).controlSize(.small)
         }
     }
 
@@ -280,6 +289,8 @@ struct SettingsView: View {
     private func select(_ item: SettingsTab) {
         tab = item
         result = nil
+        openPicker = nil
+        operatorSettings?.completions.close()
     }
 
     /// Validates integrations before committing the agents' defaults and the Operator's profile,
@@ -295,16 +306,18 @@ struct SettingsView: View {
         return true
     }
 
-    /// Sidebar size is the one preference applied before Save: the sidebar sits behind the sheet,
+    /// Sidebar size is the one preference applied before Save: the sidebar stands beside the window,
     /// so the size shows there as it is picked.
     func pickInterfaceSize(_ size: InterfaceSize) {
         interfaceSize = size
         setInterfaceSize(size)
     }
 
-    /// Cancel keeps nothing, so a size picked since the sheet opened is put back.
+    /// What its window's close, by any way but Save, comes with (`SettingsWindow`): nothing is kept, so a size picked
+    /// since it opened is put back.
     func cancel() {
         setInterfaceSize(openingSize)
+        harnessModel.dropPicks()
     }
 
     /// The Interface tab has nothing to validate, so it is stored and applied as it stands.
@@ -334,13 +347,19 @@ extension SettingsView {
         settings._itermEnvironment = State(initialValue: itermEnvironment)
         return settings
     }
+
+    func seeded(openPicker: SettingsPicker) -> Self {
+        var settings = self
+        settings._openPicker = State(initialValue: openPicker)
+        return settings
+    }
 }
 #endif
 
 /// A service's Settings card — Jira, GitLab or GitHub: its mark, its connection's status line, a trailing
 /// Disconnect while it holds saved credentials, and the fields `content` lays out from the
 /// connection's own binding. It alone reads the connection, so an edit or a test answer redraws
-/// this card and not the sheet.
+/// this card and not the window.
 struct ServiceCard<Fields: ServiceFields, Content: View>: View {
     let title: String
     let service: IntegrationMark.Service
@@ -357,7 +376,7 @@ struct ServiceCard<Fields: ServiceFields, Content: View>: View {
                 Button("Disconnect") { connection.disconnect() }
             }
         } content: {
-            VStack(alignment: .leading, spacing: Space.block) { content($connection.fields) }
+            VStack(alignment: .leading, spacing: Space.gap) { content($connection.fields) }
         }
     }
 }

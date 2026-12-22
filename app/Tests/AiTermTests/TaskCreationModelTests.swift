@@ -182,7 +182,7 @@ struct TaskCreationModelTests {
         #expect(!invalidates(wholeSheet, by: { model.draft.promptText = "go" }), "nor through the draft")
         #expect(model.draft.promptText == "go")
 
-        #expect(invalidates({ _ = PromptStep(text: Bindable(model).promptText, agent: .claude, completions: model.completions).body },
+        #expect(invalidates({ _ = PromptField(text: Bindable(model).promptText, agent: .claude, completions: model.completions).body },
                             by: { model.draft.promptText = "" }))
         // The rest of the draft still redraws the sheet that shows it.
         #expect(invalidates(wholeSheet, by: { model.draft.setTitle("Fix the signup form") }))
@@ -376,7 +376,7 @@ private final class ReadCounter: Sendable {
 }
 
 extension TaskCreationModelTests {
-    /// The body of the `SteppedSheet` a sheet's body wraps in its loads, however many modifiers deep.
+    /// The body of the `SteppedPane` a form's body wraps in its loads, however many modifiers deep.
     @MainActor static func drawFrame(of body: some View) {
         func draw<Frame: View>(_ frame: Frame) { _ = frame.body }
         func isModified(_ value: Any) -> Bool { String(describing: type(of: value)).hasPrefix("ModifiedContent<") }

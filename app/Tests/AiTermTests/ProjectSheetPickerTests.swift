@@ -26,7 +26,7 @@ import Testing
     }
 
     struct Harness {
-        let host: NSHostingView<ProjectSheet>
+        let host: NSView
         let window: NSWindow
         let submissions: Submissions
     }
@@ -43,7 +43,7 @@ import Testing
                                       chooseFolder: { nil }, loadProjects: { Self.projects }, commit: { _, save in submissions.calls.append(save.linked) })
         if seedProjects { model.seedProjects(Self.projects) }
         let sheet = ProjectSheet(model: model).seeded(open: listOpen)
-        let host = testHost(sheet, size: CGSize(width: Sheet.width, height: Sheet.height))
+        let host = testHost(sheet, size: CGSize(width: Sheet.paneWidth, height: 860))
         let window = testWindow(hosting: host, styleMask: [])
         settle(host)
         return Harness(host: host, window: window, submissions: submissions)

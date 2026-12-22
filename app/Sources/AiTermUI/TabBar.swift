@@ -108,8 +108,8 @@ struct TabBarTab<Label: View>: View {
 
 /// ← and → on a row of choices — `SegmentedControl`'s segments, `TabBar`'s tabs: the next selectable
 /// value `delta` away, skipping the ones that cannot be picked; nil at either end.
-enum SelectionStep {
-    static func next<Value: Hashable>(from selection: Value, by delta: Int, in values: [Value],
+public enum SelectionStep {
+    public static func next<Value: Hashable>(from selection: Value, by delta: Int, in values: [Value],
                                       isSelectable: (Value) -> Bool) -> Value? {
         guard var index = values.firstIndex(of: selection) else { return nil }
         repeat {

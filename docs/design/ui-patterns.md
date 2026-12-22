@@ -143,36 +143,58 @@ Unhandled wheel events are not forwarded to the underlying list across the panel
 `SidebarFooterHost`/`SelectedRowSidebarFooter` scope telemetry to selection. `UsageRing`, `UsageLine`,
 `ToneRing`, `MacMode` and `MacModeLine` keep readings neutral unless their own warning applies.
 
-## One creation family
+## Where a form stands
 
-`SidebarSheet` resets native scale. `SheetLayout`, `SheetSubtitle`, `SheetFooter` and
-`SheetPrimaryButton` own header/content/actions. Fixed steps retain one height; short one-step
-sheets fit up to `Sheet.height`. The footer's primary action answers ⌘Return. Plain Return stays
-with a field/list, except in a one-field `NameSheet`, where it presses the primary too. Escape closes
-an open list before cancelling, and Cancel cancels.
+A form with steps is a draft: a row in the sidebar and a pane beside it, where a task's window would stand
+(`PaneCoordinator`, `PaneWindow`). New Task, New Review, New/Edit Signal and Add/Edit Project are drafts. The Archive
+and the two signals lists are panes without a row. Settings and Backpack Mode are windows of their own (`FormWindow`),
+where the close button, ⌘W and Cancel are one thing. Only New Terminal, Rename and Add Divider are sheets.
 
-`SteppedSheet` is the one frame of New Task, New Review and New Signal, configured with their
-`Step`s: it owns the stepper, Cancel, Back and the primary button, the keys and dismissal. Escape
-closes the step's open list, then cancels. `SheetStepper` ticks completed steps and names the
-current one; completed steps are clickable and answer their command-number keys. Future steps
-cannot be jumped to. New Task and New Review share their notices, failure recovery, closing summary
-and loads (`CreationParts.swift`). `CreationClosingBlock` ends each creation sheet with the effect
-of its current picks.
+`SteppedPane` is the one frame of a form with steps, configured with its `Step`s: the cover with the title, the steps and
+the stack, the step, what follows from it, and `StepFooter`. It is exactly as high as its window and never moves between
+steps; only the step and what follows scroll. By the window's width (`PaneWidth`) the cover and what follows are columns
+at full width (from `Pane.wide`), narrower columns (from `Pane.columns`), or a header and a panel under the step; under
+`Sheet.paneWidth` it scrolls sideways. `ListPane` is the same frame for a list.
+
+`PaneStack` draws one sheet per step, the current one on top with a mark for what is picked on it. A step forward lifts
+the top sheet straight up and away and brings the next up from below; back runs the same way in reverse, and a move
+made half way turns round from where it is. Reduce Motion goes straight to the end.
+
+`StepNavigation` owns the moves and the keys: completed steps are ticked, clickable and answer their command-number
+keys, future steps cannot be jumped to, and Escape closes an open list, then hands the keyboard to the sidebar and keeps
+the draft. Cancel stands at the leading edge of every footer (`StepFooter`, `SheetFooter`), Back and the primary action,
+which answers ⌘Return, at the trailing one. Plain Return stays with a field or list, except in a one-field `NameSheet`,
+where it presses the primary too.
+
+What the current picks lead to stands in the right panel: `CreationClosingBlock`, and `PaneFacts` for what is found or
+listed. New Task and New Review share their notices, failure recovery, summary and loads (`CreationParts.swift`).
+
+## One part for each job
+
+`DesignRulesTests` fails when a replaced part comes back.
+
+| Job | Part |
+| --- | --- |
+| A labelled row | `FormRow` in `FormRows`: the label beside its control, or above it in a column under `Pane.labelsBeside`; the explanation under the control, as wide as the control, 12 pt in a form. Never an explanation in the label's column. |
+| An agent, its model and its reasoning | `AgentPicker`: tiles, a model list and segments. In the open on an Agent step, behind `AgentField` everywhere else (a signal's agents, Settings' agent, Operator and Oracle cards). What a choice means and which agents are offered stay with the caller. |
+| A prompt, description, query or instructions | `PromptField` over `PromptEditor`; `FilledPrompt` when it is the one field of its step. |
+| A list you add to | `EditableList`: one Add button, one × per line (a signal's agents, a project's SSH connections). |
+| A checkbox | `CheckRow`: its words, an optional explanation and tooltip. Settings keeps its switches. |
+| A list that opens from a field | `FieldList`, drawn by the frame above its scrolling content so nothing cuts it off. |
 
 | Pattern | Decisions in order |
 | --- | --- |
 | `NewTaskSheet` | Task (ticket, name, New / Existing branch beside its base) → Agent → Prompt. An existing branch a task has checked out shows that task's name and base, disabled, and creates as Open in Task. |
 | `NewReviewSheet` | Review (merge request, ticket, name, branch) → Agent → Prompt. |
-| `SignalSheet` | Signal → Starts when → Agents (Agent on a project signal) → Prompt → Done when. Its kind is where it was made; the title says “New Operator signal” or “New project signal”. |
-| `SignalTriggerStep`, `SignalMatchPreview` | A Start or Done trigger: Reads (Jira, GitLab, GitHub), Describe it with its Write button on the label row, the query, and on Start the complete-read preview. |
-| `AgentsStep`, `AgentStep`, `ModelReasoningFields` | Agent/Model/Reasoning as selects; an Operator signal edits a list of permitted rows, a project signal one `AgentStep` row. |
+| `SignalSheet` | Signal → Starts when → Agents (Agent on a project signal) → Prompt → Done when. Its kind is where it was made; the title says “New Operator signal” or “New project signal”. An Operator signal edits a list of permitted agents, a project signal picks one. |
+| `SignalTriggerStep`, `SignalMatchPreview`, `SignalNextRuns` | A Start or Done trigger: Reads (Jira, GitLab, GitHub), Describe it with its Write button beside the label, the query; on Start what matches now, or a schedule’s next runs, in the right panel. |
 | `SignalDoneStep` | The Done trigger (A query matches, or The Operator decides / You decide by kind), merge opt-in where offered, Then (Keep or Archive on a project signal), optional merged-branch deletion. |
-| `ProjectSheet` | Folder, Jira project links and optional worktree import; explicit Add/Save. Edit keeps the folder read-only. |
-| `NameSheet` | One confined group with the same chrome/closing block. |
+| `ProjectSheet` | Folder, Jira project links, SSH connections and optional worktree import; explicit Add/Save. Edit keeps the folder read-only. One Edit draft per project. |
+| `NameSheet` | One `FormRow`, and the closing block last where it says something. |
 
-Use `SegmentedControl` for two/three short alternatives, `Select` for a growing list, a native
-checkbox for an independent boolean, `Input` for a short line and `PromptEditor` for prose, descriptions and queries.
-`DescriptionToggle` consistently says which description gets added. `WorktreeIncludeToggle` keeps
+Use `SegmentedControl` for two/three short alternatives, `Select` for a growing list,
+`CheckRow` for an independent boolean, `Input` for a short line and `PromptField` for prose, descriptions and queries.
+`WorktreeFilesRow` keeps
 its file-copy explanation. Optional fields end their label with “(optional)” and explain empty.
 
 ## Pickers and prompt editing
@@ -183,31 +205,31 @@ uses a chip in the field. `DropdownKeys` owns arrows/Return/Escape only while op
 `PickerClearButton` uses its tooltip as its accessibility label. The native selection seam stays
 in `NativeRowHighlight`, the sidebar's overlay scroller in `OverlayScroller`.
 
-`PromptStep` wraps `PromptEditor` in shared field chrome/help. The native text coordinator owns
-caret-based completions; `CompletionPopup` alone observes popup movement. `/` discovers installed
+`PromptField` wraps `PromptEditor` in shared field chrome. The native text coordinator owns
+caret-based completions, whose list opens as a `FieldList` at the line being typed. `/` discovers installed
 skills, `@` reads a prepared file index. Preserve UTF-16 selection conversion, undo, plain-text
-Finder paths and TextKit 1 caret geometry. `FrontToBackStack` keeps earlier dropdowns over later
-fields and previews.
+Finder paths and TextKit 1 caret geometry.
 
 ## Settings, archive and messages
 
 `OperatorSettingsPane` composes Operator, `OracleGroup` and Steer the Operator. Role/help copy
 explains behavior; only the Oracle's disabled fields fade, with their values kept. Instructions use
-`PromptEditor`. `TabBar`/`TabShortcuts` own Settings' command-number navigation. `SettingsGroup`,
+`PromptField`. `TabBar`/`TabShortcuts` own Settings' command-number navigation. `SettingsGroup`,
 `SettingsSwitch`, `SettingsTone` and native controls remain the shared settings vocabulary.
 
-`ListSheet` is the one list sheet: the title, a search field that keeps the keyboard, rows under optional group
+`ListSheet` is the one list pane, on `ListPane`: the cover with its title and count, a search field that keeps the keyboard, rows under optional group
 headings (`SidebarHeading`), the empty and no-match lines, and the footer; ↑ ↓ move the highlight, ↩ opens the
 highlighted row's gear menu below the gear with its first enabled item highlighted, ⌘⌫ asks the row's
 Remove question, ⎋ clears a search then closes, a double-click runs the row's first command, ⌘↩ the footer's primary.
-`ListSheetRow` is the task row's grid: the leading mark, the title over one `Size.chip` line, both cut at the end; an
+In a wide pane `ListSheetRow` is one line of `Size.control` in columns every row shares, with states in words. Narrower,
+it is the task row's grid: the leading mark, the title over one `Size.chip` line, both cut at the end; an
 optional caption ending the title line in `Typography.help` and the secondary ink, on one trailing edge for every row
 (`CaptionedLine`: the title cuts first, the caption stays whole up to a third of the line and is cut in its middle
-past it); an optional state column, a glyph centred on the row whose words rise in a trailing `HoverChip`; and the trailing column
+past it); an optional state ending the title line, a glyph and its words, in full in its tooltip; and the trailing column
 with the row's menu behind `gearshape`, drawn as the headings' + (`AddMenu`). `ArchiveSheet`/`ArchiveRow` restore or
 remove tasks, grouped by date (`ArchiveDate.group`), each row the sidebar's task row without a diff, which an archived
 task does not keep, with its project as the caption; there are no broadcast records. `SignalsSheet`/`SignalsSheetRow` list one section's signals: the
-source's mark, the name, the Start's description (or its query in the mono face), the state column (an issue in amber,
+source's mark, the name, the Start's description (or its query in the mono face), the state in words (an issue in amber,
 a schedule's clock, a switched-off signal's pause, the row faded); its menu (Edit Signal…, Switch Off/On, Move Up/Down,
 Remove Signal…) behind the gear and as a context menu; no switch per row; New Signal… and Done in the footer. A source failing three reads in a row also raises `IssueBanner` with Open Signals and Settings…. `Notice` offers useful actions and one amber attention mark. `CheckChip`
 and `CheckFailureDetails` show check status and failure details.

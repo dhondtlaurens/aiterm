@@ -61,6 +61,23 @@ import AiTermUI
         #expect(focusedField(window) === secondFields[1])
     }
 
+    /// Shown without the keyboard while a form in a window of its own has it: beside that form, not over it.
+    @Test func aPaneShownWithoutTheKeyboardStaysBehindTheFormBeingTypedIn() async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let pane = paneWindow(fixture.controller)
+        defer { pane.window?.orderOut(nil) }
+        let draft = try await fixture.openDraft()
+        let window = try #require(pane.window)
+        let settings = testWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.titled])
+        settings.makeKeyAndOrderFront(nil)
+        defer { settings.orderOut(nil) }
+        pane.keyWindow = { settings }
+        pane.show(draft.id, key: false)
+        let order = NSApp.orderedWindows
+        #expect(try #require(order.firstIndex(of: settings)) < (try #require(order.firstIndex(of: window))))
+    }
+
     /// A sheet on the sidebar (the forms not yet drafts): the pane window steps out of its way, and the chosen draft
     /// comes back once it has gone.
     @Test func aSheetPutsThePaneAwayUntilItHasGone() async throws {
@@ -110,6 +127,41 @@ import AiTermUI
         #expect(pane.front == draft.id)
     }
 
+    /// A list in the pane window: ⎋ clears its search first and then closes it, a sheet it opened gives it back, and
+    /// ⌘W closes it, each time with the draft it was opened from shown again.
+    @Test func aListComesBackAfterItsSheetAndClosesOnEscapeAndOnCommandW() async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        let pane = paneWindow(controller)
+        defer { pane.window?.orderOut(nil) }
+        let draft = try await fixture.openDraft()
+        controller.presentArchive()
+        let window = try #require(pane.window)
+        #expect(pane.front == PaneList.archive.id && window.title == "Archive")
+        guard case .archive(let archive)? = controller.panes.lists[.archive]?.model else { Issue.record("no Archive"); return }
+
+        pane.sheetWillBegin()
+        #expect(!window.isVisible)
+        pane.sheetDidEnd()
+        #expect(window.isVisible && pane.front == PaneList.archive.id)
+
+        archive.query = "login"
+        let content = try #require(window.contentView)
+        settle(content, describing: "the search field") { content.firstDescendant(NSTextField.self) != nil }
+        let escape = try #require(keyDown("\u{1b}", code: 53, in: window))
+        _ = window.performKeyEquivalent(with: escape)
+        settle(content)
+        #expect(archive.query.isEmpty && controller.panes.lists[.archive] != nil, "the search went, the list stays")
+        _ = window.performKeyEquivalent(with: escape)
+        await eventually(describing: "the list to close") { controller.panes.lists.isEmpty }
+        #expect(controller.focus.selection == .draft(draft.id) && pane.front == draft.id && window.isVisible)
+
+        controller.presentArchive()
+        pane.closeFront()
+        #expect(controller.panes.lists.isEmpty && pane.front == draft.id)
+    }
+
     @Test func aClosedDraftLeavesTheWindow() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
@@ -122,7 +174,7 @@ import AiTermUI
         #expect(pane.window?.isVisible == false)
     }
 
-    /// At the narrowest frame the tiling gives, the card keeps its width and the ground scrolls sideways to it.
+    /// At the narrowest frame the tiling gives, the pane keeps its narrowest width and scrolls sideways, never up and down: the footer stays in view.
     @Test func aNarrowFrameScrollsToEveryControl() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
@@ -136,7 +188,8 @@ import AiTermUI
         settle(content, describing: "the pane's scroll view") { content.firstDescendant(NSScrollView.self) != nil }
         let scroll = try #require(content.firstDescendant(NSScrollView.self))
         let document = try #require(scroll.documentView)
-        #expect(document.frame.width >= Sheet.paneWidth - 1, "the card and its gutters, whole, to scroll across")
+        #expect(document.frame.width >= Sheet.paneWidth - 1, "the pane, whole, to scroll across")
+        #expect(document.frame.height <= scroll.contentSize.height + 1, "exactly the window's height")
         #expect(scroll.hasHorizontalScroller || document.frame.width > scroll.contentSize.width)
     }
 }

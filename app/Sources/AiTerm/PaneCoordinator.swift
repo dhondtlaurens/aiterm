@@ -7,6 +7,9 @@ import AiTermCore
 /// choosing any other row orders the pane window out, the drafts kept. Drafts live for the session only: nothing of
 /// them is saved, so the workspace's format does not change.
 ///
+/// The Archive and the two sections' signals stand in the same window, one of each, without a row: a list is selected
+/// as a draft is, and stays open, with its search and highlight, until it is closed.
+///
 /// A form reads something off the main actor before it opens (`SheetCoordinator.prepareNewTask`). A preparation that
 /// finishes adds its draft, but takes the selection only if nothing was chosen since it began: the person may have
 /// moved on to a task meanwhile.
@@ -18,93 +21,105 @@ final class PaneCoordinator {
     struct Draft: @MainActor Identifiable {
         enum Form {
             case newTask(TaskCreationModel)
+            case newReview(ReviewCreationModel)
+            case signal(SignalModel)
+            case project(ProjectSheetModel)
         }
         let form: Form
+        /// The list it was opened from, shown again when it closes while that list is still open.
+        fileprivate(set) var from: PaneList? = nil
 
-        var id: UUID {
+        /// The form's model, for everything the panes ask of any form.
+        var model: any PaneForm {
             switch form {
-            case .newTask(let model): model.id
+            case .newTask(let model): model
+            case .newReview(let model): model
+            case .signal(let model): model
+            case .project(let model): model
             }
         }
+        var id: UUID { model.id }
+    }
 
-        /// The project what it creates lands in.
-        var projectId: UUID {
-            switch form {
-            case .newTask(let model): model.project.id
-            }
+    /// One open list, and the row to go back to when it closes.
+    @MainActor
+    struct OpenList {
+        enum Model {
+            case archive(ArchiveSheetModel)
+            case signals(SignalsSheetModel)
         }
+        let model: Model
+        fileprivate(set) var before: RowSelection?
+    }
 
-        /// What its row and its question call it.
-        var name: String {
-            switch form {
-            case .newTask: "New task"
-            }
-        }
+    /// What the pane window shows: a draft's form or a list.
+    enum Content {
+        case draft(Draft), list(OpenList.Model)
 
-        /// The form's title, as its card has it.
-        var title: String {
-            switch form {
-            case .newTask(let model): "New task in \(model.project.name)"
-            }
-        }
-
-        /// The step it is on, as its row's second line says it: "Step 2 of 3 · Agent".
-        var stepLine: String {
-            switch form {
-            case .newTask(let model):
-                let names = TaskCreation.stepNames, step = min(max(model.step, 1), names.count)
-                return "Step \(step) of \(names.count) · \(names[step - 1])"
-            }
-        }
-
-        /// Whether anything was typed or picked into it: discarding it asks first then.
-        var isEdited: Bool {
-            switch form {
-            case .newTask(let model): model.isEdited
-            }
-        }
-
-        /// Whether its create is running: it cannot be discarded meanwhile.
-        var creating: Bool {
-            switch form {
-            case .newTask(let model): model.creating
-            }
-        }
-
-        /// Lets its searches go, as it closes.
-        func stop() {
-            switch form {
-            case .newTask(let model): model.cancelSearch()
+        /// The window's name in the Window list and Mission Control.
+        @MainActor var title: String {
+            switch self {
+            case .draft(let draft): draft.model.title
+            case .list(.archive): "Archive"
+            case .list(.signals(let model)): model.title
             }
         }
     }
 
+    /// The lists open now, shown or not.
+    private(set) var lists: [PaneList: OpenList] = [:]
     /// The open drafts, in the order they were opened.
     private(set) var drafts: [Draft] = []
     /// The preparations on their way to a draft, by a key of their own; tests await them.
     @ObservationIgnored private var preparations: [UUID: Task<Void, Never>] = [:]
+    /// The one of them reading the folder of a project to add.
+    @ObservationIgnored private var adding: UUID?
     var preparing: [Task<Void, Never>] { Array(preparations.values) }
+    /// The open forms being given the accounts Settings last saved; a test awaits it.
+    @ObservationIgnored private(set) var reconnecting: Task<Void, Never>?
 
     private let sheets: SheetCoordinator
     private let focus: RowFocus
     private let workspace: WorkspaceStore
+    private let projects: ProjectActions
     private let prompter: any Prompter
     @ObservationIgnored private let changeHooks = HookList<Void>()
     @ObservationIgnored private let closeHooks = HookList<UUID>()
     @ObservationIgnored private var workspaceHook: WorkspaceStore.Hook?
 
-    init(sheets: SheetCoordinator, focus: RowFocus, workspace: WorkspaceStore, prompter: any Prompter) {
+    init(sheets: SheetCoordinator, projects: ProjectActions, focus: RowFocus, workspace: WorkspaceStore, prompter: any Prompter) {
         self.sheets = sheets
+        self.projects = projects
         self.focus = focus
         self.workspace = workspace
         self.prompter = prompter
-        // A draft whose project went goes with it, in the same change.
+        // A draft whose project or record went goes with it, in the same change.
         workspaceHook = workspace.onChange { [weak self] in self?.dropOrphans() }
-        focus.isDraft = { [weak self] id in self?.draft(id) != nil }
+        focus.paneRow = { [weak self] id in
+            guard let self else { return nil }
+            return draft(id) != nil ? .draft(id) : lists.keys.first { $0.id == id }.map { .list($0) }
+        }
     }
 
     isolated deinit {
         if let workspaceHook { workspace.removeHook(workspaceHook) }
+    }
+
+    /// Settings saved other accounts: each open form that searches with them goes on with the new ones. A signal's form
+    /// reads them itself.
+    func accountsChanged() {
+        reconnecting?.cancel()
+        reconnecting = Task { [weak self] in
+            for draft in self?.drafts ?? [] {
+                guard !Task.isCancelled else { return }
+                switch draft.form {
+                case .newTask(let model): await self?.sheets.reconnect(model)
+                case .newReview(let model): await self?.sheets.reconnect(model)
+                case .project(let model): await model.loadProjects()
+                case .signal: break
+                }
+            }
+        }
     }
 
     /// Adds `hook` to what hears that a draft was opened or closed: the sidebar's rows are derived again.
@@ -113,7 +128,7 @@ final class PaneCoordinator {
         changeHooks.add { _ in hook() }
     }
 
-    /// Adds `hook` to what hears that a draft closed, whichever way: the pane window lets its form go.
+    /// Adds `hook` to what hears that a draft or a list closed, whichever way: the pane window lets it go.
     @discardableResult
     func onClosed(_ hook: @escaping @MainActor (UUID) -> Void) -> HookList<UUID>.Token {
         closeHooks.add(hook)
@@ -121,26 +136,89 @@ final class PaneCoordinator {
 
     func draft(_ id: UUID) -> Draft? { drafts.first { $0.id == id } }
 
-    /// The project's drafts, as its section draws them under its tasks.
-    func drafts(in project: UUID) -> [Draft] { drafts.filter { $0.projectId == project } }
+    /// The open draft or list with this id, as the pane window draws it.
+    func content(_ id: UUID) -> Content? {
+        draft(id).map { .draft($0) } ?? lists.first { $0.key.id == id }.map { .list($0.value.model) }
+    }
 
-    /// The project's drafts as the sidebar's projection places them.
-    var rows: [UUID: [DraftRow]] {
-        Dictionary(grouping: drafts, by: \.projectId).mapValues { $0.map { DraftRow(id: $0.id, form: $0.name) } }
+    /// The project's drafts, as its section draws them under its tasks.
+    func drafts(in project: UUID) -> [Draft] { drafts.filter { $0.model.projectId == project } }
+
+    /// The drafts as the sidebar's projection places them.
+    var rows: [DraftPlace: [DraftRow]] {
+        Dictionary(grouping: drafts, by: \.model.place).mapValues { $0.map { DraftRow(id: $0.id, form: $0.model.formName) } }
     }
 
     /// Ends every preparation still on its way, as the app stops.
     func cancelPreparations() {
         for preparation in preparations.values { preparation.cancel() }
         preparations = [:]
+        reconnecting?.cancel()
     }
 
     // -- opening ----------------------------------------------------------------------
-    /// A New Task draft in `project`, always a new one beside any already open. Selected and given the keyboard once
-    /// its form is ready, unless something else was chosen, or a sheet opened, while it was read: then its row waits
-    /// in the sidebar.
+    /// A New Task draft in `project`, always a new one beside any already open.
     func newTask(project: Project) {
-        guard workspace.canChangeWorkspace, workspace.state.project(id: project.id) != nil else { return }
+        guard workspace.state.project(id: project.id) != nil else { return }
+        prepare { [sheets] in await sheets.prepareNewTask(project: project).map { .newTask($0) } }
+    }
+
+    /// A New Review draft in `project`, as `newTask`'s.
+    func newReview(project: Project) {
+        guard workspace.state.project(id: project.id) != nil else { return }
+        prepare { [sheets] in await sheets.prepareNewReview(project: project).map { .newReview($0) } }
+    }
+
+    /// Edit Project on the project as it is now, ready at once: one draft for each project, brought back while it is open.
+    func edit(project: Project) {
+        guard workspace.canChangeWorkspace, let current = workspace.state.project(id: project.id) else { return }
+        sheets.cancelPreparation()
+        let open = drafts(in: project.id).first { if case .project = $0.form { true } else { false } }
+        if let open { focus.select(.draft(open.id)) }
+        else { self.open(Draft(form: .project(projects.makeProjectSheet(ProjectPreparation(project: current), editing: true))), select: true) }
+    }
+
+    /// Add Project on the folder at `path`, or on one chosen first, once it is read. Asked again meanwhile, only the later
+    /// one opens. A folder that cannot be added is said instead.
+    func addProject(path: String? = nil) async {
+        guard sheets.sheet == nil, workspace.canChangeWorkspace else { return }
+        if let adding { preparations.removeValue(forKey: adding)?.cancel() }
+        let key = prepare { [projects, workspace] in
+            var picked = path
+            if picked == nil { picked = await projects.chooseProjectFolder()?.path }
+            guard let picked, !Task.isCancelled, workspace.canChangeWorkspace else { return nil }
+            do { return .project(projects.makeProjectSheet(try await projects.prepareProject(path: picked), editing: false)) }
+            catch {
+                if !Task.isCancelled { await projects.reportAddFailure(error) }
+                return nil
+            }
+        }
+        adding = key
+        if let key { await preparations[key]?.value }
+    }
+
+    /// The draft editing this signal, if one is open.
+    func draft(editing signal: UUID) -> Draft? {
+        drafts.first { if case .signal(let model) = $0.form { model.editedSignal == signal } else { false } }
+    }
+
+    /// New or Edit Signal on `model`, ready at once. A signal already being edited has its draft brought back instead: one
+    /// draft for each, so no save can undo another's.
+    func open(signal model: SignalModel) {
+        guard workspace.canChangeWorkspace else { return }
+        sheets.cancelPreparation()
+        let from: PaneList? = if case .list(let list)? = focus.selection { list } else { nil }
+        if let edited = model.editedSignal, let index = drafts.firstIndex(where: { $0.id == draft(editing: edited)?.id }) {
+            if let from { drafts[index].from = from }
+            focus.select(.draft(drafts[index].id))
+        } else { open(Draft(form: .signal(model), from: from), select: true) }
+    }
+
+    /// Adds the draft `form` reads its way to: selected and given the keyboard once it is ready, unless something else
+    /// was chosen, or a sheet opened, while it was read. Then its row waits in the sidebar.
+    @discardableResult
+    private func prepare(_ form: @escaping @MainActor () async -> Draft.Form?) -> UUID? {
+        guard workspace.canChangeWorkspace else { return nil }
         // What the person asked for last is the form they will type into: a sheet still being prepared is dropped, as
         // opening another sheet drops it.
         sheets.cancelPreparation()
@@ -148,16 +226,36 @@ final class PaneCoordinator {
         preparations[key] = Task { [weak self] in
             guard let self else { return }
             defer { preparations[key] = nil }
-            guard let model = await sheets.prepareNewTask(project: project), !Task.isCancelled else { return }
-            open(Draft(form: .newTask(model)), select: focus.generation == chosen && sheets.presentations == sheetsBefore)
+            guard let form = await form(), !Task.isCancelled, workspace.canChangeWorkspace else { return }
+            open(Draft(form: form), select: focus.generation == chosen && sheets.presentations == sheetsBefore)
         }
+        return key
     }
 
     private func open(_ draft: Draft, select: Bool) {
-        guard workspace.state.project(id: draft.projectId) != nil else { return }
+        guard !draft.model.isOrphaned(in: workspace.state) else { return }
         drafts.append(draft)
         changeHooks(())
         if select { focus.select(.draft(draft.id)) }
+    }
+
+    // -- lists ------------------------------------------------------------------------
+    /// Opens `list` on `model`, or brings it back as it was left while it is still open. Closing it goes back to the row
+    /// selected now; from another list, to the row that one would have gone back to.
+    func open(_ list: PaneList, _ model: () -> OpenList.Model) {
+        sheets.cancelPreparation()
+        var before = focus.selection
+        if case .list(let front)? = before { before = lists[front]?.before }
+        lists[list] = OpenList(model: lists[list]?.model ?? model(), before: before)
+        focus.select(.list(list))
+    }
+
+    /// ⎋ with no search, Done and ⌘W: the list goes, and the row selected before it is selected again as an arrow key
+    /// selects it, its window or draft shown and nothing marked seen.
+    func close(_ list: PaneList) {
+        guard let open = lists.removeValue(forKey: list) else { return }
+        if focus.selection == .list(list) { focus.peek(open.before.flatMap { focus.row(id: $0.id) }, force: true) }
+        closeHooks(list.id)
     }
 
     #if DEBUG
@@ -172,10 +270,10 @@ final class PaneCoordinator {
     /// Cancel, ⌘W and the row's Discard Draft: the draft goes, after asking when something was typed into it. Not
     /// while its create runs.
     func discard(_ id: UUID) async {
-        guard let draft = draft(id), !draft.creating else { return }
-        if draft.isEdited {
+        guard let draft = draft(id), !draft.model.creating else { return }
+        if draft.model.isEdited {
             let answer = await prompter.ask(AlertPrompt(
-                message: "Discard “\(draft.title)”?",
+                message: "Discard “\(draft.model.title)”?",
                 detail: "What you typed into it is lost.",
                 buttons: ["Discard", "Keep Editing"], escape: 1))
             guard answer.button == 0, self.draft(id) != nil else { return }
@@ -183,18 +281,24 @@ final class PaneCoordinator {
         close(id)
     }
 
-    /// The draft goes without a question: its create went through, or its project went.
+    /// The draft goes without a question: its create went through, or what it is for went. Closed while it is shown, the
+    /// list it was opened from is shown again, with the keyboard only if the form had it: a save can end once the person
+    /// is in Settings.
     func close(_ id: UUID) {
         guard let index = drafts.firstIndex(where: { $0.id == id }) else { return }
         let draft = drafts.remove(at: index)
-        draft.stop()
+        draft.model.stop()
+        let shown = focus.selection == .draft(id), hadKey = focus.pane?.isKey ?? true
         focus.draftClosed(id)
         closeHooks(id)
         changeHooks(())
+        if shown, focus.selection == nil, let list = draft.from, lists[list] != nil {
+            if hadKey { focus.select(.list(list)) } else { focus.peek(.list(list)) }
+        }
     }
 
     private func dropOrphans() {
         let state = workspace.state
-        for draft in drafts where state.project(id: draft.projectId) == nil { close(draft.id) }
+        for draft in drafts where draft.model.isOrphaned(in: state) { close(draft.id) }
     }
 }

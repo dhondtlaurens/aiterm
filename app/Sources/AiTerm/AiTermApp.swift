@@ -59,6 +59,10 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     /// Where the drafts stand, beside the sidebar: made with the sidebar, its window on first use.
     private(set) var pane: PaneWindow?
+    /// Settings, its window made as it opens.
+    private(set) var settings: SettingsWindow?
+    /// Backpack Mode, likewise.
+    private(set) var backpack: BackpackWindow?
     private lazy var archiveShortcut = ArchiveShortcut { [weak self] in self?.showArchive() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -85,6 +89,8 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         tiling.sidebarWindow = window
         let pane = PaneWindow(controller: controller)
         self.pane = pane
+        settings = SettingsWindow(controller: controller)
+        backpack = BackpackWindow(controller: controller)
         controller.focus.pane = pane
         controller.focus.itermIsFrontmost = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ItermPreferences.bundleIdentifier }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { [weak tiling] _ in MainActor.assumeIsolated { tiling?.sidebarMoved() } }
@@ -128,6 +134,12 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         archiveShortcut.stop()
+        // Quitting saves nothing of an open Settings: the size picked in it goes back, as Cancel puts it.
+        // That can change the sidebar's own frame, after the quit's last save.
+        if settings?.form.isOpen == true {
+            settings?.form.close()
+            built?.workspace.flush()
+        }
         built?.shutdown()
     }
 
@@ -295,12 +307,16 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
 
     @objc func openSettings() { controller.sheets.presentSettings() }
     @objc func newTask() { if let project = controller.targetProject { controller.panes.newTask(project: project) } }
-    @objc func newReview() { if let project = controller.targetProject { controller.sheets.presentNewReview(project: project) } }
+    @objc func newReview() { if let project = controller.targetProject { controller.panes.newReview(project: project) } }
     @objc func newTerminal() { if let project = controller.targetProject { controller.sheets.presentNewTerminal(project: project) } }
     @objc func newSignal() { controller.presentNewSignalInOpenSection() }
+    /// The form in a window of its own that has the keyboard, if one has.
+    private var formWindow: FormWindow? { [settings?.form, backpack?.form].compactMap { $0 }.first(where: \.isKey) }
+    /// File › Discard Draft (⌘W), called Close on a list and on a form's own window.
     @objc func discardDraft() {
-        guard let pane, pane.isKey, let id = pane.front else { return }
-        Task { await controller.panes.discard(id) }
+        if let formWindow { return formWindow.close() }
+        guard let pane, pane.isKey else { return }
+        pane.closeFront()
     }
     @objc func addProject() { Task { await controller.projects.addProject() } }
     /// File › Add Divider… (⌘D): always between projects, whichever section is open.
@@ -325,9 +341,9 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
 
 extension AiTermApp: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        // A sheet does not scale, and Settings puts its opening size back on Cancel: zoom only the
-        // bare sidebar.
-        let zoomable = controller.sheet == nil
+        // A sheet does not scale, and Settings writes the size itself, on Cancel the one it opened on: a zoom made
+        // meanwhile would be undone.
+        let zoomable = controller.sheet == nil && controller.sheets.settings == nil
         switch item.action {
         case #selector(checkForUpdates): return !updates.isBusy
         case #selector(openSettings): return controller.canPresentSettings
@@ -335,7 +351,12 @@ extension AiTermApp: NSMenuItemValidation {
         case #selector(newTerminal): return controller.canCreateTerminal
         case #selector(newSignal): return controller.canPresentNewSignal
         case #selector(addProject), #selector(addDivider): return controller.canUseFileMenu
-        case #selector(discardDraft): return pane?.isKey == true && pane?.front.flatMap(controller.panes.draft)?.creating == false
+        case #selector(discardDraft):
+            // Settings, Backpack Mode, the Archive and the signals lists close; a draft is discarded.
+            if formWindow != nil { item.title = "Close"; return true }
+            let front = pane?.isKey == true ? pane?.front.flatMap(controller.panes.content) : nil
+            if case .list? = front { item.title = "Close" } else { item.title = "Discard Draft" }
+            return switch front { case .draft(let draft): !draft.model.creating; case .list: true; case nil: false }
         case #selector(zoomIn): return zoomable && controller.preferences.interfaceSize.bigger != nil
         case #selector(zoomOut): return zoomable && controller.preferences.interfaceSize.smaller != nil
         case #selector(actualSize): return zoomable && controller.preferences.interfaceSize != .standard

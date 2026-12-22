@@ -269,9 +269,11 @@ import Testing
         // iTerm2's windows read, so a chosen row's window can open: with no snapshot yet, AiTerm
         // waits for one instead.
         controller.helper.handle(.snapshot(ControllerSnapshots.empty))
+        controller.presentArchive()
 
         await controller.restoreFromArchive(task.id)
 
+        #expect(controller.panes.lists.isEmpty, "the list goes once the task is back")
         #expect(controller.state.archive.isEmpty)
         #expect(controller.state.tasks.map(\.id) == [task.id])
         #expect(FileManager.default.fileExists(atPath: task.worktreePath))
@@ -280,6 +282,50 @@ import Testing
         let created = try #require(server.requests("window.createTask").first)
         #expect((created.params["agentCommand"] as? String)?.contains("conv-1") == true, "its conversation resumes")
         #expect(controller.toastState.toast?.message == "Task restored.")
+    }
+
+    /// The person closed the Archive and opened it anew while git restored: the new list and its search stay, chosen.
+    @Test func aLateRestoreTakesNothingFromAnArchiveOpenedSince() async throws {
+        let git = WorktreeAddHeldGit()
+        let fixture = try await RaceFixture(controllerGit: git)
+        let controller = fixture.controller
+        defer { git.open(); controller.shutdown(); fixture.cleanUp() }
+        controller.helper.setDaemonClient(RecordingDaemon())
+        let task = try await fixture.addTask(windowId: "alive")
+        try await controller.teardown.archive(task, consent: .ask)
+        controller.presentArchive()
+        let restoring = Task { await controller.restoreFromArchive(task.id) }
+        await git.reached.wait()
+        controller.panes.close(.archive)
+        controller.presentArchive()
+        func shown() -> ArchiveSheetModel? {
+            if case .archive(let model)? = controller.panes.lists[.archive]?.model { model } else { nil }
+        }
+        let reopened = shown()
+        git.open()
+        await restoring.value
+        #expect(controller.state.tasks.map(\.id) == [task.id])
+        #expect(reopened != nil && shown() === reopened && controller.focus.selection == .list(.archive))
+    }
+
+    /// Settings opened while git restored: the task is back, and iTerm2 does not come over what is being typed.
+    @Test func aLateRestoreLeavesThePersonInSettings() async throws {
+        let git = WorktreeAddHeldGit()
+        let fixture = try await RaceFixture(controllerGit: git)
+        let controller = fixture.controller
+        defer { git.open(); controller.shutdown(); fixture.cleanUp() }
+        controller.helper.setDaemonClient(RecordingDaemon())
+        let task = try await fixture.addTask(windowId: "alive")
+        try await controller.teardown.archive(task, consent: .ask)
+        controller.presentArchive()
+        let restoring = Task { await controller.restoreFromArchive(task.id) }
+        await git.reached.wait()
+        controller.sheets.presentSettings()
+        await controller.sheets.preparingSheet?.value
+        git.open()
+        await restoring.value
+        #expect(controller.state.tasks.map(\.id) == [task.id])
+        #expect(controller.focus.selection == .list(.archive))
     }
 
     @Test func aRestoreGitRefusesSaysWhyAndLeavesTheRowArchived() async throws {
@@ -291,8 +337,15 @@ import Testing
         try await fixture.controller.teardown.archive(task, consent: .ask)
         try fixture.git.run(["branch", "-D", "feat/work"], in: fixture.repo.path)
 
+        fixture.controller.presentArchive()
+        guard case .archive(let list)? = fixture.controller.panes.lists[.archive]?.model else { Issue.record("No Archive opened."); return }
+        list.query = "work"
+
         await fixture.controller.restoreFromArchive(task.id)
 
+        guard case .archive(let still)? = fixture.controller.panes.lists[.archive]?.model else { Issue.record("The Archive closed."); return }
+        #expect(still === list && still.query == "work" && fixture.controller.focus.selection == .list(.archive))
+        fixture.controller.panes.close(.archive)
         #expect(prompter.asked.last?.message == "“Work” can’t be restored")
         #expect(prompter.asked.last?.detail.contains("no longer exists here or on origin") == true)
         #expect(fixture.controller.state.archive.map(\.id) == [task.id])

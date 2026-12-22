@@ -180,6 +180,10 @@ import AiTermCore
         }
     }
     @ObservationIgnored private(set) var isStopped = true
+    /// How many times the accounts were saved since launch: what was read with the ones before is out of date.
+    private(set) var connectionChanges = 0
+    /// Told after each: the forms open beside Settings read with them too.
+    @ObservationIgnored var connectionsChanged: @MainActor () -> Void = {}
     @ObservationIgnored var readConnections: @Sendable () -> SignalConnections = { SignalConnections() }
     @ObservationIgnored var sourceRegistrations: (@MainActor ([Signal]) async -> [SignalPoller.Registration])?
     @ObservationIgnored var archive: @MainActor (TaskItem, @escaping @MainActor () -> Bool) async throws -> Void = { _, _ in throw ActionUnavailable("Archive is unavailable.") }
@@ -711,6 +715,8 @@ import AiTermCore
             let owner = (notification.object as? UserDefaults).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
                 guard let self, owner == ObjectIdentifier(self.ports.preferences) else { return }
+                self.connectionChanges += 1
+                self.connectionsChanged()
                 let reset = self.watch.resetRetryBackoff(for: .settings)
                 self.hostDue = .distantPast
                 self.schedule { [weak self] in
@@ -794,8 +800,10 @@ import AiTermCore
             changed()
         }
     }
-    func save(_ signal: Signal) async throws {
+    /// `editing` one that was there: removed meanwhile, it is refused rather than added again.
+    func save(_ signal: Signal, editing: Bool = false) async throws {
         guard workspace.canChangeWorkspace, signal.isValid else { throw ActionUnavailable("This signal cannot be saved.") }
+        guard !editing || workspace.state.signal(id: signal.id) != nil else { throw ActionUnavailable("This signal was removed.") }
         var signal = signal
         signal.scheduledFrom = Self.scheduledFrom(signal, saved: workspace.state.signal(id: signal.id), now: ports.now())
         workspace.mutate { state in

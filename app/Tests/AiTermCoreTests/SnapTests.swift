@@ -32,7 +32,7 @@ import Foundation
         #expect(pane == CGRect(x: 832, y: 0, width: 608, height: 875))
         // The rest of the sidebar stays clear, and clickable.
         #expect(pane.minX - sidebar.minX == 832)
-        // A screen narrower than the card is the pane's whole width.
+        // A screen narrower than the pane is the pane's whole width.
         let narrow = CGRect(x: 0, y: 0, width: 500, height: 875)
         #expect(Snap.paneFrame(sidebar: narrow, screenVisible: narrow, card: 608) == narrow)
     }

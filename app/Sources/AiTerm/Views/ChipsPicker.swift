@@ -74,10 +74,8 @@ struct ChipsPicker<Item: Identifiable, Row: View>: View {
             if inlineResults {
                 VStack(alignment: .leading, spacing: Space.tight) { field; results }
             } else {
-                // Under the field, `Space.tight` below it, however many lines the chips take.
-                field.overlay(alignment: .bottomLeading) {
-                    results.alignmentGuide(.bottom) { $0[.top] - Space.tight }
-                }
+                // `Space.tight` from the field, however many lines the chips take.
+                field.fieldList(isOpen: canAdd && open && !visible.isEmpty, current: visible.indices.contains(index) ? AnyHashable(visible[index].id) : nil) { results }
             }
         }
         .onChange(of: open, initial: true) { _, open in if open { index = 0 } }

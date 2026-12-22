@@ -240,8 +240,9 @@ import Testing
         #expect(controller.workspace.flush())
         try fixture.git.run(["worktree", "add", "-q", "-b", "feat/old", fixture.repo.path + "/.worktrees/old"], in: fixture.repo.path)
         await controller.projects.addProject(path: fixture.repo.path)
-        #expect(controller.sheet != nil)
-        controller.sheet = nil
+        let form = try #require(controller.panes.drafts.first)
+        await controller.panes.discard(form.id)
+        #expect(controller.panes.drafts.isEmpty)
         #expect(fixture.prompter.asked.isEmpty)
         #expect(controller.state.projects.isEmpty && controller.state.tasks.isEmpty)
         #expect(controller.workspace.flush())
@@ -455,18 +456,16 @@ import Testing
         #expect(server.requests("interface.setMatchItermBackground").map { $0.params["interfaceScale"] as? Double } == [1.15, 1])
     }
 
-    /// New Review, New Terminal and Settings each read something off the main actor before they
-    /// open. A sheet the person opens in that gap — the menu is still enabled — is the one they are
-    /// typing into: the late one is dropped, not put over it. New Task is a draft beside the sidebar,
-    /// which never takes a sheet's place (`PaneCoordinatorTests`).
-    enum SlowSheet: CaseIterable { case newReview, newTerminal, settings }
+    /// New Terminal and Settings each read something off the main actor before they open. A sheet the person opens in that gap — the menu is still enabled — is the one they are
+    /// typing into: the late one is dropped, not put over it. New Task and New Review are drafts beside the sidebar,
+    /// which never take a sheet's place (`PaneCoordinatorTests`).
+    enum SlowSheet: CaseIterable { case newTerminal, settings }
 
     @Test(arguments: SlowSheet.allCases) func aSheetOpenedWhileAnotherPreparesIsNotReplacedByIt(_ slow: SlowSheet) async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
         switch slow {
-        case .newReview: controller.sheets.presentNewReview(project: fixture.project)
         case .newTerminal: controller.sheets.presentNewTerminal(project: fixture.project)
         case .settings: controller.sheets.presentSettings()
         }
@@ -476,6 +475,7 @@ import Testing
         await preparing.value
 
         #expect(controller.sheet?.id == "divider-new", "⌘N then ⌘D leaves the divider sheet up")
+        #expect(controller.sheets.settings == nil)
     }
 
     /// The same for a sheet the controller did not open itself: whatever fills the slot first keeps it.
@@ -484,7 +484,6 @@ import Testing
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
         switch slow {
-        case .newReview: controller.sheets.presentNewReview(project: fixture.project)
         case .newTerminal: controller.sheets.presentNewTerminal(project: fixture.project)
         case .settings: controller.sheets.presentSettings()
         }
@@ -493,7 +492,7 @@ import Testing
         controller.sheet = .newDivider
         await preparing.value
 
-        #expect(controller.sheet?.id == "divider-new")
+        #expect(controller.sheet?.id == "divider-new" && controller.sheets.settings == nil)
     }
 
     /// Opening another sheet by any route cancels the preparation, so nothing is left to finish.
@@ -513,16 +512,15 @@ import Testing
             ("rename divider", { controller.sheets.presentRename(divider: SidebarDivider(id: UUID(), name: "D")) }),
             ("rename task", { controller.sheets.presentRename(task: task) }),
             ("rename terminal", { controller.sheets.presentRename(terminal: terminal) }),
-            ("jira projects", { controller.sheets.presentJiraProjects(for: fixture.project) }),
         ]
         for (name, present) in presenters {
             controller.sheet = nil
-            controller.sheets.presentNewReview(project: fixture.project)
+            controller.sheets.presentSettings()
             let preparing = try #require(controller.sheets.preparingSheet)
             present()
             await preparing.value
             #expect(preparing.isCancelled, "\(name) cancels the preparation")
-            #expect(controller.sheet?.id.hasPrefix("review-") == false, "\(name) is not replaced by New Review")
+            #expect(controller.sheets.settings == nil, "Settings does not open over \(name)")
             #expect(controller.sheet != nil, "\(name) opened its own sheet")
         }
     }

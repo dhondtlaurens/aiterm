@@ -17,8 +17,16 @@ final class SheetCoordinator {
     var sheet: SheetKind? {
         didSet { if sheet != nil, sheet?.id != oldValue?.id { presentations += 1 } }
     }
-    /// How many sheets have filled the slot: a draft read while one opened, even one closed again since, does not take
-    /// the keyboard when it is ready (`PaneCoordinator.newTask`).
+    /// What Settings is open on, in its own window (`SettingsWindow`); nil while it is closed.
+    private(set) var settings: SettingsOpening?
+    /// Shows `settings`: just opened, or asked for again.
+    @ObservationIgnored var showSettings: (@MainActor (SettingsOpening) -> Void)?
+    /// Backpack Mode's form, in its own window (`BackpackWindow`); nil while it is closed.
+    private(set) var backpack: BackpackSheetModel?
+    @ObservationIgnored var showBackpack: (@MainActor (BackpackSheetModel) -> Void)?
+    /// How many sheets have filled the slot, and how often Settings or Backpack Mode was opened or brought forward: a
+    /// draft read meanwhile, also when that one is closed again, does not take the keyboard when it is ready
+    /// (`PaneCoordinator.newTask`).
     @ObservationIgnored private(set) var presentations = 0
     /// The preparation on its way to the slot, if any; tests await it.
     @ObservationIgnored private(set) var preparingSheet: Task<Void, Never>?
@@ -80,36 +88,7 @@ final class SheetCoordinator {
         sheet = kind
     }
 
-    func present(signal: SignalModel) {
-        guard canChangeWorkspace, sheet == nil else { return }; present(.signal(signal))
-    }
-
     // -- sheets that open at once -------------------------------------------------------
-    /// The sheet that edits the project's linked Jira projects, opened on the list as it is now.
-    func presentJiraProjects(for project: Project) {
-        guard canChangeWorkspace, let current = state.project(id: project.id) else { return }
-        present(.project(projects.makeProjectSheet(ProjectPreparation(project: current), editing: true)))
-    }
-
-    func presentAddProject(path: String? = nil) {
-        guard sheet == nil, canChangeWorkspace else { return }
-        cancelPreparation()
-        preparingSheet = Task {
-            let picked: String
-            if let path { picked = path }
-            else { guard let folder = await projects.chooseProjectFolder() else { return }; picked = folder.path }
-            guard !Task.isCancelled, sheet == nil, canChangeWorkspace else { return }
-            do {
-                let prepared = try await projects.prepareProject(path: picked)
-                guard !Task.isCancelled, sheet == nil, canChangeWorkspace else { return }
-                sheet = .project(projects.makeProjectSheet(prepared, editing: false))
-            } catch {
-                guard !Task.isCancelled, sheet == nil, canChangeWorkspace else { return }
-                await projects.reportAddFailure(error)
-            }
-        }
-    }
-
     func presentNewDivider() {
         guard canChangeWorkspace else { return }
         present(.newDivider)
@@ -130,50 +109,50 @@ final class SheetCoordinator {
         present(.rename(.terminal(current)))
     }
 
-    /// Backpack Mode's sheet, built once here as New Task's model is (see `SheetKind`). Not over
-    /// another sheet: ⌘B and the footer's Mac rows reach it while one may be up, and it refuses rather than
-    /// take that sheet's place, as Settings does.
+    /// Backpack Mode's form, its model built once here; open already, it comes forward. Not behind a sheet, as Settings.
     func presentBackpack(_ backpack: BackpackController) {
         guard sheet == nil else { return }
-        present(.backpack(BackpackSheetModel(backpack: backpack)))
+        cancelPreparation()
+        presentations += 1
+        let model = self.backpack ?? BackpackSheetModel(backpack: backpack)
+        self.backpack = model
+        showBackpack?(model)
     }
 
-    /// Not over another sheet, as Settings.
-    var canPresentArchive: Bool { sheet == nil && canChangeWorkspace }
+    /// Its window went, whichever way.
+    func backpackClosed() { backpack = nil }
 
-    func presentArchive(_ model: ArchiveSheetModel) {
-        guard canPresentArchive else { return }
-        present(.archive(model))
-    }
-
-    /// A section's signals sheet, not over another sheet, as the Archive.
-    func presentSignals(_ model: SignalsSheetModel) {
-        guard sheet == nil, canChangeWorkspace else { return }
-        present(.signals(model))
-    }
-
-    // -- sheets that read something first ----------------------------------------------
+    // -- what reads something first -----------------------------------------------------
     /// Settings opens on the saved connections, read off the main actor: the Keychain and
     /// UserDefaults, which can take a moment, and a Keychain that asks for access longer still.
-    /// Off behind another sheet, as the zoom and view items are: Settings would replace it, and a
-    /// New Task draft with it.
+    /// Off behind a sheet, as the zoom and view items are.
     var canPresentSettings: Bool { sheet == nil }
 
-    /// Not through `present`, which replaces whatever is up: Settings is the one sheet the app menu
-    /// (⌘,) reaches while another is up, so it refuses rather than take that sheet's place, and it
-    /// is put in the slot only once its connections are read — if the slot is still empty then.
-    /// `tab` is the tab it opens on; nil is the one it opened on last. `agent` opens Agents, scrolled to
-    /// that agent's card.
+    /// Opened once its connections are read, unless a sheet came up meanwhile; open already, it comes forward.
+    /// `tab` is the tab it opens on, nil its own choice. `agent` opens Agents, scrolled to that agent's card.
     func presentSettings(tab: SettingsTab? = nil, agent: AgentKind? = nil) {
         guard canPresentSettings else { return }
+        if let settings {
+            cancelPreparation()
+            presentations += 1
+            settings.ask(tab: tab, agent: agent)
+            showSettings?(settings)
+            return
+        }
         preparingSheet?.cancel()
         let integrations = integrationSettings, gitHub = gitHubSettings
         preparingSheet = Task {
             let saved = await BackgroundWork.run { (integrations: integrations(), gitHub: gitHub()) }
             guard !Task.isCancelled, canPresentSettings else { return }
-            sheet = .settings(integrations: saved.integrations, gitHub: saved.gitHub, tab: agent == nil ? tab : .agents, agent: agent)
+            let opening = SettingsOpening(integrations: saved.integrations, gitHub: saved.gitHub, tab: tab, agent: agent)
+            settings = opening
+            presentations += 1
+            showSettings?(opening)
         }
     }
+
+    /// Its window went, by Save, Cancel or its close button.
+    func settingsClosed() { settings = nil }
 
     /// The New Terminal sheet, prefilled with the next free name. It asks for nothing else: the
     /// terminal opens in the project folder and starts no agent. The branch the destination line
@@ -217,35 +196,19 @@ final class SheetCoordinator {
                                  jira: ready.search.jira, gitLab: ready.search.gitLab, remote: ready.search.remote)
     }
 
-    func presentNewReview(project: Project) {
+    /// New Review's model, read as New Task's is. The agent's catalogue is read for the draft and handed to the model with
+    /// it, and why it has no models when it could not be read, so the form neither reads it again nor launches a
+    /// failing PI a second time. What its searches need from the Keychain and the checkout is read here too, so no
+    /// keystroke has to.
+    func prepareNewReview(project: Project) async -> ReviewCreationModel? {
         nonisolated(unsafe) let defaults = defaults
         let jira = jiraSettings, gitLab = gitLabSettings, gitHub = gitHubSettings
-        prepareSheet(for: project, draft: { ReviewDraft.initial(state: $0, agent: $1, catalog: $2, defaults: defaults) },
-                     search: { (jira: jira(), gitLab: gitLab(), gitHub: gitHub(),
-                                remote: ProviderDetector.detect(remoteUrl: project.remoteUrl, repoPath: project.path)) }) { [unowned self] in
-            .newReview(makeReviewModel(project: project, draft: $0, catalogue: $1, catalogueFailure: $2,
-                                       jira: $3.jira, gitLab: $3.gitLab, gitHub: $3.gitHub, remote: $3.remote))
-        }
-    }
-
-    /// The remembered agent may be one that is no longer installed, so the draft falls back to an
-    /// available one — the sheet's picker disables the missing ones and says why. The agent's
-    /// catalogue is read for the draft and handed to the sheet's model with it — and why it has no
-    /// models, when it could not be read, so the sheet neither reads it again nor launches a
-    /// failing PI a second time.
-    /// `search` is read here too — what the sheet's search needs from the Keychain and the
-    /// checkout — so no keystroke has to.
-    private func prepareSheet<Draft, Search>(for project: Project,
-                                             draft build: @escaping @Sendable (AppState, AgentKind, [AgentModel]) -> Draft,
-                                             search resolve: @escaping @Sendable () -> Search,
-                                             sheet makeSheet: @escaping (Draft, [AgentModel], String?, Search) -> SheetKind)
-        where Draft: AgentDraft & Sendable, Search: Sendable {
-        guard canChangeWorkspace else { return }
-        preparingSheet?.cancel()
-        preparingSheet = Task {
-            guard let ready = await prepared(for: project, draft: build, search: resolve), sheet == nil else { return }
-            sheet = makeSheet(ready.draft, ready.catalog, ready.failure, ready.search)
-        }
+        guard let ready = await prepared(for: project, draft: { ReviewDraft.initial(state: $0, agent: $1, catalog: $2, defaults: defaults) },
+                                         search: { (jira: jira(), gitLab: gitLab(), gitHub: gitHub(),
+                                                    remote: ProviderDetector.detect(remoteUrl: project.remoteUrl, repoPath: project.path)) })
+        else { return nil }
+        return makeReviewModel(project: project, draft: ready.draft, catalogue: ready.catalog, catalogueFailure: ready.failure,
+                               jira: ready.search.jira, gitLab: ready.search.gitLab, gitHub: ready.search.gitHub, remote: ready.search.remote)
     }
 
     /// What a creation form opens on, read off the main actor: the draft, the agent's catalogue — or why it could not
@@ -267,6 +230,27 @@ final class SheetCoordinator {
         }
         guard !Task.isCancelled, canChangeWorkspace, self.state.project(id: project.id) != nil else { return nil }
         return ready
+    }
+
+    // -- accounts changed beside an open form ----------------------------------------------
+    func reconnect(_ model: TaskCreationModel) async {
+        let project = model.project, jira = jiraSettings, gitLab = gitLabSettings
+        let read = await BackgroundWork.run {
+            (jira: jira(), gitLab: gitLab(), remote: ProviderDetector.detect(remoteUrl: project.remoteUrl, repoPath: project.path))
+        }
+        guard !Task.isCancelled else { return }
+        await model.reconnect(search: TaskCreationModel.ticketSearcher(for: project, jira: read.jira, gitLab: read.gitLab, remote: read.remote),
+                              jiraConnected: read.jira != nil)
+    }
+
+    func reconnect(_ model: ReviewCreationModel) async {
+        let project = model.project, jira = jiraSettings, gitLab = gitLabSettings, gitHub = gitHubSettings
+        let read = await BackgroundWork.run {
+            (jira: jira(), gitLab: gitLab(), gitHub: gitHub(), remote: ProviderDetector.detect(remoteUrl: project.remoteUrl, repoPath: project.path))
+        }
+        guard !Task.isCancelled else { return }
+        await model.reconnect(search: ReviewCreationModel.searcher(gitLab: read.gitLab, gitHub: read.gitHub, remote: read.remote),
+                              tickets: ReviewTicketLookup(project: project, jira: read.jira, gitLab: read.gitLab, gitHub: read.gitHub, remote: read.remote))
     }
 
     private func creationContext(project: Project, catalogue: [AgentModel]?, failure: String?) -> CreationContext {
@@ -298,15 +282,16 @@ final class SheetCoordinator {
 
     private func makeReviewModel(project: Project, draft: ReviewDraft, catalogue: [AgentModel]? = nil, catalogueFailure: String? = nil,
                                  jira: JiraConfig?, gitLab: GitLabConfig?, gitHub: GitHubConfig?, remote: RemoteInfo) -> ReviewCreationModel {
-        let launcher = self.launcher
-        return ReviewCreationModel(project: project, draft: draft,
+        // The model's id is the draft's, as New Task's.
+        let launcher = self.launcher, id = UUID()
+        return ReviewCreationModel(id: id, project: project, draft: draft,
                                    context: creationContext(project: project, catalogue: catalogue, failure: catalogueFailure),
                                    owningTask: { [weak workspace] branch, checkouts in
                                        workspace?.state.task(checkingOut: branch, in: project.id, worktrees: checkouts)
                                    }, codeHost: CodeHosts.host(for: remote),
                                    searchMergeRequests: ReviewCreationModel.searcher(gitLab: gitLab, gitHub: gitHub, remote: remote),
                                    tickets: ReviewTicketLookup(project: project, jira: jira, gitLab: gitLab, gitHub: gitHub, remote: remote),
-                                   createReview: { try await launcher.createReview(draft: $0, project: project) },
+                                   createReview: { try await launcher.createReview(draft: $0, project: project, form: id) },
                                    recover: { try await launcher.recover($0, in: project) })
     }
 }

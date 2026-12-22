@@ -7,15 +7,15 @@ import Testing
 @MainActor
 @Suite(.serialized) struct KeyboardSettingsTests {
     @Test func theListDescribesCreationNavigationAndArchiveWithoutRetiredBoardKeys() throws {
-        let sheets = try #require(KeyBindings.all.first { $0.title == "Sheets" })
-        #expect(sheets.bindings.contains { $0.keys == ["⌘", "1–4"] && $0.action.contains("completed creation step") })
-        #expect(!sheets.bindings.contains { $0.action.contains("board") })
-        #expect(sheets.bindings.contains { $0.keys == ["⌘", "⌫"] && $0.action.contains("Archive") })
+        let forms = try #require(KeyBindings.all.first { $0.title == "Forms" })
+        #expect(forms.bindings.contains { $0.keys == ["⌘", "1–4"] && $0.action.contains("completed creation step") })
+        #expect(!forms.bindings.contains { $0.action.contains("board") })
+        #expect(forms.bindings.contains { $0.keys == ["⌘", "⌫"] && $0.action.contains("Archive") })
     }
 
     /// Widest reach first: each group works only where the one before it does.
     @Test func theGroupsRunFromTheWidestReachToTheNarrowest() {
-        #expect(KeyBindings.all.map(\.title) == ["Switching apps", "Anywhere in AiTerm", "Sidebar", "Sheets", "Lists and the prompt"])
+        #expect(KeyBindings.all.map(\.title) == ["Switching apps", "Anywhere in AiTerm", "Sidebar", "Forms", "Lists and the prompt"])
         #expect(KeyBindings.all.flatMap(\.bindings).allSatisfy { !$0.keys.isEmpty })
     }
 
@@ -126,7 +126,7 @@ import Testing
         #expect(viewItem.action == appItem.action)
         #expect(app.validateMenuItem(viewItem) == app.validateMenuItem(appItem))
         #expect(app.validateMenuItem(viewItem), "on while nothing is up")
-        controller.presentArchive()
+        controller.sheets.presentNewDivider()
         #expect(app.validateMenuItem(viewItem) == app.validateMenuItem(appItem))
         #expect(!app.validateMenuItem(viewItem), "off while a sheet is up, as Settings… is")
         let first = try #require(menus.flatMap(\.items).first { $0.keyEquivalent == "," })
@@ -193,7 +193,7 @@ import Testing
         let item = try #require(view.items.first { $0.title == "Show Archive" })
         #expect(Self.keys(of: item) == ["⌘", "A"], "The local monitor preserves Select All during text editing")
         #expect(app.validateMenuItem(item))
-        controller.presentArchive()
+        controller.sheets.presentNewDivider()
         #expect(!app.validateMenuItem(item), "not over a sheet")
     }
 
@@ -243,8 +243,8 @@ import Testing
 
     /// One row for Settings' four tabs, numbered in the order the tab bar draws them.
     @Test func settingsTabsAreOneToFour() throws {
-        let sheets = try #require(KeyBindings.all.first { $0.title == "Sheets" })
-        let tabs = try #require(sheets.bindings.first { $0.action == "Switch Settings tabs" })
+        let forms = try #require(KeyBindings.all.first { $0.title == "Forms" })
+        let tabs = try #require(forms.bindings.first { $0.action == "Switch Settings tabs" })
         #expect(tabs.keys == ["⌘", "1–4"])
         #expect(tabs.spokenKeys == "Command 1 to 4")
         #expect(SettingsTab.allCases.count == 4)

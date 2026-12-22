@@ -67,7 +67,7 @@ struct SettingsToggleLayoutTests {
         preferences.matchItermBackground = true
         let settings = settings(preferences)
         #expect(settings.matchItermBackground)
-        let host = testHost(settings, size: CGSize(width: Sheet.width, height: Sheet.settingsHeight))
+        let host = testHost(settings, size: CGSize(width: Sheet.settingsWidth, height: Sheet.windowHeight))
         let window = testWindow(contentRect: host.frame, styleMask: [])
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
@@ -89,7 +89,7 @@ struct SettingsToggleLayoutTests {
         // "Show scroll bars: Always") takes its width from the cards, an overlay one takes none.
         let scroller = NSScroller.preferredScrollerStyle == .legacy
             ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        #expect(switchThumb.maxX >= 515 - scroller,
+        #expect(switchThumb.maxX >= Sheet.settingsWidth - 45 - scroller,
                 "switch trailing edge \(switchThumb.maxX) with \(switchThumb.width) pt thumb should reach the card's 16 pt inset")
     }
 

@@ -826,6 +826,19 @@ enum SidebarSnapshots {
                 }
             }
         }
+ + [
+            // A signal's form at the top of its section, and a project being added after the last one.
+            Snapshot("sidebar-drafts-sections.png") {
+                let fixture = Fixture(), controller = fixture.controller()
+                controller.workspace.mutate { $0.tasks = [fixture.working] }
+                let signal = SignalModel(kind: .project, projects: [], context: SignalSnapshots.model(.jira).context, save: { _ in })
+                signal.name = "Review requests"
+                signal.step = SignalModel.promptStep
+                controller.panes.seedSnapshotDraft(.signal(signal))
+                controller.panes.seedSnapshotDraft(.project(SettingsSnapshots.projectModel(editing: false)))
+                return SnapshotColumn(verticalInset: Space.tight) { SidebarView.projectRows(in: controller.rows, controller: controller) }
+            }
+        ]
     }
 
     private static func selectedHeader(_ file: String, collapsed: Bool) -> Snapshot {

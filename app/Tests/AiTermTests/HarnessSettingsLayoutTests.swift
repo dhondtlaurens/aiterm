@@ -158,10 +158,11 @@ import AiTermUI
         let current = AgentModel(id: "anthropic/current", label: "anthropic / current",
                                  detail: nil, efforts: ["high"], defaultEffort: "high")
         let preference = ModelPreference(model: "openai/removed", reasoning: "high")
-        let fields = ModelReasoningFields(models: [current], model: preference.model, reasoning: .constant(preference.reasoning), selectModel: { _ in })
-        let options = fields.modelChoices
+        let picker = AgentPicker(agents: [], agent: .pi, models: [current], model: preference.model, reasoning: .constant(preference.reasoning),
+                                 selectAgent: { _ in }, selectModel: { _ in })
+        let options = picker.modelChoices
 
-        #expect(options.map(\.id) == ["", current.id])
+        #expect(options.map(\.id) == [preference.model, current.id])
         #expect(options.first?.label.contains("openai/removed") == true)
     }
 
@@ -171,7 +172,7 @@ import AiTermUI
                                     itermConnection: { .connected(version: "3.7.2") },
                                     checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
                                     preferences: .scratch(), setMatchItermBackground: { _ in }, setInterfaceSize: { _ in }, initialTab: .agents)
-        let host = testHost(settings, size: CGSize(width: Sheet.width, height: Sheet.settingsHeight))
+        let host = testHost(settings, size: CGSize(width: Sheet.settingsWidth, height: Sheet.windowHeight))
         let window = testWindow(contentRect: host.frame, styleMask: [])
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
@@ -180,7 +181,7 @@ import AiTermUI
         // Laid out once the settings have scrolled content: taller than what shows of it.
         settle(host) { host.firstDescendant(NSScrollView.self).map { ($0.documentView?.frame.height ?? 0) > $0.contentView.bounds.height } ?? false }
 
-        #expect(host.fittingSize.width <= Sheet.width)
+        #expect(host.fittingSize.width <= Sheet.settingsWidth)
         let scroll = try #require(host.firstDescendant(NSScrollView.self))
         let document = try #require(scroll.documentView)
         #expect(document.frame.height > scroll.contentView.bounds.height)

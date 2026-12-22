@@ -2,11 +2,13 @@ import SwiftUI
 import AiTermUI
 import AiTermCore
 
+/// Add and Edit Project, in a pane of one step: the folder (chosen, or under the title of a project already added), its
+/// Jira projects, its SSH connections and, for a new one, the worktrees it brings along.
 struct ProjectSheet: View {
     @Bindable var model: ProjectSheetModel
     @State private var open = false
-    @Environment(\.dismiss) private var dismiss
-    private var providerName: String {
+
+    private var provider: String {
         switch model.preparation.project.provider {
         case .gitlab: "GitLab"
         case .github: "GitHub"
@@ -14,95 +16,107 @@ struct ProjectSheet: View {
         case .none: "Folder"
         }
     }
+
     var body: some View {
-        SheetLayout(title: model.title, height: .fitting(upTo: Sheet.height), onBackgroundTap: { open = false }) {
-            if model.editing {
-                HStack(spacing: Space.snug) {
-                    Text(model.preparation.project.path).font(Typography.monoCode)
-                        .lineLimit(1).truncationMode(.middle).layoutPriority(-1)
-                        .help(model.preparation.project.path)
-                    if let branch = model.preparation.defaultBranch {
-                        Text("· " + providerName).font(Typography.caption)
-                        Text("· " + branch).font(Typography.monoCode)
-                    }
-                }.foregroundStyle(Palette.muted)
+        SteppedPane(title: model.title, details: model.editing ? details : [], steps: [step], step: $model.step,
+                    createLabel: model.editing ? "Save" : "Add Project", creating: model.saving, create: model.save) {
+            FormRows {
+                if !model.editing { folder }
+                jira
+                connections
+                if !model.editing { worktrees }
             }
-        } content: {
-            FrontToBackStack(spacing: Space.block) {
-                if !model.editing {
-                    FormField("Folder") {
-                        HStack(spacing: Space.gap) {
-                            Text(model.preparation.project.path).font(Typography.monoCode).foregroundStyle(Palette.text)
-                                .lineLimit(1).truncationMode(.middle).help(model.preparation.project.path)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button("Choose…") { Task { await model.chooseFolder() } }.buttonStyle(PushButtonStyle(.secondary))
-                                .disabled(model.preparing || model.saving)
-                        }
-                        if model.preparing { HelpText("Reading the folder…") }
-                        else if let error = model.error { HelpText(error, tone: .warning) }
-                        else { HelpText("\(providerName) · \(model.preparation.defaultBranch ?? "No default branch yet")") }
-                    }
-                }
-                FormField("Jira projects (optional)") {
-                    ChipsPicker(placeholder: "Add a Jira project", picks: model.linked, open: $open, matches: model.matches,
-                                mark: { _ in .brand(Palette.jira) }, label: { $0.key + " · " + $0.name },
-                                row: { PickerResultRow(mark: .brand(Palette.jira), key: $0.key, keyWidth: Size.pickerProjectKey, title: $0.name, detail: nil) },
-                                onPick: { model.linked.append($0) }, onRemove: { item in model.linked.removeAll { $0.id == item.id } })
-                    HelpText("New Task looks for tickets here, and signals start these projects’ tickets in \(model.preparation.project.name). Empty: New Task searches every Jira project.")
-                    if model.loading { HelpText("Loading Jira projects…") }
-                    else if let error = model.loadingError { HelpText(error, tone: .warning) }
-                }
-                FormField("SSH connections (optional)", accessory: {
-                    Button("Add Connection") { model.addConnection() }.buttonStyle(.push(.secondary)).controlSize(.small)
-                        .disabled(model.saving)
-                }) {
-                    ForEach($model.connections) { $draft in connectionRow($draft) }
-                    HelpText("Hosts come from ~/.ssh/config, so their forwards and jump hosts stay there. A switched-on connection runs ssh -N in the background until you switch it off or quit AiTerm.")
-                    if let issue = model.connectionIssue { HelpText(issue, tone: .warning) }
-                }
-                if !model.editing, model.preparation.canImport {
-                    DescriptionToggle(model.preparation.worktrees.count == 1 ? "Import its worktree as a task" : "Import its \(model.preparation.worktrees.count) worktrees as tasks", isOn: $model.importWorktrees,
-                                      help: "They show under \(model.preparation.project.name). No agent starts.")
-                }
-                if let issue = model.preparation.importIssue { HelpText(issue.reason ?? issue.title, tone: .warning) }
-                if model.editing, let error = model.error { HelpText(error, tone: .warning) }
-                CreationClosingBlock { Text(model.closing).font(Typography.body).foregroundStyle(Palette.text) }
-            }
-        } footer: {
-            SheetFooter(primary: model.editing ? "Save" : "Add Project", canSubmit: model.canSave,
-                        closeList: { if open { open = false; return true }; return false },
-                        cancel: { if !model.saving { dismiss.afterThisEvent() } },
-                        submit: { Task { if await model.save() { dismiss() } } })
+            .disabled(model.saving)
+        } following: {
+            CreationClosingBlock { Text(model.closing).font(Typography.body).foregroundStyle(Palette.text) }
+        } notices: {
+            if let error = model.error { Notice(title: error) }
         }
-        .interactiveDismissDisabled(model.saving)
         .task { await model.loadProjects() }
         .task { await model.loadDefaultBranchName() }
         .task { await model.loadConnectionHosts() }
     }
 
+    private var step: Step {
+        Step(name: "", canAdvance: model.canSave, closeList: {
+            guard open else { return false }
+            open = false
+            return true
+        }, mark: .sign(.folder), hasFollowing: true)
+    }
+
+    /// Where a project already added is, under the pane's title: its folder, then its host and default branch.
+    private var details: [Text] {
+        let branch = model.preparation.defaultBranch.map { Text("\(provider) · \(Text($0).font(Typography.monoCode.font))") }
+        return [Text(model.preparation.project.path).font(Typography.monoCode.font), branch ?? Text(provider)]
+    }
+
+    private var folder: some View {
+        FormRow("Folder") {
+            HStack(spacing: Space.gap) {
+                Text(model.preparation.project.path).font(Typography.monoCode).foregroundStyle(Palette.text)
+                    .lineLimit(1).truncationMode(.middle).help(model.preparation.project.path)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Choose…") { Task { await model.chooseFolder() } }.buttonStyle(.push(.secondary)).disabled(model.preparing)
+            }
+            HelpText(model.preparing ? "Reading the folder…" : "\(provider) · \(model.preparation.defaultBranch ?? "No default branch yet")")
+        }
+    }
+
+    private var jira: some View {
+        FormRow("Jira projects (optional)") {
+            ChipsPicker(placeholder: "Add a Jira project", picks: model.linked, open: $open, matches: model.matches,
+                        mark: { _ in .brand(Palette.jira) }, label: { $0.key + " · " + $0.name },
+                        row: { PickerResultRow(mark: .brand(Palette.jira), key: $0.key, keyWidth: Size.pickerProjectKey, title: $0.name, detail: nil) },
+                        onPick: { model.linked.append($0) }, onRemove: { item in model.linked.removeAll { $0.id == item.id } },
+                        query: $model.jiraQuery)
+            HelpText("New Task looks for tickets here, and signals start these projects’ tickets in \(model.preparation.project.name). Empty: New Task searches every Jira project.")
+            if model.loading { HelpText("Loading Jira projects…") }
+            else if let error = model.loadingError { HelpText(error, tone: .warning) }
+        }
+    }
+
+    private var connections: some View {
+        EditableList(label: "SSH connections (optional)", addLabel: "Add Connection", items: model.connections, add: { model.addConnection() },
+                     removeHelp: { $0.name.isEmpty ? "Remove this connection" : "Remove \($0.name)" },
+                     remove: { model.removeConnection($0.id) }) { draft in
+            connection(Binding(get: { model.connections.first { $0.id == draft.id } ?? draft }, set: { changed in
+                if let index = model.connections.firstIndex(where: { $0.id == changed.id }) { model.connections[index] = changed }
+            }))
+        } notes: {
+            if let issue = model.connectionIssue { HelpText(issue, tone: .warning) }
+            HelpText("Hosts come from ~/.ssh/config, so their forwards and jump hosts stay there. A switched-on connection runs ssh -N in the background until you switch it off or quit AiTerm.")
+        }
+    }
+
     /// Name, host and auth on one line; a password connection's password on the line below, under the host.
-    @ViewBuilder private func connectionRow(_ draft: Binding<ConnectionDraft>) -> some View {
+    private func connection(_ draft: Binding<ConnectionDraft>) -> some View {
         let choices = model.hostChoices(for: draft.wrappedValue)
-        VStack(alignment: .leading, spacing: Space.snug) {
+        return VStack(alignment: .leading, spacing: Space.snug) {
             HStack(spacing: Space.gap) {
                 Input(placeholder: "Name", text: draft.name).frame(width: Sheet.connectionNameWidth)
                 Select(values: choices.isEmpty ? [""] : choices, selection: draft.host,
                        label: { $0.isEmpty ? "No hosts in ~/.ssh/config" : $0 }, monospaced: true)
                 Select(values: SSHConnection.Auth.allCases, selection: draft.auth,
                        label: { $0 == .config ? "SSH config" : "Password" })
-                PickerClearButton(help: "Remove this connection",
-                                  accessibilityLabel: "Remove \(draft.wrappedValue.name.isEmpty ? "connection" : draft.wrappedValue.name)") {
-                    model.removeConnection(draft.wrappedValue.id)
-                }
+                    .frame(width: Sheet.connectionAuthWidth)
             }
             if draft.wrappedValue.auth == .password {
-                // Between the name's column and the remove button's, which a hidden one holds.
-                HStack(spacing: Space.gap) {
-                    Color.clear.frame(width: Sheet.connectionNameWidth, height: 0)
-                    Input(placeholder: draft.wrappedValue.hasSavedPassword ? "Saved in the Keychain" : "Password",
-                          text: draft.password, secure: true)
-                    PickerClearButton(help: "", action: {}).hidden().accessibilityHidden(true)
+                Input(placeholder: draft.wrappedValue.hasSavedPassword ? "Saved in the Keychain" : "Password", text: draft.password, secure: true)
+                    .padding(.leading, Sheet.connectionNameWidth + Space.gap)
+            }
+        }
+    }
+
+    @ViewBuilder private var worktrees: some View {
+        let count = model.preparation.worktrees.count, issue = model.preparation.importIssue
+        if model.preparation.canImport || issue != nil {
+            FormRow("Worktrees") {
+                if model.preparation.canImport {
+                    CheckRow(count == 1 ? "Import its worktree as a task" : "Import its \(count) worktrees as tasks", isOn: $model.importWorktrees,
+                             help: "They show under \(model.preparation.project.name). No agent starts.")
                 }
+                if let issue { HelpText(issue.reason ?? issue.title, tone: .warning) }
             }
         }
     }

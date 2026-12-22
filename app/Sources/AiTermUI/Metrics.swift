@@ -45,11 +45,11 @@ public enum Space {
 /// The house radii, a step rounder than AppKit's (4, 6, 8 and a popover's 10): the layered
 /// foundation picked on 13 Nov 2026 draws every shape one step softer.
 public enum Radius {
-    /// Badges, the `+n` chip, a menu row's highlight, the provider tile.
+    /// Badges, the `+n` chip, a menu row's highlight, the provider tile, a segment in its track.
     public static let chip: CGFloat = 5
-    /// Fields, buttons and sidebar rows.
+    /// Fields, buttons, segmented tracks and sidebar rows.
     public static let control: CGFloat = 7
-    /// Segmented tracks, cards and the boxed groups in Settings.
+    /// Cards, the boxed groups in Settings and a form's closing block.
     public static let group: CGFloat = 10
     /// Menus, dropdowns, the completion popup.
     public static let panel: CGFloat = 12
@@ -272,25 +272,57 @@ public enum Sheet {
     /// The sheets whose content runs past any one height and scrolls: New Signal and the
     /// Archive; and the most a sheet that fits its content (`NameSheet`, Backpack Mode) grows to.
     public static let height: CGFloat = 560
-    /// New Task's and New Review's every step, so the sheet does not jump from one to the next: New
-    /// Signal's height. Their last step, the prompt, fits its editor, a review's two description
-    /// checkboxes and the summary of where it opens and what runs. A notice in the footer is taller
-    /// and scrolls the step instead (`SheetHeaderTests.everyCreationStepIsOneHeightAndFits`).
-    public static let creationHeight: CGFloat = height
     /// A signal trigger's description and query editors in New Signal: three lines each, short enough that the match preview
     /// stays on the sheet beneath it.
     public static let queryEditorHeight: CGFloat = 56
-    /// Settings has a slightly taller preferred viewport for its forms.
-    public static let settingsHeight: CGFloat = 580
+    /// Settings' window: wide enough for a label beside its field inside a card.
+    public static let settingsWidth: CGFloat = 760
+    /// The height of Settings' window, and the most Backpack Mode's takes.
+    public static let windowHeight: CGFloat = 720
     /// An SSH connection's name field in Edit Project: room for `dev`, `acc`, `prd` and a little more, as the
     /// heading's chip says it; the host takes the rest of the row.
     public static let connectionNameWidth: CGFloat = 72
-    /// How far a form's card stands below the top of the pane window, and the ground under it: twice the sheet
-    /// gutter. Either side of it, the ground is one gutter (`paneWidth`).
-    public static let paneInset: CGFloat = Space.margin * 2
-    /// The pane window's narrowest frame that shows a card whole: the card and the gutter either side. Below it the
-    /// ground scrolls sideways.
+    /// How that connection signs in, after its host: the host takes the room left.
+    public static let connectionAuthWidth: CGFloat = 124
+    /// The narrowest a pane is laid out: a sheet's width and a gutter either side. In a narrower frame the pane keeps
+    /// this width and scrolls sideways.
     public static let paneWidth: CGFloat = width + Space.margin * 2
+}
+
+/// The frame every pane is laid out in (the Fold design, 22 Dec 2026): a cover with the title, the steps and the
+/// stack, the current step, and at the right what follows from it. `PaneWidth` picks the arrangement.
+public enum Pane {
+    /// From this window width on, the cover and the right panel take their full widths.
+    public static let wide: CGFloat = 1200
+    /// From this window width on, the cover stands at the left; under it the cover is a header.
+    public static let columns: CGFloat = 961
+    /// Room above every title, since a pane has no title bar, and at the sides of a wide pane's step.
+    public static let gutter: CGFloat = Space.margin * 2
+    public static let cover: CGFloat = 360
+    public static let coverNarrow: CGFloat = 300
+    /// What follows from the step: matches, next runs, what will happen.
+    public static let following: CGFloat = 340
+    public static let followingNarrow: CGFloat = 280
+    /// The most of a narrow pane's height that panel takes, under the step.
+    public static let followingHeight: CGFloat = 264
+    /// A form row's label column.
+    public static let label: CGFloat = 176
+    /// The least form column that has room for a label beside its control; in a narrower one it goes above.
+    public static let labelsBeside: CGFloat = 640
+    /// The least form column that has room for four agent tiles in a line; in a narrower one they stand two by two.
+    public static let fourTiles: CGFloat = 800
+    /// The stack's room at the foot of the cover, and in a window shorter than `shortWindow`.
+    public static let stack: CGFloat = 300
+    public static let stackShort: CGFloat = 180
+    public static let shortWindow: CGFloat = 780
+    /// The stack's width in a narrow pane's header.
+    public static let stackHeader: CGFloat = 132
+    /// A list's columns in a wide pane, the same in every row: an archived task's project, ticket and request; a
+    /// signal's name.
+    public static let listProject: CGFloat = 96
+    public static let listTicket: CGFloat = 78
+    public static let listRequest: CGFloat = 62
+    public static let listName: CGFloat = 220
 }
 
 /// How far a control fades while it can't be used: a segment `SegmentedControl`'s or a tab `TabBar`'s `isSelectable` rejects, Settings ›
@@ -303,6 +335,8 @@ public enum Opacity {
 public enum Motion {
     /// The ease-out for a toast arriving (`SidebarToast`).
     public static let settle = Animation.easeOut(duration: 0.2)
+    /// A pane's stack turning to another step: a spring, so a move cut short carries on from where it is.
+    public static let turn = Animation.spring(response: 0.5, dampingFraction: 0.86)
     /// How fast the dots of the Operator's status line march during an exchange, in points a second: one dot and
     /// its gap (`Space.hairline` + `Space.tight`) each quarter second.
     public static let march: CGFloat = 24

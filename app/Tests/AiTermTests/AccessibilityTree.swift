@@ -38,6 +38,11 @@ import AppKit
         if node.responds(to: selector) { _ = node.perform(selector) } else { node.accessibilityPerformAction(.press) }
     }
 
+    /// On screen, y up.
+    static func frame(of node: NSObject) -> CGRect? {
+        node.responds(to: NSSelectorFromString("accessibilityFrame")) ? (node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue : nil
+    }
+
     static func role(of node: NSObject) -> String? { value(.role, getter: "accessibilityRole", of: node) as? String }
     static func label(of node: NSObject) -> String? { value(.description, getter: "accessibilityLabel", of: node) as? String }
     static func help(of node: NSObject) -> String? { value(.help, getter: "accessibilityHelp", of: node) as? String }

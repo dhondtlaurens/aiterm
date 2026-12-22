@@ -5,7 +5,7 @@ import AiTermCore
 enum SidebarSection { case `operator`, projects }
 
 /// What the OPERATOR or PROJECTS heading draws of the fold between them: whether there is one — only
-/// while the Operator has something to show, a task it runs or its row — and whether its section is the folded
+/// while the Operator has something to show, a task it runs, its row or a signal form left open — and whether its section is the folded
 /// one. Folded, PROJECTS counts its rows by status, as a folded project's header counts its own; OPERATOR
 /// draws the Operator's own chip and how many of its tasks are finished.
 /// Its own value, so a status change elsewhere redraws neither heading. It also carries the section's signals icon:
@@ -74,6 +74,11 @@ struct ViewLayout: Equatable {
     private(set) var operatorEntries: [SidebarEntry] = []
     /// The projects among `operatorEntries`, which make the section's arrow path, as `sections` make the projects'.
     private(set) var operatorSections: [ProjectSection] = []
+    /// The signal forms left open, at the top of the section they are for.
+    private(set) var operatorDrafts: [DraftRow] = []
+    private(set) var projectDrafts: [DraftRow] = []
+    /// The projects being added, after the last one.
+    private(set) var newProjectDrafts: [DraftRow] = []
     private(set) var entries: [SidebarEntry] = []
     private(set) var sections: [ProjectSection] = []
     /// Each task's saved agent, which the footer names while its window is closed (`usageRow(for:)`).
@@ -110,9 +115,9 @@ struct ViewLayout: Equatable {
     @ObservationIgnored var workerQuestions: () -> [UUID: [String]] = { [:] }
     /// The tasks on their way out (`TaskTeardown.leaving`): their windows are closing, so none waits on you.
     @ObservationIgnored var leaving: () -> Set<UUID> = { [] }
-    /// The forms left open in the pane window, by project (`PaneCoordinator.rows`): each a row under its project's
-    /// tasks, and what makes a project holding only a draft open.
-    @ObservationIgnored var drafts: () -> [UUID: [DraftRow]] = { [:] }
+    /// The forms left open in the pane window, by where their rows stand (`PaneCoordinator.rows`): under a project's
+    /// tasks, or at the top of a section. One alone makes a project or the Operator's section open.
+    @ObservationIgnored var drafts: () -> [DraftPlace: [DraftRow]] = { [:] }
     /// Each row's piece of the Operator's status line (`StatusLine`), in a cell of its own that only the row's
     /// `StatusLineCell` reads: a piece changing redraws no row. Nil for a row off the line.
     @ObservationIgnored let statusLine: PerRow<StatusLinePiece?>
@@ -144,7 +149,7 @@ struct ViewLayout: Equatable {
         var waitingDecisions: Int
         var declinedDecisions: Int
         var reviewableDecisions: Int
-        var drafts: [UUID: [DraftRow]]
+        var drafts: [DraftPlace: [DraftRow]]
     }
     /// What a task's row is derived from and nothing else, so a write to a journal, a reply marker, a launch attempt,
     /// a conversation id or a ledger entry derives nothing: what `SidebarModel.taskRow`, `SignalSidebar` and
@@ -282,10 +287,10 @@ struct ViewLayout: Equatable {
         if let row = first([.waiting]) { return (OperatorChip(mark: .status(.waiting), tasks: count), row) }
         return (OperatorChip(mark: .status(.idle), tasks: count), lead)
     }
-    /// The rows under OPERATOR in the order the arrow keys walk them: its row, then each project's heading
+    /// The rows under OPERATOR in the order the arrow keys walk them: its signal forms, its row, then each project's heading
     /// and, unfolded, its tasks. Worked out whether or not the section is open.
     var operatorPath: [RowSelection] {
-        (signalOperator.shown ? [.operatorChat] : [])
+        operatorDrafts.map { .draft($0.id) } + (signalOperator.shown ? [.operatorChat] : [])
             + operatorSections.flatMap { section in
                 [.operatorProject(section.project.id)] + (section.collapsed ? [] : section.tasks.map { .task($0.id) })
             }
@@ -305,7 +310,9 @@ struct ViewLayout: Equatable {
         case .terminal(let id):
             !operatorOpen && sections.contains { !$0.collapsed && $0.terminals.contains { $0.id == id } }
         case .draft(let id):
-            !operatorOpen && sections.contains { !$0.collapsed && $0.drafts.contains { $0.id == id } }
+            operatorOpen ? operatorDrafts.contains { $0.id == id }
+                : (projectDrafts + newProjectDrafts).contains { $0.id == id } || sections.contains { !$0.collapsed && $0.drafts.contains { $0.id == id } }
+        case .list: false
         }
     }
 
@@ -341,15 +348,17 @@ struct ViewLayout: Equatable {
         case .draft(let id):
             guard !operatorOpen else { return nil }
             return sections.first { $0.drafts.contains { $0.id == id } }.map { .project($0.project.id) }
-        case .operatorChat, .project, .operatorProject: return nil
+        case .operatorChat, .project, .operatorProject, .list: return nil
         }
     }
 
     /// Where an arrow key crosses the fold between the sections: ↓ on the Operator's last row reaches the first
-    /// project, ↑ on the first project the Operator's last row. Nil anywhere else, where the list moves on its own,
+    /// row under Projects, ↑ on that row the Operator's last row. Nil anywhere else, where the list moves on its own,
     /// and while there is no fold.
     func crossing(from row: RowSelection, down: Bool) -> RowSelection? {
-        guard operatorHeading.folds, let first = sections.first.map({ RowSelection.project($0.project.id) }) else { return nil }
+        guard operatorHeading.folds, let first = projectDrafts.first.map({ RowSelection.draft($0.id) })
+                ?? sections.first.map({ RowSelection.project($0.project.id) }) ?? newProjectDrafts.first.map({ RowSelection.draft($0.id) })
+        else { return nil }
         if down, operatorOpen, row == operatorPath.last { return first }
         if !down, !operatorOpen, row == first { return operatorPath.last }
         return nil
@@ -390,12 +399,17 @@ struct ViewLayout: Equatable {
                                     approvedDecisions: next.approvedDecisions)
         // A draft is a row of its project's own, under its tasks.
         let projectEntries = sidebar.projects.map { entry -> SidebarEntry in
-            guard case .project(var section) = entry, let drafts = next.drafts[section.project.id] else { return entry }
+            guard case .project(var section) = entry, let drafts = next.drafts[.project(section.project.id)] else { return entry }
             section.drafts = drafts
             return .project(section)
         }
         var changed = leavingMoved || signalOperator != next.operatorRow
             || entries != projectEntries || operatorEntries != sidebar.operatorEntries
+        let sectionDrafts = (operator: next.drafts[.section(.operator)] ?? [], projects: next.drafts[.section(.projects)] ?? [])
+        if operatorDrafts != sectionDrafts.operator { operatorDrafts = sectionDrafts.operator; changed = true }
+        if projectDrafts != sectionDrafts.projects { projectDrafts = sectionDrafts.projects; changed = true }
+        let adding = next.drafts[.newProject] ?? []
+        if newProjectDrafts != adding { newProjectDrafts = adding; changed = true }
         if operatorPaused != next.operatorRow.paused { operatorPaused = next.operatorRow.paused; changed = true }
         if signalOperator != next.operatorRow { signalOperator = next.operatorRow }
         if operatorEntries != sidebar.operatorEntries { operatorEntries = sidebar.operatorEntries }
@@ -416,7 +430,7 @@ struct ViewLayout: Equatable {
         let terminals = Dictionary(next.terminals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         if self.terminals != terminals { self.terminals = terminals }
         // A divider is an entry only before a project of the Operator's, so an entry means a task it runs.
-        let folds = signalOperator.shown || !operatorEntries.isEmpty, open = folds && next.operatorOpen
+        let folds = signalOperator.shown || !operatorEntries.isEmpty || !operatorDrafts.isEmpty, open = folds && next.operatorOpen
         if operatorOpen != open { operatorOpen = open; changed = true }
         operatorWorkload = Set(state.operatorWorkTasks.map(\.id))
         let operatorFold = SectionFold(folds: folds, folded: folds && !open, operatorChip: folds && !open ? operatorChip()?.chip : nil,
@@ -506,7 +520,7 @@ struct ViewLayout: Equatable {
         case .operatorChat:
             guard let session = workspace.state.operatorSession else { return nil }
             return SidebarModel.usageTaskRow(taskId: session.id, agent: session.agent, sessions: live.rowSessions, contexts: contexts, shown: shown)
-        case .project, .operatorProject, .draft, nil: return nil
+        case .project, .operatorProject, .draft, .list, nil: return nil
         }
     }
 }

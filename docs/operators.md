@@ -83,14 +83,14 @@ Operator's row has gone. Click a chip to open the section at the row it stands f
 Operator signal opens the Operator's section, and a notification or Focus View opens whichever
 section holds the row it selects, unfolding its project.
 
-### Signals sheets
+### Signals lists
 
 Each section heading has a signals icon, the signals glyph and a count, left of its **+** while the
-section has a signal. It opens that section's signals sheet, **Operator signals** or **Project
-signals**, listing them in priority order: each row has its source's mark, its name, its Starts and
-Done lines, a schedule's next run, and in the warning ink anything that needs you: a source that
-cannot be read, with when AiTerm tries again, each skipped item with its reason, and a signal this
-version cannot run. A switched-off signal is faded with the pause mark. A row's menu, as a context
+section has a signal. It opens that section's signals list, **Operator signals** or **Project
+signals**, listing them in priority order: each row has its source's mark, its name, what starts it
+(its description, or else its query) and its state in words: a schedule's next run, or in the warning
+ink what needs you, such as a source that cannot be read, with when AiTerm tries again, a skipped item
+with its reason, or a signal this version cannot run. Hover the state to read all of it. A switched-off signal is faded with the pause mark. A row's menu, as a context
 menu and behind its trailing button, has **Edit Signal…**, **Switch Off** or **Switch On**, **Move
 Up** and **Move Down**, and **Remove Signal…**; a double-click edits. There is no switch per row:
 switching on starts every item that matches. The footer has **New Signal…** and **Done**.
@@ -142,10 +142,11 @@ as they are. With Reduce Motion the dots stand still.
 
 Choose **File › New Signal…** (⌘S), which makes the open section's kind: a project signal with
 Projects open, the default, and an Operator signal with Operator open. Each heading's **+** and its
-signals sheet's **New Signal…** make their section's kind. The sheet's title says **New Operator
+signals list's **New Signal…** make their section's kind. It opens as a draft beside the sidebar, with a row at the
+top of its section, so you can leave it and come back; a signal has one Edit draft at a time. Its title says **New Operator
 signal** or **New project signal**, and editing keeps the kind. Its five steps are:
 
-1. **Signal:** name it. The name is what the signals sheet, its tasks' cards and its notifications
+1. **Signal:** name it. The name is what the signals list, its tasks' cards and its notifications
    show.
 2. **Starts when:** the Start trigger. **Starts on** picks **An item** or **A schedule** (see
    [Schedules](#schedules)). For an item, **Reads** picks Jira, GitLab or GitHub; that source decides
@@ -153,12 +154,14 @@ signal** or **New project signal**, and editing keeps the kind. Its five steps a
    own words, and its **Write JQL** (**Write GitLab query**, **Write GitHub query**) button has
    Claude write the query from it (see [Write a query](#write-a-query)). The query field below it
    is what runs: edit what Claude wrote, or type your own. A query AiTerm refuses says why under
-   the field. The preview lists up to four matching items with their projects, warns about an item
-   no project matches, and counts what starts when you create the signal. For a schedule,
+   the field. The preview lists up to twenty matching items with their projects, says why an item
+   would not start (no project matches it or, for a project signal, several do or it comes from a fork),
+   and counts what starts when you create the signal. While the signal is switched off it says that
+   nothing starts. For a schedule,
    **Describe it** and **Write cron** write the **Cron** field, **Project** is where each run starts,
    and **Next runs** lists the next four times in place of the preview.
 3. **Agents** (**Agent** on a project signal): a project signal has one Agent · Model · Reasoning
-   row, which every task uses. An Operator signal lists the permitted rows. With one row every task
+   row, which every task uses. An Operator signal lists the permitted agents. With one row every task
    uses it.
    With several, the Operator’s activity caption shows that it is choosing the task’s agent while it proposes
    a row with a one-line reason, weighing the item, your prompt, the project, weekly usage per
@@ -173,7 +176,8 @@ signal** or **New project signal**, and editing keeps the kind. Its five steps a
    worker has no question dialog and a skill that would ask uses its default. Description checkboxes
    add only the ticket and/or merge request
    description, quoted as data beneath your prompt; a scheduled signal has none, since a run has no
-   ticket or merge request. `/` offers installed skills, following the agents the step before chose.
+   ticket or merge request. `/` offers installed skills: on a project signal its agent's, written as that agent
+   calls them, and on an Operator signal those of every agent that can be a worker.
 5. **Done when:** the Done trigger. **Done when** picks **A query matches**, with its own **Reads**,
    **Describe it**, Write button and query; or, on an Operator signal, **The Operator decides**, with
    an optional **What done looks like** (see [The Operator decides](#the-operator-decides)); or, on a
@@ -187,7 +191,7 @@ signal** or **New project signal**, and editing keeps the kind. Its five steps a
    The closing box states what your choices do; a project signal's says that its agent asks you
    directly and no branch guard applies.
 
-Every step has **Cancel**; Escape closes an open list, otherwise it cancels. A disabled **Continue**
+Every step has **Cancel**; Escape closes an open list, otherwise it hands the keyboard to the sidebar and keeps the draft. A disabled **Continue**
 on the Agents step says why: an agent that isn't installed, or a model marked Unavailable.
 
 While an agent the signal may use isn't ready, a note above the buttons says what to fix, and
@@ -205,7 +209,7 @@ projects in **Add Project…** or **Edit Project…**. A ticket linked to severa
 the Operator to choose one: the Operator’s activity caption says it is choosing the project, and the Operator
 decides it alone, or together with the agent row when there are several rows. A project signal has
 no one to choose and skips such an item, naming the projects. Merge requests map
-by repository remote. Items without a project are skipped with their reason in the signals sheet,
+by repository remote. Items without a project are skipped with their reason in the signals list,
 and an Operator signal's in its activity log too. No acknowledgement is written
 to a host or ticket when an item is picked up.
 
@@ -282,7 +286,7 @@ task, though a later Operator signal may continue an Operator run's task, its me
 matching, say. A project signal's run is an ordinary task in its project.
 
 **One run at a time.** A time that comes while the signal's last run is unfinished is skipped, with
-its reason in the signals sheet (and an Operator signal's activity log); an Operator run stays the
+its reason in the signals list (and an Operator signal's activity log); an Operator run stays the
 signal's, whichever signal's stage it runs now. A project signal's run is unfinished until its Done
 is reached or its task is archived or removed: with **You decide**, each later time is skipped until
 you archive the task. A run still waiting to be made (iTerm2 away, say) counts too, so two times
@@ -309,7 +313,7 @@ a merge request you review becomes a review, one you authored or are assigned to
 branch, a ticket a task on a new branch from the project's default branch. The row appears in its
 project without being selected, its window opens behind in your pause, and its agent starts with
 your prompt. Matches for one project start one after another; a create you have under way in that
-project goes first. AiTerm skips, with the reason in the signals sheet, a merge request from a fork
+project goes first. AiTerm skips, with the reason in the signals list, a merge request from a fork
 (`From a fork: AiTerm checks out only branches of the project’s own repository.`), a review whose
 branch another row has checked out (naming that row), and an item whose task the Operator runs
 (`The Operator runs this item’s task.`). A create that fails is skipped with its reason and tried
@@ -332,7 +336,7 @@ prompt the same way. A task another project signal started stays that signal's.
 
 **Done and Then.** With **A query matches**, AiTerm reads the Done query for the task before its
 window opens, and before a prompt is typed again, and stores whether it matches; a read that fails
-holds the prompt, with the reason in the signals sheet, and is tried again after five minutes. From
+holds the prompt, with the reason in the signals list, and is tried again after five minutes. From
 then on it reads the query each minute, skipping an agent at work or asking, and the task is done
 when its item starts to match. With **You decide** there is no query: you archive the task when you are
 done with it. Either way a merge request that is merged or closed ends it. **Keep** leaves the task;
@@ -362,12 +366,12 @@ a review asked again sets your review state back to unreviewed, so
 `reviewer:@me review-state:unreviewed` starts each re-review in the same task and conversation.
 Use `review-state:` there rather than `approved-by:@me`: an approval survives a review asked again.
 
-Each signals sheet's order is its signals' priority. Project signals come first: when a project
+Each signals list's order is its signals' priority. Project signals come first: when a project
 signal and an Operator signal match the same new item in one pass, the project signal starts its
 task and the Operator signal gets nothing. Of two project signals the higher starts and the other
 yields. When several Operator signals match the same item in one pass, the higher starts its task
 and the others wait as pending stages. Move a signal with **Move Up** and **Move Down** in its menu
-in the sheet; a new signal is added at the bottom.
+in the list; a new signal is added at the bottom.
 
 Only one stage launches or works at once. Matches arriving during that stage wait, one per signal,
 in arrival order. They start after the current work ends and never during a worker's turn.
@@ -584,8 +588,8 @@ Unfinished tasks retain the chat while
 paused. A configured signal alone does not show the chat row, and with no task the Operator runs
 the section is its heading, its signals icon while it has a signal, and its **+**. Existing workers receive a note to finish
 their current turn and wait. **Resume Operator** carries them on before stages advance. A signal's
-menu in its signals sheet has **Switch Off** and **Switch On**; switching it off pauses only its
-workers and source polling, and the sheet draws it faded with a pause mark. Switching a project
+menu in its signals list has **Switch Off** and **Switch On**; switching it off pauses only its
+workers and source polling, and the list draws it faded with a pause mark. Switching a project
 signal off stops its reads, pick-ups and prompts; its tasks stay yours. Removing a signal leaves its
 existing tasks running with their saved instructions under their project, and their card names the
 signal as removed.
@@ -621,7 +625,7 @@ or clear the chat without ever discarding or submitting your draft. When a worke
 question before the Operator can wake, its task row surfaces **Worker asked · wake blocked** in amber
 (and **worker asked** in its card/tooltip while waiting normally) with the question excerpt on hover, even
 while a sibling worker tab is busy. A project signal's failed reads are not the Operator's: they show
-on the signals icon, in the sheet and, after three, in the banner.
+on the signals icon, in the list and, after three, in the banner.
 
 Only the Operator row’s activity caption decodes, and only when its words change: the words
 standing morph into the new ones, settling from the left in half a second, so the caption is never

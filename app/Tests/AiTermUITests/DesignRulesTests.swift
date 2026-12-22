@@ -184,6 +184,36 @@ struct DesignRulesTests {
         return line
     }
 
+    /// The views each a shared part took over from: none comes back beside it.
+    private static let replaced = ["AgentsStep": "EditableList and AgentField", "AgentStep": "AgentPicker", "DescriptionToggle": "CheckRow", "FormField": "FormRow", "FrontToBackStack": "FieldList", "ModelReasoningFields": "AgentPicker", "PromptStep": "PromptField",
+                                   "SheetStepper": "SteppedPane", "SteppedSheet": "SteppedPane", "WorktreeIncludeToggle": "WorktreeFilesRow"]
+
+    @Test func noSecondVersionOfASharedPartComesBack() throws {
+        for (file, lines) in try Self.sources() {
+            for (number, code) in lines {
+                for (name, part) in Self.replaced {
+                    #expect(code.firstMatch(of: try Regex("struct \(name)\\b")) == nil, "\(file):\(number) \(name) was replaced by \(part)")
+                }
+            }
+        }
+    }
+
+    /// What each part is built on, used nowhere but in that part: a view that needs one takes the part.
+    private static let builtOn: [(use: String, part: String)] = [
+        (#"\bPromptEditor\("#, "PromptField"), (#"\.toggleStyle\(\.checkbox\)"#, "CheckRow"),
+        (#"\bSelect\(.*([mM]odels|[eE]fforts|agents)\b"#, "AgentPicker"),
+    ]
+
+    @Test func eachSharedPartIsTheOnlyUserOfWhatItIsBuiltOn() throws {
+        for (file, lines) in try Self.sources() {
+            for (number, code) in lines {
+                for (use, part) in Self.builtOn where !file.hasSuffix("/\(part).swift") {
+                    #expect(code.firstMatch(of: try Regex(use)) == nil, "\(file):\(number) \(part) is the one way to do this")
+                }
+            }
+        }
+    }
+
     /// Every Swift file the rules hold for, by its path under `Sources`, as numbered lines of code:
     /// all of `AiTermUI`, and the app bar its snapshot renderer.
     private static func sources() throws -> [(file: String, lines: [(number: Int, code: String)])] {

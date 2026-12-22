@@ -4,11 +4,25 @@ import AiTermCore
 import AiTermUI
 
 @MainActor enum SignalSnapshots {
+    /// The form on `step`, in a pane window `width` across; `picking` opens that agent's picker.
+    private static func drawn(_ model: SignalModel, step: Int, width: CGFloat = 1080, picking: Int? = nil) -> some View {
+        SignalSheet(model: model).seeded(step: step, picking: picking).frame(width: width, height: 860)
+    }
+    /// Each step at the widest and the narrowest arrangement, and an agent's picker open from its field.
+    static var widths: [Snapshot] {
+        [1536, 608].flatMap { width in
+            SignalModel.stepNames.indices.map { step in
+                Snapshot("pane-signal-\(width)-\(step + 1).png", hostedOnly: true) { drawn(model(.jira), step: step + 1, width: CGFloat(width)) }
+            } + [Snapshot("pane-signal-\(width)-picker.png", hostedOnly: true) {
+                drawn(model(.jira), step: SignalModel.agentsStep, width: CGFloat(width), picking: 0)
+            }]
+        }
+    }
     static var all: [Snapshot] {
         var values: [Snapshot] = []
         for source in [SignalTrigger.Source.jira, .gitLab] {
             for step in SignalModel.stepNames.indices.map({ $0 + 1 }) {
-                values.append(Snapshot("signal-\(source.rawValue)-\(step).png") { SignalSheet(model: model(source)).seeded(step: step) })
+                values.append(Snapshot("signal-\(source.rawValue)-\(step).png") { drawn(model(source), step: step) })
             }
         }
         values += [
@@ -21,12 +35,12 @@ import AiTermUI
                 let signal = Signal(name: "Review fixes", createdAt: Snapshots.clock.now, start: .init(source: .gitLab, query: "reviewer:@me"),
                     done: .init(source: .operator, query: ""), work: .init(prompt: "Review the change."),
                     agents: [.init(agent: .agy, model: "gemini-4-neon", reasoning: "high")], finish: .init(then: .keep))
-                return SignalSheet(model: SignalModel(signal: signal, projects: [], context: context, save: { _ in })).seeded(step: SignalModel.agentsStep)
+                return drawn(SignalModel(signal: signal, projects: [], context: context, save: { _ in }), step: SignalModel.agentsStep)
             },
             // A Start query that names no role of the account's is refused under its field.
             Snapshot("signal-gitLab-refused.png") {
                 let model = model(.gitLab); model.start.query = "review-state:unreviewed draft:no"
-                return SignalSheet(model: model).seeded(step: SignalModel.startStep)
+                return drawn(model, step: SignalModel.startStep)
             },
             // The account's own merge requests: merge when ready is offered, and on.
             Snapshot("signal-gitLab-merge.png") {
@@ -35,7 +49,7 @@ import AiTermUI
                                             query: "author:@me threads:waiting-on-me")
                 model.done = SignalTrigger(source: .gitLab, description: "When no thread waits on my reply", query: "-threads:waiting-on-me")
                 model.mergeWhenReady = true; model.then = .keep
-                return SignalSheet(model: model).seeded(step: SignalModel.doneStep)
+                return drawn(model, step: SignalModel.doneStep)
             },
             // Claude writing the Start query: the button is its own progress, the fields stay editable.
             Snapshot("signal-jira-writing.png") { writing(.jira) },
@@ -48,19 +62,19 @@ import AiTermUI
     static var scheduled: [Snapshot] {
         var values: [Snapshot] = []
         for step in SignalModel.stepNames.indices.map({ $0 + 1 }) {
-            values.append(Snapshot("signal-schedule-\(step).png") { SignalSheet(model: scheduleModel()).seeded(step: step) })
+            values.append(Snapshot("signal-schedule-\(step).png") { drawn(scheduleModel(), step: step) })
         }
         values += [
             // Claude writing the cron: until one is written, its help names the five fields.
             Snapshot("signal-schedule-writing.png") {
                 let model = scheduleModel(); model.start.description = "Weekdays at half past eight, not on Fridays"
                 model.start.query = "30 8 * * 1-4"; model.seed(writing: QueryWriting(busy: true), start: true)
-                return SignalSheet(model: model).seeded(step: SignalModel.startStep)
+                return drawn(model, step: SignalModel.startStep)
             },
             // A cron AiTerm refuses says why; Continue waits for a valid cron and a project.
             Snapshot("signal-schedule-refused.png") {
                 let model = scheduleModel(); model.start.query = "0 9 * * Mo"; model.start.project = nil
-                return SignalSheet(model: model).seeded(step: SignalModel.startStep)
+                return drawn(model, step: SignalModel.startStep)
             },
             // A query Done on a scheduled signal: checked against its run's merge request, Jira off, merge offered.
             Snapshot("signal-schedule-query-done.png") {
@@ -68,12 +82,12 @@ import AiTermUI
                 model.done = SignalTrigger(source: .gitLab, description: "When it’s merged", query: "state:merged")
                 model.seed(writing: QueryWriting(written: true), start: false)
                 model.mergeWhenReady = true; model.then = .remove; model.deleteMergedBranch = true
-                return SignalSheet(model: model).seeded(step: SignalModel.doneStep)
+                return drawn(model, step: SignalModel.doneStep)
             },
             // The Operator decides on a Jira signal, its description left empty.
             Snapshot("signal-jira-operator-done.png") {
                 let model = model(.jira); model.doneKind = .operatorDecides; model.done.description = ""; model.then = .keep
-                return SignalSheet(model: model).seeded(step: SignalModel.doneStep)
+                return drawn(model, step: SignalModel.doneStep)
             },
         ]
         return values
@@ -86,15 +100,15 @@ import AiTermUI
         for step in SignalModel.stepNames.indices.map({ $0 + 1 }) {
             values.append(Snapshot("signal-project-gitLab-\(step).png") {
                 let model = model(.gitLab, kind: .project); model.then = .archive
-                return SignalSheet(model: model).seeded(step: step)
+                return drawn(model, step: step)
             })
         }
         values.append(Snapshot("signal-project-schedule-5.png") {
-            SignalSheet(model: scheduleModel(kind: .project)).seeded(step: SignalModel.doneStep)
+            drawn(scheduleModel(kind: .project), step: SignalModel.doneStep)
         })
         values.append(Snapshot("signal-project-remove-done.png") {
             let model = model(.gitLab, kind: .project); model.doneKind = .youDecide; model.then = .remove; model.deleteMergedBranch = true
-            return SignalSheet(model: model).seeded(step: SignalModel.doneStep)
+            return drawn(model, step: SignalModel.doneStep)
         })
         return values
     }
@@ -114,10 +128,10 @@ import AiTermUI
         return model
     }
     /// The Start trigger described, its query not yet written, while Claude writes it.
-    private static func writing(_ source: SignalTrigger.Source) -> SignalSheet {
+    private static func writing(_ source: SignalTrigger.Source) -> some View {
         let model = model(source, matched: false); model.start.query = ""
         model.seed(writing: QueryWriting(busy: true), start: true)
-        return SignalSheet(model: model).seeded(step: SignalModel.startStep)
+        return drawn(model, step: SignalModel.startStep)
     }
     /// A signal of `source` with both triggers described and written by Claude; `matched` with its match preview read.
     static func model(_ source: SignalTrigger.Source, kind: Signal.Kind = .operator, matched: Bool = true) -> SignalModel {

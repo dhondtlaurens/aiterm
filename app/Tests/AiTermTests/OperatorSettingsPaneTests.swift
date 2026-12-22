@@ -260,14 +260,17 @@ import Foundation
         let defaults = ScratchDefaults.make()
         let profile = OperatorProfile(model: "removed", reasoning: "high", oracle: .standard, instructions: "")
         let settings = loaded(profile, installed: [.claude, .codex], into: defaults)
-        let fields = ModelReasoningFields(models: settings.models[.claude]!, model: settings.model,
-                                         reasoning: .constant(settings.reasoning), selectModel: { settings.select(model: $0) })
-        #expect(fields.modelChoices.first?.label == "Unavailable: removed")
+        func picker(_ model: String, _ reasoning: String?) -> AgentPicker {
+            AgentPicker(agents: [.claude], agent: .claude, models: settings.models[.claude]!, model: model, reasoning: .constant(reasoning),
+                        keepsReasoning: true, selectAgent: { _ in }, selectModel: { _ in })
+        }
+        #expect(picker(settings.model, settings.reasoning).modelChoices.first?.label == "Unavailable: removed")
+        #expect(picker(settings.model, settings.reasoning).efforts.isEmpty, "a model that is gone has no levels")
         settings.instructions = "Keep this instruction."
         settings.save()
         #expect(saved(defaults).model == "removed" && saved(defaults).reasoning == "high")
-        #expect(OperatorSettingsModel.efforts(of: Self.opus, keeping: "xhigh") == ["xhigh", "low", "medium", "high"])
-        #expect(OperatorSettingsModel.efforts(of: Self.sonnet, keeping: nil).isEmpty)
+        #expect(picker(Self.opus.id, "xhigh").efforts == ["xhigh", "low", "medium", "high"])
+        #expect(picker(Self.sonnet.id, nil).efforts.isEmpty)
     }
 
     @Test func theCopyDescribesSignalsQuestionsAndHowToSteerThem() {

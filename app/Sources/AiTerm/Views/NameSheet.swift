@@ -42,14 +42,16 @@ struct NameSheet: View {
         SheetLayout(title: title, height: .fitting(upTo: Sheet.height)) {
             if let subtitle { SheetSubtitle(subtitle) }
         } content: {
-            FormField(fieldLabel) {
-                Input(placeholder: placeholder, text: $name, onCommand: returnSubmits)
-                if let help { HelpText(help) }
-            }
-            if let closing {
-                CreationClosingBlock {
-                    if let destination { DestinationLine(destination) }
-                    Text(closing(trimmed)).font(Typography.body).foregroundStyle(Palette.text)
+            VStack(alignment: .leading, spacing: Space.section) {
+                FormRow(fieldLabel) {
+                    Input(placeholder: placeholder, text: $name, onCommand: returnSubmits)
+                    if let help { HelpText(help) }
+                }
+                if let closing {
+                    CreationClosingBlock {
+                        if let destination { DestinationLine(destination) }
+                        Text(closing(trimmed)).font(Typography.body).foregroundStyle(Palette.text)
+                    }
                 }
             }
         } footer: {

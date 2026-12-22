@@ -3,16 +3,16 @@ import AiTermUI
 import AiTermCore
 
 /// A section's signals, in their priority order: a `ListSheet`, as the Archive is. Each row its source's mark, its name
-/// and its description (or its query), with what needs saying as a glyph in the state column; its gear, its context
+/// and its description (or its query), with what needs saying in words; its gear, its context
 /// menu and its spoken actions edit, switch, move and remove it; a double-click edits it. No switch per row: Switch On
 /// starts every item that matches, so it is a menu's deliberate choice. The footer makes a new one; Done closes.
 struct SignalsSheet: View {
     let model: SignalsSheetModel
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.formClose) private var formClose
 
     var body: some View {
         let rows = model.visibleRows
-        ListSheet(title: model.title, placeholder: "Search name, description, query", query: Bindable(model).query,
+        ListSheet(title: model.title, mark: .sign(.signal), placeholder: "Search name, description, query", query: Bindable(model).query,
                   groups: rows.isEmpty ? [] : [ListGroup(heading: nil, items: rows)], hasItems: !model.rows.isEmpty,
                   noMatch: { "No signal matches “\($0)”." }, highlighted: model.highlighted?.id,
                   highlight: model.highlight, activate: { if model.canEdit { model.edit($0) } }, command: command,
@@ -22,13 +22,11 @@ struct SignalsSheet: View {
             Text(model.emptyText).font(Typography.body).foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
         } footer: {
-            HStack(spacing: Space.base) {
+            ListPaneFooter(closeList: model.clearQuery) {
                 Button("New Signal…") { model.new() }.disabled(!model.canEdit)
-                Spacer(minLength: Space.base)
-                SheetPrimaryButton(title: "Done", enabled: true) { dismiss.afterThisEvent() }
+            } primary: {
+                SheetPrimaryButton(title: "Done") { formClose?.done() }
             }
-            .buttonStyle(.push(.secondary))
-            .sheetEscapeKey(closeList: model.clearQuery, cancel: { dismiss.afterThisEvent() })
         }
     }
 
@@ -56,8 +54,8 @@ struct SignalsSheet: View {
     }
 }
 
-/// One signal in a signals sheet: its source's mark, its name, its description or its query in the mono face, and its
-/// state in the state column; a switched-off one faded with the pause glyph. Inked from its `Surface`, which the pill
+/// One signal: its source's mark, its name, its description or its query in the mono face, and its state in words, in
+/// columns or on two lines, as `ListSheetRow` has it; a switched-off one faded. Inked from its `Surface`, which the pill
 /// around it declares.
 struct SignalsSheetRow: View {
     let row: SignalsSheetModel.Row
@@ -65,12 +63,30 @@ struct SignalsSheetRow: View {
     @Environment(\.surface) private var surface
 
     var body: some View {
-        ListSheetRow(title: row.name, dimmed: row.switchedOff, stateColumn: true, state: Self.state(row.state), commands: commands) {
+        let state = Self.state(row.state)
+        ListSheetRow(title: row.name, dimmed: row.switchedOff, spokenState: state?.spoken, trailingShare: Self.stateShare, commands: commands) {
             ProviderIcon(row.mark)
+        } columns: {
+            ListColumns(columns: Self.columns) {
+                RowTitle(row.name).truncationMode(.tail)
+                detail
+                HStack(spacing: 0) { if let state { ListRowStateLabel(state: state) } }
+            }
+        } trailing: {
+            if let state { ListRowStateLabel(state: state) }
         } detail: {
-            Text(row.detail).font(row.detailIsQuery ? Typography.mono : Typography.help).foregroundStyle(surface.secondaryInk)
-                .lineLimit(1).truncationMode(.tail)
+            detail
         }
+    }
+
+    /// The state gets as much room as the description: a failing source's words are the longest.
+    private static let columns: [ListColumns.Column] = [.fixed(Pane.listName), .share(1), .share(1)]
+    /// What needs saying may take more of the name's line than a caption does.
+    private static let stateShare: CGFloat = 0.6
+
+    private var detail: some View {
+        Text(row.detail).font(row.detailIsQuery ? Typography.mono : Typography.caption).foregroundStyle(surface.secondaryInk)
+            .lineLimit(1).truncationMode(.tail).help(row.detail)
     }
 
     static func state(_ state: SignalsSheetModel.State?) -> ListRowState? {

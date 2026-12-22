@@ -4,8 +4,8 @@ import SwiftUI
 /// Tabs are not segments: a sheet's tabs are a `TabBar`.
 ///
 /// 28 pt overall (`Size.control`, so it lines up with the fields beside it), which is a 24 pt
-/// segment inside a 2 pt track: a `Radius.control` segment inside the track's `Radius.group`. The
-/// track is a `field`, edged in `borderStrong`, as a field is.
+/// segment inside a 2 pt track: a `Radius.chip` segment inside the track's `Radius.control`. The
+/// track is a field's own box (`fieldBox`), so it matches the field beside it, ring and all.
 ///
 /// It is hand-built rather than a `Picker`: the system segmented control cannot carry a logo and
 /// paints its selection in the accent colour.
@@ -19,20 +19,23 @@ public struct SegmentedControl<Value: Hashable, Content: View>: View {
     @Binding var selection: Value
     let isSelectable: (Value) -> Bool
     let help: (Value) -> String?
+    let fits: Bool
     @ViewBuilder var content: (Value, Bool) -> Content
     // `@FocusState` is a normal property wrapper, not a macro, so it compiles without Xcode.
     @FocusState private var focused: Bool
 
     /// `isSelectable` says which segments can be picked; the rest stay in place, dimmed and
-    /// disabled. `help` is a segment's tooltip, or `nil` for none.
+    /// disabled. `help` is a segment's tooltip, or `nil` for none. With
+    /// `fits` the track is as wide as its labels, as a form row's; otherwise it fills its column.
     public init(values: [Value], selection: Binding<Value>,
                 isSelectable: @escaping (Value) -> Bool = { _ in true },
-                help: @escaping (Value) -> String? = { _ in nil },
+                help: @escaping (Value) -> String? = { _ in nil }, fits: Bool = false,
                 @ViewBuilder content: @escaping (Value, Bool) -> Content) {
         self.values = values
         self._selection = selection
         self.isSelectable = isSelectable
         self.help = help
+        self.fits = fits
         self.content = content
     }
 
@@ -42,9 +45,10 @@ public struct SegmentedControl<Value: Hashable, Content: View>: View {
                 let on = value == selection, selectable = isSelectable(value)
                 Button { selection = value } label: {
                     SegmentInk(on: on) { content(value, on) }
+                        .padding(.horizontal, fits ? Space.gap : 0)
                         .frame(maxWidth: .infinity)
                         .frame(height: Size.control - 2 * Space.hairline)
-                        .background(RoundedRectangle(cornerRadius: Radius.control).fill(on ? Palette.controlActive : .clear))
+                        .background(RoundedRectangle(cornerRadius: Radius.chip).fill(on ? Palette.controlActive : .clear))
                         .contentShape(Rectangle())
                 }
                 .selectableButtonStyle(selectable)
@@ -53,15 +57,16 @@ public struct SegmentedControl<Value: Hashable, Content: View>: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        .fixedSize(horizontal: fits, vertical: false)
         .padding(Space.hairline)
-        .groupChrome(fill: Palette.field, edge: Palette.borderStrong)
+        // The house focus ring comes with the box.
+        .fieldBox(focused: focused)
         // A segmented control answers to ← and → on macOS. Without this the track could be reached
         // by tab and then did nothing, which is worse than not being focusable at all.
         .focusable()
         .focused($focused)
         // SwiftUI otherwise adds its own compositor-drawn halo as well as the house focus ring.
         .focusEffectDisabled()
-        .focusRing(focused, cornerRadius: Radius.group)
         .onMoveCommand { direction in
             switch direction {
             case .left: step(-1)

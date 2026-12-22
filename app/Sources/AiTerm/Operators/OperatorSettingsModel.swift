@@ -213,15 +213,6 @@ final class OperatorSettingsModel {
         if let current, model.efforts.contains(current) { return current }
         return model.defaultEffort ?? model.efforts.first
     }
-
-    // -- what the Selects offer -----------------------------------------------------
-
-    /// A model's reasoning levels, led by the saved one when the model does not list it. Empty: the
-    /// model takes no reasoning, and Reasoning is not drawn.
-    static func efforts(of model: AgentModel, keeping reasoning: String?) -> [String] {
-        guard let reasoning, !model.efforts.contains(reasoning) else { return model.efforts }
-        return [reasoning] + model.efforts
-    }
 }
 
 extension OperatorSettingsModel {

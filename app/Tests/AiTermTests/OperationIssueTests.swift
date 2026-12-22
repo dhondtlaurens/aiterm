@@ -191,8 +191,8 @@ import Testing
     }
 
     /// A failing source's banner, raised through the controller's port, waits behind the Rebase question; once it shows,
-    /// Open Signals opens the signals sheet of its signal's section and the banner stays; it goes with its signal.
-    @Test func aFailingSourcesBannerWaitsForTheQuestionAndOpensItsSignalsSheet() async throws {
+    /// Open Signals opens the signals of its signal's section and the banner stays; it goes with its signal.
+    @Test func aFailingSourcesBannerWaitsForTheQuestionAndOpensItsSignals() async throws {
         let (fixture, _) = try await askingRebase()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
@@ -210,8 +210,7 @@ import Testing
         #expect(controller.issue == banner)
 
         await controller.perform(.openSignals(signal: signal.id))
-        guard case .signals(let model)? = controller.sheet else { Issue.record("no signals sheet"); return }
-        #expect(model.section == .projects)
+        #expect(controller.focus.selection == .list(.signals(.projects)))
         #expect(controller.issue == banner)
 
         controller.workspace.mutate { $0.signals = [] }

@@ -19,7 +19,14 @@ extension HarnessService: HarnessServicing {}
 @Observable
 final class HarnessSettingsModel {
     private(set) var snapshots: [AgentKind: HarnessSnapshot] = [:]
-    private(set) var preferences: [AgentKind: ModelPreference] = [:]
+    /// Each agent's default as it is saved, or resolved while none is: what a signal's form starts from. Read again with
+    /// every probe.
+    private(set) var saved: [AgentKind: ModelPreference] = [:]
+    /// The defaults picked in Settings and not saved yet. Nothing but Settings shows them; Save writes them, Cancel drops
+    /// them, and a probe, whoever asked for it, leaves them be.
+    private(set) var picks: [AgentKind: ModelPreference] = [:]
+    /// What the cards show.
+    var preferences: [AgentKind: ModelPreference] { saved.merging(picks) { _, pick in pick } }
     private(set) var running: Set<AgentKind> = []
     /// The Agents sheet may display an earlier snapshot until this fresh catalogue arrives.
     private(set) var probing: Set<AgentKind> = []
@@ -33,10 +40,6 @@ final class HarnessSettingsModel {
     private let integrationChanged: @MainActor (AgentKind) -> Void
     /// Internal, not private, for `anOpenCreationSheetOffersACLISettingsInstalled`.
     let cliInstalled: @MainActor (AgentKind) -> Void
-    @ObservationIgnored private var loaded: Set<AgentKind> = []
-    /// The agents whose default the person picked since the card last read the saved one. Only
-    /// these are saved: every other card shows a resolved default, and saving it would pin it.
-    @ObservationIgnored private var picked: Set<AgentKind> = []
 
     /// `cliInstalled` hears of an Install that put a missing CLI on the `PATH`, so the New Task and
     /// New Review sheets offer that agent without a relaunch.
@@ -68,15 +71,12 @@ final class HarnessSettingsModel {
         guard !running.contains(agent) else { return }
         running.insert(agent)
         defer { running.remove(agent) }
-        // `.task` runs once per Settings presentation. Re-resolve persisted defaults here so
-        // reopening after Cancel drops unsaved picker edits; explicit actions within the same
-        // presentation use the current preference below and therefore do not reset the form.
         probing.insert(agent)
         let probed = await service.probe(agent)
         probing.remove(agent)
-        accept(probed, resolveStoredPreference: true)
+        accept(probed)
         guard probed.health != .unavailable, probed.integrationState == .current else { return }
-        accept(await service.test(probed), resolveStoredPreference: false)
+        accept(await service.test(probed))
     }
 
     /// Writes AiTerm's driver — fresh, over an outdated one, or over a working one — and then
@@ -107,11 +107,11 @@ final class HarnessSettingsModel {
                 modelsAreStale: current.modelsAreStale, checks: checks)
             return
         }
-        accept(installed, resolveStoredPreference: !loaded.contains(agent))
+        accept(installed)
         if cliWasMissing { cliInstalled(agent) }
         integrationChanged(agent)
         guard installed.integrationState == .current else { return }
-        accept(await service.test(installed), resolveStoredPreference: false)
+        accept(await service.test(installed))
     }
 
     /// A picker change is local until Settings is saved. It can only clear a missing-model warning
@@ -121,45 +121,43 @@ final class HarnessSettingsModel {
               snapshot.models.contains(model) else { return }
         var preference = preferences[agent] ?? ModelPreference(model: model.id, reasoning: nil)
         preference.select(model)
-        preferences[agent] = preference
-        picked.insert(agent)
+        picks[agent] = preference
         snapshots[agent] = applyingSelection(preference, to: snapshot)
     }
 
     func selectReasoning(_ reasoning: String, for agent: AgentKind) {
         guard let snapshot = snapshots[agent], !snapshot.modelsAreStale,
-              let model = snapshot.models.first(where: { $0.id == preferences[agent]?.model }),
+              var preference = preferences[agent], let model = snapshot.models.first(where: { $0.id == preference.model }),
               model.efforts.contains(reasoning) else { return }
-        preferences[agent]?.reasoning = reasoning
-        picked.insert(agent)
+        preference.reasoning = reasoning
+        picks[agent] = preference
     }
 
+    /// Settings' Cancel.
+    func dropPicks() {
+        let dropped = Array(picks.keys)
+        picks = [:]
+        for agent in dropped { if let snapshot = snapshots[agent] { snapshots[agent] = applyingSelection(saved[agent], to: snapshot) } }
+    }
+
+    /// Writes the picks and nothing else: every other card shows a resolved default, and saving it would pin it.
     func save() {
-        for agent in AgentKind.allCases {
-            guard picked.contains(agent), let snapshot = snapshots[agent], !snapshot.modelsAreStale,
-                  let preference = preferences[agent],
+        for (agent, preference) in picks {
+            guard let snapshot = snapshots[agent], !snapshot.modelsAreStale,
                   snapshot.models.contains(where: { $0.id == preference.model }) else { continue }
             ModelSettings.save(preference, for: agent, defaults: defaults)
+            saved[agent] = preference
         }
-        picked = []
+        dropPicks()
     }
 
-    private func accept(_ snapshot: HarnessSnapshot, resolveStoredPreference: Bool) {
-        let preference: ModelPreference?
-        if !resolveStoredPreference, let current = preferences[snapshot.agent] {
-            preference = current
-        } else {
-            switch ModelSettings.resolution(for: snapshot.agent, catalog: snapshot.models,
-                                            remembered: rememberedModels()[snapshot.agent], defaults: defaults) {
-            case .valid(let resolved), .missing(let resolved): preference = resolved
-            case .empty: preference = nil
-            }
-            picked.remove(snapshot.agent)
+    private func accept(_ snapshot: HarnessSnapshot) {
+        let agent = snapshot.agent
+        saved[agent] = switch ModelSettings.resolution(for: agent, catalog: snapshot.models, remembered: rememberedModels()[agent], defaults: defaults) {
+        case .valid(let resolved), .missing(let resolved): resolved
+        case .empty: nil
         }
-        if let preference { preferences[snapshot.agent] = preference }
-        else { preferences.removeValue(forKey: snapshot.agent) }
-        snapshots[snapshot.agent] = applyingSelection(preference, to: snapshot)
-        loaded.insert(snapshot.agent)
+        snapshots[agent] = applyingSelection(preferences[agent], to: snapshot)
     }
 
     private func applyingSelection(_ preference: ModelPreference?,
@@ -193,7 +191,7 @@ extension HarnessSettingsModel {
         let model = HarnessSettingsModel(service: service, rememberedModels: { [:] },
                                          defaults: ScratchDefaults.make())
         for agent in AgentKind.allCases {
-            if let snapshot = snapshots[agent] { model.accept(snapshot, resolveStoredPreference: true) }
+            if let snapshot = snapshots[agent] { model.accept(snapshot) }
         }
         return model
     }

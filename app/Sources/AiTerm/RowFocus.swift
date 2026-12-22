@@ -2,11 +2,12 @@ import Foundation
 import AiTermCore
 
 /// The selected sidebar row: a project header, a project's header in the Operator's section, a task (or review), a
-/// terminal, the Operator's chat, or a draft: a form left open in the pane window. A header has no window: selecting
-/// it shows nothing and raises nothing. A draft's window is AiTerm's own pane window, not iTerm2's.
+/// terminal, the Operator's chat, a draft: a form left open in the pane window, or a list shown there, which has no row.
+/// A header has no window: selecting it shows nothing and raises nothing. A draft's and a list's window is AiTerm's own
+/// pane window, not iTerm2's.
 enum RowSelection: Equatable {
     /// `operatorProject` carries the project's id; its row has an id of its own (`id`).
-    case project(UUID), operatorProject(UUID), task(UUID), terminal(UUID), operatorChat, draft(UUID)
+    case project(UUID), operatorProject(UUID), task(UUID), terminal(UUID), operatorChat, draft(UUID), list(PaneList)
 
     /// The row's UUID in the list. The Operator uses `OperatorSession.rowID`, independent of its session id, and a
     /// project's heading in its section `OperatorSession.projectRowID`, apart from the project's own heading.
@@ -15,6 +16,15 @@ enum RowSelection: Equatable {
         case .project(let id), .task(let id), .terminal(let id), .draft(let id): return id
         case .operatorProject(let project): return OperatorSession.projectRowID(project)
         case .operatorChat: return OperatorSession.rowID
+        case .list(let list): return list.id
+        }
+    }
+
+    /// What the pane window shows for it; nil for a row with no pane.
+    var pane: UUID? {
+        switch self {
+        case .draft, .list: id
+        default: nil
         }
     }
 
@@ -37,15 +47,17 @@ enum RowSelection: Equatable {
     }
 }
 
-/// The pane window, as `RowFocus` drives it: a draft's row selected brings its form forward there, any other row
-/// orders the window out. The forms are the pane coordinator's, and outlive both.
+/// The pane window, as `RowFocus` drives it: a draft or a list selected is brought forward there, any other row orders
+/// the window out. The forms and lists are the pane coordinator's, and outlive both.
 @MainActor
 protocol PanePresenting: AnyObject {
-    /// Shows `draft`'s form in the pane window, in front of the terminals; `key` gives it the keyboard, as a click
-    /// or ↩ does. A peek leaves the keyboard in the sidebar.
-    func show(_ draft: UUID, key: Bool)
+    /// Shows the draft's form or the list with this id in the pane window, in front of the terminals; `key` gives it
+    /// the keyboard, as a click or ↩ does. A peek leaves the keyboard in the sidebar.
+    func show(_ id: UUID, key: Bool)
     /// Orders the pane window out, keeping its forms.
     func hide()
+    /// Whether the pane window has the keyboard.
+    var isKey: Bool { get }
 }
 
 /// Which sidebar row is selected, a peek at its window, and raising it: nothing else. Opening a row's
@@ -91,8 +103,8 @@ final class RowFocus {
     private let notices: Notices
     /// The pane window a draft's row shows, once the app has made it: none in a test that does not look at it.
     weak var pane: (any PanePresenting)?
-    /// Whether this id is an open draft's: the pane coordinator's, set once it exists.
-    @ObservationIgnored var isDraft: @MainActor (UUID) -> Bool = { _ in false }
+    /// The open draft or list with this id: the pane coordinator's, set once it exists.
+    @ObservationIgnored var paneRow: @MainActor (UUID) -> RowSelection? = { _ in nil }
     /// Whether iTerm2 is the frontmost app. Unless it is, an iTerm2 window that becomes key is not the person's choice:
     /// a window opened behind becomes key and then the one before it, and iTerm2 reports both (`windowActivated`). The
     /// app's own answer, set at launch; a test sets its own.
@@ -122,7 +134,7 @@ final class RowFocus {
         // terminal closed — the selection goes with it, in the same change.
         workspaceHook = workspace.onChange { [weak self] in self?.dropStale() }
         // A draft's row reads its cell as a task's does, though the workspace does not know it.
-        selectedRows.keeps = { [weak self] id in self?.isDraft(id) ?? false }
+        selectedRows.keeps = { [weak self] id in self?.paneRow(id) != nil }
     }
 
     isolated deinit {
@@ -170,7 +182,7 @@ final class RowFocus {
         if state.terminal(id: id) != nil { return .terminal(id) }
         if state.project(id: id) != nil { return .project(id) }
         if OperatorSession.rowID == id { return .operatorChat }
-        if isDraft(id) { return .draft(id) }
+        if let pane = paneRow(id) { return pane }
         let project = OperatorSession.projectRowID(id)
         if state.project(id: project) != nil, state.tasks.contains(where: { $0.projectId == project && $0.isUnderOperator }) {
             return .operatorProject(project)
@@ -188,8 +200,8 @@ final class RowFocus {
     private func setSelection(_ row: RowSelection?) {
         activation.cancel()
         chosenBeforeItsWindow = nil
-        // Any row but a draft's has the terminals' frame to itself.
-        if case .draft? = row {} else { pane?.hide() }
+        // Any row but a draft's or a list has the terminals' frame to itself.
+        if row?.pane == nil { pane?.hide() }
         let old = selection?.id
         selection = row
         guard row?.id != old else { return }
@@ -208,9 +220,9 @@ final class RowFocus {
         case .project, .operatorProject:
             browse(row)
             return nil
-        case .draft(let id):
+        case .draft, .list:
             setSelection(row)
-            pane?.show(id, key: true)
+            pane?.show(row.id, key: true)
             return nil
         case .task(let id) where opening == nil && window(for: row) != nil:
             return activate(row, failure: "Couldn’t activate the window") { daemon in
@@ -234,7 +246,7 @@ final class RowFocus {
     @discardableResult
     func peek(_ row: RowSelection?, force: Bool = false) -> Task<Void, Never>? {
         guard force || row != selection else { return nil }
-        if case .draft(let id)? = row {
+        if let id = row?.pane {
             setSelection(row)
             pane?.show(id, key: false)
             return nil
@@ -348,7 +360,7 @@ final class RowFocus {
     private func window(for row: RowSelection) -> String? {
         let state = workspace.state
         return switch row {
-        case .project, .operatorProject, .draft: nil
+        case .project, .operatorProject, .draft, .list: nil
         case .task(let id): state.task(id: id)?.windowId
         case .terminal(let id): state.terminal(id: id)?.windowId
         case .operatorChat: state.operatorSession?.window

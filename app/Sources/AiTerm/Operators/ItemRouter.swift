@@ -58,9 +58,7 @@ struct ProjectPickup: Equatable {
         } }, uniquingKeysWith: { first, _ in first })
         let matches = complete.flatMap { observation in
             signals.filter { observation.signals.contains($0.id) }.flatMap { signal in observation.read.items.map { item in
-                SignalMatch(signal: signal.id, item: item.item,
-                            project: ItemProjectMapper.projects(for: item.item, in: state.projects).first?.id,
-                            matchedAt: at, branch: item.mergeRequest?.sourceBranch, fromFork: item.mergeRequest?.forkHead != nil)
+                SignalMatch(signal: signal.id, item: item, projects: state.projects, matchedAt: at)
             } }
         }
         let decisions = MatchDecision.decide(matches: matches, signals: signals, tasks: state.tasks + state.archive.map(\.task),
