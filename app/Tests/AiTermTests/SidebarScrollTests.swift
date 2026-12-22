@@ -72,6 +72,47 @@ struct SidebarScrollTests {
         }
     }
 
+    /// The list keeps the overlay scroller, and so its full width, on a Mac set to always show scroll
+    /// bars. The legacy style is set by hand, as AppKit does when that preference changes, so the test
+    /// fails without the override on any Mac.
+    @Test func theListKeepsTheOverlayScroller() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let controller = AppController(store: StateStore(url: dir.appendingPathComponent("state.json")), preferences: .scratch())
+        try controller.workspace.load()
+        var first: UUID?
+        for index in 0..<20 {
+            let project = Project.make(name: "Repo \(index)")
+            first = first ?? project.id
+            controller.workspace.mutate { $0.append(project: project) }
+        }
+        controller.focus.browse(.project(try #require(first)))
+        let (host, window) = HostedSidebar.make(controller)
+        defer { window.orderOut(nil) }
+        settle(host, describing: "the 20 projects") { host.firstDescendant(NSTableView.self)?.numberOfRows == 22 }
+        let scroll = try #require(host.firstDescendant(NSTableView.self)?.enclosingScrollView)
+
+        func expectOverlay(_ moment: Comment) {
+            #expect(scroll.scrollerStyle == .overlay, moment)
+            #expect(scroll.hasVerticalScroller, moment)
+            #expect(scroll.contentView.frame.width == scroll.bounds.width, moment)
+        }
+        expectOverlay("at first")
+
+        scroll.scrollerStyle = .legacy
+        settle(host, for: 0.1)
+        expectOverlay("after AppKit sets the legacy style")
+
+        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+        settle(host, for: 0.1)
+        expectOverlay("after the preference changes")
+
+        controller.workspace.mutate { $0.append(project: Project.make(name: "One more")) }
+        settle(host, describing: "the added project") { host.firstDescendant(NSTableView.self)?.numberOfRows == 23 }
+        #expect(host.firstDescendant(NSTableView.self)?.enclosingScrollView === scroll)
+        expectOverlay("after the rows change")
+    }
+
     /// The last project starts collapsed and opens in the same turn its row is selected, as Focus
     /// View does it: the row is scrolled to once the table has it.
     @Test func aSelectionMadeElsewhereScrollsItsRowIntoView() throws {
