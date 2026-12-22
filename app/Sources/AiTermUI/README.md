@@ -129,6 +129,8 @@ Escape closes an open popup before cancelling.
 The sidebar keeps an empty titlebar band in `Palette.sidebar` at AppKit's native titlebar height,
 independent of sidebar zoom. Clip scrolling content below it so pills/marks cannot reach the
 traffic-light controls. Focus/selection and surface declaration must work while the app is inactive.
+Its list always uses the overlay scroller, whatever macOS's Show scroll bars says, so rows keep the
+sidebar's full width; sheets and cards follow the system setting.
 
 ## Primitive inventory
 
