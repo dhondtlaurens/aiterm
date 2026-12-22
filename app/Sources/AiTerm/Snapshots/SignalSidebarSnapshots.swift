@@ -17,7 +17,7 @@ import AiTermUI
     /// its retry time, and the banner a source raises at its third failure in a row. Drawn after the rest.
     static var errors: [Snapshot] {
         [Snapshot("signals-heading-issue.png") { headingIssue() },
-         Snapshot("signals-sheet-issues.png") { SignalsSheet(model: SheetSnapshots.signalIssuesModel()) },
+         Snapshot("signals-sheet-issues.png") { SheetSnapshots.list(SignalsSheet(model: SheetSnapshots.signalIssuesModel())) },
          Snapshot("issue-signal-read.png") { readIssueBanner() }]
     }
     /// Amber icons: OPERATOR, open and folded (a task it runs gives it something to fold), with a source failing, over

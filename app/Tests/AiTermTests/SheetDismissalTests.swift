@@ -35,7 +35,7 @@ import AiTermCore
         let presented = Presented()
         let host = NSHostingView(rootView: Color.clear.sheet(isPresented: Binding(get: { presented.isOn },
                                                                                    set: { presented.isOn = $0 })) { sheet })
-        host.frame = NSRect(x: 0, y: 0, width: Sheet.width + 100, height: Sheet.settingsHeight + 100)
+        host.frame = NSRect(x: 0, y: 0, width: Sheet.width + 100, height: Sheet.height + 100)
         let window = testWindow(hosting: host, styleMask: [.titled])
         defer { window.orderOut(nil) }
         guard pumpRunLoop(describing: "the sheet to be presented", until: { window.attachedSheet != nil }),
@@ -60,22 +60,6 @@ import AiTermCore
                                                      submit: { submitted.append($0) }))
         #expect(!open)
         #expect(submitted.isEmpty)
-    }
-
-    /// ⎋ in Settings is its Cancel: the sheet closes, the size it opened on is put back, and
-    /// nothing is saved.
-    @Test func escapeCancelsSettings() async {
-        var sizes: [InterfaceSize] = [], backgrounds: [Bool] = []
-        let preferences = InterfacePreferences.scratch()
-        let settings = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: HarnessSettingsModel.preview(),
-                                    itermConnection: { .connected(version: "3.7.2") },
-                                    checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                                    preferences: preferences, setMatchItermBackground: { backgrounds.append($0) },
-                                    setInterfaceSize: { sizes.append($0) }, initialTab: .integrations)
-        let open = await pressEscape(presenting: settings)
-        #expect(!open)
-        #expect(sizes == [preferences.interfaceSize], "Cancel puts back the size Settings opened on")
-        #expect(backgrounds.isEmpty, "nothing was saved")
     }
 
     @Test func nameSheetSubmitsAndDismissesAfterTheEvent() {
@@ -144,31 +128,21 @@ import AiTermCore
         #expect(model.step == 2, "not a step back")
     }
 
-    /// Edit Signal… from the signals sheet takes the list's place in the one sheet slot (O8): the list closes and the
-    /// signal's own sheet opens on that signal; the list does not come back.
-    @Test func editFromTheSignalsSheetReplacesTheList() async throws {
+    /// Edit Signal… from the signals list opens that signal's form as a draft; closed, the list is there again.
+    @Test func editFromTheSignalsListOpensItsDraftAndComesBack() async throws {
         var world = SignalWorld(); let id = world.signal(name: "Plan tickets")
         let controller = AppController(preferences: .scratch())
         try controller.workspace.load()
         defer { controller.shutdown() }
         controller.workspace.mutate { $0 = world.state }
         controller.presentSignals(.operator)
-        guard case .signals(let list)? = controller.sheet else { Issue.record("no signals sheet"); return }
+        guard case .signals(let list)? = controller.panes.lists[.signals(.operator)]?.model else { Issue.record("no signals list"); return }
         list.edit(id)
-        #expect(await eventually(describing: "the signal's sheet") { if case .signal = controller.sheet { true } else { false } })
-        guard case .signal(let model)? = controller.sheet else { return }
+        guard case .signal(let model)? = controller.panes.drafts.first?.form else { Issue.record("no signal draft"); return }
         #expect(model.isEditing && model.name == "Plan tickets")
-    }
-
-    @Test func settingsSavesAndDismissesAfterTheEvent() {
-        var sizes: [InterfaceSize] = []
-        let settings = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: HarnessSettingsModel.preview(),
-                                    itermConnection: { .connected(version: "3.7.2") },
-                                    checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                                    preferences: .scratch(), setMatchItermBackground: { _ in },
-                                    setInterfaceSize: { sizes.append($0) }, initialTab: .interface)
-        pressCommandReturn(on: settings, height: Sheet.settingsHeight) { !sizes.isEmpty }
-        #expect(sizes.count == 1, "Save ran")
+        #expect(controller.focus.selection == .draft(model.id))
+        controller.panes.close(model.id)
+        #expect(controller.focus.selection == .list(.signals(.operator)))
     }
 }
 

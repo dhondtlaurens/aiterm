@@ -89,10 +89,21 @@ when iTerm2 runs but has not let AiTerm connect; or **iTerm2 refused AiTerm.** w
 
 ### You restore an archived task
 
-Restore in the Archive sheet (⌘↩, or a double-click). Its worktree is recreated at the same path,
+Restore in the Archive (⌘↩, or a double-click). Its worktree is recreated at the same path,
 the row returns to its project, and the row is chosen as a click chooses it: its window opens with
 its conversations resumed and comes forward. If the worktree cannot come back (its branch is gone,
 or something else is in its folder), an alert says why and the task stays archived.
+
+### You leave a form open
+
+New Task, New Review, New Signal, Edit Signal, Add Project and Edit Project open beside the sidebar,
+where a task's window stands, and each gets a row. Choosing another row brings that row's window
+forward and keeps the form as you left it; choosing the form's row brings it back. A form goes when
+you create or save, press Cancel or ⌘W, or when the project or signal it is for is removed. Forms
+are not saved: they are gone after AiTerm quits.
+
+The Archive and the signals lists stand in the same place, without a row. Settings and Backpack Mode
+are windows of their own, so you can keep one open beside a form or a task.
 
 ### You add a project and import its worktrees
 

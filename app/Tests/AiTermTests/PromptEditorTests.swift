@@ -64,7 +64,7 @@ import Testing
     /// popup is not redrawn for each keystroke.
     @Test func closingAClosedPopupRedrawsNothing() {
         let completions = PromptCompletions()
-        let popup = { _ = CompletionPopup(completions: completions, width: 300).body; _ = (completions.visible, completions.index) }
+        let popup = { _ = (completions.visible, completions.index, completions.line, completions.fieldWidth) }
         #expect(!invalidates(popup, by: { completions.close() }))
 
         completions.visible = [AgentCompletion(name: "review", kind: .command, detail: nil, source: .user)]
@@ -117,7 +117,7 @@ import Testing
         #expect(window.firstResponder === textView)
     }
 
-    /// `PromptStep` lays its placeholder on these two numbers, so the text view must really use
+    /// `PromptField` lays its placeholder on these two numbers, so the text view must really use
     /// them — not AppKit's defaults, which only happen to agree today.
     @Test func theTextSitsOnTheInsetThePlaceholderReads() throws {
         let text = TextBox()
@@ -129,20 +129,6 @@ import Testing
         let textView = try #require(host.firstDescendant(NSScrollView.self)?.documentView as? NSTextView)
         #expect(textView.textContainerInset == PromptEditor.textInset)
         #expect(textView.textContainer?.lineFragmentPadding == PromptEditor.lineFragmentPadding)
-    }
-
-    /// The popup hangs below the caret's line while it fits there, and above it only when it does
-    /// not and there is more room above. In window coordinates, y up.
-    @Test func thePopupOpensAboveOnlyWithoutRoomBelow() {
-        let height = CompletionPopup.height(rows: 8)
-        #expect(height == 8 * Size.menuRow + 2 * Space.tight)
-        let visible = CGRect(x: 0, y: 0, width: 500, height: 500)
-        #expect(!CompletionPopup.opensAbove(line: CGRect(x: 0, y: 400, width: 10, height: 16), height: height, visible: visible))
-        #expect(CompletionPopup.opensAbove(line: CGRect(x: 0, y: 60, width: 10, height: 16), height: height, visible: visible))
-        #expect(!CompletionPopup.opensAbove(line: CGRect(x: 0, y: 60, width: 10, height: 16), height: height,
-                                            visible: CGRect(x: 0, y: 0, width: 500, height: 100)),
-                "no more room above than below: it stays below")
-        #expect(!CompletionPopup.opensAbove(line: CGRect(x: 0, y: 60, width: 10, height: 16), height: height, visible: nil))
     }
 
     @Test func popupOpenedNearTheRightEdgeStaysInsideTheField() throws {
@@ -161,9 +147,9 @@ import Testing
 
         let popupWidth: CGFloat = 380
         #expect(completions.isOpen)
-        #expect(completions.anchor.x + popupWidth > 420, "the token must start far enough right to overflow")
+        #expect(completions.line.minX + popupWidth > 420, "the token must start far enough right to overflow")
         #expect(completions.fieldWidth == 420)
-        let leading = CompletionPopup.leading(anchorX: completions.anchor.x, width: popupWidth,
+        let leading = CompletionPopup.leading(anchorX: completions.line.minX, width: popupWidth,
                                               fieldWidth: completions.fieldWidth)
         #expect(leading >= 0)
         #expect(leading + popupWidth <= completions.fieldWidth)

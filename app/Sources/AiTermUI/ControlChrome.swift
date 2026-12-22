@@ -34,32 +34,17 @@ public extension View {
     /// all. At `Radius.panel`, or at the radius of what it lies over: a background card takes its row
     /// pill's `Radius.control`.
     func menuChrome(cornerRadius: CGFloat = Radius.panel) -> some View {
-        background(RoundedRectangle(cornerRadius: cornerRadius).fill(Palette.menu))
+        // The ground's shadow alone: on the whole menu, every control in it would cast one too.
+        background(RoundedRectangle(cornerRadius: cornerRadius).fill(Palette.menu)
+            .shadow(color: .black.opacity(0.45), radius: 16, y: 6))
             .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Palette.borderStrong, lineWidth: 1))
-            .menuElevation()
-    }
-
-    /// A form standing in the pane window: its card on the sheet's own `surface`, at `Radius.panel`, inside the firm
-    /// `borderStrong` edge, raised as a menu is.
-    func cardChrome() -> some View {
-        background(Palette.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.panel))
-            .overlay(RoundedRectangle(cornerRadius: Radius.panel).strokeBorder(Palette.borderStrong, lineWidth: 1))
-            .menuElevation()
-    }
-
-    /// The one elevation of everything that stands over what is under it: a menu and a form's card.
-    private func menuElevation() -> some View {
-        self
-            .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
     }
 
     /// The box a group of controls is drawn in: the card ground (`surfaceRaised`) inside the soft
-    /// hairline, at the group radius: a Settings card or each of the Interface tab's groups. A segmented
-    /// track passes `field` and `borderStrong`, as a field is drawn.
-    func groupChrome(fill: Color = Palette.surfaceRaised, edge: Color = Palette.border) -> some View {
+    /// hairline, at the group radius: a Settings card or each of the Interface tab's groups.
+    func groupChrome(fill: Color = Palette.surfaceRaised) -> some View {
         background(RoundedRectangle(cornerRadius: Radius.group).fill(fill))
-            .overlay(RoundedRectangle(cornerRadius: Radius.group).strokeBorder(edge, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Radius.group).strokeBorder(Palette.border, lineWidth: 1))
     }
 
     /// A dropdown row's highlight — a neutral wash (`menuHighlight`) behind the row the keyboard or
@@ -90,7 +75,7 @@ public extension View {
         modifier(ChipChrome(fill: fill, stroke: stroke))
     }
 
-    /// The box every text input and `Select` sits in — the `field` ground, darker than what holds
+    /// The box every text input, `Select` and segmented track sits in — the `field` ground, darker than what holds
     /// it, inside the firm `borderStrong` edge — and its focus ring; without `fieldChrome`'s padding
     /// and height, for a field that sizes and insets itself: the prompt editor.
     func fieldBox(focused: Bool = false) -> some View {

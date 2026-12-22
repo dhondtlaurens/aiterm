@@ -13,13 +13,13 @@ import Testing
             let first = try #require(Snapshots.png(of: snapshot))
             let second = try #require(Snapshots.png(of: snapshot))
             let image = try #require(NSBitmapImageRep(data: first))
-            #expect(image.pixelsWide == 1120 && image.pixelsHigh == 1120, "The five steps keep one sheet size.")
+            #expect(image.pixelsWide == 2160 && image.pixelsHigh == 1720, "The five steps fill one window.")
             #expect(Self.sameDrawing(first, second), "\(snapshot.file) changed between renders.")
         }
     }
-    /// A project signal's poses (and the projects' signals sheet) are drawn after the rest, at the same sheet size; only
+    /// A project signal's poses (and the projects' signals sheet) are drawn after the rest, in the same window; only
     /// the error poses come after them, then the disc and its cards (step 11), then the status line's poses (step 12).
-    @Test func aProjectSignalsStepsAreDrawnAtTheSheetsSize() throws {
+    @Test func aProjectSignalsStepsAreDrawnInTheSameWindow() throws {
         let snapshots = SignalSnapshots.project
         #expect(snapshots.map(\.file) == (1...5).map { "signal-project-gitLab-\($0).png" } + ["signal-project-schedule-5.png", "signal-project-remove-done.png"])
         let registered = Snapshots.regressionSet.map(\.file), errors = SignalSidebarSnapshots.errors.map(\.file)
@@ -31,7 +31,7 @@ import Testing
                 == snapshots.map(\.file) + ["signals-sheet-projects.png"] + errors + cards + line)
         for snapshot in snapshots {
             let image = try #require(Snapshots.png(of: snapshot).flatMap(NSBitmapImageRep.init(data:)))
-            #expect(image.pixelsWide == 1120 && image.pixelsHigh == 1120, "\(snapshot.file) keeps the sheet size.")
+            #expect(image.pixelsWide == 2160 && image.pixelsHigh == 1720, "\(snapshot.file) fills the same window.")
         }
     }
     static func sameDrawing(_ png: Data, _ repeated: Data) -> Bool {

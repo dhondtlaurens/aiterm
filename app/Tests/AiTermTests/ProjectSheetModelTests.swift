@@ -13,6 +13,10 @@ import Testing
                                       inspect: { _ in prepared }, chooseFolder: { nil }, loadProjects: { [link] },
                                       commit: { _, save in saved = save.linked })
         await model.loadProjects()
+        #expect(!model.isEdited)
+        model.jiraQuery = "pay"
+        #expect(model.isEdited, "a search half typed is asked about before it is dropped")
+        model.jiraQuery = ""
         model.linked = [link]
         #expect(saved.isEmpty && model.canSave)
         #expect(await model.save())
@@ -122,14 +126,14 @@ import Testing
 }
 
 extension AppController {
-    /// The Add button of the prepared sheet, without presenting a real window in controller tests.
+    /// The Add button of the prepared form, without presenting a real window in controller tests.
     func savePreparedProject(importWorktrees: Bool? = nil, sourceLocation: SourceLocation = #_sourceLocation) async {
-        guard case .project(let model)? = sheet, !model.editing else {
-            Issue.record("Add Project did not prepare its sheet", sourceLocation: sourceLocation); return
+        guard case .project(let model)? = panes.drafts.last?.form, !model.editing else {
+            Issue.record("Add Project did not prepare its form", sourceLocation: sourceLocation); return
         }
         if let importWorktrees { model.importWorktrees = importWorktrees }
         let saved = await model.save()
         #expect(saved, "Project save failed: \(model.error ?? "no reason")", sourceLocation: sourceLocation)
-        if saved { sheet = nil }
+        if saved { panes.close(model.id) }
     }
 }

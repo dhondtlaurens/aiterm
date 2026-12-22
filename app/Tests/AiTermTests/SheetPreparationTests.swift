@@ -29,22 +29,24 @@ import Testing
             resources: HarnessResources([:], installationAllowed: false, unavailableReason: nil)))
         var world = SignalWorld()
         let signal = world.signal(agents: [.init(agent: .agy, model: "model", reasoning: "high")])
+        controller.workspace.mutate { $0.signals = world.state.signals }
         controller.presentNewSignal(editing: editing ? world.state.signal(id: signal) : nil)
-        guard case .signal(let model) = controller.sheet else { Issue.record("The sheet must open on the first click"); return }
+        guard case .signal(let model)? = controller.panes.drafts.first?.form else { Issue.record("The form must open on the first click"); return }
         let checking = Task { await model.checkReadiness() }
         defer { checking.cancel() }
         #expect(await eventually { calls.withLock { $0 } == 1 })
-        controller.presentNewSignal()
-        guard case .signal(let same) = controller.sheet else { Issue.record("Lost the open sheet"); return }
-        #expect(model === same)
+        if editing {
+            controller.presentNewSignal(editing: world.state.signal(id: signal))
+            #expect(controller.panes.drafts.map(\.id) == [model.id], "one draft for a signal")
+        }
         let row = try #require(model.agentRows.first)
         model.name = "Typed while loading"
         if !editing { model.removeAgent(row.id) }
-        if outcome == .dismiss { controller.sheet = nil; checking.cancel() }
+        if outcome == .dismiss { controller.panes.close(model.id); checking.cancel() }
         release.signal()
         #expect(await eventually { harness.snapshots[.agy] != nil })
         #expect(model.models(for: .agy).map(\.id) == (outcome == .offline ? [] : ["model"]))
-        if outcome == .dismiss { #expect(controller.sheet == nil) }
+        if outcome == .dismiss { #expect(controller.panes.drafts.isEmpty) }
         if outcome == .offline { #expect(model.context.worker(.agy)?.help?.contains("couldn’t be launched") == true) }
         #expect(model.name == "Typed while loading")
         #expect(model.agentRows.map(\.id) == (editing ? [row.id] : []))
@@ -113,8 +115,8 @@ import Testing
                                        gitLabSettings: { onMain.withLock { $0.append(Thread.isMainThread) }; return nil },
                                        gitHubSettings: { nil })
         controller.sheets.presentSettings()
-        await eventually { controller.sheet != nil }
-        guard case .settings(let saved, _, _, _)? = controller.sheet else { Issue.record("expected the Settings sheet"); return }
+        await eventually { controller.sheets.settings != nil }
+        let saved = try #require(controller.sheets.settings?.integrations)
         #expect(saved.jira.config == jira && saved.gitLab.config == nil)
         #expect(onMain.withLock { $0 } == [false, false])
     }
@@ -130,8 +132,7 @@ import Testing
         defer { controller.shutdown() }
         controller.sheets.presentSettings()
         await controller.sheets.preparingSheet?.value
-        guard case .settings(let loaded, _, _, _)? = controller.sheet else { Issue.record("expected Settings"); return }
-        #expect(loaded == prepared)
+        #expect(controller.sheets.settings?.integrations == prepared)
         #expect(calls.withLock { $0 } == [false])
     }
 
@@ -151,19 +152,23 @@ import Testing
         let (controller, dir) = try loadedController()
         defer { try? FileManager.default.removeItem(at: dir) }
         controller.sheets.presentSettings(tab: .integrations, agent: .codex)
-        await eventually { controller.sheet != nil }
-        guard case .settings(_, _, let tab, let agent)? = controller.sheet else { Issue.record("expected the Settings sheet"); return }
-        #expect(tab == .agents && agent == .codex)
+        await eventually { controller.sheets.settings != nil }
+        let opening = try #require(controller.sheets.settings)
+        #expect(opening.tab == .agents && opening.agent == .codex)
         let view = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: .preview(),
                                 itermConnection: { .waitingForIterm }, checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
                                 preferences: .scratch(), setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
-                                initialAgent: .codex)
+                                opening: opening)
         #expect(view.tab == .agents, "on Agents, though iTerm2 would open it on Integrations")
-        #expect(view.initialAgent == .codex)
+
+        // Asked for again while it is open, it goes where it is asked to: nothing is read a second time.
+        controller.sheets.presentSettings(tab: .integrations)
+        #expect(controller.sheets.settings === opening && controller.sheets.preparingSheet?.isCancelled != true)
+        #expect(opening.tab == .integrations && opening.agent == nil && opening.asks == 2)
     }
 
-    /// ⌘, behind another sheet would replace it — and a New Task draft with it — so it does nothing.
-    @Test func settingsDoesNotReplaceAnOpenSheet() throws {
+    /// ⌘, behind a sheet does nothing.
+    @Test func settingsDoesNotOpenBehindASheet() throws {
         let (controller, dir) = try loadedController()
         defer { try? FileManager.default.removeItem(at: dir) }
         controller.sheets.presentNewDivider()
@@ -172,6 +177,7 @@ import Testing
         controller.sheets.presentSettings()
 
         #expect(controller.sheet?.id == AppController.SheetKind.newDivider.id)
+        #expect(controller.sheets.settings == nil && controller.sheets.preparingSheet == nil)
     }
 
     /// The launch probe records the hook port in the supplied harness home.

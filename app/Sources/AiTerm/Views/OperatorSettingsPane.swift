@@ -5,6 +5,7 @@ import AiTermUI
 /// The roles and standing instructions, staged until Settings' Save.
 struct OperatorSettingsPane: View {
     let model: OperatorSettingsModel
+    var openPicker = Binding<SettingsPicker?>.constant(nil)
     static let operatorHelp = "One Operator chat while tasks remain. Click its sidebar row to open it. When work finishes the chat closes; signals keep watching and the next match starts a fresh chat."
     static func operatorUninstalledHelp(for agent: AgentKind) -> String {
         "\(agent.displayName) isn’t installed. Install it in Settings › Agents or choose another agent."
@@ -37,35 +38,39 @@ struct OperatorSettingsPane: View {
                 SettingsGroup(title: "Operator", help: Self.operatorHelp) {
                     SettingsRoleLines(lines: Self.operatorDoes)
                     HelpText(Self.operatorNever)
-                    HStack(alignment: .top, spacing: Space.gap) {
-                        FormField("Agent") {
-                            Select(values: model.operatorAgentChoices,
-                                   selection: Binding(get: { model.agent }, set: { model.select(agent: $0) }),
-                                   label: { $0.displayName })
-                        }.frame(maxWidth: .infinity)
-                        let catalogue = model.models[model.agent] ?? []
-                        let selected = catalogue.first { $0.id == model.model }
-                        if catalogue.isEmpty && model.model.isEmpty {
-                            FormField("Model") { HelpText(model.agent.harness.noModelsExplanation) }.frame(maxWidth: .infinity)
+                    FormRow("Agent") {
+                        AgentField(picker: picker, isOpen: openPicker.isOpen(.operatorAgent))
+                        if !model.isOperatorAgentInstalled {
+                            HelpText(Self.operatorUninstalledHelp(for: model.agent), tone: .warning)
                         } else {
-                            let fields = ModelReasoningFields(
-                                models: catalogue, model: model.model,
-                                reasoning: Binding(get: { model.reasoning }, set: { if let value = $0 { model.select(reasoning: value) } }),
-                                reasoningOptions: selected.map { OperatorSettingsModel.efforts(of: $0, keeping: model.reasoning) } ?? [],
-                                selectModel: { model.select(model: $0) })
-                            fields.modelField
-                            fields.reasoningField
+                            AgentChoiceNote(picker: picker)
                         }
                     }
-                    if !model.isOperatorAgentInstalled {
-                        HelpText(Self.operatorUninstalledHelp(for: model.agent), tone: .warning)
-                    } else if !model.model.isEmpty, !(model.models[model.agent] ?? []).contains(where: { $0.id == model.model }) {
-                        HelpText(ModelReasoningFields.unavailableHelp, tone: .warning)
-                    }
                 }
-                OracleGroup(model: model)
+                OracleGroup(model: model, isOpen: openPicker.isOpen(.oracleAgent))
                 OperatorInstructionsGroup(model: model)
             }
+        }
+    }
+
+    private var picker: AgentPicker {
+        AgentPicker(agents: model.operatorAgentChoices, agent: model.agent, models: model.models[model.agent] ?? [], model: model.model,
+                    reasoning: Binding(get: { model.reasoning }, set: { if let value = $0 { model.select(reasoning: value) } }),
+                    keepsReasoning: true, noModels: model.agent.harness.noModelsExplanation,
+                    selectAgent: { model.select(agent: $0) }, selectModel: { model.select(model: $0) })
+    }
+}
+
+/// Under the Operator's and the Oracle's field, in full where the field cuts it: that there is no model to pick, or that
+/// the picked one is gone.
+private struct AgentChoiceNote: View {
+    let picker: AgentPicker
+
+    var body: some View {
+        if picker.model.isEmpty {
+            if picker.models.isEmpty { HelpText(picker.noModels) }
+        } else if picker.selectedModel == nil {
+            HelpText(AgentPicker.unavailableHelp, tone: .warning)
         }
     }
 }
@@ -76,7 +81,7 @@ private struct SettingsRoleLines: View {
         VStack(alignment: .leading, spacing: Space.tight) {
             ForEach(lines, id: \.self) { line in
                 HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
-                    Text("•").font(Typography.help).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                    Text("•").font(Typography.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
                     HelpText(line)
                 }
             }
@@ -86,6 +91,7 @@ private struct SettingsRoleLines: View {
 
 struct OracleGroup: View {
     let model: OperatorSettingsModel
+    var isOpen = Binding.constant(false)
     var body: some View {
         let oracle = model.oracle
         let dimmed = OperatorSettingsPane.oracleFieldsDimmed(oracle)
@@ -95,57 +101,35 @@ struct OracleGroup: View {
             HelpText("The Operator asks it")
             SettingsRoleLines(lines: OperatorSettingsPane.oracleAsks)
             HelpText(OperatorSettingsPane.oracleNever)
-            HStack(alignment: .top, spacing: Space.gap) {
-                FormField("Agent") {
-                    Select(values: model.oracleAgentChoices, selection: Binding(get: { oracle.agent }, set: { model.select(oracleAgent: $0) }),
-                        label: { $0.displayName })
-                }.frame(maxWidth: .infinity)
-                let catalogue = model.models[oracle.agent] ?? []
-                let selected = catalogue.first { $0.id == oracle.model }
-                if catalogue.isEmpty && oracle.model.isEmpty {
-                    FormField("Model") { HelpText(oracle.agent.harness.noModelsExplanation) }.frame(maxWidth: .infinity)
-                } else {
-                    let fields = ModelReasoningFields(models: catalogue, model: oracle.model,
-                        reasoning: Binding(get: { oracle.reasoning }, set: { if let value = $0 { model.select(oracleReasoning: value) } }),
-                        reasoningOptions: selected.map { OperatorSettingsModel.efforts(of: $0, keeping: oracle.reasoning) } ?? [],
-                        selectModel: { model.select(oracleModel: $0) })
-                    fields.modelField
-                    fields.reasoningField
-                }
-            }
-            .disabled(dimmed).opacity(dimmed ? Opacity.disabled : 1)
-            if !oracle.model.isEmpty, !(model.models[oracle.agent] ?? []).contains(where: { $0.id == oracle.model }) {
-                HelpText(ModelReasoningFields.unavailableHelp, tone: .warning)
+            FormRow("Agent") {
+                AgentField(picker: picker, isOpen: isOpen).disabled(dimmed).opacity(dimmed ? Opacity.disabled : 1)
+                AgentChoiceNote(picker: picker)
             }
         }
+    }
+
+    private var picker: AgentPicker {
+        let oracle = model.oracle
+        return AgentPicker(agents: model.oracleAgentChoices, agent: oracle.agent, models: model.models[oracle.agent] ?? [], model: oracle.model,
+                           reasoning: Binding(get: { oracle.reasoning }, set: { if let value = $0 { model.select(oracleReasoning: value) } }),
+                           keepsReasoning: true, noModels: oracle.agent.harness.noModelsExplanation,
+                           selectAgent: { model.select(oracleAgent: $0) }, selectModel: { model.select(oracleModel: $0) })
     }
 }
 
 private struct OperatorInstructionsGroup: View {
     let model: OperatorSettingsModel
-    @State private var focused = false
-    /// A few standing sentences, shorter than a creation sheet's prompt step.
+    /// A few standing sentences, shorter than a creation form's prompt.
     private static let editorHeight: CGFloat = 96
     var body: some View {
         SettingsGroup(title: "Steer the Operator", help: OperatorSettingsPane.instructionsHelp) {
-            FormField("Instructions") {
-                PromptEditor(text: Binding(get: { model.instructions }, set: { model.instructions = $0 }), agent: model.agent,
-                    completions: model.completions, onFocusChange: { focused = $0 })
-                    .frame(height: Self.editorHeight)
-                    .overlay(alignment: .topLeading) {
-                        if model.instructions.isEmpty {
-                            Text(OperatorSettingsPane.instructionsPlaceholder).font(Typography.promptMono).foregroundStyle(Palette.placeholder)
-                                .padding(.leading, PromptEditor.textInset.width + PromptEditor.lineFragmentPadding)
-                                .padding(.top, PromptEditor.textInset.height).allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
-                    .fieldBox(focused: focused)
-                    .overlay(alignment: .topLeading) {
-                        CompletionPopup(completions: model.completions, width: Sheet.width - 2 * Space.margin - 2 * Space.block)
-                    }
+            FormRow("Instructions") {
+                PromptField(text: Binding(get: { model.instructions }, set: { model.instructions = $0 }), agent: model.agent,
+                            completions: model.completions, placeholder: OperatorSettingsPane.instructionsPlaceholder,
+                            height: Self.editorHeight, focusOnAppear: false)
                     .accessibilityLabel("Instructions")
+                HelpText(OperatorSettingsPane.instructionsSkillHelp(for: model.agent))
             }
-            HelpText(OperatorSettingsPane.instructionsSkillHelp(for: model.agent))
         }
     }
 }

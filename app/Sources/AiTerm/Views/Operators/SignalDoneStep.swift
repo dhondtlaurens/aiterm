@@ -2,24 +2,20 @@ import SwiftUI
 import AiTermCore
 import AiTermUI
 
-/// The Done trigger, merge when ready where the Start trigger's merge requests are the person's own, and Then.
+/// The Done trigger and Then: the last step's rows.
 struct SignalDoneStep: View {
     @Bindable var model: SignalModel
     var body: some View {
         SignalTriggerStep(model: model, start: false)
-        if model.offersMerge {
-            DescriptionToggle("Merge it when it’s ready", isOn: $model.mergeWhenReady,
-                              help: "AiTerm merges through the host once it’s approved, its checks pass and its threads are resolved, unless the Oracle vetoes. Offered when the merge request is yours.")
-        }
-        FormField("Then") {
+        FormRow("Then") {
             SegmentedControl(values: SignalFinish.Then.allCases, selection: $model.then) { value, _ in
                 Text(Self.thenLabel(value))
             }
             HelpText(thenHelp)
-        }
-        if model.then == .remove {
-            DescriptionToggle("Delete its branch once merged", isOn: $model.deleteMergedBranch,
-                              help: "Only when it’s merged and still at the commit that was merged.")
+            if model.then == .remove {
+                CheckRow("Delete its branch once merged", isOn: $model.deleteMergedBranch,
+                         help: "Only when it’s merged and still at the commit that was merged.")
+            }
         }
     }
     private var thenHelp: String {
@@ -85,7 +81,9 @@ struct SignalDoneSummary: View {
                : Text("AiTerm merges it once it’s ready, and it’s done when merged or closed. "))
             : Text("It’s done when \(condition), or its merge request is merged or closed. ")
         let count: String
-        if model.isScheduled {
+        if model.isSwitchedOff {
+            count = SignalModel.switchedOffHelp
+        } else if model.isScheduled {
             count = model.nextRuns.first.map { "The first run is " + Self.firstRun($0, calendar: model.calendar) + "." } ?? "It has no run to come."
         } else {
             count = model.startCount.map { "\($0) \($0 == 1 ? "item matches" : "items match") now and \($0 == 1 ? "starts" : "start") at once." }

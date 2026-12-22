@@ -1,7 +1,7 @@
 import Foundation
 import AiTermCore
 
-/// One row of Edit Project's SSH connections: what is saved, and a password typed for it. A connection that already
+/// One of a project form's SSH connections: what is saved, and a password typed for it. A connection that already
 /// has a saved password shows an empty field, and keeps that password unless one is typed.
 struct ConnectionDraft: Identifiable, Equatable {
     var id: UUID
@@ -36,10 +36,14 @@ struct ProjectSave {
 }
 
 @MainActor @Observable final class ProjectSheetModel {
-    let id = UUID()
+    nonisolated let id = UUID()
     let editing: Bool
+    /// Its only one: here for what every form of the panes is asked.
+    var step = 1
     private(set) var preparation: ProjectPreparation
     var linked: [JiraProjectRef]
+    /// What is typed in the Jira projects' search and not picked.
+    var jiraQuery = ""
     var importWorktrees: Bool
     var connections: [ConnectionDraft]
     /// The `Host` aliases of `~/.ssh/config`, once read.
@@ -71,6 +75,12 @@ struct ProjectSave {
         importWorktrees = preparation.canImport
     }
     var canSave: Bool { canChange() && !saving && !preparing && connectionIssue == nil }
+    /// Whether anything was picked or typed in it: the folder alone, chosen before it opened, is not.
+    var isEdited: Bool {
+        linked != preparation.project.jiraProjects || importWorktrees != preparation.canImport
+            || connections != preparation.project.sshConnections.map(ConnectionDraft.init)
+            || !jiraQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
     var title: String { editing ? "Edit \(preparation.project.name)" : "Add project" }
     var closing: String {
         if editing { return "Saves the Jira projects and SSH connections of \(preparation.project.name). Its folder, name and tasks stay as they are." }

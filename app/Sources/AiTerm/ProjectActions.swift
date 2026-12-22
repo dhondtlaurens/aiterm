@@ -327,12 +327,12 @@ final class ProjectActions {
     func hasRows(_ project: Project) -> Bool {
         return state.tasks.contains(where: { $0.projectId == project.id && !$0.isUnderOperator })
             || state.terminals.contains(where: { $0.projectId == project.id })
-            || hasDrafts(project.id)
+            || !drafts(project.id).isEmpty
     }
 
-    /// Whether a form is left open for the project in the pane window: its draft row is one of the project's rows.
-    /// The pane coordinator's, set once it exists.
-    var hasDrafts: @MainActor (UUID) -> Bool = { _ in false }
+    /// The forms left open for the project in the pane window, by the name each row has: a draft's row is one of the
+    /// project's rows, and goes with it. The pane coordinator's, set once it exists.
+    var drafts: @MainActor (UUID) -> [String] = { _ in [] }
 
     /// Stores Focus View's or List View's folds in one workspace change: the projects' collapsed states and the
     /// Operator section's own (`AppState.operatorFolded`). Saves only if a state changed; a locked workspace refuses
@@ -378,7 +378,7 @@ final class ProjectActions {
         let held = tasks.filter { $0.isUnderOperator && $0.hasCheckout }.count
         let answer = await prompter.ask(AlertPrompt(
             message: "Remove project “\(project.name)”?",
-            detail: Self.removalDetail(tasks: tasks.count, archived: state.archived(projectId: project.id), operatorWorktrees: held),
+            detail: Self.removalDetail(tasks: tasks.count, archived: state.archived(projectId: project.id), operatorWorktrees: held, drafts: drafts(project.id)),
             buttons: ["Remove", "Cancel"]))
         // Anything can run across the await, a create in the project among them, so it is asked
         // again — and the answer acted on in the same turn, with nothing able to start in between.
@@ -394,21 +394,26 @@ final class ProjectActions {
 
     /// The Remove Project alert says which tasks and Archive rows AiTerm forgets and what stays on disk.
     /// Archive never changes git, so forgetting an archived row loses only AiTerm's memory of it.
-    static func removalDetail(tasks: Int, archived: [ArchivedTask], operatorWorktrees: Int = 0) -> String {
+    static func removalDetail(tasks: Int, archived: [ArchivedTask], operatorWorktrees: Int = 0, drafts: [String] = []) -> String {
+        let discards = switch drafts.count {
+        case 0: ""
+        case 1: " Its open draft “\(drafts[0])” is discarded."
+        default: " Its open drafts \(drafts.map { "“\($0)”" }.sentenceList) are discarded."
+        }
         let forgets: String
         switch archived.count {
         case 0: forgets = ""
         case 1: forgets = ", and forgets its archived \(archived[0].task.kindName.lowercased())"
         default: forgets = ", and forgets its \(archived.count) archived tasks and reviews"
         }
-        if tasks == 0 { return "Removes the project from AiTerm\(forgets). Files are kept and terminal windows stay open." }
+        if tasks == 0 { return "Removes the project from AiTerm\(forgets). Files are kept and terminal windows stay open.\(discards)" }
         let kept = archived.isEmpty ? "Files, worktrees and windows are kept." : "Files, branches, worktrees and windows are kept."
         let held = switch operatorWorktrees {
         case 0: ""
         case 1: " 1 worktree is run by signals."
         default: " \(operatorWorktrees) worktrees are run by signals."
         }
-        return "Removes the project and its \(tasks == 1 ? "task" : "\(tasks) tasks") from AiTerm\(forgets). \(kept)\(held)"
+        return "Removes the project and its \(tasks == 1 ? "task" : "\(tasks) tasks") from AiTerm\(forgets). \(kept)\(held)\(discards)"
     }
 
     /// Why `project` cannot be removed yet, if it cannot: work still in flight would land in a

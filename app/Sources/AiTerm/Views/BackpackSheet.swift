@@ -9,7 +9,7 @@ struct ConnectCheck: Equatable {
     let warns: Bool
 }
 
-/// The sheet's words, decided apart from the view so a test reads them.
+/// The form's words, decided apart from the view so a test reads them.
 enum BackpackSheetPresentation {
     static let title = "Backpack Mode"
     static let subtitle = "Frees your agents from the desk: they keep working with the lid closed, online through your iPhone."
@@ -101,7 +101,7 @@ enum BackpackSheetPresentation {
     }
 }
 
-/// The sheet's state, built once by `AppController.toggleBackpack()` and handed to `SheetKind`.
+/// The form's state, built once as `AppController.toggleBackpack()` opens it (`SheetCoordinator.presentBackpack`).
 @MainActor
 @Observable
 final class BackpackSheetModel: Identifiable {
@@ -222,7 +222,7 @@ final class BackpackSheetModel: Identifiable {
     }
 }
 
-/// Backpack Mode's sheet, opened by every turn-on: one sheet, in the order it is used. A `Notice`
+/// Backpack Mode's form in its own window (`BackpackWindow`), opened by every turn-on, in the order it is used. A `Notice`
 /// asking for the Mac's permissions while one is missing, then the Hotspot and Password — the
 /// remembered one filled in — and Turns off, then the iPhone's steps as the hotspot's help,
 /// receding once one is chosen. Connect
@@ -233,15 +233,16 @@ final class BackpackSheetModel: Identifiable {
 /// (`BackpackSheetModel.lidClosed()`).
 struct BackpackSheet: View {
     let model: BackpackSheetModel
-    @Environment(\.dismiss) private var dismiss
+    /// How its window closes; none in a drawing.
+    @Environment(\.formClose) private var close
 
     var body: some View {
-        // As tall as what it shows, never past `Sheet.height`: the ask, the checks and the safe card each
-        // change the content's height, and the sheet follows it.
-        SheetLayout(title: BackpackSheetPresentation.title, height: .fitting(upTo: Sheet.height)) {
+        // As tall as what it shows, never past `Sheet.windowHeight`: the ask, the checks and the safe card each
+        // change the content's height, and the window follows it.
+        SheetLayout(title: BackpackSheetPresentation.title, height: .fitting(upTo: Sheet.windowHeight), titleTop: Pane.gutter) {
             SheetSubtitle(BackpackSheetPresentation.subtitle)
         } content: {
-            if model.isSafe { safe } else { form }
+            Group { if model.isSafe { safe } else { form } }.environment(\.helpStyle, Typography.caption)
         } footer: {
             footer
         }
@@ -255,11 +256,12 @@ struct BackpackSheet: View {
             }
         }
         // Turned off or ended under the sheet: it would show "Joining…" with nothing running.
-        .onChange(of: model.isOver) { _, over in if over { dismiss() } }
+        .onChange(of: model.isOver) { _, over in if over { close?.done() } }
         .task {
             for await _ in model.backpack.lidCloses() {
+                // It cancels what there is to cancel itself.
                 model.lidClosed()
-                dismiss()
+                close?.done()
                 return
             }
         }
@@ -276,45 +278,33 @@ struct BackpackSheet: View {
                     Button("Allow…") { Task { await model.backpack.setUp() } }.disabled(model.backpack.busy)
                 }
             }
-            VStack(alignment: .leading, spacing: Space.block) {
-                HStack(alignment: .top, spacing: Space.gap) {
-                    FormField("Hotspot") {
-                        Select(values: model.choices, selection: Binding(get: { model.network }, set: { model.choose($0) }),
-                               label: { $0 ?? "None" })
-                            .opacity(fieldFade)
+            FormRows {
+                FormRow("Hotspot") {
+                    Select(values: model.choices, selection: Binding(get: { model.network }, set: { model.choose($0) }),
+                           label: { $0 ?? "None" })
+                        .disabled(model.isConnecting).opacity(fieldFade)
+                    HStack(spacing: Space.snug) {
+                        if model.isLooking { StatusMark(status: .working, size: Size.statusMark) }
+                        HelpText(model.hotspotHelp)
                     }
-                    .frame(maxWidth: .infinity)
-                    FormField("Password") {
-                        Input(placeholder: "The hotspot’s password",
-                              text: Binding(get: { model.password }, set: { model.password = $0 }), secure: true,
-                              caretAtEnd: true)
-                            .opacity(fieldFade)
-                    }
-                    .frame(maxWidth: .infinity)
                 }
-                .disabled(model.isConnecting)
-                HStack(spacing: Space.snug) {
-                    if model.isLooking { StatusMark(status: .working, size: Size.statusMark) }
-                    HelpText(model.hotspotHelp)
+                FormRow("Password") {
+                    Input(placeholder: "The hotspot’s password",
+                          text: Binding(get: { model.password }, set: { model.password = $0 }), secure: true,
+                          caretAtEnd: true)
+                        .disabled(model.isConnecting).opacity(fieldFade)
                 }
-            }
-            VStack(alignment: .leading, spacing: Space.block) {
-                HStack(alignment: .top, spacing: Space.gap) {
-                    FormField("Turns off") {
-                        Select(values: BackpackSheetPresentation.untilChoices,
-                               selection: Binding(get: { model.until }, set: { model.until = $0 }),
-                               label: BackpackSheetPresentation.untilLabel,
-                               detail: model.untilDetail, isSelectable: model.canSelectUntil)
-                            .opacity(fieldFade)
-                    }
-                    .frame(maxWidth: .infinity)
-                    Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+                FormRow("Turns off") {
+                    Select(values: BackpackSheetPresentation.untilChoices,
+                           selection: Binding(get: { model.until }, set: { model.until = $0 }),
+                           label: BackpackSheetPresentation.untilLabel,
+                           detail: model.untilDetail, isSelectable: model.canSelectUntil)
+                        .disabled(model.isConnecting).opacity(fieldFade)
+                    HelpText(BackpackSheetPresentation.untilHelp)
                 }
-                .disabled(model.isConnecting)
-                HelpText(BackpackSheetPresentation.untilHelp)
-            }
-            FormField(BackpackSheetPresentation.onTheIPhone) {
-                NumberedSteps(BackpackSheetPresentation.phoneSteps, receded: model.phoneStepsRecede)
+                FormRow(BackpackSheetPresentation.onTheIPhone) {
+                    NumberedSteps(BackpackSheetPresentation.phoneSteps, receded: model.phoneStepsRecede)
+                }
             }
             if model.started, model.isConnecting || model.backpack.phase != nil { checks }
         }
@@ -348,7 +338,7 @@ struct BackpackSheet: View {
         SheetFooter(secondary: model.isSafe ? nil : "Cancel",
                     primary: model.isSafe ? "Done" : (model.isConnecting ? nil : "Connect"),
                     canSubmit: model.isSafe || model.canConnect,
-                    cancel: { model.cancel(); dismiss.afterThisEvent() },
-                    submit: { if model.isSafe { dismiss.afterThisEvent() } else { model.connect() } })
+                    cancel: { close?.cancel() },
+                    submit: { if model.isSafe { close?.done() } else { model.connect() } })
     }
 }

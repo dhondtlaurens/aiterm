@@ -10,8 +10,9 @@ reasoning are chosen through five different arrangements, and a prompt editor is
 ## Approach
 
 Picked on the design-system page's Proposals tab (22 Dec 2026): design D, "Fold". The page draws every pane,
-step and state live at 1536, 1080 and 608 pt, Settings, Backpack Mode, the animation and the draft rows; it is
-the reference for anything visual this plan does not spell out.
+step and state live at 1536, 1080 and 608 pt, Settings, Backpack Mode, the animation and the draft rows; it was
+the reference for anything visual this plan does not spell out. The proposal went once it was built: the drawings
+are in this plan's own commit (`81f2d1df`), and the page shows the app's own screens instead.
 
 This plan takes over from `2026-12-21-panes.md`:
 - **Replaced:** its 3A, the 560 pt card on a plain ground, and the animated dot grid it left for later; and
@@ -30,7 +31,7 @@ This plan takes over from `2026-12-21-panes.md`:
 - **One frame for all panes:** on the left a cover with the title, the steps and the stack; the current step
   in the middle; on the right a panel with what follows (matches, next runs, what will happen), only on steps
   that have it; the footer under the last two. The frame itself never moves between steps.
-- **Widths:** cover 360 pt, right panel 340, a row's label 168. Under 1200 pt of window the cover is 300 and
+- **Widths:** cover 360 pt, right panel 340, a row's label 176. Under 1200 pt of window the cover is 300 and
   the panel 280. Under 961 the cover becomes a header with the steps in a line, and the panel goes under the
   step.
 - **Narrowest:** 608 pt (`Sheet.paneWidth`). `Snap` allows frames down to 400; below 608 the pane scrolls
@@ -121,26 +122,31 @@ Worktrees, from, into), the Operator decision panel.
 ## Files
 
 Create, in `app/Sources/AiTerm/Views/` unless said otherwise:
-- `PaneLayout.swift`: the frame, its widths and the layer an open picker is drawn in.
+- `PaneLayout.swift`: the frame and its widths; `StepNavigation.swift`: moving between steps, and the footer;
+  `PaneFacts.swift`: what follows from a step.
+- `FieldList.swift`: the layer an open list is drawn in; `AgentField.swift`: the picker behind a field.
+- `PaneForm.swift` and `PaneList.swift` in `app/Sources/AiTerm/`: what a draft and a list pane are to the coordinator.
 - `PaneStack.swift`: the stack, drawn from a position, and the mark on its top sheet: the step symbols, the
   four agents, Jira, GitLab, GitHub and the clock. The agents' marks come from `VendorMark.swift`, the one
   view that may tell agents apart (`AgentBoundaryTests`); it gains the bare logo.
 - `FormRow.swift` in `app/Sources/AiTermUI/`: the labelled row; `HelpText` moves here with `FormField`'s end.
 - `AgentPicker.swift`, `PromptField.swift`, `EditableList.swift`, `CheckRow.swift`.
-- `app/Sources/AiTerm/SettingsWindow.swift`, `app/Sources/AiTerm/BackpackWindow.swift`.
+- `app/Sources/AiTerm/SettingsWindow.swift`, `app/Sources/AiTerm/BackpackWindow.swift`, and
+  `app/Sources/AiTerm/FormWindow.swift`, the window both stand in: its size, and what closing it means.
 
 Delete, each with its last use:
-- `FormField.swift`, `ModelReasoningFields.swift` (its message about an unavailable model, which `SignalModel`
+- `AgentsStep.swift`, `AgentStep.swift`, `PromptStep.swift`, `FormField.swift`, `FrontToBackStack.swift` (open lists are drawn above everything now), `ModelReasoningFields.swift` (its message about an unavailable model, which `SignalModel`
   also uses, moves to `AgentPicker`), `DescriptionToggle.swift`, `WorktreeIncludeToggle.swift` (its file list
   moves to `CheckRow`'s caller).
-- In `SheetChrome.swift`: `SheetStepper`; in `SteppedSheet.swift`: the sheet half; in `ControlChrome.swift`:
+- `SteppedSheet.swift`: its navigation and footer move to `StepNavigation.swift`.
+- In `SheetChrome.swift`: `SheetStepper`; in `ControlChrome.swift`:
   `cardChrome`; in `Metrics.swift`: the card's tokens.
 
 Modify, by what they own:
 - **Panes and rows:** `PaneCoordinator.swift`, `PaneWindow.swift` (drafts and list panes),
   `Views/PaneView.swift`, `Views/DraftRow.swift`, `RowFocus.swift` (a list pane is a selection),
-  `SidebarModel.swift` in `AiTermCore` (a draft outside a project: at the top of a signal section, at the end
-  of Projects), `SidebarProjection.swift`, the sidebar views.
+  `SidebarProjection.swift` (a draft outside a project: at the top of a signal section, at the end of Projects),
+  the sidebar views.
 - **Opening a form:** `AiTermApp.swift` (menu actions, ⌘W, zoom), `AppController.swift`,
   `AppController+Signals.swift`, `AppController+Operators.swift`, `SheetKind.swift`, `SheetCoordinator.swift`.
 - **New Review:** `TaskLauncher.swift` (`createReview` carries its draft through both launches, so a late one
@@ -154,17 +160,17 @@ Modify, by what they own:
   defaults only) and `AppController+Signals.swift` (the query writer and the skills read the projects when
   they are used, not when the form opened).
 - **Projects:** `ProjectActions.swift` (opens drafts; removal names open drafts and discards them),
-  `ProjectSheetModel.swift` (saving merges onto the current connections and passwords).
+  `ProjectSheetModel.swift` (its draft). A project has one Edit draft at a time, and nothing else writes its
+  connections, so there is nothing to merge a save onto.
 - **The forms:** `NewTaskSheet`, `NewReviewSheet`, `SignalSheet`, `SignalTriggerStep`, `SignalDoneStep`,
-  `AgentsStep`, `AgentStep`, `PromptStep`, `ProjectSheet`, `ListSheet`, `ArchiveSheet`, `SignalsSheet`,
-  `SettingsView`, `SettingsCard`, `HarnessSettingsPane`, `OperatorSettingsPane`, `BackpackSheet`, `NameSheet`.
+  `ProjectSheet`, `ListSheet`, `ArchiveSheet`, `SignalsSheet`,
+  `SettingsView`, `HarnessSettingsPane`, `OperatorSettingsPane`, `BackpackSheet`, `NameSheet`.
   In a window of their own, Settings and Backpack Mode close through `FormClose`: `dismiss` does nothing
   there.
-- **Lists from a field:** `Dropdown.swift`, `BranchInput.swift`, `ChipsPicker.swift`, `PromptEditor.swift`
+- **Lists from a field:** `Dropdown.swift` (its ground), `BranchInput.swift`, `ChipsPicker.swift`, `PromptEditor.swift`
   (its completion popup).
 - **Settings' frame:** `SheetChrome.swift` (`SheetLayout` takes a width and hosts the same layer),
-  `HarnessSettingsModel.swift` (picks apart from saved defaults), `ItermSettingsCard.swift`,
-  `MacSettingsCard.swift`, `InterfaceSettingsPane.swift`.
+  `HarnessSettingsModel.swift` (picks apart from saved defaults), `InterfaceSettingsPane.swift`.
 - **The scale:** `SegmentedControl.swift` (track and focus ring), `CreationClosingBlock.swift`,
   `Metrics.swift`.
 - **Said to people:** `KeyboardSettingsPane.swift` (its "Sheets" group).
@@ -196,8 +202,8 @@ Tests, each failing without the change:
   `SignalSnapshotTests`, as that form moves.
 - **Lists:** at 1080 pt a failing, a skipping and a scheduled signal still say so in words, tooltip and spoken
   value, and an archived task still shows its branch.
-- **Scale:** the drawn height and corner of every control from `Metrics`; a label centred on its control; a
-  row's label side never taller than its control side; an explanation 12 pt in a form and 11 elsewhere.
+- **Scale:** the drawn height and corner of every control from `Metrics`; a label on its control's own
+  line, with at most one button under it; an explanation 12 pt in a form and 11 elsewhere.
 - **No second version:** `DesignRulesTests` gains each deleted view's name in the step that deletes it; at the
   end, also a `PromptEditor` or a model `Select` outside its one part.
 - **Drafts:** the 21 Dec plan's tests for each form, in the step that moves it. Among them: a review that
@@ -220,9 +226,8 @@ Tests, each failing without the change:
   `RowAccessibilityTests`. Windows: `SheetDismissalTests`, `SettingsToggleLayoutTests`,
   `BadgeHelpLayoutTests`, `OperatorInstructionsPopupTests`, `KeyboardSettingsTests`,
   `BackpackControllerTests`. Two of their rules change on purpose: opening a second list closes the first
-  (`NewTaskSheetKeyboardTests` keeps two open), and Escape with no list open returns the keyboard to the
-  sidebar and keeps the draft (`NewReviewSheetTests` expects a closed sheet). The step that moves a form
-  starts by searching the tests for it, so this list is a start, not the limit.
+  (`NewTaskSheetKeyboardTests`), and Escape with no list open returns the keyboard to the
+  sidebar and keeps the draft (`NewReviewSheetTests`).
 
 Snapshots (`scripts/snapshots.sh`, hosted for field contents), before and after, read and compared: every step
 at 1536, 1080 and 608 pt against the drawing, Settings' tabs, Backpack Mode, the draft rows, and the sheets
@@ -231,23 +236,36 @@ that only take the new parts.
 Live, by the maintainer, since agents never run the app: the stack forward, back and interrupted; the picker
 by keyboard; moving between a draft and a running task.
 
+## Changed while building
+
+- **Cancel:** Settings, Backpack Mode and the one-field forms have it at the leading edge too, as the panes do.
+- **Backpack Mode:** its window grows with its content up to 720 pt. At 560 the last iPhone step was cut off.
+- **Menu shadow:** it falls from the menu's ground alone. It was also cast by every control inside, which showed as
+  smudges in the agent picker. The background cards, the timeline and the usage card share it, so they lose theirs.
+- **The signal preview:** it lists up to twenty items rather than four, since it has a panel of its own. It counts and
+  explains by asking what starts them (`SignalStarts` runs `MatchDecision`): a project signal's item in two projects,
+  from a fork or in a task the Operator runs starts nothing, and neither does anything while the signal is switched
+  off. Another account saved in Settings reads it again.
+- **Accounts:** Settings now stands beside the open forms, so an account saved there reaches the searches of New Task,
+  New Review and the project form at once.
+- **Restoring from the Archive:** the list closes once the task is back. It closed on asking, so a refusal lost the
+  search, against `docs/keyboard.md`.
+
 ## To-dos
 
 Each step ends with the gate green and an app that works; its tests, snapshots and the files it owns above are
-part of it. A shared part is made with the first form that needs it, and a form changes once, whole; until its
-turn it stays the sheet it is today, on the old parts.
+part of it. A shared part is made with the first form that needs it, and a form changes once, whole.
 
-- [ ] The scale: the segmented track's and the closing block's corners, with the test that measures controls.
-- [ ] The frame and the stack with New Task in them, and the draft row's new look: `FormRow`, the picker in
+- [x] The scale: the segmented track's and the closing block's corners, with the test that measures controls.
+- [x] The frame and the stack with New Task in them, and the draft row's new look: `FormRow`, the picker in
       the open, `PromptField`, `CheckRow` and the layer for lists from a field are made here. The card goes.
-- [ ] New Review as a draft in the frame.
-- [ ] The Archive and the two Signals lists together, since they share `ListSheet`, as panes without a row.
-      New and Edit Signal still open their sheet from there.
-- [ ] New and Edit Signal, for the Operator and for projects: the picker behind a field and `EditableList` are
+- [x] New Review as a draft in the frame.
+- [x] The Archive and the two Signals lists together, since they share `ListSheet`, as panes without a row.
+- [x] New and Edit Signal, for the Operator and for projects: the picker behind a field and `EditableList` are
       made here. The stepped sheet goes.
-- [ ] Add and Edit Project.
-- [ ] Settings as a window at its new size, with the picker in its cards.
-- [ ] Backpack Mode as a window.
-- [ ] The one-field forms (New Terminal, Rename, Add Divider) take the new row; `FormField` and what is left
+- [x] Add and Edit Project.
+- [x] Settings as a window at its new size, with the picker in its cards.
+- [x] Backpack Mode as a window.
+- [x] The one-field forms (New Terminal, Rename, Add Divider) take the new row; `FormField` and what is left
       of the old views go, and the rule that keeps a second version out is complete.
-- [ ] Docs, the AiTermUI README and the design-system page synced; the proposal removed.
+- [x] Docs, the AiTermUI README and the design-system page synced; the proposal removed.

@@ -7,6 +7,6 @@ struct CreationClosingBlock<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.snug, content: content)
             .padding(Space.inset).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Radius.control).fill(Palette.well))
+            .background(RoundedRectangle(cornerRadius: Radius.group).fill(Palette.well))
     }
 }

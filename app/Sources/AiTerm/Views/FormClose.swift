@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// How a form standing in the pane window closes. Only the pane sets it: a form still presented as a sheet finds
-/// none, and closes through SwiftUI's own `dismiss`, which only a sheet answers.
+/// How a form in the pane window, or in a window of its own, closes. A one-field sheet has none: it closes through
+/// SwiftUI's own `dismiss`, which only a sheet answers.
 struct FormClose {
     /// Cancel, and ⌘W: the draft goes, after asking when something was typed into it.
     let cancel: @MainActor () -> Void
@@ -14,7 +14,7 @@ struct FormClose {
 private struct FormCloseKey: EnvironmentKey { static let defaultValue: FormClose? = nil }
 
 extension EnvironmentValues {
-    /// The pane's close actions for the form it holds; nil in a sheet.
+    /// The window's close actions for the form it holds; nil in a sheet and in a drawing.
     var formClose: FormClose? {
         get { self[FormCloseKey.self] }
         set { self[FormCloseKey.self] = newValue }

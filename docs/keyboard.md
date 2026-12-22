@@ -1,27 +1,27 @@
 # Keyboard
 
-⌘Return presses a sheet's primary button. Plain Return belongs to the focused field or list; in
-Rename, Add Divider and New Terminal it presses the primary button. Escape closes an open list,
-then cancels; in New Task, which is a draft in the pane window rather than a sheet, it hands the
-keyboard back to the sidebar instead.
+⌘Return presses a form's primary button. Plain Return belongs to the focused field or list; in
+Rename, Add Divider and New Terminal it presses the primary button. Escape closes an open list
+first. Then it hands the keyboard back to the sidebar from a draft, which stays open, closes the
+Archive or a signals list, and cancels Settings, Backpack Mode and the one-field sheets.
 
 ## Application
 
 | Keys | Action | Notes |
 | --- | --- | --- |
-| ⌘, | Settings… | Also View › Show Settings. Opens Integrations when setup needs attention, Agents otherwise. Disabled while another sheet is up. |
-| ⌘P | Add Project… | Asks for the folder, then opens one sheet for its Jira links and worktree import, which shows the folder as a line with Choose… to pick another. |
+| ⌘, | Settings… | Also View › Show Settings. Opens Integrations when setup needs attention, Agents otherwise. In a window of its own; asked for again, it comes forward. Disabled while a sheet is up. |
+| ⌘P | Add Project… | Asks for the folder, then opens a draft after the last project for its Jira links, SSH connections and worktree import, which shows the folder as a line with Choose… to pick another. |
 | ⌘D | Add Divider… | One name field. Adds between projects, whichever section is open. |
 | ⌘N | New Task… | Uses the selected project or the selected row's project. |
 | ⌘R | New Review… | The same target project. |
 | ⌘T | New Terminal… | Opens a shell in the target project, including a plain folder. |
-| ⌘S | New Signal… | Makes the open section's kind: a project signal with Projects open, an Operator signal with OPERATOR open. Also each heading's + and signals sheet; no selected project needed. |
-| ⌘+ / ⌘− / ⌘0 | Zoom In / Zoom Out / Actual Size | Sidebar only. ⌘= aliases ⌘+. Sheets retain native scale. |
+| ⌘S | New Signal… | Makes the open section's kind: a project signal with Projects open, an Operator signal with OPERATOR open. Also each heading's + and signals list; no selected project needed. |
+| ⌘+ / ⌘− / ⌘0 | Zoom In / Zoom Out / Actual Size | Sidebar only. ⌘= aliases ⌘+. Off while a sheet or Settings is open. Forms keep native scale. |
 | ⌘F | Focus View | Opens the projects with attention rows, in both sections, and peeks at the first. The Operator's chat questions count; ordinary unseen done rows still count. |
 | ⌘L | List View | Opens every project, in both sections; they remain visible together. |
 | ⌘A | Show Archive | Outside a text field. During text editing it stays Select All. |
 | ⇧⌘D | Review Decisions… | Opens the native Operator decision panel while any decision is waiting or declined. |
-| ⌘B | Backpack Mode | Opens setup at the desk, turns it off while on. |
+| ⌘B | Backpack Mode | Opens setup in a window of its own at the desk, turns it off while on. |
 | ⌘Q | Quit | Flushes state and stops the helper; agents keep running in iTerm2. |
 | ⌘Z / ⇧⌘Z | Undo / Redo | Standard Edit menu, alongside Cut, Copy, Paste, Delete and Select All. |
 | ⌘H / ⌥⌘H | Hide AiTerm / Hide Others | Native application menu. |
@@ -30,7 +30,7 @@ Creation keys are disabled while a sheet is open or the workspace cannot change.
 needs a compatible project; a terminal also accepts a plain folder. Row menus keep Rename, Open in…,
 Pull, Archive and Remove. The Operator heading's context menu has Pause Operator, or Resume Operator
 while paused, plus Review Decisions… while any native decision is waiting or declined; its + has New Signal… and, while reviewable, Review Decisions…; and its heading shows a decisions button left of its signals icon while decisions are waiting or declined. The Projects heading's + has Add Project…, New Signal… and Add Divider…. Each
-heading's signals icon opens its signals sheet, whose rows' menus, behind each row's gear, have Edit Signal…, Switch
+heading's signals icon opens its signals list, whose rows' menus, behind each row's gear, have Edit Signal…, Switch
 Off/On, Move Up/Move Down and Remove Signal…; a double-click edits. Its search field keeps the keyboard: ↑/↓ moves the
 highlight with wrap, ⌘Delete asks Remove Signal's question for the highlighted signal, Escape clears a search before
 closing, and ⌘Return is Done. A divider's menu, under Projects, has Rename…, Move to Top, Move Up, Move Down, Move to
@@ -39,9 +39,9 @@ and a project heading have no menu. Take Over is on the menu of a task still und
 
 `KeyBindings.all` feeds Settings › Interface; `KeyboardSettingsTests` compares it to the actual
 menu titles, keys and modifiers. A Help menu provides macOS's native menu search; there is no
-Window menu or ⌘M binding. ⌘W is File › Discard Draft, on only while a draft's form in the pane
-window has the keyboard: it discards that draft, asking first when something was typed. In a draft,
-Escape closes an open list, then hands the keyboard back to the sidebar and keeps the draft.
+Window menu or ⌘M binding. ⌘W is File › Discard Draft while a draft has the keyboard: it discards that draft, asking
+first when something was typed. It is File › Close while the Archive, a signals list, Settings or
+Backpack Mode has it; on the last two that is Cancel. Otherwise it is off.
 
 ## Sidebar
 
@@ -63,17 +63,18 @@ directory. Starting another agent there adds its avatar to the task.
 
 ## Creation forms
 
-New Task opens as a draft in the pane window beside the sidebar; the other forms are sheets. Task: Task (ticket, name, branch) → Agent → Prompt. Review: Review (merge request, ticket, name,
+New Task, New Review, New/Edit Signal and Add/Edit Project open as drafts in the pane window beside the sidebar;
+New Terminal, Rename and Add Divider are sheets. Task: Task (ticket, name, branch) → Agent → Prompt. Review: Review (merge request, ticket, name,
 branch) → Agent → Prompt. Signal: Signal → Starts when → Agents (Agent on a project signal) → Prompt → Done when. Add/Edit Project,
 New Terminal and Add Divider have one confined step. A search field's results open when you click
-it or type, not when the sheet focuses it.
+it or type, not when the form focuses it. An agent field opens its picker on Space, Return or ↓.
 
 | Keys | Action |
 | --- | --- |
 | ⌘Return | Continue, then Create Task/Create Review/Create Signal, Add or Save as the button says. A review, or a new task, on a branch an existing task has checked out offers Open in Task/Open in Review. |
 | ⌘1…⌘4 | Return to a completed step when it is available. Future steps cannot be skipped. Clicking a completed check does the same. |
-| Return | Pick a highlighted dropdown result; insert a newline in a prompt, description or query editor. No sheet-wide commit. In Rename, Add Divider and New Terminal, Return presses the primary button too. |
-| Escape | Close the current popup first, then cancel; in a draft, back to the sidebar, keeping the draft. Every step has Cancel; Back and the completed steps go back. |
+| Return | Pick a highlighted dropdown result; insert a newline in a prompt, description or query editor. No form-wide commit. In Rename, Add Divider and New Terminal, Return presses the primary button too. |
+| Escape | Close the current popup first, then back to the sidebar, keeping the draft; a sheet cancels. Every step has Cancel; Back and the completed steps go back. |
 | ⌘W | In a draft: discard it, asking first when something was typed. |
 
 ## Picker and prompt completions
@@ -92,7 +93,7 @@ position. A price or email address does not open a popup.
 
 The search field keeps the keyboard. ↑/↓ moves the highlight with wrap. ⌘Return, double-click or
 the accessible Restore action restores the selected task at its reserved path, selects it and
-resumes its conversations. A refusal leaves the archive open. ⌘Delete removes the selected record
+resumes its conversations. The list closes once the task is back; a refusal leaves it open with its search. ⌘Delete removes the selected record
 after confirmation; with no row, ordinary field editing applies. Escape clears search before closing.
 Search covers title, branch, project, ticket and request number/title, ignoring case and accents.
 

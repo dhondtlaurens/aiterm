@@ -25,12 +25,12 @@ import Testing
         model.query = "zzz"; #expect(model.projection.highlighted == nil)
     }
 
-    @Test func escapeClearsASearchBeforeTheSheetCloses() {
+    @Test func escapeClearsASearchBeforeTheListCloses() {
         let model = ArchiveSheetModel(entries: { [] }, restore: { _ in }, remove: { _ in })
         model.query = "login"
         #expect(model.clearQuery())
         #expect(model.query.isEmpty)
-        #expect(!model.clearQuery(), "nothing to clear: the sheet closes")
+        #expect(!model.clearQuery(), "nothing to clear: the list closes")
     }
 
     @Test func restoreAndRemoveActOnTheHighlightedRowOnly() {
@@ -57,8 +57,9 @@ import Testing
         try controller.workspace.load()
         #expect(controller.canPresentArchive)
         controller.presentArchive()
-        guard case .archive = controller.sheet else { Issue.record("no archive sheet"); return }
-        #expect(!controller.canPresentArchive, "not over another sheet")
+        #expect(controller.sheet == nil && controller.focus.selection == .list(.archive), "in the pane window")
+        controller.sheets.presentNewDivider()
+        #expect(!controller.canPresentArchive, "not over a sheet")
     }
     @Test func movingReadsAndRanksOneConsistentArchive() {
         let a = entry("Alpha", at: 1), b = entry("Beta", at: 2)

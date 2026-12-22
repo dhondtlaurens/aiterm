@@ -42,7 +42,7 @@ struct CreationCatalogueTests {
         await model.loadAgentCatalogue()
         #expect(model.models.isEmpty)
         #expect(model.catalogueFailure == "The PI model catalogue is unavailable: No API key for openai")
-        #expect(AgentStep.modelPlaceholder(agent: .pi, catalogueLoaded: true, failure: model.catalogueFailure)
+        #expect(AgentPicker.modelPlaceholder(agent: .pi, catalogueLoaded: true, failure: model.catalogueFailure)
                 == "The PI model catalogue is unavailable: No API key for openai")
 
         model.selectAgent(.claude)

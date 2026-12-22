@@ -52,10 +52,15 @@ leaf `body` performs I/O or reads the whole workspace.
 `AppController` composes owners. It takes its outside dependencies as `AppPorts` (live or scratch)
 and its waits as `AppTimings`, and `choose(_:)` owns what choosing a row does. Owners publish
 changes through `HookList`, whose hooks return removal tokens; a hook with one slot says so in its
-name. `SheetCoordinator` owns the single sheet slot and cancels stale preparation. Creation models
-share `CreationModel` and model/reasoning controls, and the stepped sheets one `SteppedSheet` frame
-configured with each sheet's `Step`s, where Escape closes an open list, else cancels; provider
-lookup and missing-model policy remain with the caller. `LatestTask` replaces a prior request,
+name. `PaneCoordinator` owns the drafts and the open lists, and `PaneWindow` the one window they stand in, with a
+hosting view kept per draft; each form's model answers `PaneForm`, and `RowFocus` decides which one is shown.
+`SheetCoordinator` owns the single sheet slot, whether Settings and Backpack Mode are open, and cancels stale
+preparation: a draft that was still being prepared when anything else opened adds its row and takes no keyboard.
+`SettingsWindow` and `BackpackWindow` show those two in a `FormWindow`. An account saved in Settings reaches the
+open forms' searches through `PaneCoordinator.accountsChanged`. Settings and the signal form share one
+`HarnessSettingsModel`, which keeps what is picked apart from what is saved: signals read only the saved defaults.
+Creation models share `CreationModel` and `AgentPicker`, and the stepped forms one `SteppedPane` frame configured with
+each form's `Step`s; provider lookup and missing-model policy remain with the caller. `LatestTask` replaces a prior request,
 polling passes run from the Operator's tick, one per host and none while that host's last pass still
 reads, and `DebouncedSearch` keeps the latest search after a pause for the pickers and the ticket
 field. These lifetimes are deliberately different.

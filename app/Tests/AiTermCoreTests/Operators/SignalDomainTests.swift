@@ -177,6 +177,32 @@ import Testing
         #expect(SignalTrigger(source: .jira, query: "assignee = currentUser()").startRole == nil)
     }
 
+    /// A form's preview says what the decision does: a project signal's item in two projects starts nothing, while the
+    /// Operator chooses among projects; one whose task the Operator runs is refused, one a person took over is left alone,
+    /// and one a person made goes on with the prompt.
+    @Test func thePreviewIsTheDecisionsOwnAnswer() throws {
+        var world = SignalWorld(); let runs = world.signal(), own = world.projectSignal()
+        let item = world.ticket(), identity = try #require(item.item.identity)
+        let twin = Project.make(name: "shop-two", path: "/synthetic/two", jiraProjects: world.project.jiraProjects), both = [world.project, twin]
+        func starts(_ kind: Signal.Kind, projects: [Project], tasks: [TaskItem] = []) -> SignalStarts {
+            SignalStarts(items: [item], signal: own, kind: kind, tasks: tasks,
+                         projects: projects, seen: [])
+        }
+        #expect(starts(.project, projects: [world.project]).starting == [identity])
+        #expect(starts(.project, projects: both).starting.isEmpty && starts(.project, projects: both).refusals[identity] == MatchDecision.severalProjects(both))
+        #expect(starts(.operator, projects: both).starting == [identity])
+        #expect(starts(.project, projects: []).refusals[identity] == MatchDecision.noProject)
+
+        world.workingTask(signal: runs)
+        let driven = starts(.project, projects: [world.project], tasks: world.state.tasks)
+        #expect(driven.starting.isEmpty && driven.refusals[identity] == MatchDecision.operatorRuns)
+        world.state.tasks = []; world.markedTask(signal: own)
+        #expect(starts(.project, projects: [world.project], tasks: world.state.tasks).starting == [identity])
+        world.state.tasks[0].signalOrigin?.signal = UUID()
+        let others = starts(.project, projects: [world.project], tasks: world.state.tasks)
+        #expect(others.starting.isEmpty && others.refusals.isEmpty)
+    }
+
     @Test func completeReadStartsOnlyMappedItemsNotAlreadyMatchingForThisSignal() {
         var world = SignalWorld(); let signal = world.signal(), other = world.signal(name: "Other")
         let items = (1...5).map { world.ticket("PAY-\($0)") } + [world.ticket("OTHER-1")]
@@ -186,8 +212,12 @@ import Testing
             SignalSeen(signal: signal, item: items[2].item, disposition: .skipped, at: now),
             SignalSeen(signal: signal, item: items[3].item, disposition: .started, at: now, isMatching: false),
         ]
-        #expect(SignalStarts.items(in: items, signal: signal, projects: world.state.projects, seen: seen) == Array(items[1...4]))
-        #expect(SignalStarts.items(in: items, signal: nil, projects: world.state.projects, seen: seen) == Array(items[0...4]))
+        func starts(_ id: UUID) -> Set<String> {
+            SignalStarts(items: items, signal: id, kind: .operator, tasks: [],
+                         projects: world.state.projects, seen: seen).starting
+        }
+        #expect(starts(signal) == Set(items[1...4].compactMap(\.item.identity)))
+        #expect(starts(UUID()) == Set(items[0...4].compactMap(\.item.identity)))
     }
 
     @Test func completeReadsStartCurrentMatchesOnceAndIncompleteReadsStartNothing() {

@@ -2,18 +2,31 @@ import Foundation
 import Observation
 import AiTermCore
 
+/// New and Edit Signal's form, kept as a draft beside the sidebar. The projects, what each signal has started and the
+/// signal it edits are read from the workspace as they are asked for, never from when the form opened: the person goes on
+/// working beside it.
 @Observable @MainActor final class SignalModel: Identifiable {
-    nonisolated let id = UUID()
+    nonisolated let id: UUID
     static let stepNames = ["Signal", "Starts when", "Agents", "Prompt", "Done when"]
     /// Each step's number, its place in `stepNames`. The agents come before the prompt so its `/`
     /// completions follow a choice already made.
     static let nameStep = 1, startStep = 2, agentsStep = 3, promptStep = 4, doneStep = 5
-    let projects: [Project], context: SignalContext
+    /// The step the form is on: here rather than in its view, for the draft's row.
+    var step = 1
+    let context: SignalContext
+    var projects: [Project] { readProjects() }
+    @ObservationIgnored private let readProjects: @MainActor () -> [Project]
+    @ObservationIgnored private let readSeen: @MainActor () -> [SignalSeen]
+    @ObservationIgnored private let readTasks: @MainActor () -> [TaskItem]
+    @ObservationIgnored private let readConnections: @MainActor () -> Int
+    /// The signal it edits as it is saved now; nil once it was removed.
+    @ObservationIgnored private let readSaved: @MainActor () -> Signal?
     /// Who runs its tasks: set by where New Signal… was chosen for a new signal, read from the signal when editing. A
     /// project signal has one agent row, You decide in place of the Operator, and merges nothing.
     let kind: Signal.Kind
     private let original: Signal?, createdAt: Date
-    private let seen: [SignalSeen]
+    /// What the form opened on, which `isEdited` compares with.
+    @ObservationIgnored private var opened: Entered?
     var name = ""
     var start = SignalTrigger(source: .jira, query: "") { didSet { startWriting.edited(from: oldValue, to: start) } }
     var done = SignalTrigger(source: .jira, query: "") { didSet { doneWriting.edited(from: oldValue, to: done) } }
@@ -37,7 +50,27 @@ import AiTermCore
     /// Why the last save failed, as one sentence.
     private(set) var error: String?
     private(set) var previewItems: [SignalItem] = []
-    private(set) var startCount: Int?
+    /// The Start trigger's `startKey` the items were read for; nil while none has been read.
+    private var previewedKey: String?
+    var isPreviewCurrent: Bool { previewedKey == startKey }
+    /// How many of the items found start when it is saved: worked out anew as a project's mapping changes or one of them
+    /// starts meanwhile, without reading the source again.
+    var startCount: Int? { previewedKey == nil ? nil : starts.starting.count }
+    /// Why `item` starts nothing, when something stands in its way.
+    func refusal(of item: SignalItem) -> String? { item.item.identity.flatMap { starts.refusals[$0] } }
+    /// Decided once for the rows and the count, and again when something it is decided from changed.
+    private var starts: SignalStarts {
+        let read = StartsRead(items: previewItems, tasks: readTasks(), projects: projects, seen: readSeen())
+        if let decided, decided.read == read { return decided.starts }
+        let starts = SignalStarts(items: read.items, signal: original?.id ?? id, kind: kind, tasks: read.tasks, projects: read.projects, seen: read.seen)
+        decided = (read, starts)
+        return starts
+    }
+    private struct StartsRead: Equatable { var items: [SignalItem], tasks: [TaskItem], projects: [Project], seen: [SignalSeen] }
+    @ObservationIgnored private var decided: (read: StartsRead, starts: SignalStarts)?
+    /// Whether the signal is switched off now, also when that was done beside its open form: saving keeps it off.
+    var isSwitchedOff: Bool { (readSaved() ?? original)?.enabled == false }
+    static let switchedOffHelp = "It’s switched off. Nothing starts until you switch it on."
     private(set) var previewError: String?
     private(set) var previewing = false
     let completions = PromptCompletions()
@@ -68,17 +101,24 @@ import AiTermCore
     /// Whether the person chose Done when themselves; until then a new signal's Done follows its Starts on.
     @ObservationIgnored private var doneChosen = false
 
-    init(signal: Signal? = nil, kind: Signal.Kind = .operator, projects: [Project], context: SignalContext, seen: [SignalSeen] = [],
+    /// `projects`, `seen`, `tasks`, `saved` and `connections`, which counts the changes to the accounts items are read
+    /// with, are read each time they are asked for.
+    init(id: UUID = UUID(), signal: Signal? = nil, kind: Signal.Kind = .operator,
+         projects: @escaping @autoclosure @MainActor () -> [Project], context: SignalContext,
+         seen: @escaping @autoclosure @MainActor () -> [SignalSeen] = [], tasks: @escaping @autoclosure @MainActor () -> [TaskItem] = [],
+         connections: @escaping @autoclosure @MainActor () -> Int = 0, saved: (@MainActor () -> Signal?)? = nil,
          at: Date = Date(),
          preview: @escaping @MainActor (SignalTrigger) async throws -> SignalRead = { _ in SignalRead(items: [], complete: true) },
          save: @escaping @MainActor (Signal) async throws -> Void) {
-        self.original = signal; self.createdAt = signal?.createdAt ?? at; self.projects = projects; self.context = context; self.seen = seen
+        self.original = signal; self.createdAt = signal?.createdAt ?? at; self.context = context
+        self.id = id; self.readProjects = projects; self.readSeen = seen; self.readTasks = tasks; self.readConnections = connections; self.readSaved = saved ?? { signal }
         self.readPreview = preview; self.save = save
         let kind = signal?.kind ?? kind
         self.kind = kind
         // A project signal runs one agent: the first row.
         let choices = signal?.agents ?? AgentCommand.workerAgents.map { AgentChoice(agent: $0, model: "", reasoning: nil) }
         draftRows = choices.map { AgentChoiceRow(choice: $0, initialDefault: signal == nil) }
+        defer { opened = entered }
         guard let signal else { return }
         name = signal.name; prompt = signal.work.prompt; start = signal.start; done = signal.done
         ticketDescription = signal.work.ticketDescription; requestDescription = signal.work.requestDescription
@@ -87,6 +127,26 @@ import AiTermCore
     }
     /// Whether the sheet edits a saved signal rather than making a new one.
     var isEditing: Bool { original != nil }
+    /// The signal it edits.
+    var editedSignal: UUID? { original?.id }
+    /// Everything the person can change in it.
+    private struct Entered: Equatable {
+        var name: String, prompt: String, start: SignalTrigger, done: SignalTrigger, agents: [AgentChoice]
+        var ticket: Bool, request: Bool, merge: Bool, then: SignalFinish.Then, deleteBranch: Bool
+    }
+    private var entered: Entered {
+        Entered(name: name, prompt: prompt, start: start, done: done, agents: draftRows.map(\.choice), ticket: ticketDescription,
+                request: requestDescription, merge: mergeWhenReady, then: then, deleteBranch: deleteMergedBranch)
+    }
+    /// Whether anything was typed or picked since it opened.
+    var isEdited: Bool { opened != entered || hasParkedText }
+    /// Whether something typed stands behind a choice switched away from, where switching back shows it.
+    private var hasParkedText: Bool {
+        var parked = [isScheduled ? parkedItemStart : parkedSchedule]
+        if doneKind != .query { parked.append(parkedQueryDone) }
+        if doneKind != .operatorDecides { parked.append(parkedOperatorDone) }
+        return parked.contains { !($0.query + $0.description).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
     /// Whether it starts ordinary tasks in their projects rather than handing them to the Operator.
     var isProject: Bool { kind == .project }
 
@@ -155,6 +215,8 @@ import AiTermCore
     }
     /// The project a schedule's runs start in, once chosen.
     var scheduleProject: Project? { start.project.flatMap { id in projects.first { $0.id == id } } }
+    /// Its project was removed since it was chosen: it cannot be saved until another is.
+    var scheduleProjectIsGone: Bool { isScheduled && start.project != nil && scheduleProject == nil }
     /// "New Operator signal", "Edit project signal".
     var title: String { (isEditing ? "Edit " : "New ") + (isProject ? "project" : "Operator") + " signal" }
     /// The steps' names: a project signal's third step chooses its one agent.
@@ -164,8 +226,11 @@ import AiTermCore
         return names
     }
     var createLabel: String { isEditing ? "Save" : "Create Signal" }
-    /// What the match preview reads: the Start trigger's source and query.
-    var startKey: String { start.source.rawValue + "\n" + start.query }
+    /// What the match preview reads: the Start trigger's source and query, with the accounts connected now.
+    var startKey: String { [start.source.rawValue, String(readConnections()), start.query].joined(separator: "\n") }
+    /// The agent whose skills a project signal's prompt names, as that agent writes them; nil for an Operator signal,
+    /// whose tasks may run on any of several.
+    var promptAgent: AgentKind? { isProject ? agentRows.first?.choice.agent : nil }
     /// Why AiTerm will not run the typed Start or Done query, once there is one; Jira checks its own.
     var startRefusal: QueryRefusal? { refusal(of: start, start: true) }
     var doneRefusal: QueryRefusal? { refusal(of: done, start: false) }
@@ -182,6 +247,8 @@ import AiTermCore
                      deletesMergedBranch: then == .remove && deleteMergedBranch)
     }
     private var signal: Signal {
+        // Switched off or folded meanwhile, it stays so.
+        let saved = readSaved() ?? original
         func trimmed(_ trigger: SignalTrigger) -> SignalTrigger {
             var trigger = trigger
             trigger.query = trigger.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -189,10 +256,10 @@ import AiTermCore
             return trigger
         }
         return Signal(id: original?.id ?? id, name: name.trimmingCharacters(in: .whitespacesAndNewlines), createdAt: createdAt,
-                      enabled: original?.enabled ?? true, collapsed: original?.collapsed ?? false, start: trimmed(start), done: trimmed(done),
+                      enabled: saved?.enabled ?? true, collapsed: saved?.collapsed ?? false, start: trimmed(start), done: trimmed(done),
                       work: SignalWork(prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines),
                                        ticketDescription: ticketDescription && !isScheduled, requestDescription: requestDescription && !isScheduled),
-                      agents: agents, finish: finish, scheduledFrom: original?.scheduledFrom, kind: kind)
+                      agents: agents, finish: finish, scheduledFrom: saved?.scheduledFrom, kind: kind)
     }
     var offeredAgents: [AgentKind] { context.offeredAgents }
     func models(for agent: AgentKind) -> [AgentModel] { context.worker(agent)?.reading?.models ?? [] }
@@ -226,7 +293,7 @@ import AiTermCore
                !choice.model.isEmpty, original?.agents.contains(choice) == true { continue }
             guard let model = worker.reading?.models.first(where: { $0.id == choice.model }),
                   choice.reasoning.map(model.efforts.contains) ?? true else {
-                return worker.help ?? ModelReasoningFields.unavailableHelp
+                return worker.help ?? AgentPicker.unavailableHelp
             }
         }
         return nil
@@ -262,7 +329,7 @@ import AiTermCore
     func canAdvance(step: Int) -> Bool {
         guard !starting, TaskCreator.isNamed(name) else { return false }
         if step == Self.nameStep { return true }
-        guard start.isValid(start: true) else { return false }
+        guard start.isValid(start: true), !scheduleProjectIsGone else { return false }
         if step == Self.startStep { return true }
         guard agentsWhyNot == nil else { return false }
         if step == Self.agentsStep { return true }
@@ -277,8 +344,8 @@ import AiTermCore
         catch { self.error = OperationIssue.reason(of: error); return false }
     }
     func loadPreview() async {
-        let key = UUID(), expected = start; previewKey = key
-        previewing = true; previewItems = []; startCount = nil; previewError = nil
+        let key = UUID(), expected = start, asked = startKey; previewKey = key
+        previewing = true; previewItems = []; previewedKey = nil; previewError = nil
         defer { if previewKey == key { previewing = false } }
         // A schedule reads nothing: its next runs come from its cron.
         guard expected.source.readsItems else { return }
@@ -289,17 +356,19 @@ import AiTermCore
         guard expected.isValid(start: true) else { return }
         do {
             let read = try await readPreview(expected)
-            guard previewKey == key, reads(expected), !Task.isCancelled else { return }
+            guard previewKey == key, startKey == asked, !Task.isCancelled else { return }
             try received(preview: read)
         } catch {
-            guard previewKey == key, reads(expected), !Task.isCancelled else { return }
+            guard previewKey == key, startKey == asked, !Task.isCancelled else { return }
             previewError = OperationIssue.reason(of: error)
         }
     }
-    /// Whether a preview of `trigger` still answers the Start trigger: the same source and query, as `startKey` keys it;
-    /// a description edited meanwhile changes nothing the read used.
-    private func reads(_ trigger: SignalTrigger) -> Bool { start.source == trigger.source && start.query == trigger.query }
-    func writing(start: Bool) -> QueryWriting { start ? startWriting : doneWriting }
+    /// A query is checked with the accounts of the moment: with others, it no longer counts as checked.
+    func writing(start: Bool) -> QueryWriting {
+        var writing = start ? startWriting : doneWriting
+        if writing.connections != readConnections() { writing.written = false }
+        return writing
+    }
     /// Whether the trigger's Write button can be pressed: it has a description and a source AiTerm reads.
     func canWrite(start: Bool) -> Bool {
         let trigger = start ? self.start : done
@@ -310,7 +379,7 @@ import AiTermCore
     /// description. Only the Write button calls it. A query that still fails is put in the field with the reason.
     func write(start: Bool) async {
         guard canWrite(start: start), !writing(start: start).busy else { return }
-        let asked = start ? self.start : done
+        let asked = start ? self.start : done, connections = readConnections()
         setWriting(start) { $0 = QueryWriting(busy: true) }
         let outcome = await writeQuery(asked, start)
         let now = start ? self.start : done
@@ -325,7 +394,7 @@ import AiTermCore
         case .failed(let why, let written): query = written; error = why
         }
         if let query { if start { self.start.query = query } else { done.query = query } }
-        setWriting(start) { $0 = QueryWriting(written: error == nil, error: error) }
+        setWriting(start) { $0 = QueryWriting(written: error == nil, connections: connections, error: error) }
     }
     private func setWriting(_ start: Bool, _ change: (inout QueryWriting) -> Void) {
         if start { change(&startWriting) } else { change(&doneWriting) }
@@ -334,7 +403,7 @@ import AiTermCore
     func received(preview read: SignalRead) throws {
         guard read.complete else { throw IncompleteRead("signal matches") }
         previewItems = read.items
-        startCount = SignalStarts.items(in: read.items, signal: original?.id, projects: projects, seen: seen).count
+        previewedKey = startKey
     }
 }
 
@@ -344,6 +413,8 @@ struct QueryWriting: Equatable {
     var busy = false
     /// The query in the field is the one Claude wrote and AiTerm checked.
     var written = false
+    /// The accounts it was checked with (`SignalOperatorController.connectionChanges`).
+    var connections = 0
     /// Why the last write gave no checked query.
     var error: String?
 

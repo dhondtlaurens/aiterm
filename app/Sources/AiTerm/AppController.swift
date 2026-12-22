@@ -267,14 +267,11 @@ final class AppController {
                                   jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
                                   integrationSettings: ports.integrationSettings,
                                   launcher: launcher, defaults: preferences.defaults)
-        let panes = PaneCoordinator(sheets: sheets, focus: focus, workspace: workspace, prompter: prompter)
+        let panes = PaneCoordinator(sheets: sheets, projects: projects, focus: focus, workspace: workspace, prompter: prompter)
         self.panes = panes
-        projects.hasDrafts = { [weak panes] id in panes?.drafts(in: id).isEmpty == false }
-        projects.presentAdd = { [weak sheets] path in
-            guard let sheets else { return }
-            sheets.presentAddProject(path: path)
-            await sheets.preparingSheet?.value
-        }
+        signalController.connectionsChanged = { [weak panes] in panes?.accountsChanged() }
+        projects.drafts = { [weak panes] id in panes?.drafts(in: id).map { $0.model.typedName ?? $0.model.formName } ?? [] }
+        projects.presentAdd = { [weak panes] path in await panes?.addProject(path: path) }
         // The connections as Settings saved them, read once per pass: a test's are none, so it
         // reads nothing from either host.
         reviewThreads = ReviewThreadsWatcher(workspace: workspace, focus: focus,
@@ -482,15 +479,16 @@ final class AppController {
     // -- sheets ---------------------------------------------------------------------
     /// `sheets`', forwarded: the menus grey behind an open sheet.
     var canPresentSettings: Bool { sheets.canPresentSettings }
-    var canPresentArchive: Bool { sheets.canPresentArchive }
+    var canPresentArchive: Bool { canUseFileMenu }
 
-    /// The Archive, reading the current archived tasks and reviews whenever it draws.
+    /// The Archive in the pane window, reading the current archived tasks and reviews whenever it draws.
     func presentArchive() {
-        sheets.presentArchive(ArchiveSheetModel(
+        guard canPresentArchive else { return }
+        panes.open(.archive) { .archive(ArchiveSheetModel(
             entries: { [weak self] in self?.state.archiveEntries ?? [] },
             restore: { [weak self] id in Task { await self?.restoreFromArchive(id) } },
             // A turn later, never inside the key handler that asked (`Prompter`).
-            remove: { [weak self] id in Task { await self?.removeFromArchive(id) } }))
+            remove: { [weak self] id in Task { await self?.removeFromArchive(id) } })) }
     }
 
     /// A person's restore of an archived task or review (`TaskLauncher.restore`): git's refusal is said
@@ -499,6 +497,7 @@ final class AppController {
     /// once that window has opened or the choosing gave up, or at once when nothing started.
     func restoreFromArchive(_ id: UUID) async {
         guard let archived = state.archived(id: id)?.task else { return }
+        let chosen = focus.generation, presented = sheets.presentations
         let restored: TaskItem?
         do { restored = try await launcher.restore(id) }
         catch {
@@ -508,6 +507,10 @@ final class AppController {
         guard let restored else { return }
         workspace.mutate { $0.updateProject(id: restored.projectId) { $0.collapsed = false } }
         if workspace.persistenceError == nil { notices.showToast("\(restored.kindName) restored.", symbol: "tray.and.arrow.up") }
+        // A person who went on to something else meanwhile, a row, a form, Settings or Backpack Mode, is left there, and
+        // so is the list. Otherwise it goes now that there is a row to go to; a refusal leaves it and its search.
+        guard focus.generation == chosen, sheets.presentations == presented else { return }
+        panes.close(.archive)
         await choose(.task(id))?.value
     }
 
@@ -522,7 +525,7 @@ final class AppController {
     var toastState: ToastState { notices.toastState }
 
     /// Answers the banner. Rebasing rewrites only local commits and aborts on a conflict, so it
-    /// does not ask. A failing source's Open Signals opens its section's signals sheet and Settings… the
+    /// does not ask. A failing source's Open Signals opens its section's signals and Settings… the
     /// Integrations tab; the banner stays until a good read or Dismiss. Returns once the action has ended, or at once when nothing started: the
     /// project is gone or busy.
     func perform(_ action: OperationIssue.Action) async {
@@ -552,8 +555,8 @@ final class AppController {
         case .project(let id), .operatorProject(let id): state.project(id: id)
         case .task(let id): state.task(id: id).flatMap { state.project(id: $0.projectId) }
         case .terminal(let id): state.terminal(id: id).flatMap { state.project(id: $0.projectId) }
-        case .draft(let id): panes.draft(id).flatMap { state.project(id: $0.projectId) }
-        case .operatorChat, nil: nil
+        case .draft(let id): panes.draft(id)?.model.projectId.flatMap(state.project(id:))
+        case .operatorChat, .list, nil: nil
         }
     }
 
@@ -589,7 +592,7 @@ final class AppController {
         guard let selection = focus.selection else { return nil }
         switch selection {
         case .task(let id) where state.task(id: id) != nil: return choose(selection)
-        case .operatorChat, .draft: return choose(selection)
+        case .operatorChat, .draft, .list: return choose(selection)
         default: return focus.row(id: selection.id) != nil ? choose(selection) : nil
         }
     }
@@ -609,7 +612,7 @@ final class AppController {
             return openAndRaise(row, .terminal(id))
         case .operatorChat:
             return openAndRaise(row, .operatorChat)
-        case .draft:
+        case .draft, .list:
             return focus.select(row)
         }
     }

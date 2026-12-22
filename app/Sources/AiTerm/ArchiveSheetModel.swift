@@ -62,7 +62,7 @@ final class ArchiveSheetModel: Identifiable {
 
     func highlight(_ id: UUID) { highlightedId = id }
 
-    /// The rows as the sheet lists them: under their dates' groups, newest first, without a search (`ArchiveDate`); a
+    /// The rows as the list has them: under their dates' groups, newest first, without a search (`ArchiveDate`); a
     /// search's matches best first, under no heading. Either way in the order ↑ ↓ walk.
     func groups(calendar: Calendar, locale: Locale) -> [ListGroup<ArchiveSearch.Entry>] {
         let rows = projection.rows
@@ -81,7 +81,7 @@ final class ArchiveSheetModel: Identifiable {
     func restore(_ id: UUID) { restoreAction(id) }
     func remove(_ id: UUID) { removeAction(id) }
 
-    /// ⎋: a search is cleared first; false when there was none, and the sheet closes.
+    /// ⎋: a search is cleared first; false when there was none, and the list closes.
     func clearQuery() -> Bool {
         guard !query.isEmpty else { return false }
         query = ""

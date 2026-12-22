@@ -2,62 +2,54 @@ import SwiftUI
 import AiTermUI
 import AiTermCore
 
-/// New Task's three steps: Task, Agent, Prompt. The first holds everything about where the task
+/// New Task's three steps, in a pane: Task, Agent, Prompt. The first holds everything about where the task
 /// comes from and where it lives — an optional ticket, its name, its branch and base — so a new
 /// task opens on its name, not on a ticket search.
 struct NewTaskSheet: View {
     @Bindable var model: TaskCreationModel
-    @State private var ticketsOpen = false
-    @State private var branchOpen = false
-    @State private var baseOpen = false
+    /// The Task step's open list: one at a time, so opening one closes another.
+    @State private var openList: NewTaskList?
     init(model: TaskCreationModel) { self.model = model }
     var body: some View {
-        SteppedSheet(title: "New task in \(model.project.name)", height: Sheet.creationHeight, steps: steps, step: $model.step,
-                     createLabel: model.createLabel, creating: model.creating, create: model.create) {
+        SteppedPane(title: "New task", place: model.project.name, steps: steps, step: $model.step,
+                    createLabel: model.createLabel, creating: model.creating, create: model.create) {
             content
+        } following: {
+            CreationClosingBlock { CreationSummary(model: model, destination: model.destination) }
         } notices: {
             CreationNotices(error: model.error,
                             creating: model.creating, recoverAndCreate: model.recoverAndCreate)
-        } closing: {
-            CreationSummary(model: model, destination: model.step == TaskCreation.lastStep ? model.destination : nil)
         }
         .creationLoads(model)
         .task { await model.loadCheckouts() }
     }
-    /// Leaving the Task step closes its ticket and branch lists; the Prompt step's list is the completion popup.
+    /// Leaving the Task step closes its open list; the Prompt step's list is the completion popup.
     private var steps: [Step] {
         let canChange = model.canChangeWorkspace()
         let completions = model.completions
         return [
             Step(name: TaskCreation.stepNames[0], canAdvance: canChange && Self.canAdvance(step: 1, model: model), closeList: {
-                if ticketsOpen { ticketsOpen = false; return true }
-                if branchOpen { branchOpen = false; return true }
-                if baseOpen { baseOpen = false; return true }
-                return false
-            }),
-            Step(name: TaskCreation.stepNames[1], canAdvance: canChange && Self.canAdvance(step: TaskCreation.agentStep, model: model)),
-            Step(name: TaskCreation.stepNames[2], canAdvance: canChange && Self.canAdvance(step: TaskCreation.promptStep, model: model), closeList: {
+                guard openList != nil else { return false }
+                openList = nil; return true
+            }, picked: model.typedName, mark: .sign(.branch)),
+            Step(name: TaskCreation.stepNames[1], canAdvance: canChange && Self.canAdvance(step: TaskCreation.agentStep, model: model),
+                 picked: model.runs, mark: .agent(model.draft.agent.session)),
+            Step(name: TaskCreation.stepNames[2], canAdvance: canChange && Self.canAdvance(step: TaskCreation.lastStep, model: model), closeList: {
                 guard completions.isOpen else { return false }
                 completions.close(); return true
-            }),
+            }, mark: .sign(.prompt), hasFollowing: true, fills: true),
         ]
     }
     @ViewBuilder private var content: some View {
         switch model.step {
-        case 1: NewTaskFirstStep(model: model, ticketsOpen: $ticketsOpen, branchOpen: $branchOpen, baseOpen: $baseOpen)
-        case TaskCreation.agentStep: AgentStep(model: model)
+        case 1: NewTaskFirstStep(model: model, openList: $openList)
+        case TaskCreation.agentStep: AgentPicker(model: model)
         default:
-            PromptStep(text: $model.promptText, agent: model.draft.agent, completions: model.completions) {
-                if model.draft.ticket?.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
-                    DescriptionToggle("Add the ticket’s description", isOn: $model.draft.appendTicket,
-                                      help: "It goes to the agent under your prompt.")
+            CreationPromptStep(model: model, owner: model.owningTask) {
+                if hasText(model.draft.ticket?.description) {
+                    CheckRow("Add the ticket’s description", isOn: $model.draft.appendTicket, help: "It goes to the agent under your prompt.")
                 }
             }
-            // A create takes the prompt as it was submitted, from this last step: it takes no typing until the answer,
-            // so nothing typed meanwhile is lost — a draft left and come back to while its create runs included.
-            .disabled(model.creating)
-            // In a task that has the branch, the agent runs in its worktree: its skills are that checkout's.
-            .task(id: model.owningTask?.worktreePath) { await model.loadSkills(existingWorktree: model.owningTask?.worktreePath) }
         }
     }
     /// Every step needs a branch, which the first step asks for, and a name and a base unless the
@@ -73,12 +65,24 @@ struct NewTaskSheet: View {
     }
 }
 
+/// The Task step's lists.
+enum NewTaskList { case tickets, branch, base }
+
+extension Binding {
+    /// Whether `list`, one of a step's several, is the open one: opening it closes the others, and closing it leaves an
+    /// open other alone.
+    func isOpen<List: Equatable & Sendable>(_ list: List) -> Binding<Bool> where Value == List? {
+        Binding<Bool>(get: { wrappedValue == list }, set: { open in
+            if open { wrappedValue = list } else if wrappedValue == list { wrappedValue = nil }
+        })
+    }
+}
+
 #if DEBUG
 extension NewTaskSheet {
-    func seeded(step: Int, ticketsOpen: Bool = false, branchOpen: Bool = false, baseOpen: Bool = false) -> Self {
+    func seeded(step: Int, open: NewTaskList? = nil) -> Self {
         model.step = step
-        var sheet = self; sheet._ticketsOpen = State(initialValue: ticketsOpen)
-        sheet._branchOpen = State(initialValue: branchOpen); sheet._baseOpen = State(initialValue: baseOpen); return sheet
+        var sheet = self; sheet._openList = State(initialValue: open); return sheet
     }
 }
 #endif
@@ -88,26 +92,24 @@ extension NewTaskSheet {
 /// already has checked out opens in that task: its name and base are shown, disabled, as its own.
 struct NewTaskFirstStep: View {
     @Bindable var model: TaskCreationModel
-    @Binding var ticketsOpen: Bool
-    @Binding var branchOpen: Bool
-    @Binding var baseOpen: Bool
+    @Binding var openList: NewTaskList?
     /// The base-branch field’s column: room for `main`, `develop` or a short release branch in
     /// monospace, the rest of the row left to the branch.
     private static let baseBranchWidth: CGFloat = 190
     private var existing: Bool { model.draft.branchSource == .existing }
     var body: some View {
         let owner = model.owningTask
-        FrontToBackStack(spacing: Space.block) {
-            FormField("Ticket (optional)") {
+        FormRows {
+            FormRow("Ticket (optional)") {
                 TicketPickerField(placeholder: model.ticketPlaceholder,
                                   query: Binding(get: { model.query }, set: { model.setQuery($0) }),
-                                  open: $ticketsOpen, items: model.results, selection: model.draft.ticket,
+                                  open: $openList.isOpen(.tickets), items: model.results, selection: model.draft.ticket,
                                   onPick: { model.cancelSearch(); model.draft.apply(ticket: $0) },
-                                  onClear: { model.draft.apply(ticket: nil); model.reopenSearch(); ticketsOpen = true })
+                                  onClear: { model.draft.apply(ticket: nil); model.reopenSearch(); openList = .tickets })
                 if let error = model.searchError { HelpText(error, tone: .warning) }
                 else if model.draft.ticket == nil || owner != nil { HelpText(Self.ticketHelp(existing: existing, owner: owner)) }
             }
-            FormField("Name") {
+            FormRow("Name") {
                 if let owner {
                     // `Input` draws no disabled state of its own: the system's one fade says it.
                     Input(placeholder: "Describe the task", text: .constant(owner.title)).disabled(true).opacity(Opacity.disabled)
@@ -116,43 +118,56 @@ struct NewTaskFirstStep: View {
                 }
                 HelpText(Self.nameHelp(existing: existing, owner: owner))
             }
-            FormField("Branch") {
-                SegmentedControl(values: [TaskDraft.BranchSource.new, .existing], selection: $model.draft.branchSource) { source, _ in
+            FormRow("Branch") {
+                SegmentedControl(values: [TaskDraft.BranchSource.new, .existing], selection: $model.draft.branchSource, fits: true) { source, _ in
                     Text(source == .new ? "New" : "Existing")
                 }
-            }
-            HStack(alignment: .top, spacing: Space.gap) {
-                if existing {
-                    FormField("Existing branch") {
-                        BranchInput(text: Binding(get: { model.draft.existingBranch }, set: { model.draft.existingBranch = $0 }),
-                                    open: $branchOpen, choices: model.filteredBranches(query: model.draft.existingBranch))
-                        if let owner { HelpText("“\(owner.title)” has it checked out: the agent opens as a new tab in that task.") }
-                        else if model.branchesLoaded, !model.draft.existingBranch.isEmpty, !model.branches.contains(model.draft.existingBranch) {
-                            HelpText("That branch doesn’t exist in this repository.", tone: .warning)
-                        } else { HelpText("Here or on origin. AiTerm checks it out in a worktree of its own.") }
-                    }
-                } else {
-                    FormField("New branch") {
-                        Input(placeholder: "feat/my-task", text: Binding(get: { model.draft.branch }, set: { model.draft.setFullBranch($0) }), monospaced: true)
-                        HelpText("Made for this task, in its own worktree.")
-                    }
+                HStack(alignment: .top, spacing: Space.gap) {
+                    branch(owner: owner)
+                    // Where it comes from, or goes: said between the two fields rather than over the second.
+                    Text(existing ? "into" : "from").font(Typography.body).foregroundStyle(Palette.muted)
+                        .fixedSize().frame(height: Size.control)
+                    base(owner: owner).frame(width: Self.baseBranchWidth)
                 }
-                FormField("Base branch") {
-                    if let owner {
-                        BranchInput(placeholder: "main", text: .constant(owner.baseBranch), open: .constant(false), choices: [])
-                            .disabled(true).opacity(Opacity.disabled)
-                        HelpText("The task’s own.")
-                    } else {
-                        BranchInput(placeholder: "main", text: Binding(get: { model.draft.baseBranch }, set: {
-                            model.draft.baseBranch = $0; model.branchQuery = $0
-                        }), open: $baseOpen, choices: model.branchMatches)
-                        if model.branchesLoaded, !model.draft.baseBranch.isEmpty, !model.branches.contains(model.draft.baseBranch) {
-                            HelpText("That branch doesn’t exist in this repository.", tone: .warning)
-                        } else { HelpText(existing ? "What it merges into." : "The branch it starts from.") }
-                    }
-                }.frame(width: Self.baseBranchWidth)
             }
-            if owner == nil, !model.worktreeIncludes.isEmpty { WorktreeIncludeToggle(files: model.worktreeIncludes, isOn: $model.draft.copiesWorktreeInclude) }
+            if owner == nil, !model.worktreeIncludes.isEmpty {
+                WorktreeFilesRow(files: model.worktreeIncludes, isOn: $model.draft.copiesWorktreeInclude)
+            }
+        }
+    }
+
+    private func branch(owner: TaskItem?) -> some View {
+        VStack(alignment: .leading, spacing: Space.snug) {
+            if existing {
+                BranchInput(text: Binding(get: { model.draft.existingBranch }, set: { model.draft.existingBranch = $0 }),
+                            open: $openList.isOpen(.branch), choices: model.filteredBranches(query: model.draft.existingBranch))
+                    .accessibilityLabel("Existing branch")
+                if let owner { HelpText("“\(owner.title)” has it checked out: the agent opens as a new tab in that task.") }
+                else if model.branchesLoaded, !model.draft.existingBranch.isEmpty, !model.branches.contains(model.draft.existingBranch) {
+                    HelpText("That branch doesn’t exist in this repository.", tone: .warning)
+                } else { HelpText("Here or on origin. AiTerm checks it out in a worktree of its own.") }
+            } else {
+                Input(placeholder: "feat/my-task", text: Binding(get: { model.draft.branch }, set: { model.draft.setFullBranch($0) }), monospaced: true)
+                    .accessibilityLabel("New branch")
+                HelpText("Made for this task, in its own worktree.")
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func base(owner: TaskItem?) -> some View {
+        VStack(alignment: .leading, spacing: Space.snug) {
+            if let owner {
+                BranchInput(placeholder: "main", text: .constant(owner.baseBranch), open: .constant(false), choices: [])
+                    .disabled(true).opacity(Opacity.disabled).accessibilityLabel("Base branch")
+                HelpText("The task’s own.")
+            } else {
+                BranchInput(placeholder: "main", text: Binding(get: { model.draft.baseBranch }, set: {
+                    model.draft.baseBranch = $0; model.branchQuery = $0
+                }), open: $openList.isOpen(.base), choices: model.branchMatches).accessibilityLabel("Base branch")
+                if model.branchesLoaded, !model.draft.baseBranch.isEmpty, !model.branches.contains(model.draft.baseBranch) {
+                    HelpText("That branch doesn’t exist in this repository.", tone: .warning)
+                } else { HelpText(existing ? "What it merges into." : "The branch it starts from.") }
+            }
         }
     }
 

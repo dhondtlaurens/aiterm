@@ -38,6 +38,23 @@ import Testing
         #expect(try fixture.controller.savedWorkspace().tasks.map(\.id) == [task.id])
     }
 
+    /// The fix runs from any step, and the form can be changed while it does: what was approved is what is created.
+    @Test func aFixCreatesTheDraftItWasPressedOn() async {
+        var submitted: [TaskDraft] = [], change: () -> Void = {}
+        let model = TaskCreationModel(project: .make(name: "Repo", path: "/tmp/repo", addedAt: Date()),
+                                      draft: TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil),
+                                      context: .scratch(), searchIssues: { _ in [] },
+                                      createTask: { draft in
+                                          submitted.append(draft)
+                                          if submitted.count == 1 { throw UnbornBranchError(branch: "main") }
+                                      }, recover: { _ in change() })
+        await model.loadAgentCatalogue()
+        change = { model.selectAgent(.codex) }
+        #expect(await model.create() == false && model.error?.recovery != nil)
+        #expect(await model.recoverAndCreate())
+        #expect(submitted.count == 2 && submitted.last?.agent == .claude && submitted.last?.model == submitted.first?.model)
+    }
+
     @Test func anIdentityFailureKeepsTheDraftAndOffersAnExplicitRetry() async throws {
         let environment = HermeticGit.environment.filter { !$0.key.hasPrefix("GIT_AUTHOR_") && !$0.key.hasPrefix("GIT_COMMITTER_") }
         let git = GitRunner(environment: environment, ignoringInherited: { $0.hasPrefix("GIT_") })

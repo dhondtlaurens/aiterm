@@ -32,7 +32,7 @@ enum KeyBindings {
     /// Every key AiTerm answers to, plus the one macOS key that moves between it and iTerm2.
     /// Ordered by reach, widest first — each group works only where the one before it does — and,
     /// within a group, in the order they are used. Written out by hand: the handlers live in the
-    /// menu bar, the sidebar list, the sheets and the pickers, and `KeyboardSettingsTests` checks
+    /// menu bar, the sidebar list, the forms and the pickers, and `KeyboardSettingsTests` checks
     /// the menu's against this list.
     static let all: [KeyBindingGroup] = [
         KeyBindingGroup(title: "Switching apps",
@@ -66,10 +66,10 @@ enum KeyBindings {
             KeyBinding(action: "Go to the row’s window, fold or open a project or signal, or open an empty project’s menu", keys: ["↩"]),
             KeyBinding(action: "Remove the task, review or terminal", keys: ["⌘", "⌫"]),
         ]),
-        KeyBindingGroup(title: "Sheets", help: "New Task’s draft, New Review, New Terminal, Add Project, Edit Project, Add Divider, Rename, Archive, Settings and New Signal.", bindings: [
+        KeyBindingGroup(title: "Forms", help: "New Task, New Review, New Signal, Add Project and their edits beside the sidebar, the Archive, Settings, Backpack Mode, New Terminal, Rename and Add Divider.", bindings: [
             KeyBinding(action: "Go to a completed creation step", keys: ["⌘", "1–4"]),
             KeyBinding(action: "Continue, create or save", keys: ["⌘", "↩"]),
-            KeyBinding(action: "Close the list, or cancel; in a draft, back to the sidebar", keys: ["⎋"]),
+            KeyBinding(action: "Close the list; then back to the sidebar from a draft, or cancel", keys: ["⎋"]),
             // One row for the four: the tabs are numbered in the order the tab bar draws them.
             KeyBinding(action: "Switch Settings tabs", keys: ["⌘", "1–4"]),
             KeyBinding(action: "Remove the selected Archive item", keys: ["⌘", "⌫"]),

@@ -265,22 +265,33 @@ import AiTermCore
         #expect(ModelSettings.load(for: .pi, defaults: defaults)?.model == piModel.id)
     }
 
-    @Test func reopeningSettingsDiscardsAnUnsavedModelChoice() async {
+    /// A pick is Settings' own until Save: the agents read again, as a signal's form does, leave it be, no signal starts
+    /// from it, and Cancel drops it.
+    @Test func aPickStaysSettingsOwnUntilItIsSavedOrDropped() async {
         let defaults = isolatedDefaults()
-        ModelSettings.save(.init(model: piModel.id, reasoning: "medium"), for: .pi, defaults: defaults)
-        let alternative = AgentModel(id: "anthropic/claude-sonnet", label: "anthropic / claude-sonnet",
-                                     detail: nil, efforts: ["medium", "high"], defaultEffort: "medium")
-        let pi = snapshot(.pi, health: .ready, summary: "Ready.", integration: .current,
-                          models: [piModel, alternative])
-        let fake = FakeHarnessService(snapshots: readySnapshots.merging([.pi: pi]) { _, replacement in replacement })
+        ModelSettings.save(.init(model: claudeModel.id, reasoning: nil), for: .claude, defaults: defaults)
+        let sonnet = AgentModel(id: "sonnet", label: "Sonnet", detail: nil, efforts: ["low", "high"], defaultEffort: "low")
+        let claude = snapshot(.claude, health: .ready, summary: "Ready.", integration: .current, models: [claudeModel, sonnet])
+        let fake = FakeHarnessService(snapshots: readySnapshots.merging([.claude: claude]) { _, replacement in replacement })
         let model = HarnessSettingsModel(service: fake, rememberedModels: { [:] }, defaults: defaults)
+        let signals = SignalContext(installed: { [.claude] }, harness: model)
         await model.load()
-        model.select(alternative, for: .pi)
-        #expect(model.preferences[.pi]?.model == alternative.id)
+        model.select(sonnet, for: .claude)
 
         await model.load()
+        #expect(model.preferences[.claude]?.model == sonnet.id, "read again, the pick stands")
+        #expect(signals.worker(.claude)?.choice.model == claudeModel.id)
 
-        #expect(model.preferences[.pi]?.model == piModel.id)
+        model.dropPicks()
+        #expect(model.preferences[.claude]?.model == claudeModel.id)
+        model.save()
+        #expect(ModelSettings.load(for: .claude, defaults: defaults)?.model == claudeModel.id)
+
+        model.select(sonnet, for: .claude)
+        model.selectReasoning("high", for: .claude)
+        model.save()
+        #expect(signals.worker(.claude)?.choice == AgentChoice(agent: .claude, model: sonnet.id, reasoning: "high") && model.picks.isEmpty)
+        #expect(ModelSettings.load(for: .claude, defaults: defaults) == ModelPreference(model: sonnet.id, reasoning: "high"))
     }
 
     @Test func missingResourcesNeverInvokeInstall() async throws {

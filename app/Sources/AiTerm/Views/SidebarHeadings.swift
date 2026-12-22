@@ -204,7 +204,7 @@ struct HeadingRow: View, Equatable {
             }
         case .jira(let badge):
             ProjectJiraBadgeView(badge: badge, markInk: markInk, canChangeWorkspace: controller.canChangeWorkspace) {
-                if let current = controller.state.project(id: projectId) { controller.sheets.presentJiraProjects(for: current) }
+                if let current = controller.state.project(id: projectId) { controller.panes.edit(project: current) }
             }
         case .add:
             AddMenu(help: "New task, review or terminal", enabled: controller.canChangeWorkspace) {
@@ -245,14 +245,14 @@ struct HeadingRow: View, Equatable {
                     if let current = controller.state.project(id: id) { controller.panes.newTask(project: current) }
                 },
                  RowCommand(title: "New Review…", enabled: enabled && project.provider != .none) {
-                    if let current = controller.state.project(id: id) { controller.sheets.presentNewReview(project: current) }
+                    if let current = controller.state.project(id: id) { controller.panes.newReview(project: current) }
                 },
                  RowCommand(title: "New Terminal…", enabled: enabled) {
                     if let current = controller.state.project(id: id) { controller.sheets.presentNewTerminal(project: current) }
                 }],
                 RowCommand.open(path: project.path),
                 [RowCommand(title: "Edit Project…", enabled: enabled) {
-                    if let current = controller.state.project(id: id) { controller.sheets.presentJiraProjects(for: current) }
+                    if let current = controller.state.project(id: id) { controller.panes.edit(project: current) }
                 }]
             ]
             if !project.sshConnections.isEmpty {

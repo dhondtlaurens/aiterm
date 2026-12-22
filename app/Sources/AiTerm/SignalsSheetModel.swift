@@ -2,7 +2,7 @@ import Foundation
 import AiTermCore
 import AiTermUI
 
-/// A section's signals sheet, apart from its view so it is tested without one: the section's signals in their priority
+/// A section's signals list, apart from its view so it is tested without one: the section's signals in their priority
 /// order, read whenever it draws so an edit, a switch or a removal shows at once, and what each row's menu and the
 /// footer do. Every action takes a signal's id and the owner resolves the saved signal when it runs, so a stale row
 /// acts on the signal as it is now, or on nothing once it is gone.
@@ -97,7 +97,7 @@ final class SignalsSheetModel: Identifiable {
 
     func highlight(_ id: UUID) { highlightedId = id }
 
-    /// ⎋: a search is cleared first; false when there was none, and the sheet closes.
+    /// ⎋: a search is cleared first; false when there was none, and the list closes.
     func clearQuery() -> Bool {
         guard !query.isEmpty else { return false }
         query = ""

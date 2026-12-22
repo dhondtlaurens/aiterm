@@ -1,7 +1,8 @@
 import Foundation
 import AiTermCore
 
-/// The signal sheet reads each worker's latest probe as the Agents cards publish it.
+/// The signal form reads each worker's latest probe as the Agents cards publish it, and its saved default: a pick still
+/// open in Settings is Settings' own.
 @MainActor struct SignalContext {
     struct Worker {
         var choice: AgentChoice
@@ -29,7 +30,7 @@ import AiTermCore
             let snapshot = harness.snapshots[agent]
             guard AgentCommand.workerAgents.contains(agent), installed().contains(agent), snapshot?.health != .unavailable else { return nil }
             let models = snapshot?.models ?? []
-            var preference = harness.preferences[agent] ?? ModelPreference(model: "", reasoning: nil)
+            var preference = harness.saved[agent] ?? ModelPreference(model: "", reasoning: nil)
             if !models.contains(where: { $0.id == preference.model }) {
                 preference = ModelPreference(model: "", reasoning: nil)
                 if let first = models.first { preference.select(first) }

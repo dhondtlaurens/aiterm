@@ -62,7 +62,7 @@ struct DropdownList<Item: Identifiable, Row: View>: View {
             }
         }
         .padding(Space.tight)
-        .menuChrome()
+        .fieldListChrome()
     }
 }
 

@@ -6,9 +6,8 @@ import Testing
 @testable import AiTerm
 @testable import AiTermTestSupport
 
-/// The completion popup hangs out of the prompt field, over the hint, the checkbox and the command
-/// preview below it. It has to draw over all of them, on a fill of its own: it used to sit under
-/// the command preview — a later sibling in the sheet's stack — on the sheet's own colour, so the
+/// The completion popup hangs out of the prompt field, over the hint, the checkbox and the panel below it.
+/// It has to draw over all of them, on a fill of its own: it used to sit under the command preview — a later sibling in the sheet's stack — on the sheet's own colour, so the
 /// preview's text showed straight through it.
 @MainActor
 @Suite(.serialized, .blocking) struct CompletionPopupLayeringTests {
@@ -18,7 +17,7 @@ import Testing
         var draft = TaskDraft.initial(project: project, state: .empty, git: controller.git, home: ScratchHome.bare, defaults: ScratchDefaults.make())
         draft.promptText = "One\nTwo\n/s"
         let model = controller.sheets.makeCreationModel(project: project, draft: draft, jira: nil)
-        let host = testHost(NewTaskSheet(model: model).seeded(step: TaskCreation.promptStep), size: CGSize(width: Sheet.width, height: Sheet.height))
+        let host = testHost(NewTaskSheet(model: model).seeded(step: TaskCreation.promptStep), size: CGSize(width: Sheet.paneWidth, height: 620))
         let window = testWindow(contentRect: host.frame, styleMask: [])
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
@@ -31,19 +30,19 @@ import Testing
         let rows = SkillCatalog.matchLimit
         let completions = model.completions
         completions.visible = (0..<rows).map { AgentCompletion(name: "skill-\($0)", kind: .skill, detail: nil, source: .user) }
-        completions.anchor = CGPoint(x: Space.snug, y: 64)
-        completions.fieldWidth = Sheet.width - 2 * Space.margin
+        completions.line = CGRect(x: Space.snug, y: 170, width: 0, height: 16)
+        completions.fieldWidth = Sheet.width
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         host.layoutSubtreeIfNeeded()
 
         let editor = try #require(descendant(of: NSScrollView.self, in: host) { $0.documentView is NSTextView })
         let field = host.convert(editor.bounds, from: editor)
-        let top = field.minY + completions.anchor.y
+        let top = field.minY + completions.line.maxY + Space.tight
         let height = CGFloat(rows) * Size.menuRow + 2 * Space.tight
         // The panel's own padding, between its hairline and the rows: no glyph and no row highlight
         // reach it — the pointer, wherever it is, moves the highlight — so only the fill shows.
-        let x = field.minX + completions.anchor.x + (1 + Space.tight) / 2
-        #expect(top + height > field.maxY + 100, "the popup must hang well past the field to test anything")
+        let x = field.minX + CompletionPopup.leading(anchorX: completions.line.minX, width: Sheet.width, fieldWidth: Sheet.width) + (1 + Space.tight) / 2
+        #expect(top + height > field.maxY + 50, "the popup must hang well past the field to test anything")
 
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)

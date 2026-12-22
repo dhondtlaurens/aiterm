@@ -17,13 +17,8 @@ final class PromptCompletions {
     @ObservationIgnored var files = FileIndex.empty
     var visible: [AgentCompletion] = []
     var index = 0
-    /// Top-left of the popup, in the editor's own coordinates: under the caret's line, or above it
-    /// when `opensAbove`.
-    var anchor = CGPoint.zero
-    /// Whether the popup hangs above the caret's line: there was no room for it below, inside what
-    /// shows of the editor's surroundings (the scroll view it sits in, else its window), and more
-    /// room above. Settings › Operator's Instructions, the last field of a scrolling sheet, is one.
-    var opensAbove = false
+    /// The line the token starts on, in the editor's own coordinates: what the list opens from.
+    var line = CGRect.zero
     /// The editor's own width, so the popup can pull itself left instead of running past the
     /// field's right edge when the token starts near the end of a line.
     var fieldWidth: CGFloat = 0
@@ -47,7 +42,7 @@ struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
     let agent: AgentKind
     /// Never read while updating the view: the text view never draws the popup, and reading it
-    /// there would update the `NSTextView` on every caret move. `CompletionPopup` is its one reader.
+    /// there would update the `NSTextView` on every caret move. `PromptField` reads it, in a view of its own.
     let completions: PromptCompletions
     /// Told when the text view takes the keyboard and when it gives it up, so the field around it
     /// can draw the focus ring.
@@ -60,7 +55,7 @@ struct PromptEditor: NSViewRepresentable {
     var tabFill: String? = nil
 
     /// Where the text sits inside the field's box: `Space.snug` in from the side, `Space.base` down
-    /// from the top. `PromptStep` lays its placeholder on the same inset.
+    /// from the top. `PromptField` lays its placeholder on the same inset.
     static let textInset = CGSize(width: Space.snug, height: Space.base)
     /// The gap `NSTextContainer` leaves before a line's first glyph, past `textInset`. AppKit's own
     /// default, set explicitly so the placeholder can add the same amount rather than assume it.
@@ -242,13 +237,8 @@ struct PromptEditor: NSViewRepresentable {
             guard !matches.isEmpty else { model.close(); return }
             if model.visible != matches { model.visible = matches; model.index = 0 }
             let line = tokenLine(in: textView, tokenStart: range.location)
-            let height = CompletionPopup.height(rows: matches.count)
-            let above = CompletionPopup.opensAbove(line: textView.convert(line, to: nil), height: height, visible: visibleArea(of: textView))
             let scrolled = textView.enclosingScrollView?.contentView.bounds.origin.y ?? 0
-            // A hairline between the popup and the caret's line, so it never touches the text.
-            let y = above ? line.minY - scrolled - Space.hairline - height : line.maxY - scrolled + Space.hairline
-            if model.opensAbove != above { model.opensAbove = above }
-            model.anchor = CGPoint(x: line.minX, y: y)
+            model.line = line.offsetBy(dx: 0, dy: -scrolled)
             model.fieldWidth = textView.enclosingScrollView?.bounds.width ?? textView.bounds.width
         }
 
@@ -262,17 +252,6 @@ struct PromptEditor: NSViewRepresentable {
             rect.origin.y += textView.textContainerInset.height
             return rect
         }
-
-        /// What shows around the editor, in window coordinates: the scroll view it sits in (a
-        /// sheet's), else its window's content; nil outside a window.
-        private func visibleArea(of textView: NSTextView) -> CGRect? {
-            if let outer = textView.enclosingScrollView?.enclosingScrollView {
-                return outer.contentView.convert(outer.contentView.bounds, to: nil)
-            }
-            guard let content = textView.window?.contentView else { return nil }
-            return content.convert(content.bounds, to: nil)
-        }
-
     }
 }
 
@@ -345,11 +324,9 @@ final class PromptTextView: NSTextView {
     }
 }
 
-/// The popup itself: a `DropdownList` of the agent's own commands and skills, or of the project's
-/// files and folders.
-struct CompletionPopup: View {
-    let completions: PromptCompletions
-    let width: CGFloat
+/// What the completions are listed as: a `DropdownList` of the agent's own commands and skills, or of the project's
+/// files and folders. `PromptField` opens it from the token's line.
+enum CompletionPopup {
     /// The kind glyph's own size. Same size as `Typography.micro`, but that step is always
     /// semibold, and this plain SF Symbol glyph must draw at its regular weight, so it takes the
     /// number on its own rather than the token that carries it.
@@ -357,31 +334,11 @@ struct CompletionPopup: View {
     /// The glyph's fixed slot, so "sparkles", "terminal", "doc" and "folder" — different intrinsic
     /// widths — line up the name text that follows them.
     private static let iconSlot: CGFloat = 12
-    var body: some View {
-        // The offset lives here, not at the call site: only this view reads the model, so an
-        // anchor read anywhere else would be the one from when the sheet last rebuilt.
-        // Never wider than the field it opens from, which a sheet's scroller can narrow.
-        let width = completions.fieldWidth > 0 ? min(self.width, completions.fieldWidth) : self.width
-        if completions.visible.isEmpty { EmptyView() } else {
-            list.frame(width: width)
-                .offset(x: Self.leading(anchorX: completions.anchor.x, width: width, fieldWidth: completions.fieldWidth),
-                        y: completions.anchor.y)
-        }
-    }
 
-    /// The popup's height for `rows` results: `DropdownList`'s rows inside its padding. The editor
-    /// reads it to decide whether the popup fits below the caret's line.
-    static func height(rows: Int) -> CGFloat { CGFloat(rows) * Size.menuRow + 2 * Space.tight }
-
-    /// Above only when the popup does not fit below the caret's line and there is more room above
-    /// it. `line` and `visible` are in window coordinates, whose y runs up; with no `visible` (no
-    /// window yet) it hangs below.
-    static func opensAbove(line: CGRect, height: CGFloat, visible: CGRect?) -> Bool {
-        guard let visible else { return false }
-        let below = line.minY - Space.hairline - visible.minY
-        let above = visible.maxY - (line.maxY + Space.hairline)
-        return below < height && above > below
-    }
+    /// The most a popup takes of a wide pane's prompt.
+    private static let maximumWidth: CGFloat = 560
+    /// The popup's width in a field `fieldWidth` across.
+    static func width(in fieldWidth: CGFloat) -> CGFloat { min(maximumWidth, fieldWidth) }
 
     /// The popup's x: under the token when it fits, otherwise pulled left until its right edge
     /// meets the field's, and never past the field's left edge.
@@ -389,7 +346,7 @@ struct CompletionPopup: View {
         max(0, min(anchorX, fieldWidth - width))
     }
 
-    private var list: some View {
+    @MainActor static func list(_ completions: PromptCompletions) -> some View {
         DropdownList(items: completions.visible, index: Binding(get: { completions.index }, set: { completions.index = $0 }),
                      onPick: { completions.accept?($0) }) { Row(item: $0) }
     }

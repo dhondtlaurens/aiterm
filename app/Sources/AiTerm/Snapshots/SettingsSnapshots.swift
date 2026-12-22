@@ -24,15 +24,23 @@ enum SettingsSnapshots {
                 return settings(jira: jira, iterm: .connected(version: "3.7.2"), environment: ready, tab: tab)
             }
         } + [
-            // The sheet clips a tab to its height, and the Interface tab runs on past it into the
-            // keyboard section, so the whole tab is drawn once more at full length, on the sheet's
+            // The window clips a tab to its height, and the Interface tab runs on past it into the
+            // keyboard section, so the whole tab is drawn once more at full length, on the window's
             // ground and inside its margins.
             Snapshot("settings-interface-full.png") {
                 let preferences = Fixture.preferences
                 return InterfaceSettingsPane(matchItermBackground: .constant(preferences.matchItermBackground),
                                              badgeDetails: .constant(preferences.badgeDetails),
                                              interfaceSize: .constant(preferences.interfaceSize))
-                    .padding(Space.margin).frame(width: Sheet.width).background(Palette.surface)
+                    .settingsForm().padding(Space.margin).frame(width: Sheet.settingsWidth).background(Palette.surface)
+            },
+            // An agent's default picked: the picker over the cards, from its field.
+            Snapshot("settings-agents-picker.png", hostedOnly: true) {
+                settings(jira: nil, iterm: .connected(version: "3.7.2"), environment: ready, tab: .agents).seeded(openPicker: .agent(.codex))
+            },
+            Snapshot("settings-operator-picker.png", hostedOnly: true) {
+                settings(jira: nil, iterm: .connected(version: "3.7.2"), environment: ready, tab: .operator,
+                         operatorSettings: SignalSettingsSnapshots.model(off: false)).seeded(openPicker: .operatorAgent)
             },
             // The iTerm card's other shape: a broken link, and the numbered steps that mend it.
             Snapshot("settings-iterm-off.png") {
@@ -48,7 +56,7 @@ enum SettingsSnapshots {
                                   state: .mismatched(CredentialOrigin(URL(string: "https://gitlab-a.invalid")!)!)))
                 return settings(jira: nil, iterm: .connected(version: "3.7.2"), environment: ready,
                                 tab: .integrations, prepared: prepared).integrationSettings
-                    .padding(Space.margin).frame(width: Sheet.width).background(Palette.surface)
+                    .settingsForm().padding(Space.margin).frame(width: Sheet.settingsWidth).background(Palette.surface)
             },
             // Keys saved before origins were bound: Use Saved Key… on each token's label row.
             Snapshot("settings-credential-legacy.png") {
@@ -59,12 +67,15 @@ enum SettingsSnapshots {
                                   state: .legacy(SavedKeyFingerprint("synthetic-legacy-gitlab"))))
                 return settings(jira: nil, iterm: .connected(version: "3.7.2"), environment: ready,
                                 tab: .integrations, prepared: prepared).integrationSettings
-                    .padding(Space.margin).frame(width: Sheet.width).background(Palette.surface)
+                    .settingsForm().padding(Space.margin).frame(width: Sheet.settingsWidth).background(Palette.surface)
             },
         ]
     }
 
-    private static func projectSheet(editing: Bool, open: Bool) -> ProjectSheet {
+    static func projectSheet(editing: Bool, open: Bool = false, width: CGFloat = 1080) -> some View {
+        ProjectSheet(model: projectModel(editing: editing)).seeded(open: open).frame(width: width, height: 860)
+    }
+    static func projectModel(editing: Bool) -> ProjectSheetModel {
         var project = Fixture().project
         project.path = "/Users/sam/Sites/acme-storefront"
         if editing {
@@ -77,7 +88,15 @@ enum SettingsSnapshots {
                                      chooseFolder: { nil }, loadProjects: { jiraProjects }, commit: { _, _ in })
         model.seedProjects(jiraProjects)
         model.seedHosts(["search-dev", "search-acc", "search-prd"])
-        return ProjectSheet(model: model).seeded(open: open)
+        return model
+    }
+    /// Both project forms in the widest and the narrowest window.
+    static var projectWidths: [Snapshot] {
+        [1536, 608].flatMap { width in
+            [true, false].map { editing in
+                Snapshot("pane-\(editing ? "edit" : "add")-project-\(width).png", hostedOnly: true) { projectSheet(editing: editing, width: CGFloat(width)) }
+            }
+        }
     }
 
     private static let site = URL(string: "https://example.atlassian.net")!
@@ -109,14 +128,15 @@ enum SettingsSnapshots {
 
     /// Settings on `tab`, its Agents tab on the fixture harnesses.
     private static func settings(jira: JiraConfig?, iterm: ItermConnection, environment: ItermEnvironment,
-                                 tab: SettingsTab, prepared: IntegrationSettingsState = .empty) -> SettingsView {
+                                 tab: SettingsTab, prepared: IntegrationSettingsState = .empty,
+                                 operatorSettings: OperatorSettingsModel? = nil) -> SettingsView {
         SettingsView(jiraConfig: jira, gitLabConfig: nil, preparedIntegrations: prepared, harnessModel: .preview(),
                      agents: .inert(configPaths: [.claude: "/Users/you/.config/claude"]),
                      messaging: .preview(file: messaging, versions: [.claude: "2.1.305", .codex: "0.161.0", .pi: "1.4.0"]),
                      verified: verified,
                      itermConnection: { iterm }, checkIterm: { environment },
                      preferences: Fixture.preferences, setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
-                     initialTab: tab)
+                     initialTab: tab, operatorSettings: operatorSettings)
     }
 }
 #endif

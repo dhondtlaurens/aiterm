@@ -84,6 +84,15 @@ protocol CreationKind {
     func draftChanged(from old: Draft, in model: CreationModel<Self>)
     /// The fix a failure offered (`CreationFailure.recovery`), run before the create is tried again.
     func recover(_ recovery: CreationFailure.Recovery) async throws
+    /// The form's name and its steps', as its cover and its draft's row say them.
+    static var formName: String { get }
+    static var stepNames: [String] { get }
+    /// What the thing it creates is called so far.
+    func name(of draft: Draft) -> String
+    /// Whether something is typed in a search of its own, beside the model's one.
+    var isSearching: Bool { get }
+    /// Lets its own searches go, as its form closes.
+    func stop()
 }
 
 extension CreationKind {
@@ -95,6 +104,8 @@ extension CreationKind {
     static var lastStep: Int { 3 }
 
     func draftChanged(from old: Draft, in model: CreationModel<Self>) {}
+    var isSearching: Bool { false }
+    func stop() {}
     /// Kinds with no recovery effects need no implementation.
     func recover(_ recovery: CreationFailure.Recovery) async throws {}
 }
@@ -256,6 +267,13 @@ final class CreationModel<Kind: CreationKind> {
     /// still offers. Both sheets' agent and prompt steps ask it, and so does `create`.
     var agentIsReady: Bool { availableAgents.contains(draft.agent) && selectedModelIsCurrent }
 
+    /// What the form's agent step has chosen, in one line: "Claude Code · Opus · High".
+    var runs: String {
+        let picked = models.first { $0.id == draft.model }
+        return [draft.agent.displayName, picked?.label ?? draft.model, (draft.reasoning ?? picked?.defaultEffort)?.capitalized ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// The segmented picker sets its binding even for a click on the already-selected segment,
     /// and the `.task(id: agent)` reload only re-fires when the agent actually changes.
     func selectAgent(_ agent: AgentKind) {
@@ -366,9 +384,8 @@ final class CreationModel<Kind: CreationKind> {
         worktreeIncludes = found
     }
 
-    /// Whether anything was typed or picked since the form opened, a search included: what makes discarding it ask
-    /// first.
-    var isEdited: Bool { draft != opened || !query.isEmpty }
+    /// Whether anything was typed or picked since the form opened, its searches aside (`isEdited`).
+    var isDraftEdited: Bool { draft != opened }
 
     /// The picker's first results, as the form first appears: once. A form left and brought back keeps its query and
     /// what was found for it; a first search cut short by leaving runs again, unless a search was typed meanwhile.
@@ -393,6 +410,14 @@ final class CreationModel<Kind: CreationKind> {
     /// read as its answer. One source failed and another answered: its rows, and the line saying which failed.
     func search(text: String, debounce: Bool = false) async { await itemSearch.search(text, debounce: debounce) }
 
+    /// The accounts changed in Settings beside the form: it goes on searching with the ones connected now, for what is
+    /// typed. What was picked stays.
+    func reconnect(search: @escaping @MainActor (String) async throws -> [Item]) async {
+        itemSearch.lookup = search
+        cancelSearch()
+        await self.search(text: query)
+    }
+
     /// The draft moved off the branch the last failure was about.
     func dropFailure() {
         guard error != nil else { return }
@@ -413,6 +438,8 @@ final class CreationModel<Kind: CreationKind> {
 
     private func create(after recovery: CreationFailure.Recovery?) async -> Bool {
         guard !creating, canChangeWorkspace(), agentIsReady else { return false }
+        // What was approved: a fix can take a while, and the steps before the last can be changed meanwhile.
+        let draft = self.draft
         creating = true; show(nil)
         defer { creating = false }
         if let recovery {

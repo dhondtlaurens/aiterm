@@ -63,6 +63,8 @@ struct ReviewTicketLookup: Sendable {
 final class ReviewCreation: CreationKind {
     typealias Draft = ReviewDraft
     typealias Item = MergeRequest
+    static let formName = "New review"
+    static let stepNames = ["Review", "Agent", "Prompt"]
 
     /// Whose requests the sheet lists: it names them in its copy and draws their mark.
     let codeHost: CodeHost
@@ -73,7 +75,7 @@ final class ReviewCreation: CreationKind {
     fileprivate(set) var pickRefusal: String?
 
     // The ticket field: its own search, as the merge request field's is `CreationModel`'s.
-    fileprivate let tickets: ReviewTicketLookup
+    fileprivate(set) var tickets: ReviewTicketLookup
     /// The ticket field’s search drops answers after a newer query or a pick.
     fileprivate let ticketSearch: DebouncedSearch<JiraTicket>
     /// What the ticket's lookup said when it filled nothing: several requests, none, or none among
@@ -81,6 +83,8 @@ final class ReviewCreation: CreationKind {
     var ticketLookupNote: String?
     /// Bumped when the lookup found several requests and the merge request list should open on them.
     fileprivate(set) var requestListOffers = 0
+    /// Whether the ticket field's first search has answered, as `CreationModel.openingSearch`'s.
+    @ObservationIgnored fileprivate var openingTicketSearchDone = false
     /// The lookup in flight, if any: a newer pick cancels it, and a test awaits it.
     @ObservationIgnored var lookupTask: Task<Void, Never>?
 
@@ -91,6 +95,13 @@ final class ReviewCreation: CreationKind {
     }
 
     func slug(for draft: ReviewDraft) -> String { BranchNaming.reviewSlug(branch: draft.branch) }
+
+    func name(of draft: ReviewDraft) -> String { draft.title }
+    var isSearching: Bool { !ticketSearch.query.isEmpty }
+    func stop() {
+        ticketSearch.cancel()
+        lookupTask?.cancel()
+    }
 
     func draftChanged(from old: ReviewDraft, in model: ReviewCreationModel) {
         guard model.draft.branch != old.branch else { return }
@@ -111,14 +122,14 @@ extension CreationModel where Kind == ReviewCreation {
     // real call site passes `ReviewCreationModel.searcher(gitLab:gitHub:remote:)` anyway. So is
     // `recover`, the fixes the footer offers (`TaskLauncher.recover`): one that did nothing would
     // offer a button whose create fails again with the same refusal.
-    convenience init(project: Project, draft: ReviewDraft, context: CreationContext,
+    convenience init(id: UUID = UUID(), project: Project, draft: ReviewDraft, context: CreationContext,
                      owningTask: @escaping (_ branch: String, _ checkouts: [Worktree]) -> TaskItem? = { _, _ in nil },
                      codeHost: CodeHost = .gitLab,
                      searchMergeRequests: @escaping @MainActor (String) async throws -> [MergeRequest],
                      tickets: ReviewTicketLookup = .none,
                      createReview: @escaping @MainActor (ReviewDraft) async throws -> Void,
                      recover: @escaping @MainActor (CreationFailure.Recovery) async throws -> Void) {
-        self.init(kind: ReviewCreation(codeHost: codeHost, findOwner: owningTask, fix: recover, tickets: tickets), project: project, draft: draft, context: context,
+        self.init(id: id, kind: ReviewCreation(codeHost: codeHost, findOwner: owningTask, fix: recover, tickets: tickets), project: project, draft: draft, context: context,
                   search: searchMergeRequests, submit: createReview)
         findOwningTask()
     }
@@ -139,6 +150,15 @@ extension CreationModel where Kind == ReviewCreation {
         kind.owningTask = kind.findOwner(draft.branch, kind.checkouts)
     }
 
+    func reconnect(search: @escaping @MainActor (String) async throws -> [MergeRequest], tickets: ReviewTicketLookup) async {
+        kind.tickets = tickets
+        kind.ticketSearch.lookup = { try await tickets.search($0) }
+        kind.ticketSearch.cancel()
+        async let requests: Void = reconnect(search: search)
+        await searchTickets(text: ticketQuery)
+        await requests
+    }
+
     func loadCheckouts() async {
         let path = project.path
         let git = git
@@ -152,9 +172,9 @@ extension CreationModel where Kind == ReviewCreation {
     }
 
     /// `gitLab`, `gitHub` and `remote` are the connections and the project's remote as they stood
-    /// when the sheet was prepared: Keychain reads and a look at the checkout, too slow for every
-    /// keystroke on the main actor, so a connection changed in Settings meanwhile applies from the
-    /// next sheet. Which host is searched is Core's to say (`CodeHosts`); why none can be
+    /// when they were last read: Keychain reads and a look at the checkout, too slow for every
+    /// keystroke on the main actor, so a connection changed in Settings meanwhile is handed on
+    /// (`reconnect`). Which host is searched is Core's to say (`CodeHosts`); why none can be
     /// is the sheet's search error, on every search.
     static func searcher(gitLab: GitLabConfig?, gitHub: GitHubConfig? = nil, remote: RemoteInfo, session: URLSession = .shared) -> @MainActor (String) async throws -> [MergeRequest] {
         let source = Result(catching: { () throws(CodeHosts.Unavailable) -> any HostRepository in
@@ -216,6 +236,15 @@ extension CreationModel where Kind == ReviewCreation {
     /// As `search(text:debounce:)`: a stale answer is dropped, a failure clears the list, and one
     /// source failing beside another's rows shows both.
     func searchTickets(text: String, debounce: Bool = false) async { await kind.ticketSearch.search(text, debounce: debounce) }
+
+    /// The ticket field's first results, as the form first appears: once, so a form left and brought back keeps what was
+    /// typed there and what was found for it.
+    func openingTicketSearch() async {
+        guard !kind.openingTicketSearchDone else { return }
+        guard ticketQuery.isEmpty else { kind.openingTicketSearchDone = true; return }
+        await searchTickets(text: "")
+        if !Task.isCancelled { kind.openingTicketSearchDone = true }
+    }
 
     /// A ticket picked by hand, then its merge requests looked up in this repository: one is picked,
     /// several open the merge request list on them, none says so and starts the branch search from

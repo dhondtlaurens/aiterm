@@ -236,7 +236,7 @@ import Testing
         controller.workspace.mutate { state in state.updateProject(id: project.id) { $0.collapsed = true } }
         #expect(controller.canShowFocusView)
 
-        controller.sheets.presentJiraProjects(for: project)
+        controller.sheets.presentNewDivider()
         #expect(!controller.canShowFocusView)
         controller.sheet = nil
 
@@ -261,7 +261,7 @@ import Testing
         }
         #expect(controller.canShowListView)
 
-        controller.sheets.presentJiraProjects(for: folded)
+        controller.sheets.presentNewDivider()
         #expect(!controller.canShowListView)
         controller.sheet = nil
 
@@ -403,9 +403,8 @@ import Testing
         controller.workspace.mutate { $0.items = [.project(project)] }
         #expect(controller.workspace.flush())
 
-        controller.sheets.presentJiraProjects(for: project)
-        #expect(controller.sheet != nil)
-        if case .project(let model)? = controller.sheet { #expect(model.editing && model.preparation.project.id == project.id) }
+        controller.panes.edit(project: project)
+        if case .project(let model)? = controller.panes.drafts.first?.form { #expect(model.editing && model.preparation.project.id == project.id) }
         else { Issue.record("Edit Project did not open") }
 
         controller.projects.setJiraProjects([frontend, portal, frontend], on: project)
@@ -426,8 +425,8 @@ import Testing
         controller.workspace.mutate { $0.items = [.project(project)] }
         #expect(!controller.canChangeWorkspace)
 
-        controller.sheets.presentJiraProjects(for: project)
-        #expect(controller.sheet == nil)
+        controller.panes.edit(project: project)
+        #expect(controller.panes.drafts.isEmpty)
         controller.projects.setJiraProjects([JiraProjectRef(id: "1", key: "SHOP", name: "Storefront",
                                                    siteURL: URL(string: "https://example.atlassian.net")!)], on: project)
         #expect(controller.state.projects[0].jiraProjects.isEmpty)
@@ -448,7 +447,7 @@ import Testing
         #expect(controller.state.projects.isEmpty, "nothing persists before Add")
         await controller.savePreparedProject()
 
-        #expect(controller.sheet == nil)
+        #expect(controller.panes.drafts.isEmpty)
         #expect(fixture.prompter.asked.isEmpty)
         #expect(controller.state.projects.map(\.path) == [fixture.repo.path])
         #expect(controller.state.projects.first?.jiraProjects == [])

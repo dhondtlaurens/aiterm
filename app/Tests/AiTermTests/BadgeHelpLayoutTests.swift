@@ -21,7 +21,7 @@ struct BadgeHelpLayoutTests {
                                     preferences: InterfacePreferences.scratch(), setMatchItermBackground: { _ in },
                                     setInterfaceSize: { _ in }, initialTab: .interface)
             .environment(\.badgeHelpWidths, widths)
-        let host = testHost(settings, size: CGSize(width: Sheet.width, height: Sheet.settingsHeight),
+        let host = testHost(settings, size: CGSize(width: Sheet.settingsWidth, height: Sheet.windowHeight),
                             appearance: NSAppearance(named: .darkAqua))
         let rows = InterfaceSettingsPane.badgeDescriptions
         settle(host) { rows.allSatisfy { widths.columns[$0.title] ?? 0 > 0 } }
@@ -31,7 +31,7 @@ struct BadgeHelpLayoutTests {
         #expect(rows.count == 5)
         for row in rows {
             let column = (widths.columns[row.title] ?? 0) - scroller
-            let line = testHost(Text(row.help).font(Typography.help).fixedSize()).fittingSize.width
+            let line = testHost(Text(row.help).font(Typography.caption).fixedSize()).fittingSize.width
             #expect(line <= column, "“\(row.title)”: \(line) pt of copy in a \(column) pt column")
         }
     }

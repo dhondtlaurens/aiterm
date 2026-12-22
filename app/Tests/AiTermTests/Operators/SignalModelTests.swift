@@ -201,7 +201,7 @@ import Testing
                             agents: [AgentChoice(agent: .claude, model: "removed", reasoning: nil)], finish: SignalFinish(then: .archive))
         let model = SignalModel(signal: signal, projects: [], context: context, save: { _ in })
         #expect(!model.canAdvance(step: SignalModel.agentsStep))
-        #expect(model.agentsWhyNot == ModelReasoningFields.unavailableHelp)
+        #expect(model.agentsWhyNot == AgentPicker.unavailableHelp)
     }
 
     @Test func anEmptyAgentsListSaysAddAnAgent() {

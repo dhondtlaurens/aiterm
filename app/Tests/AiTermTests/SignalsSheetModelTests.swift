@@ -4,7 +4,7 @@ import Testing
 @testable import AiTerm
 @testable import AiTermTestSupport
 
-/// A section's signals sheet: its rows, in priority order, say each signal's triggers and issues, and its menus act on
+/// A section's signals list: its rows, in priority order, say each signal's triggers and issues, and its menus act on
 /// the signal as it is saved when they run.
 @MainActor
 @Suite(.serialized) struct SignalsSheetModelTests {
@@ -17,10 +17,10 @@ import Testing
 
     private func sheet(_ controller: AppController, _ section: SidebarSection = .operator) throws -> SignalsSheetModel {
         controller.presentSignals(section)
-        guard case .signals(let model)? = controller.sheet else { throw SheetMissing() }
+        guard case .signals(let model)? = controller.panes.lists[.signals(section)]?.model else { throw ListMissing() }
         return model
     }
-    private struct SheetMissing: Error {}
+    private struct ListMissing: Error {}
 
     @Test func eachSectionListsItsOwnSignalsInPriorityOrder() throws {
         var world = SignalWorld()
@@ -31,7 +31,6 @@ import Testing
         #expect(model.rows.map(\.id) == [first, second])
         #expect(model.rows.map(\.canMoveUp) == [false, true])
         #expect(model.rows.map(\.canMoveDown) == [true, false])
-        controller.sheet = nil
         let projects = try sheet(controller, .projects)
         #expect(projects.title == "Project signals")
         #expect(projects.rows.map(\.id) == [project])
@@ -152,7 +151,7 @@ import Testing
         let model = try sheet(controller)
         controller.workspace.mutate { $0.removeSignal(id: id) }
         model.edit(id); model.switchOnOff(id); model.move(id, .up)
-        guard case .signals? = controller.sheet else { Issue.record("the list closed"); return }
+        #expect(controller.sheet == nil && controller.panes.lists[.signals(.operator)] != nil, "the list stays")
         #expect(model.rows.isEmpty)
     }
 

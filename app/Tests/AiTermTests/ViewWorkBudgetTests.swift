@@ -63,7 +63,7 @@ import AiTermUI
         model.now = { Snapshots.clock.now }
         let counter = RowBodyCounter()
         let host = testHost(ArchiveSheet(model: model).environment(\.rowBodyCounter, counter).environment(\.footerClock, Snapshots.clock),
-                            size: CGSize(width: Sheet.width, height: Sheet.height))
+                            size: CGSize(width: Pane.columns, height: Sheet.height))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         settle(host, describing: "the Archive rows") { !counter.counts.isEmpty }
@@ -72,7 +72,8 @@ import AiTermUI
         // The first date heading (Today) takes the room of one row.
         #expect(initial == 7, "baseline 100; final 7 Archive rows under their heading in its sheet viewport")
         #expect(model.projection.rows.map(\.id) == rows.map(\.id))
-        let scroll = try #require(host.firstDescendant(NSScrollView.self))
+        // The list's own scroll: the pane around it scrolls sideways.
+        let scroll = try #require(host.descendants(NSScrollView.self).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
         model.highlight(rows.last!.id)
         settle(host, describing: "the last highlighted Archive row at the bottom") {
             counter.counts[rows.last!.id] != nil && scroll.documentVisibleRect.minY > 0

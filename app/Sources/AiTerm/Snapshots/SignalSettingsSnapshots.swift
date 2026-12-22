@@ -7,16 +7,16 @@ import AiTermUI
     static var all: [Snapshot] {
         [
             Snapshot("settings-operator-full.png", hostedOnly: true) {
-                OperatorSettingsPane(model: model(agent: .claude, off: false)).padding(Space.margin)
-                    .frame(width: Sheet.width).background(Palette.surface)
+                OperatorSettingsPane(model: model(agent: .claude, off: false)).settingsForm().padding(Space.margin)
+                    .frame(width: Sheet.settingsWidth).background(Palette.surface)
             },
             Snapshot("settings-operator-oracle-off.png", hostedOnly: true) {
-                OperatorSettingsPane(model: model(agent: .claude, off: true)).padding(Space.margin)
-                    .frame(width: Sheet.width).background(Palette.surface)
+                OperatorSettingsPane(model: model(agent: .claude, off: true)).settingsForm().padding(Space.margin)
+                    .frame(width: Sheet.settingsWidth).background(Palette.surface)
             },
             Snapshot("settings-operator-codex.png", hostedOnly: true) {
-                OperatorSettingsPane(model: model(agent: .codex, off: false)).padding(Space.margin)
-                    .frame(width: Sheet.width).background(Palette.surface)
+                OperatorSettingsPane(model: model(agent: .codex, off: false)).settingsForm().padding(Space.margin)
+                    .frame(width: Sheet.settingsWidth).background(Palette.surface)
             },
         ]
     }

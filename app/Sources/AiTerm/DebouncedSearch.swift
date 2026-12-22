@@ -20,7 +20,8 @@ final class DebouncedSearch<Item: Sendable> {
     /// Why the latest search failed, or which of its sources did.
     var error: String?
 
-    @ObservationIgnored private let lookup: @MainActor (String) async throws -> [Item]
+    /// Replaced when the accounts it reads with change.
+    @ObservationIgnored var lookup: @MainActor (String) async throws -> [Item]
     /// The search the latest keystroke started, while it runs; a test awaits it.
     @ObservationIgnored private(set) var typed: Task<Void, Never>?
     @ObservationIgnored private var generation = 0

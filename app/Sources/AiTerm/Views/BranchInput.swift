@@ -16,12 +16,8 @@ struct BranchInput: View {
     var body: some View {
         Input(placeholder: placeholder, text: Binding(get: { text }, set: { text = $0; open = true; index = 0 }),
               monospaced: true, onFocus: { open = true }, onCommand: command)
-            .overlay(alignment: .topLeading) {
-                if open, !shown.isEmpty {
-                    DropdownList(items: shown, index: $index, onPick: pick) { choice in
-                        BranchSuggestion(name: choice.name)
-                    }.offset(y: Size.control + Space.tight)
-                }
+            .fieldList(isOpen: open && !shown.isEmpty, current: shown.indices.contains(index) ? shown[index].id : nil) {
+                DropdownList(items: shown, index: $index, onPick: pick) { BranchSuggestion(name: $0.name) }
             }
             .onChange(of: choices) { index = 0 }
     }

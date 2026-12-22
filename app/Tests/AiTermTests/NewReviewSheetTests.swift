@@ -9,21 +9,6 @@ import Testing
 @testable import AiTermTestSupport
 
 @Suite @MainActor struct NewReviewSheetTests {
-    @Test func theAgentStepShowsTheModelsDefaultReasoning() throws {
-        let model = AgentModel(id: "m", label: "Model", detail: nil, efforts: ["low", "high"], defaultEffort: "high")
-        let view = AgentStep(availableAgents: [.claude], models: [model], catalogueLoaded: true,
-                             agent: .claude, model: "m", reasoning: .constant(nil), selectAgent: { _ in }, setModel: { _ in })
-        let host = testHost(view, size: CGSize(width: Sheet.width, height: Sheet.height))
-        let window = testWindow(hosting: host, styleMask: [])
-        defer { window.orderOut(nil) }
-        func reasoning(in view: NSView) -> NSPopUpButton? {
-            if let button = view as? NSPopUpButton, button.itemTitles == ["Low", "High"] { return button }
-            return view.subviews.lazy.compactMap { reasoning(in: $0) }.first
-        }
-        settle(host, until: { reasoning(in: host) != nil })
-        #expect(try #require(reasoning(in: host)).titleOfSelectedItem == "High")
-    }
-
     /// The Review step needs both a name and a branch. Unlike a task, a review derives neither —
     /// there is nothing to fall back on if the branch is blank.
     @Test func theReviewStepNeedsBothANameAndABranch() {
@@ -99,18 +84,19 @@ import Testing
 
     /// With no CLI installed the note sends the user to where the CLIs are installed.
     @Test func anAgentIsSelectableOnlyWhenItsCLIIsInstalled() {
-        #expect(AgentStep.noAgentNote == "Claude Code, Codex, Antigravity and PI aren’t installed. Install them in Settings › Agents.")
+        #expect(AgentPicker.noAgentNote == "Claude Code, Codex, Antigravity and PI aren’t installed. Install them in Settings › Agents.")
         for available: Set<AgentKind> in [[], [.codex], Set(AgentKind.allCases)] {
-            let view = AgentStep(availableAgents: available, models: [], catalogueLoaded: true,
-                                 agent: .claude, model: "", reasoning: .constant(nil), selectAgent: { _ in }, setModel: { _ in })
+            let view = AgentPicker(agents: AgentKind.allCases.filter(available.contains), agent: available.isEmpty ? nil : .claude, models: [], model: "",
+                                   reasoning: .constant(nil), selectAgent: { _ in }, selectModel: { _ in })
             let host = testHost(view, size: CGSize(width: Sheet.width, height: Sheet.height))
             let window = testWindow(hosting: host, styleMask: [])
             defer { window.orderOut(nil) }
             settle(host)
             let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
             host.cacheDisplay(in: host.bounds, to: image)
-            #expect((amberPixelCount(image) > 0) == available.isEmpty)
-            #expect(texts(in: host).filter { $0 == AgentStep.noAgentNote }.count == (available.isEmpty ? 1 : 0))
+            // Claude's own disc is close enough to amber to be counted as it.
+            if !available.contains(.claude) { #expect((amberPixelCount(image) > 0) == available.isEmpty) }
+            #expect(texts(in: host).filter { $0 == AgentPicker.noAgentNote }.count == (available.isEmpty ? 1 : 0))
         }
     }
 
@@ -147,29 +133,10 @@ import Testing
         return count
     }
 
-    @MainActor @Test func completedEmptyCatalogueDoesNotLookLikeItIsStillLoading() {
-        let view = AgentStep(availableAgents: [.pi], models: [], catalogueLoaded: true,
-                             agent: .pi, model: "", reasoning: .constant(nil),
-                             selectAgent: { _ in }, setModel: { _ in })
-        let host = testHost(view, size: CGSize(width: Sheet.width, height: 260))
-        let window = testWindow(hosting: host, styleMask: [])
-        defer { window.orderOut(nil) }
-        settle(host) { host.fittingSize.height > 0 }
-        #expect(host.fittingSize.height > 0)
-        #expect(AgentStep.modelPlaceholder(agent: .pi, catalogueLoaded: true) == "No PI providers are signed in. Run /login in PI.")
-        #expect(AgentStep.modelPlaceholder(agent: .claude, catalogueLoaded: true) == "No models are available.")
-        #expect(AgentStep.modelPlaceholder(agent: .pi, catalogueLoaded: false) == "Loading models…")
-    }
-
-    @MainActor @Test func missingSavedModelDoesNotVisuallySelectTheFirstCurrentModel() {
-        let current = AgentModel(id: "openai/current", label: "openai / current", detail: nil,
-                                 efforts: ["high"], defaultEffort: "high")
-        let view = AgentStep(availableAgents: [.pi], models: [current], catalogueLoaded: true,
-                             agent: .pi, model: "openai/removed", reasoning: .constant(nil),
-                             selectAgent: { _ in }, setModel: { _ in })
-        #expect(view.selectedModel == nil)
-        #expect(view.fields.modelChoices.first?.id == "")
-        #expect(view.fields.modelChoices.first?.label == "Unavailable: openai/removed")
+    @Test func completedEmptyCatalogueDoesNotLookLikeItIsStillLoading() {
+        #expect(AgentPicker.modelPlaceholder(agent: .pi, catalogueLoaded: true) == "No PI providers are signed in. Run /login in PI.")
+        #expect(AgentPicker.modelPlaceholder(agent: .claude, catalogueLoaded: true) == "No models are available.")
+        #expect(AgentPicker.modelPlaceholder(agent: .pi, catalogueLoaded: false) == "Loading models…")
     }
 }
 
@@ -197,7 +164,7 @@ import Testing
 
     private struct Harness {
         let model: ReviewCreationModel
-        let host: NSHostingView<NewReviewSheet>
+        let host: NSView
         let window: NSWindow
         let created: Created
     }
@@ -223,8 +190,8 @@ import Testing
         if !branch.isEmpty { model.draft.setBranch(branch) }
         // The search's answer, as `.task` would land it; a bare `NSHostingView` never runs it.
         model.results = mergeRequests
-        let sheet = NewReviewSheet(model: model).seeded(step: step, mergeRequestsOpen: mrOpen, branchesOpen: branchOpen)
-        let host = testHost(sheet, size: CGSize(width: Sheet.width, height: Sheet.height))
+        let sheet = NewReviewSheet(model: model).seeded(step: step, open: mrOpen ? .requests : branchOpen ? .branch : nil)
+        let host = testHost(sheet, size: CGSize(width: Sheet.paneWidth, height: 760))
         let window = testWindow(hosting: host, styleMask: [])
         host.layoutSubtreeIfNeeded()
         settle(host)
@@ -276,10 +243,8 @@ import Testing
         #expect(self.field(Self.branchPlaceholder, in: h.host)?.stringValue == "chore-drop-importer")
     }
 
-    /// The key contract, and the part that is this sheet's alone: it is the only sheet in
-    /// the app with two pickers, so ⎋ has three things it could mean. It closes the merge-request
-    /// list first, then the branch list, and only then does it reach the sheet.
-    @Test func escapeClosesTheMergeRequestListBeforeTheBranchList() throws {
+    /// ⎋ closes the open list first, and the form stays as it is.
+    @Test func escapeClosesTheMergeRequestList() throws {
         let h = harness(mrOpen: true)
         defer { h.window.orderOut(nil) }
         #expect(listIsOpen(Self.mrPlaceholder, in: h.host))
@@ -289,15 +254,12 @@ import Testing
         #expect(h.created.drafts.isEmpty)
     }
 
-    /// The sheet presented as the app presents it, over a window of its own: a dismiss closes it, which
-    /// a bare hosting window has no presentation for.
+    /// The form as the pane window holds it: ⎋ with nothing open hands the keyboard back, which `closes` counts.
     private struct Shown {
         let model: ReviewCreationModel
         let window: NSWindow
-        let sheetWindow: NSWindow
         let content: NSView
-        let presented: Presented
-        var isOpen: Bool { presented.isOn }
+        let closes: Closes
     }
 
     private func presenting(step: Int, mrOpen: Bool = false, model supplied: ReviewCreationModel? = nil) throws -> Shown {
@@ -310,44 +272,42 @@ import Testing
         model.draft.setTitle("Review it")
         model.draft.setBranch("main")
         model.results = [Self.first, Self.second]
-        let presented = Presented()
-        let sheet = NewReviewSheet(model: model).seeded(step: step, mergeRequestsOpen: mrOpen)
-        let host = NSHostingView(rootView: Color.clear.sheet(isPresented: Binding(get: { presented.isOn }, set: { presented.isOn = $0 })) { sheet })
-        host.frame = NSRect(x: 0, y: 0, width: Sheet.width + 100, height: Sheet.settingsHeight + 100)
-        let window = testWindow(hosting: host, styleMask: [.titled])
-        pumpRunLoop(describing: "the sheet to be presented") { window.attachedSheet != nil }
-        let sheetWindow = try #require(window.attachedSheet)
-        let content = try #require(sheetWindow.contentView)
+        let closes = Closes()
+        let form = NewReviewSheet(model: model).seeded(step: step, open: mrOpen ? .requests : nil)
+            .environment(\.formClose, FormClose(cancel: { closes.cancelled += 1 }, done: {}, leave: { closes.left += 1 }))
+        let content = testHost(form, size: CGSize(width: Sheet.paneWidth, height: 760))
+        let window = testWindow(hosting: content, styleMask: [.titled])
         settle(content)
-        return Shown(model: model, window: window, sheetWindow: sheetWindow, content: content, presented: presented)
+        return Shown(model: model, window: window, content: content, closes: closes)
     }
 
     private func pressEscape(_ s: Shown) {
-        let escape = keyDown("\u{1b}", code: 53, in: s.sheetWindow)!
-        _ = s.sheetWindow.performKeyEquivalent(with: escape)
+        let escape = keyDown("\u{1b}", code: 53, in: s.window)!
+        _ = s.window.performKeyEquivalent(with: escape)
         settle(s.content)
     }
 
-    /// With no list open, ⎋ cancels the sheet on any step; Back and the completed steps go back.
-    @Test func escapeWithNoListOpenCancelsTheSheet() async throws {
+    /// With no list open, ⎋ on any step hands the keyboard back to the sidebar and keeps the draft; Back and the
+    /// completed steps go back.
+    @Test func escapeWithNoListOpenLeavesTheDraft() async throws {
         let s = try presenting(step: 2)
         defer { s.window.orderOut(nil) }
         #expect(self.field(Self.mrPlaceholder, in: s.content) == nil)
         pressEscape(s)
-        await eventually(describing: "the sheet to close") { !s.isOpen }
-        #expect(s.model.creating == false)
+        await eventually(describing: "the keyboard to go back") { s.closes.left == 1 }
+        #expect(s.closes.cancelled == 0 && s.model.step == 2)
     }
 
-    /// Leaving step 1 closes its lists, so ⎋ on step 2 has none to close, and cancels.
-    @Test func leavingStepOneClosesItsListsSoEscapeOnStepTwoCancels() async throws {
+    /// Leaving step 1 closes its lists, so ⎋ on step 2 has none to close, and leaves the draft.
+    @Test func leavingStepOneClosesItsListsSoEscapeOnStepTwoLeaves() async throws {
         let s = try presenting(step: 1, mrOpen: true)
         defer { s.window.orderOut(nil) }
-        let event = keyDown("\r", code: 36, modifiers: [.command], in: s.sheetWindow)!
-        _ = s.sheetWindow.performKeyEquivalent(with: event)
+        let event = keyDown("\r", code: 36, modifiers: [.command], in: s.window)!
+        _ = s.window.performKeyEquivalent(with: event)
         settle(s.content, for: 0.1)
         #expect(self.field(Self.mrPlaceholder, in: s.content) == nil, "on step 2")
         pressEscape(s)
-        await eventually(describing: "the sheet to close") { !s.isOpen }
+        await eventually(describing: "the keyboard to go back") { s.closes.left == 1 }
     }
 
     /// The branch list sits on step 1 with the merge request's: ⎋ closes it before it reaches the
@@ -364,9 +324,9 @@ import Testing
     }
 
     /// The prompt's completion popup is a list too: on step 3, ⎋ closes only the popup, and the
-    /// next one cancels the sheet. The footer's hidden ⎋ button hears the key before the text view
+    /// next one leaves the draft. The footer's hidden ⎋ button hears the key before the text view
     /// does, so the popup is the frame's to close (docs/keyboard.md).
-    @Test func escapeClosesTheCompletionPopupBeforeCancelling() async throws {
+    @Test func escapeClosesTheCompletionPopupBeforeLeaving() async throws {
         let home = try ScratchFolder.make(), calls = Mutex(0)
         let release = DispatchSemaphore(value: 0)
         let project = Project.make(name: "Repo", path: home.path, addedAt: Date())
@@ -399,11 +359,11 @@ import Testing
 
         pressEscape(s)
         #expect(!s.model.completions.isOpen, "⎋ closed the popup")
-        #expect(s.isOpen, "and only the popup: the sheet is still up")
+        #expect(s.closes.left == 0, "and only the popup")
         #expect(!s.content.descendants(NSTextView.self).isEmpty, "on step 2")
 
         pressEscape(s)
-        await eventually(describing: "the next ⎋ to close the sheet") { !s.isOpen }
+        await eventually(describing: "the next ⎋ to leave the draft") { s.closes.left == 1 }
     }
 
     /// The primary button answers ⌘↩ only, the keycaps it shows; a plain ↩ leaves step 1 up.
@@ -426,7 +386,7 @@ import Testing
         pressCommandReturn(h)
         await eventually { h.model.catalogueLoaded }
         settle(h.host)
-        #expect(!h.host.descendants(NSPopUpButton.self).isEmpty, "the Agent step")
+        #expect(h.model.step == ReviewCreation.agentStep)
         #expect(h.created.drafts.isEmpty)
         pressCommandReturn(h)
         #expect(!h.host.descendants(PromptTextView.self).isEmpty, "the Prompt step")
@@ -441,7 +401,5 @@ import Testing
     }
 }
 
-/// Whether a test's sheet is presented, which the sheet's own dismiss sets back.
-@Observable private final class Presented {
-    var isOn = true
-}
+/// How a test's form was closed.
+@MainActor private final class Closes { var left = 0, cancelled = 0 }

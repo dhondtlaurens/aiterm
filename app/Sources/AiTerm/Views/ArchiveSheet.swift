@@ -4,10 +4,10 @@ import AiTermCore
 
 /// Archived tasks and reviews, newest first under their dates' groups, searched from the navigation band: a
 /// `ListSheet`. ↑ ↓ move the highlight, ⌘↩ or a double-click restores it, ⌘⌫ asks Remove's question, and ⎋ clears a
-/// search then closes. The search field keeps the keyboard throughout. Each row's gear has Restore and Remove….
+/// search then closes the list. The search field keeps the keyboard throughout. Each row's gear has Restore and Remove….
 struct ArchiveSheet: View {
     let model: ArchiveSheetModel
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.formClose) private var formClose
     /// The snapshots' fixed calendar and locale, so a row's group reads the same on every machine; the app's own
     /// otherwise.
     @Environment(\.footerClock) private var clock
@@ -15,7 +15,7 @@ struct ArchiveSheet: View {
     var body: some View {
         let archive = model.projection
         let calendar = clock?.calendar ?? .current
-        ListSheet(title: "Archive", placeholder: "Search title, ticket, !MR, branch, project", query: Bindable(model).query,
+        ListSheet(title: "Archive", status: archive.total > 0 ? archive.status : nil, mark: .sign(.archive), placeholder: "Search title, ticket, !MR, branch, project", query: Bindable(model).query,
                   groups: model.groups(calendar: calendar, locale: calendar.locale ?? .current), hasItems: archive.total > 0,
                   noMatch: { "No archived task matches “\($0)”." }, highlighted: archive.highlighted?.id,
                   highlight: model.highlight, activate: { _ in perform() }, command: command, commands: commands) { entry in
@@ -26,10 +26,11 @@ struct ArchiveSheet: View {
                 HelpText("Archive a task from its menu to put its worktree away and keep its conversations.")
             }
         } footer: {
-            // Nothing archived: no count and no Restore button.
-            SheetFooter(secondary: "Close", primary: archive.primaryTitle, closeList: model.clearQuery,
-                        cancel: { dismiss.afterThisEvent() }, submit: perform) {
-                if archive.total > 0 { HelpText(archive.status) }
+            ListPaneFooter(closeList: model.clearQuery) {
+                Button("Close") { formClose?.cancel() }
+            } primary: {
+                // Nothing to restore: no Restore button.
+                if let title = archive.primaryTitle { SheetPrimaryButton(title: title, action: perform) }
             }
         }
     }
@@ -41,10 +42,8 @@ struct ArchiveSheet: View {
                 [RowCommand(title: "Remove…", role: .destructive) { model.remove(id) }]]
     }
 
-    private func perform() {
-        guard model.performHighlighted() else { return }
-        dismiss.afterThisEvent()
-    }
+    /// The list closes once the task is back (`AppController.restoreFromArchive`), not on asking.
+    private func perform() { model.performHighlighted() }
 
     /// The search field's commands, before the field sees them.
     private func command(_ selector: Selector) -> Bool {
@@ -58,9 +57,8 @@ struct ArchiveSheet: View {
     }
 }
 
-/// One archived task or review, as its row reads in the sidebar: the task row's grid with its agent's mark in the
-/// avatar column, the title with the project as its caption at the line's end, then the ticket and merge request
-/// badges and the branch; the gear where the status mark sits. An archived task keeps no diff and no worktree, so its
+/// One archived task or review: its agent's mark, its title, its project, the ticket and merge request badges and the
+/// branch, in columns or on two lines, as `ListSheetRow` has it; the gear where a sidebar row's status mark sits. An archived task keeps no diff and no worktree, so its
 /// request badge carries none. Inked from its `Surface`, which the pill around it declares.
 struct ArchiveRow: View {
     let entry: ArchiveSearch.Entry
@@ -86,16 +84,34 @@ struct ArchiveRow: View {
         #if DEBUG
         let _ = bodyCounter?.count(entry.archived.id)
         #endif
-        let task = entry.archived.task
-        ListSheetRow(title: task.title, caption: caption, commands: commands) {
+        let task = entry.archived.task, badges = badges
+        ListSheetRow(title: task.title, commands: commands) {
             AvatarGroupView(group: AvatarGroup(marks: [task.agent.session], overflow: 0))
+        } columns: {
+            ListColumns(columns: Self.columns) {
+                RowTitle(task.title).truncationMode(.tail)
+                project
+                HStack(spacing: 0) { badges.ticketOnly }
+                HStack(spacing: 0) { badges.requestOnly }
+                branch
+            }
+        } trailing: {
+            project
         } detail: {
             // The sidebar's order: ticket, merge request, then the branch, which is what truncates.
-            HStack(spacing: Space.gap) {
-                badges
-                Text(task.branch).font(Typography.mono).foregroundStyle(surface.secondaryInk)
-                    .lineLimit(1).truncationMode(.middle)
-            }
+            HStack(spacing: Space.gap) { badges; branch }
         }
+    }
+
+    /// The title takes half as much again as the branch.
+    private static let columns: [ListColumns.Column] = [.share(3), .fixed(Pane.listProject), .fixed(Pane.listTicket), .fixed(Pane.listRequest), .share(2)]
+
+    private var project: some View {
+        Text(caption).font(Typography.caption).foregroundStyle(surface.secondaryInk).lineLimit(1).truncationMode(.middle).help(caption)
+    }
+
+    private var branch: some View {
+        Text(entry.archived.task.branch).font(Typography.mono).foregroundStyle(surface.secondaryInk)
+            .lineLimit(1).truncationMode(.middle).help(entry.archived.task.branch)
     }
 }

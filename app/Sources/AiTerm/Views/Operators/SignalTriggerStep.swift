@@ -12,21 +12,24 @@ import AiTermUI
 struct SignalTriggerStep: View {
     @Bindable var model: SignalModel
     let start: Bool
-    @State private var describeFocused = false
     var body: some View {
         if start {
-            FormField("Starts on") {
+            FormRow("Starts on") {
                 SegmentedControl(values: [SignalModel.StartKind.item, .schedule], selection: $model.startKind) { kind, _ in
                     Text(kind == .item ? "An item" : "A schedule")
                 }
             }
             if model.isScheduled { scheduleFields } else { queryFields }
         } else {
-            FormField("Done when") {
+            FormRow("Done when") {
                 SegmentedControl(values: model.doneKinds, selection: $model.doneKind) { kind, _ in
                     Text(Self.doneLabel(kind))
                 }
                 if model.doneKind == .youDecide { HelpText(youDecideHelp) }
+                if model.offersMerge {
+                    CheckRow("Merge it when it’s ready", isOn: $model.mergeWhenReady,
+                             help: "AiTerm merges through the host once it’s approved, its checks pass and its threads are resolved, unless the Oracle vetoes. Offered when the merge request is yours.")
+                }
             }
             switch model.doneKind {
             case .operatorDecides: operatorFields
@@ -40,7 +43,7 @@ struct SignalTriggerStep: View {
         let source = trigger.wrappedValue.source
         // A run has no ticket, so a scheduled signal's Done cannot read Jira.
         let jiraOff = !start && model.isScheduled
-        FormField("Reads") {
+        FormRow("Reads") {
             SegmentedControl(values: SignalTrigger.Source.itemSources, selection: trigger.source,
                              isSelectable: { !(jiraOff && $0 == .jira) },
                              help: { jiraOff && $0 == .jira ? "A run has no ticket for a Jira query to match." : nil }) { source, _ in
@@ -53,13 +56,13 @@ struct SignalTriggerStep: View {
     @ViewBuilder private var scheduleFields: some View {
         describeField($model.start, source: .schedule)
         queryField($model.start, source: .schedule, label: "Cron")
-        FormField("Project") {
+        FormRow("Project") {
             Select(values: [nil] + model.projects.map(\.id), selection: $model.start.project,
                    label: { id in id.flatMap { id in model.projects.first { $0.id == id }?.name } ?? "Choose a project" },
                    isSelectable: { $0 != nil })
-            HelpText("Each run starts a task here, on a branch of its own.")
+            if model.scheduleProjectIsGone { HelpText("Its project was removed. Choose another.", tone: .warning) }
+            else { HelpText("Each run starts a task here, on a branch of its own.") }
         }
-        if model.startRefusal == nil, !model.nextRuns.isEmpty { SignalNextRuns(model: model) }
     }
     /// You decide reads nothing; a schedule waits for the last run's task (O3).
     private var youDecideHelp: String {
@@ -67,40 +70,30 @@ struct SignalTriggerStep: View {
             + (model.isScheduled ? " A run is skipped until the last run’s task is archived." : "")
     }
     @ViewBuilder private var operatorFields: some View {
-        FormField("What done looks like (optional)") {
-            ZStack(alignment: .topLeading) {
-                PromptEditor(text: $model.done.description, agent: .operatorAgent, completions: model.doneDescribeCompletions,
-                             onFocusChange: { if describeFocused != $0 { describeFocused = $0 } }, focusOnAppear: true)
-                    .frame(height: Sheet.queryEditorHeight)
-                    .fieldBox(focused: describeFocused)
-                PromptPlaceholder(text: $model.done.description, placeholder: Self.describePlaceholder(.operator, start: false))
-            }
+        FormRow("What done looks like (optional)") {
+            PromptField(text: $model.done.description, agent: .operatorAgent, completions: model.doneDescribeCompletions,
+                        placeholder: Self.describePlaceholder(.operator, start: false), height: Sheet.queryEditorHeight)
             HelpText("When the worker ends its turn, the Operator judges whether the work is done and the Oracle has to agree. "
                      + "If they disagree, or the Oracle is off, you decide in the Operator’s chat. Left empty: the prompt’s work is complete.")
         }
     }
     private func describeField(_ trigger: Binding<SignalTrigger>, source: SignalTrigger.Source) -> some View {
-        let placeholder = Self.describePlaceholder(source, start: start)
-        return FormField("Describe it") {
+        FormRow("Describe it") {
             writeButton(source)
         } content: {
-            ZStack(alignment: .topLeading) {
-                PromptEditor(text: trigger.description, agent: .operatorAgent,
-                             completions: start ? model.startDescribeCompletions : model.doneDescribeCompletions,
-                             onFocusChange: { if describeFocused != $0 { describeFocused = $0 } }, focusOnAppear: true,
-                             tabFill: placeholder)
-                    .frame(height: Sheet.queryEditorHeight)
-                    .fieldBox(focused: describeFocused)
-                PromptPlaceholder(text: trigger.description, placeholder: placeholder)
-            }
+            PromptField(text: trigger.description, agent: .operatorAgent,
+                        completions: start ? model.startDescribeCompletions : model.doneDescribeCompletions,
+                        placeholder: Self.describePlaceholder(source, start: start), height: Sheet.queryEditorHeight, tabFillsPlaceholder: true)
         }
     }
     private func queryField(_ trigger: Binding<SignalTrigger>, source: SignalTrigger.Source, label: String) -> some View {
         let help = queryHelp(source)
-        return PromptStep(text: trigger.query, agent: .operatorAgent, completions: start ? model.startCompletions : model.doneCompletions,
-                          label: label, placeholder: Self.queryPlaceholder(source, start: start),
-                          help: help.text, helpTone: help.tone, editorHeight: Sheet.queryEditorHeight, focusOnAppear: false,
-                          tabFillsPlaceholder: true)
+        return FormRow(label) {
+            PromptField(text: trigger.query, agent: .operatorAgent, completions: start ? model.startCompletions : model.doneCompletions,
+                        placeholder: Self.queryPlaceholder(source, start: start), height: Sheet.queryEditorHeight, focusOnAppear: false,
+                        tabFillsPlaceholder: true)
+            HelpText(help.text, tone: help.tone)
+        }
     }
     private func writeButton(_ source: SignalTrigger.Source) -> some View {
         let busy = model.writing(start: start).busy
@@ -175,6 +168,16 @@ struct SignalTriggerStep: View {
 }
 
 extension SignalTrigger.Source {
+    /// Its mark on the stack of a signal's pane.
+    var stackMark: StackMark {
+        switch self {
+        case .jira: .brand(Palette.jira)
+        case .gitLab: .brand(Palette.gitlab)
+        case .gitHub: .brand(Palette.github)
+        case .schedule: .sign(.clock)
+        case .operator, .person: .sign(.done)
+        }
+    }
     var label: String {
         switch self { case .jira: "Jira"; case .gitLab: "GitLab"; case .gitHub: "GitHub"; case .schedule: "Schedule"; case .operator: "Operator"; case .person: "You decide" }
     }
@@ -190,25 +193,21 @@ extension SignalTrigger.Source {
     }
 }
 
-/// A schedule's next four runs, each with its project, in place of the match preview, and how the schedule keeps time.
+/// A schedule's next four runs, each with its project, and how the schedule keeps time.
 struct SignalNextRuns: View {
     let model: SignalModel
     var body: some View {
-        FormField("Next runs") {
-            VStack(alignment: .leading, spacing: Space.snug) {
-                ForEach(model.nextRuns, id: \.self) { run in
-                    HStack(spacing: Space.snug) {
-                        Text(Self.time(run, calendar: model.calendar)).font(Typography.caption.tabular).foregroundStyle(Palette.text)
-                        Spacer(minLength: Space.snug)
-                        if let project = model.scheduleProject {
-                            Text(project.name).font(Typography.caption).foregroundStyle(Palette.muted).lineLimit(1)
-                        }
-                    }
+        PaneFacts(title: "Next runs", items: model.nextRuns) { run in
+            HStack(spacing: Space.base) {
+                Text(Self.time(run, calendar: model.calendar)).font(Typography.caption.tabular).foregroundStyle(Palette.text)
+                Spacer(minLength: Space.snug)
+                if let project = model.scheduleProject {
+                    Text(project.name).font(Typography.help).foregroundStyle(Palette.muted).lineLimit(1)
                 }
-            }.padding(Space.inset).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
-            HelpText("In your Mac’s time zone, \(model.calendar.timeZone.identifier). Nothing starts when you \(model.isEditing ? "save" : "create") it. "
-                     + "A run missed while AiTerm was closed or asleep starts once when it’s back; older misses are dropped.")
+            }
         }
+        HelpText("In your Mac’s time zone, \(model.calendar.timeZone.identifier). Nothing starts when you \(model.isEditing ? "save" : "create") it. "
+                 + "A run missed while AiTerm was closed or asleep starts once when it’s back; older misses are dropped.")
     }
     /// `Mon 30 Nov 09:00`.
     static func time(_ date: Date, calendar: Calendar) -> String {
@@ -219,44 +218,38 @@ struct SignalNextRuns: View {
     }
 }
 
+/// What the Start query finds now, each item with the project it would start in, and how many would start.
 struct SignalMatchPreview: View {
     let model: SignalModel
-    /// The creation sheet shows a sample, keeping room for its conditions and the count of all matches.
-    private let limit = 4
+    /// The most items it lists; the count says how many start in all.
+    private static let limit = 20
     var body: some View {
-        FormField(heading) {
-            if model.previewing { HelpText("Checking matches…") }
-            else if let error = model.previewError { HelpText(error, tone: .warning) }
-            else if let count = model.startCount {
-                if !model.previewItems.isEmpty {
-                    VStack(alignment: .leading, spacing: Space.snug) {
-                        ForEach(Array(model.previewItems.prefix(limit).enumerated()), id: \.offset) { _, item in
-                            preview(item)
-                        }
-                        if model.previewItems.count > limit { HelpText("And \(model.previewItems.count - limit) more.") }
-                    }.padding(Space.inset).frame(maxWidth: .infinity, alignment: .leading).fieldBox()
-                }
-                HelpText(count == 0 ? "No items start now. The signal watches for future matches."
-                         : "Existing tasks, including ones you made, continue with this prompt after their turn.")
-            }
-        }
-    }
-    private var heading: String {
-        let title = model.isEditing ? "Starts when you save it" : "Starts when you create it"
-        return title + (model.startCount.map { " · " + String($0) } ?? "")
+        PaneFacts(title: model.isSwitchedOff ? "Matches now" : model.isEditing ? "Starts when you save it" : "Starts when you create it", count: model.startCount,
+                  items: Array(model.previewItems.prefix(Self.limit))) { preview($0) }
+        if model.previewItems.count > Self.limit { HelpText("And \(model.previewItems.count - Self.limit) more.") }
+        if model.previewing { HelpText("Checking matches…") }
+        else if let error = model.previewError { HelpText(error, tone: .warning) }
+        else if model.isSwitchedOff { HelpText(SignalModel.switchedOffHelp) }
+        else if let count = model.startCount {
+            HelpText(count == 0 ? "No items start now. The signal watches for future matches."
+                     : "Existing tasks, including ones you made, continue with this prompt after their turn.")
+        } else { HelpText("Enter a query to check matches.") }
     }
     private func preview(_ item: SignalItem) -> some View {
         let projects = ItemProjectMapper.projects(for: item.item, in: model.projects)
-        return VStack(alignment: .leading, spacing: Space.tight) {
-            HStack(spacing: Space.snug) {
+        let refusal = model.refusal(of: item)
+        return VStack(alignment: .leading, spacing: Space.hairline) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.base) {
                 Text(key(item.item)).font(Typography.caption.tabular).foregroundStyle(Palette.link).fixedSize()
-                Text(item.title).font(Typography.caption).foregroundStyle(Palette.text).lineLimit(1)
-                Spacer(minLength: Space.snug)
-                if !projects.isEmpty {
-                    Text(projects.map(\.name).sentenceList).font(Typography.caption).foregroundStyle(Palette.muted).lineLimit(1)
+                Text(item.title).font(Typography.caption).foregroundStyle(Palette.text).lineLimit(1).help(item.title)
+                Spacer(minLength: 0)
+                if refusal == nil {
+                    Text(projects.map(\.name).sentenceList).font(Typography.help).foregroundStyle(Palette.muted).lineLimit(1).layoutPriority(1)
                 }
             }
-            if projects.isEmpty { HelpText("No project in AiTerm matches this item.", tone: .warning, fixedVerticalSize: false) }
+            if let refusal {
+                HelpText(refusal, tone: .warning, fixedVerticalSize: false).environment(\.helpStyle, Typography.help)
+            }
         }
     }
     private func key(_ item: ItemRef) -> String {

@@ -9,12 +9,11 @@ import AiTermCore
 final class TaskCreation: CreationKind {
     typealias Draft = TaskDraft
     typealias Item = JiraTicket
-    /// The stepper's names for New Task's three steps, which its draft row says too.
+    static let formName = "New task"
     static let stepNames = ["Task", "Agent", "Prompt"]
 
-    /// Whether Jira was connected when the sheet opened: the placeholder names only GitLab's issues
-    /// when it was not.
-    let jiraConnected: Bool
+    /// Whether Jira is connected: the placeholder names only GitLab's issues when it is not.
+    fileprivate(set) var jiraConnected: Bool
     fileprivate let recovery: @MainActor (CreationFailure.Recovery) async throws -> Void
     fileprivate let findOwner: (String, [Worktree]) -> TaskItem?
     fileprivate(set) var checkouts: [Worktree] = []
@@ -42,6 +41,9 @@ final class TaskCreation: CreationKind {
 
     func slug(for draft: TaskDraft) -> String { draft.worktreeSlug }
 
+    /// The owning task's name when it opens in one.
+    func name(of draft: TaskDraft) -> String { owningTask?.title ?? draft.title }
+
 }
 
 /// The New Task sheet's state.
@@ -58,6 +60,11 @@ extension CreationModel where Kind == TaskCreation {
         self.init(id: id, kind: kind, project: project, draft: draft, context: context,
                   search: searchIssues, submit: createTask)
         findOwningTask()
+    }
+
+    func reconnect(search: @escaping @MainActor (String) async throws -> [JiraTicket], jiraConnected: Bool) async {
+        kind.jiraConnected = jiraConnected
+        await reconnect(search: search)
     }
 
     /// The task an Existing branch would open in, because its worktree has the branch checked out
@@ -115,9 +122,8 @@ extension CreationModel where Kind == TaskCreation {
     /// An empty query lists the person's open Jira tickets, across every linked Jira project, and the
     /// open issues of the project's GitLab repository when its remote is on the connected GitLab, in
     /// one list by when each last changed (`TicketSearch`); anything else searches for it in both.
-    /// `jira` and `gitLab` are the connections as they stood when the sheet was prepared: reading
-    /// them is a Keychain call, too slow for every keystroke on the main actor, so one changed in
-    /// Settings meanwhile applies from the next sheet.
+    /// `jira` and `gitLab` are the connections as last read: reading them is a Keychain call, too slow for every
+    /// keystroke on the main actor, so one changed in Settings meanwhile is handed on (`reconnect`).
     static func ticketSearcher(for project: Project, jira: JiraConfig?, gitLab: GitLabConfig? = nil,
                                remote: RemoteInfo? = nil) -> @MainActor (String) async throws -> [JiraTicket] {
         let search = TicketSearch(jira: jiraSource(for: project, jira: jira), jiraUnavailable: connectJira,

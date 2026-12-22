@@ -167,13 +167,35 @@ public struct SignalSeen: Codable, Equatable, Sendable {
     }
 }
 
-/// The mapped items from a complete read that have not already started and stayed matching for this signal.
-public enum SignalStarts {
-    public static func items(in items: [SignalItem], signal: UUID?, projects: [Project], seen: [SignalSeen]) -> [SignalItem] {
-        items.filter { item in
-            !ItemProjectMapper.projects(for: item.item, in: projects).isEmpty && !seen.contains {
-                $0.signal == signal && $0.item.identity == item.item.identity && $0.disposition == .started && $0.isMatching
+/// What saving a signal does at once with the items its Start query finds, for its form: `MatchDecision`'s own answer,
+/// with the signal taken as switched on and complete, and no other signal in its way.
+public struct SignalStarts: Equatable, Sendable {
+    /// The identities of the items that start a task or whose task goes on with the prompt.
+    public private(set) var starting: Set<String> = []
+    /// Why an item is refused, by its identity. One in neither is left alone: it started already, or its task is a
+    /// person's or another signal's.
+    public private(set) var refusals: [String: String] = [:]
+
+    public init(items: [SignalItem], signal id: UUID, kind: Signal.Kind, tasks: [TaskItem], projects: [Project],
+                seen: [SignalSeen]) {
+        let signal = Signal(id: id, name: "", createdAt: .distantPast, start: SignalTrigger(source: .jira, query: "any"),
+                            done: SignalTrigger(source: kind == .project ? .person : .operator, query: ""), work: SignalWork(prompt: ""),
+                            agents: [AgentChoice(agent: .defaultAgent, model: "", reasoning: nil)], finish: SignalFinish(), kind: kind)
+        let matches = items.map { SignalMatch(signal: signal.id, item: $0, projects: projects, matchedAt: .distantPast) }
+        for decision in MatchDecision.decide(matches: matches, signals: [signal], tasks: tasks, projects: projects, seen: seen, complete: true) {
+            switch decision {
+            case .start(let match, _), .startOrdinary(let match), .rematch(_, let match): if let identity = match.item.identity { starting.insert(identity) }
+            case .continueTask(_, let stage): if let identity = stage.item.identity { starting.insert(identity) }
+            case .skip(let match, let reason): if let identity = match.item.identity { refusals[identity] = reason }
             }
         }
+    }
+}
+
+public extension SignalMatch {
+    /// An item a signal's Start query found, with the project it maps to.
+    init(signal: UUID, item: SignalItem, projects: [Project], matchedAt: Date) {
+        self.init(signal: signal, item: item.item, project: ItemProjectMapper.projects(for: item.item, in: projects).first?.id,
+                  matchedAt: matchedAt, branch: item.mergeRequest?.sourceBranch, fromFork: item.mergeRequest?.forkHead != nil)
     }
 }

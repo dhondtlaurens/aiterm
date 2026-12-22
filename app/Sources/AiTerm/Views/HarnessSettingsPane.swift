@@ -71,8 +71,9 @@ struct HarnessSettingsPane: View {
     var messaging = MessagingChecks.inert()
     /// The CLI versions this build was checked with, for each card's muted line.
     var verified = CompatVerified(lines: [:])
+    var openPicker = Binding<SettingsPicker?>.constant(nil)
     /// The card Settings was opened at (`SheetCoordinator.presentSettings(tab:agent:)`), scrolled to once
-    /// its probe has drawn it, through the sheet's scroll view.
+    /// its probe has drawn it, through the window's scroll view.
     var focus: AgentKind?
     var scroll: ScrollViewProxy?
 
@@ -89,8 +90,8 @@ struct HarnessSettingsPane: View {
             }
             HelpText("Install and Run check take effect immediately; Cancel does not undo them.")
         }
-        .onChange(of: focus.map { model.snapshots[$0] != nil } ?? false, initial: true) { _, drawn in
-            if drawn, let focus { scroll?.scrollTo(focus, anchor: .top) }
+        .onChange(of: focus.flatMap { model.snapshots[$0] == nil ? nil : $0 }, initial: true) { _, drawn in
+            if let drawn { scroll?.scrollTo(drawn, anchor: .top) }
         }
     }
 
@@ -142,27 +143,27 @@ struct HarnessSettingsPane: View {
 
     @ViewBuilder
     private func defaults(_ snapshot: HarnessSnapshot) -> some View {
-        if snapshot.models.isEmpty && model.preferences[snapshot.agent]?.model.isEmpty != false {
-            HelpText(snapshot.agent.harness.noModelsExplanation)
+        let agent = snapshot.agent, preference = model.preferences[agent]
+        if snapshot.models.isEmpty && preference?.model.isEmpty != false {
+            HelpText(agent.harness.noModelsExplanation)
         } else {
-            let preference = model.preferences[snapshot.agent]
-            let selected = preference?.model ?? snapshot.models.first?.id ?? ""
-            VStack(alignment: .leading, spacing: Space.base) {
-                ModelReasoningFields(
-                    models: snapshot.models, model: selected,
-                    reasoning: Binding(get: { preference?.reasoning },
-                                       set: { if let value = $0 { model.selectReasoning(value, for: snapshot.agent) } }),
-                    prefix: "Default ", disabled: snapshot.modelsAreStale,
-                    reasoningOptions: snapshot.models.first { $0.id == preference?.model }?.efforts ?? [],
-                    selectModel: { model.select($0, for: snapshot.agent) })
-                if snapshot.modelsAreStale {
-                    HelpText("Showing the last verified model catalogue.")
-                }
-                if preference != nil && !snapshot.models.contains(where: { $0.id == preference?.model }) {
-                    HelpText(ModelReasoningFields.unavailableHelp, tone: .warning)
+            FormRow("Default") {
+                AgentField(picker: picker(snapshot, preference), label: "Default", isOpen: openPicker.isOpen(.agent(agent)))
+                    .disabled(snapshot.modelsAreStale).opacity(snapshot.modelsAreStale ? Opacity.disabled : 1)
+                if snapshot.modelsAreStale { HelpText("Showing the last verified model catalogue.") }
+                if let preference, !snapshot.models.contains(where: { $0.id == preference.model }) {
+                    HelpText(AgentPicker.unavailableHelp, tone: .warning)
                 }
             }
         }
+    }
+
+    /// No tiles: the card is the agent's own.
+    private func picker(_ snapshot: HarnessSnapshot, _ preference: ModelPreference?) -> AgentPicker {
+        let agent = snapshot.agent
+        return AgentPicker(agents: [], agent: agent, models: snapshot.models, model: preference?.model ?? snapshot.models.first?.id ?? "",
+                           reasoning: Binding(get: { preference?.reasoning }, set: { if let value = $0 { model.selectReasoning(value, for: agent) } }),
+                           selectAgent: { _ in }, selectModel: { model.select($0, for: agent) })
     }
 }
 
