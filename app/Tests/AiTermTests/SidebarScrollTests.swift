@@ -96,6 +96,10 @@ struct SidebarScrollTests {
             #expect(scroll.scrollerStyle == .overlay, moment)
             #expect(scroll.hasVerticalScroller, moment)
             #expect(scroll.contentView.frame.width == scroll.bounds.width, moment)
+            // The list reaches past the sidebar at both sides; its scroller does not.
+            if let scroller = scroll.verticalScroller {
+                #expect(abs(scroller.convert(scroller.bounds, to: host).maxX - host.bounds.width) < 1, moment)
+            }
         }
         expectOverlay("at first")
 
@@ -139,13 +143,16 @@ struct SidebarScrollTests {
         let last = try #require(controller.state.terminals.last)
         controller.workspace.mutate { $0.updateProject(id: last.projectId) { $0.collapsed = false } }
         controller.focus.browse(.terminal(last.id))
-        settle(host, describing: "the last terminal's row scrolled into view") {
-            list.numberOfRows == 42 && list.visibleRect.contains(list.rect(ofRow: list.numberOfRows - 1))
+        // Down the list only: at the sides the list reaches past the sidebar, which cuts its rows' empty edges.
+        func showsLastRow() -> Bool {
+            let row = list.rect(ofRow: list.numberOfRows - 1), shown = list.visibleRect
+            return shown.minY <= row.minY && row.maxY <= shown.maxY
         }
+        settle(host, describing: "the last terminal's row scrolled into view") { list.numberOfRows == 42 && showsLastRow() }
 
         // The last terminal is the last row. Not `selectedRow`: a selection set from the model
         // reaches the table's own `selectedRow` only later, if at all.
         #expect(list.numberOfRows == 42)
-        #expect(list.visibleRect.contains(list.rect(ofRow: list.numberOfRows - 1)))
+        #expect(showsLastRow())
     }
 }

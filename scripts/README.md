@@ -132,6 +132,13 @@ WindowServer capture requires screen-recording permission; view capture is the f
 render native selection material differently. Neither mode proves VoiceOver or multi-display
 behavior. The app is always dark.
 
+`compare-drawing.py` lays such a capture over a picture of the drawing it follows, at the same size and content, and
+says what is more than 1 pt off (Pillow and numpy):
+
+```sh
+scripts/compare-drawing.py build/native-dark/sidebar-native.png drawing.png --out build/off.png
+```
+
 ## Promotional video
 
 ```sh

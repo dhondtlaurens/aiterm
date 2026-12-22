@@ -79,6 +79,11 @@ commands, hashes, paths, tool calls and their JSON, check output, the prompt edi
 Words, counts, times, keys and keycaps are the system face; where digits change or line up, give the
 style `.tabular` (`Typography.chip.tabular`), which sets tabular figures.
 
+Text is drawn at the weight it is designed at. macOS thickens light text on a dark ground; the app turns that off for
+itself as it starts (`Appearance.drawTextUnthickened`), so a drawing in a browser with `-webkit-font-smoothing:
+antialiased` and the app show the same weight. `mono` is also set 0.17 pt tighter than its own advance
+(`TypeStyle.tracking`), which `.font(_:)` applies with the style.
+
 `Opacity.disabled` is the shared disabled fade. Apply it to the part actually disabled: a rejected
 segment or tab, or the Oracle's Agent/Model/Reasoning fields while it is off (not its labels/help).
 

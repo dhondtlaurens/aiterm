@@ -13,7 +13,7 @@ enum SidebarSnapshots {
         [
             // The real `SidebarView`, list and all; the images after it stack the list's rows by hand.
             Snapshot("sidebar-native.png", hostedOnly: true) {
-                SidebarView(controller: Fixture().controller()).frame(width: 340, height: 600)
+                SidebarView(controller: Fixture().controller()).frame(width: Size.sidebarMinWidth, height: 600)
             },
             // The rows and the footer at each size, as tall as they are: a frame of a fixed height
             // clipped the `PROJECTS` heading off the top once the rows outgrew it.

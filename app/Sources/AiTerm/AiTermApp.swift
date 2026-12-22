@@ -10,6 +10,7 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         if WorkerGuardEntry.runIfRequested() { return }
         // What `scripts/release.sh` asks a built bundle: the workspace format it saves.
         if CommandLine.arguments.dropFirst().first == "--workspace-format" { print(UpdateScripts.current); return }
+        Appearance.drawTextUnthickened()
         let app = NSApplication.shared
         Appearance.apply()
         #if DEBUG

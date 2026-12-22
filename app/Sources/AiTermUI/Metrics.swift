@@ -152,22 +152,27 @@ public struct TypeStyle: Sendable, Equatable {
     /// does not shift as it changes and a column of them lines up — in the system face, which is for
     /// words; the monospaced face is for code alone.
     public let tabularFigures: Bool
+    /// What is added to every letter's advance, at the standard size; the view that sets the style applies it, a `Font` cannot.
+    public let tracking: CGFloat
 
-    public init(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default, tabularFigures: Bool = false) {
+    public init(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default, tabularFigures: Bool = false,
+                tracking: CGFloat = 0) {
         self.size = size
         self.weight = weight
         self.design = design
         self.tabularFigures = tabularFigures
+        self.tracking = tracking
     }
 
     /// The same style with tabular figures: `Typography.chip.tabular` for a count on a chip.
-    public var tabular: TypeStyle { TypeStyle(size: size, weight: weight, design: design, tabularFigures: true) }
+    public var tabular: TypeStyle { TypeStyle(size: size, weight: weight, design: design, tabularFigures: true, tracking: tracking) }
 
     /// The same style at `scale`. Not rounded: text that grew faster than the whole-point layout
     /// around it would clip, and the system face sets cleanly at fractional sizes.
     public func scaled(by scale: InterfaceScale) -> TypeStyle {
         scale.factor == 1 ? self
-            : TypeStyle(size: size * scale.factor, weight: weight, design: design, tabularFigures: tabularFigures)
+            : TypeStyle(size: size * scale.factor, weight: weight, design: design, tabularFigures: tabularFigures,
+                        tracking: tracking * scale.factor)
     }
 
     public var font: Font {
@@ -207,7 +212,10 @@ private struct ScaledFont: ViewModifier {
     let style: TypeStyle
     @Environment(\.interfaceScale) private var scale
 
-    func body(content: Content) -> some View { content.font(style.scaled(by: scale).font) }
+    func body(content: Content) -> some View {
+        let style = style.scaled(by: scale)
+        return content.font(style.font).tracking(style.tracking)
+    }
 }
 
 /// The macOS system text scale. AiTerm draws with `.system(size:)` rather than a text style, so the
@@ -243,7 +251,7 @@ public enum Typography {
     // Words, counts, times and keys are the system face, `.tabular` where digits change or line up.
 
     /// A branch name, a shell job's command, a tool call and its JSON, a check's failure output.
-    public static let mono = TypeStyle(size: 11, design: .monospaced)
+    public static let mono = TypeStyle(size: 11, design: .monospaced, tracking: -0.17)
     /// A branch in a picker or its field, a completion's name.
     public static let monoCode = TypeStyle(size: 12, design: .monospaced)
     /// The first-prompt editor's own size, monospaced — has to match `PromptEditor`'s real

@@ -15,6 +15,11 @@ enum SidebarRowLayout {
     static func trailingInset(_ scale: InterfaceScale) -> CGFloat {
         scale(Space.base) - (trailingSlot(scale) - trailingGlyph(scale)) / 2
     }
+    /// What `.listStyle(.sidebar)` puts at each side of its rows, at every scale.
+    static let listInset: CGFloat = 16
+    /// How far the list reaches past the sidebar at each side, so that its rows stand `Space.inset` from the edge, as the
+    /// footer's do: the list style offers no smaller inset of its own.
+    static func listOverhang(_ scale: InterfaceScale) -> CGFloat { listInset - scale(Space.inset) }
     /// The project row's own leading disclosure chevron width.
     static func chevronWidth(_ scale: InterfaceScale) -> CGFloat { scale(Size.chevron) }
 }
