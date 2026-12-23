@@ -125,8 +125,7 @@ Tell the person the following. Don't do any of it for them:
 - **Jira, GitLab and GitHub** credentials go in *Settings › Integrations*. AiTerm stores them in
   the Keychain.
 - **Codex runs without approvals.** AiTerm starts new Codex tasks with
-  `--dangerously-bypass-approvals-and-sandbox`. The New Task sheet shows the command before it
-  runs.
+  `--dangerously-bypass-approvals-and-sandbox`. New Task does not show the command.
 - **Updates** come through *AiTerm › Check for Updates…*.
 
 Last, remove the download: `rm -rf "${TMPDIR:-/tmp}/aiterm-install"`.

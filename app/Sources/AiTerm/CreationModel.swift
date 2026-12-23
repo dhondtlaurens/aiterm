@@ -97,6 +97,12 @@ struct CreationFailure: Equatable {
     }
 }
 
+/// The branch a task asks for is the one the project folder is on, which has no commits yet.
+struct UnbornBranchTaken: LocalizedError {
+    let branch: String
+    var errorDescription: String? { "“\(branch)” is the project folder’s own branch. Give the task another one." }
+}
+
 /// A checkout as the form names it: by its folder.
 private func folder(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent }
 
@@ -182,6 +188,8 @@ final class CreationModel<Kind: CreationKind> {
     private var fields: Draft
     /// The prompt as typed. Observed under its own name, and not through `draft`.
     @ObservationIgnored private var prompt: String
+    /// Its form closed: a read still on its way starts nothing for it again.
+    var stopped = false
     /// The picker's field: its query, the rows it found and why it failed, searched for a pause after each keystroke.
     let itemSearch: DebouncedSearch<Item>
     var query: String {
@@ -444,6 +452,7 @@ final class CreationModel<Kind: CreationKind> {
     /// The accounts changed in Settings beside the form: it goes on searching with the ones connected now, for what is
     /// typed. What was picked stays.
     func reconnect(search: @escaping @MainActor (String) async throws -> [Item]) async {
+        guard !stopped else { return }
         itemSearch.lookup = search
         cancelSearch()
         await self.search(text: query)
@@ -477,6 +486,8 @@ final class CreationModel<Kind: CreationKind> {
             // The fix changes the repository, and a create git refuses by its name alone would leave only that.
             let branch = kind.branch(of: draft), git = context.git
             do {
+                // The first commit makes that branch, in the project folder: no worktree can have it too.
+                if recovery == .initializeRepository(on: branch) { throw UnbornBranchTaken(branch: branch) }
                 guard try await BackgroundWork.run({ try BranchNaming.isValid(branch, git: git) }) else { throw TaskCreator.Failure.invalidBranch(branch) }
                 try await kind.recover(recovery)
             } catch { show(CreationFailure(error)); return false }

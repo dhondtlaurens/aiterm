@@ -73,7 +73,7 @@ struct NewReviewSheet: View {
     }
     static func destination(step: Int, project: Project, owner: TaskItem?, slug: @autoclosure () -> String, branch: String) -> Destination? {
         guard step == ReviewCreation.lastStep, !branch.isEmpty else { return nil }
-        if let owner { return .existing(owner) }
+        if let owner { return .existing(owner, branch: branch) }
         return .worktree(project: project, slug: slug(), branch: branch)
     }
     static func createLabel(owner: TaskItem?) -> String { owner.map { "Open in \($0.kindName)" } ?? "Create Review" }

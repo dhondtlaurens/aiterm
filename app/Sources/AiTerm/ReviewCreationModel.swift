@@ -152,6 +152,7 @@ extension CreationModel where Kind == ReviewCreation {
     }
 
     func reconnect(search: @escaping @MainActor (String) async throws -> [MergeRequest], tickets: ReviewTicketLookup) async {
+        guard !stopped else { return }
         kind.tickets = tickets
         kind.ticketSearch.lookup = { try await tickets.search($0) }
         kind.ticketSearch.cancel()

@@ -47,6 +47,8 @@ import Testing
                                                branch: "feat/gift-card")?.text
                     == "New worktree /p/.worktrees/review-gift-card on feat/gift-card")
         }
+        #expect(NewReviewSheet.destination(step: ReviewCreation.lastStep, project: Self.project, owner: owner, slug: "review-b", branch: "fix/b")?.text
+                == "Opens in iTerm2 · task “Gift card” · fix/b", "the branch its worktree is on now, not the one it was made on")
         #expect(NewReviewSheet.destination(step: 1, project: Self.project, owner: owner, slug: "review-gift-card",
                                            branch: "feat/gift-card") == nil, "only the last step sums up")
         #expect(NewReviewSheet.destination(step: 1, project: Self.project, owner: nil, slug: "", branch: "") == nil,

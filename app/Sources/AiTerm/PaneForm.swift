@@ -63,7 +63,7 @@ extension CreationModel: PaneForm {
     }
     /// Since the form opened, a search included.
     var isEdited: Bool { isDraftEdited || !query.isEmpty || kind.isSearching }
-    func stop() { cancelSearch(); kind.stop() }
+    func stop() { stopped = true; cancelSearch(); kind.stop() }
 }
 
 extension SignalModel: PaneForm {

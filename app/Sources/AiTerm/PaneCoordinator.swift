@@ -137,6 +137,8 @@ final class PaneCoordinator {
         reconnecting = Task { [weak self] in
             for draft in self?.drafts ?? [] {
                 guard !Task.isCancelled else { return }
+                // Discarded while the one before it was read.
+                guard self?.draft(draft.id) != nil else { continue }
                 switch draft.form {
                 case .newTask(let model): await self?.forms.reconnect(model)
                 case .newReview(let model): await self?.forms.reconnect(model)

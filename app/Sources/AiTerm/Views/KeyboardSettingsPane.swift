@@ -63,7 +63,7 @@ enum KeyBindings {
         ]),
         KeyBindingGroup(title: "Sidebar", help: "While the list has the keyboard.", bindings: [
             KeyBinding(action: "Peek at a row’s window", keys: ["↑", "↓"]),
-            KeyBinding(action: "Go to the row’s window, fold or open a project or signal, or open an empty project’s menu", keys: ["↩"]),
+            KeyBinding(action: "Go to the row’s window, fold or open a project or signal, or start a task or terminal in an empty project", keys: ["↩"]),
             KeyBinding(action: "Open the row on its work, then its next tab", keys: ["→"]),
             KeyBinding(action: "The open row’s previous tab", keys: ["←"]),
             KeyBinding(action: "Close the open row", keys: ["⎋"]),

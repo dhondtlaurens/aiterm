@@ -24,9 +24,9 @@ struct Destination: Equatable {
         Destination(lead: .opens(project.name), branch: branch)
     }
 
-    /// A new tab in the window of the task — or review — that already has the branch.
-    static func existing(_ owner: TaskItem) -> Destination {
-        Destination(lead: .opens("\(owner.kind == .review ? "review" : "task") “\(owner.title)”"), branch: owner.branch)
+    /// A new tab in the window of the task — or review — whose worktree has `branch` now, whatever it was made on.
+    static func existing(_ owner: TaskItem, branch: String) -> Destination {
+        Destination(lead: .opens("\(owner.kind == .review ? "review" : "task") “\(owner.title)”"), branch: branch)
     }
 
     /// The line as its parts, those that name a path or a branch marked.

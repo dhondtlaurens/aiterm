@@ -206,6 +206,19 @@ import AiTermUI
         #expect(opened.focus.selection == .list(.settings) && activations == 0)
     }
 
+    /// And one asked for once its row is chosen, while its window is still on its way to the front.
+    @Test func aNewTerminalOnItsWayToTheFrontStaysBehindSettings() async throws {
+        var activations = 0
+        let opened = try await open(holding: "window.setFrame", activateIterm: { activations += 1 }); defer { opened.end() }
+        try create(opened)
+        try await opened.server.received("window.setFrame")
+        opened.controller.presentSettings()
+        opened.server.release()
+        await eventually(describing: "Settings") { opened.panes.settings != nil }
+        await Task.yield()
+        #expect(opened.focus.selection == .list(.settings) && opened.raised.isEmpty && activations == 0)
+    }
+
     /// One asked from an edited draft that fails to open leaves that draft in front, and says why.
     @Test func aFailedNewTerminalFromADraftLeavesTheDraftInFront() async throws {
         let opened = try await open(); defer { opened.end() }

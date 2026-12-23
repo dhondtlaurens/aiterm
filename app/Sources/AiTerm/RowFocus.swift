@@ -362,6 +362,12 @@ final class RowFocus {
         if let selection, row(id: selection.id) == nil { onItsOwn { browse(nil) } }
     }
 
+    /// A form was asked for, which can still be reading what it opens on: no window chosen before it comes over it.
+    func formAsked() {
+        activation.cancel()
+        chosenBeforeItsWindow = nil
+    }
+
     /// Cancels an activation in flight, as the app stops.
     func cancel() {
         activation.cancel()

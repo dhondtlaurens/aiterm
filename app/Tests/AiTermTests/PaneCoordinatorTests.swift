@@ -570,5 +570,11 @@ extension RaceFixture {
         fixture.controller.signalController.connectionsChanged()
         await fixture.controller.panes.reconnecting?.value
         #expect(!model.kind.jiraConnected && model.searchError != nil)
+
+        // One discarded while its accounts are read starts nothing again.
+        fixture.controller.panes.close(model.id)
+        model.itemSearch.query = "pay"
+        await model.reconnect(search: { asked.append($0); return [] }, jiraConnected: true)
+        #expect(asked == ["pay"])
     }
 }

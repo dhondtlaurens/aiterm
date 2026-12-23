@@ -325,7 +325,7 @@ struct TaskCreationModelTests {
         model.draft.existingBranch = "fix/session-timeout"
         #expect(model.owningTask?.id == owner.id)
         #expect(model.createLabel == "Open in Task")
-        #expect(model.destination == .existing(owner))
+        #expect(model.destination == .existing(owner, branch: "fix/session-timeout"))
         #expect(NewTaskSheet.canAdvance(step: 1, model: model), "the task's own name stands in for an empty one")
         model.draft.baseBranch = ""
         #expect(NewTaskSheet.canAdvance(step: 1, model: model), "and its own base for an empty one")

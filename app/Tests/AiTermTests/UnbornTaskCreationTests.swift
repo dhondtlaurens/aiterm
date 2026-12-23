@@ -84,6 +84,12 @@ import Testing
         model.draft.setFullBranch("feat/my task")
         #expect(await model.recoverAndCreate() == false && fixes == 0)
         #expect(model.error?.reason.contains("not a valid Git branch name") == true)
+
+        // Nor one the first commit itself makes in the project folder.
+        #expect(await model.create() == false && model.fix != nil)
+        model.draft.setFullBranch("main")
+        #expect(await model.recoverAndCreate() == false && fixes == 0)
+        #expect(model.error?.reason == "“main” is the project folder’s own branch. Give the task another one.")
     }
 
     @Test func anIdentityFailureKeepsTheDraftAndOffersAnExplicitRetry() async throws {

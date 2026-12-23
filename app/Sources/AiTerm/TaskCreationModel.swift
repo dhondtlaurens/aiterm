@@ -95,7 +95,7 @@ extension CreationModel where Kind == TaskCreation {
 
     /// Where the window opens: the owning task's, or a new worktree.
     var destination: Destination? {
-        if let owningTask { return .existing(owningTask) }
+        if let owningTask { return .existing(owningTask, branch: draft.workingBranch) }
         guard !worktreeSlug.isEmpty else { return nil }
         return .worktree(project: project, slug: worktreeSlug, branch: draft.workingBranch, base: draft.branchSource == .new ? draft.baseBranch : nil)
     }

@@ -17,6 +17,8 @@ final class FormPreparation {
     /// How often a form was asked for, one that reads first the moment it is: what was asked for before it, a draft still being
     /// read, a new terminal, a restore, does not take the keyboard from it.
     private(set) var asked = 0
+    /// Told each time, before anything is read: a window still on its way to the front stays behind.
+    var onAsked: @MainActor () -> Void = {}
     /// The preparation on its way to a form, if any; tests await it.
     private(set) var preparing: Task<Void, Never>?
 
@@ -66,6 +68,7 @@ final class FormPreparation {
     /// Ends the preparation still pending: something else was asked for, or the app shuts down.
     func cancelPreparation() {
         asked += 1
+        onAsked()
         preparing?.cancel()
         preparing = nil
     }

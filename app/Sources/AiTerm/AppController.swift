@@ -191,6 +191,7 @@ final class AppController {
                                   jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
                                   integrationSettings: ports.integrationSettings,
                                   launcher: launcher, defaults: preferences.defaults)
+        forms.onAsked = { [focus] in focus.formAsked() }
         terminals = TerminalActions(workspace: workspace, work: work, notices: notices, checkouts: checkouts, focus: focus,
                                     tiling: tiling, daemon: daemon, formsAsked: { [forms] in forms.asked })
         // The live sessions hear each helper event first: every other hook reads the tabs as that event left them.
