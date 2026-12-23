@@ -35,7 +35,7 @@ enum StackGeometry {
 }
 
 /// A pane's steps as sheets of glass lying on each other: Continue lifts the top one straight up and out while those below
-/// rise one place and the next mark stands up on its sheet; Back is the exact reverse. Decoration: hidden from VoiceOver,
+/// rise one place and the next mark stands up on its sheet. Back sends sheets and marks the same way back, each on its own spring. Decoration: hidden from VoiceOver,
 /// and everything it shows is also said in words. Nothing in it moves at rest.
 ///
 /// It fills its room from the top: the drawing starts `Pane.stackTop` down, and the room above it is for the marks taller
@@ -109,8 +109,9 @@ private struct StackSheets: View, @preconcurrency Animatable {
         ZStack(alignment: .topLeading) {
             ForEach((0..<marks.count + Self.spare).reversed(), id: \.self) { sheet in
                 let place = StackGeometry.place(of: sheet, at: position), isSeen = place.opacity > Self.unseen
-                ZStack {
-                    StackPlate(guides: place.guides, isSeen: isSeen)
+                ZStack(alignment: .top) {
+                    // As tall as the drawing: the dashed lines reach past the header, and rise into it as the sheet leaves.
+                    StackPlate(guides: place.guides, isSeen: isSeen).frame(height: Pane.stackTop + PaneStack.height * scale)
                     if marks.indices.contains(sheet) { StackMarkView(mark: marks[sheet], step: step, sheet: sheet, isSeen: isSeen) }
                 }
                 // Faded as one sheet: its parts each on their own would show through each other.
@@ -148,8 +149,7 @@ struct StackPlate: View {
     }
 }
 
-/// The mark on a sheet: it lies while its sheet is under another, and assembles itself as the sheet comes on top. Another
-/// mark on the same sheet cross-fades with it.
+/// The mark on a sheet: it lies while its sheet is under another, and assembles itself as the sheet comes on top.
 private struct StackMarkView: View {
     let mark: StackMark
     let step: Int
@@ -158,22 +158,18 @@ private struct StackMarkView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            GlassMarkView(turn: Double(step - sheet), mark: mark, isSeen: isSeen)
-                .animation(PaneStack.animation(Motion.assemble, reduceMotion: reduceMotion), value: step)
-                .id(mark).transition(.opacity)
-        }
-        .animation(PaneStack.animation(Motion.settle, reduceMotion: reduceMotion), value: mark)
+        StackMarkTurn(turn: Double(step - sheet), mark: mark, isSeen: isSeen, swap: PaneStack.animation(Motion.settle, reduceMotion: reduceMotion))
+            .animation(PaneStack.animation(Motion.assemble, reduceMotion: reduceMotion), value: step)
     }
 }
 
-/// A mark at one turn, which is what animates: 0 lying one sheet down, 1 standing on top, 2 gone.
-struct GlassMarkView: View, @preconcurrency Animatable {
+/// The turn of the mark on one sheet, which is what animates. It is the sheet's, not the mark's: another mark picked half
+/// way up cross-fades in at the turn the first had reached, and carries on from there.
+private struct StackMarkTurn: View, @preconcurrency Animatable {
     var turn: Double
     let mark: StackMark
-    var isSeen = true
-    /// The size its logo is handed to the canvas in: larger than it is ever drawn, so it stays sharp.
-    private static let logoSize: CGFloat = 96
+    let isSeen: Bool
+    let swap: Animation?
 
     var animatableData: Double {
         get { turn }
@@ -181,6 +177,26 @@ struct GlassMarkView: View, @preconcurrency Animatable {
     }
 
     var body: some View {
+        ZStack { GlassMarkView(turn: turn, mark: mark, isSeen: isSeen).id(mark).transition(.opacity) }
+            .animation(swap, value: mark)
+    }
+}
+
+/// A mark at one turn: 0 lying one sheet down, 1 standing on top, 2 gone.
+struct GlassMarkView: View {
+    let turn: Double
+    let mark: StackMark
+    var isSeen = true
+    /// The size its logo is handed to the canvas in: larger than it is ever drawn, so it stays sharp.
+    private static let logoSize: CGFloat = 96
+    #if DEBUG
+    @Environment(\.stackTurnLog) private var log
+    #endif
+
+    var body: some View {
+        #if DEBUG
+        let _ = log?.add(mark, at: turn)
+        #endif
         let glass = mark.glass
         Canvas { context, size in
             guard isSeen else { return }
@@ -190,6 +206,23 @@ struct GlassMarkView: View, @preconcurrency Animatable {
         }
     }
 }
+
+#if DEBUG
+/// The turns a hosted stack drew its marks at, for tests of its movement. Normal presentations leave it unset.
+@MainActor final class StackTurnLog {
+    private(set) var turns: [StackMark: [Double]] = [:]
+    func add(_ mark: StackMark, at turn: Double) { turns[mark, default: []].append(turn) }
+}
+
+private struct StackTurnLogKey: EnvironmentKey { static let defaultValue: StackTurnLog? = nil }
+
+extension EnvironmentValues {
+    var stackTurnLog: StackTurnLog? {
+        get { self[StackTurnLogKey.self] }
+        set { self[StackTurnLogKey.self] = newValue }
+    }
+}
+#endif
 
 /// The drawing's fixed lines, in its own coordinates.
 enum StackLines {

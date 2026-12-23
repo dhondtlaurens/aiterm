@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the three glass sets onto the Proposals tab of docs/design/design-system.html: python3 build.py [out.html]"""
+"""Writes the three glass sets onto the Proposals tab of docs/design/design-system.html: python3 build.py out.html"""
 import json, re, sys
 from pathlib import Path
 here = Path(__file__).resolve().parent
@@ -21,5 +21,5 @@ part = (here / "proposal.html").read_text().replace("/*CODE*/", code.replace("</
 html = page.read_text()
 html = re.sub(r"    <!-- stack-signs:begin.*?<!-- stack-signs:end -->\n", "", html, flags=re.S).replace('      <p class="no-proposals">No open proposals.</p>\n', "")
 end = html.index("  </section>", html.index('<section id="proposals"'))
-out = Path(sys.argv[1]) if len(sys.argv) > 1 else page
+out = Path(sys.argv[1]) if len(sys.argv) > 1 else sys.exit("usage: python3 build.py out.html")
 out.write_text(html[:end] + part + html[end:]); print("written", out, len(part) // 1024, "KB")

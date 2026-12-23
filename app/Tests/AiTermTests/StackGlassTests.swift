@@ -1,7 +1,9 @@
+import AppKit
 import SwiftUI
 import Testing
 import AiTermCore
 import AiTermUI
+@testable import AiTermTestSupport
 @testable import AiTerm
 
 /// The stack's glass marks, worked out from their turn alone.
@@ -59,6 +61,62 @@ import AiTermUI
         }
     }
 
+    /// Played on its spring, a part only slows down from its fastest moment until it passes upright, and is never still on
+    /// the way: a stop there and a sway after it read as two movements.
+    @Test func onItsSpringThePartNeverStopsBeforeUpright() {
+        let frame = 1.0 / 240
+        for late in stride(from: 0, through: 0.2, by: 0.02) {
+            func at(_ time: Double) -> Double { GlassMotion.arrive(Motion.assembleSpring.value(target: 1.0, time: time), late: late) }
+            let frames = (0..<360).map { at(Double($0) * frame) }, speeds = zip(frames.dropFirst(), frames).map { $0 - $1 }
+            let upright = frames.firstIndex { $0 >= 1 } ?? 0, fastest = speeds[..<upright].indices.max { speeds[$0] < speeds[$1] } ?? 0
+            #expect(upright > 0 && fastest < upright - 1)
+            for i in fastest..<upright - 1 { #expect(speeds[i + 1] <= speeds[i] + 1e-6, "faster again at frame \(i), \(late) late") }
+            #expect(speeds[upright - 1] > speeds[fastest] * 0.1, "nearly still at upright, \(late) late")
+        }
+    }
+
+    /// The lean past upright is the spring's end, not the start of leaving: a mark on its way out stands as it stood.
+    @Test func aLeavingMarkKeepsItsShape() {
+        for turn in stride(from: 1.4, through: 2, by: 0.05) { #expect(abs(GlassMotion.arrive(turn, late: 0) - 1) < 0.001, "at \(turn)") }
+        for mark in Self.marks {
+            let stands = mark.glass.bounds(at: 1)
+            for turn in stride(from: 1.4, through: 2, by: 0.05) {
+                let box = mark.glass.bounds(at: turn)
+                #expect(abs(box.width - stands.width) < 1 && abs(box.height - stands.height) < 16, "\(mark) at \(turn): \(box)")
+            }
+        }
+    }
+
+    @Observable final class Form {
+        var step = 1
+        var marks: [StackMark] = [.sign(.branch), .agent(.claude), .sign(.prompt)]
+    }
+
+    private struct Host: View {
+        let form: Form
+        let log: StackTurnLog
+        var body: some View { PaneStack(step: form.step, marks: form.marks).environment(\.stackTurnLog, log) }
+    }
+
+    /// Another agent picked while the first still rises takes over its turn: the new mark never starts upright.
+    /// Under the system's Reduce Motion, which a test cannot set, nothing rises.
+    @Test(.disabled(if: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "the system's Reduce Motion is on, so no mark rises"))
+    func aMarkSwappedHalfWayUpCarriesOn() throws {
+        let log = StackTurnLog(), picked = StackMark.agent(.codex)
+        let form = Form(), host = testHost(Host(form: form, log: log), size: CGSize(width: Pane.stack, height: Pane.header))
+        let window = testWindow(hosting: host, styleMask: [])
+        defer { window.orderOut(nil) }
+        settle(host) { log.turns[.agent(.claude)] != nil }
+        form.step = 2
+        settle(host) { (log.turns[.agent(.claude)]?.last ?? 0) > 0.1 }
+        let reached = try #require(log.turns[.agent(.claude)]?.last)
+        try #require(reached < 0.9, "the rise was over before the swap")
+        form.marks[1] = picked
+        settle(host) { (log.turns[picked]?.last ?? 0) > 0.99 }
+        let turns = try #require(log.turns[picked])
+        #expect(turns[0] < 0.95 && turns[0] >= reached - 0.01, "began at \(turns[0]), after \(reached)")
+    }
+
     /// Continue and Back are one move in two directions, and a move can stop anywhere: nothing may jump on the way.
     @Test func noPaneJumps() {
         for mark in Self.marks {
@@ -84,7 +142,7 @@ import AiTermUI
         }
     }
 
-    /// A monochrome logo lights its glass in the ink it is drawn in; the others in their own colour.
+    /// A monochrome logo lights its glass in the text's ink; the others in their own colour.
     @Test func everyLogoLightsItsGlass() {
         let lights: [(StackMark, Color)] = [
             (.agent(.claude), Palette.claude.color), (.agent(.codex), Palette.text), (.agent(.agy), Palette.antigravity), (.agent(.pi), Palette.text),
@@ -102,10 +160,10 @@ import AiTermUI
         let measures = PaneMeasures(width), names = SignalModel.stepNames
         let steps = names.map { Step(name: $0, canAdvance: true) }
         let rail = NSHostingView(rootView: PaneSteps(steps: steps, step: steps.count, isNarrow: measures.isNarrow, onSelect: { _ in })).fittingSize.width
-        if width < Pane.stackBeside {
-            #expect(Pane.stackTop + Pane.stackSmall * PaneStack.height / PaneStack.width <= Pane.header - Pane.rail)
-        } else {
-            #expect(measures.edge + rail <= width - measures.edge - Pane.stack, "the steps end at \(measures.edge + rail)")
-        }
+        let stack = measures.stack(isLong: steps.count > PaneSteps.named)
+        let endsAbove = Pane.stackTop + stack * PaneStack.height / PaneStack.width <= Pane.header - Pane.rail
+        #expect(endsAbove || measures.edge + rail <= width - measures.edge - stack, "a stack of \(stack) over steps to \(measures.edge + rail)")
+        #expect((stack == Pane.stack) == (width >= Pane.stackBeside), "the large one wherever it fits")
+        #expect(measures.stack(isLong: false) == Pane.stack)
     }
 }

@@ -162,8 +162,9 @@ more than three steps says it in the header's line. `ListPane` is the same frame
 `PaneStack` draws one sheet of glass per step, the current one on top with a mark for what is picked on it. A step forward
 lifts the top sheet straight up and away and brings the next up from below, and the mark that lay on it stands up out of its
 panes, one after another, on a slower spring of its own (`Motion.assemble`). Every pane passes upright while still moving, so
-the spring's overshoot ends the rise and nothing sways after a stop. Back runs the same way in reverse, and a move made half
-way turns round from where it is. Another agent or source on the same step cross-fades its mark. Reduce Motion goes straight
+the spring's overshoot ends the rise and nothing sways after a stop. Back sends sheets and marks the same way back,
+each on its own spring, and a move made half way turns round from where it is. Another agent or source on the same step
+cross-fades its mark, at the turn it had reached. Reduce Motion goes straight
 to the end.
 
 A mark (`GlassMark`) is two to five panes: smoked glass says where, milky glass says what. An agent is its maker's pane with a

@@ -13,6 +13,10 @@ struct PaneMeasures: Equatable {
     /// The column's distance to either side of the window.
     var edge: CGFloat { max(Space.margin, (width - Pane.column) / 2) }
 
+    /// Many steps reach under the stack in a narrow pane, where it is small enough to end above them.
+    func stepsReachUnderStack(isLong: Bool) -> Bool { isLong && width < Pane.stackBeside }
+    func stack(isLong: Bool) -> CGFloat { stepsReachUnderStack(isLong: isLong) ? Pane.stackSmall : Pane.stack }
+
     /// The width of the cards' column, beside what follows when that stands there.
     func main(hasFollowing: Bool) -> CGFloat {
         max(width - 2 * edge - (hasFollowing && !isNarrow ? Pane.beside + Space.block : 0), 0)
@@ -390,16 +394,14 @@ private struct PaneHeader<Rail: View>: View {
     /// The most lines the summary takes: a prompt's first line can be a page long, and the header never scrolls.
     private static var summaryLines: Int { 3 }
 
-    /// Many steps reach under it in a narrow window, where it is small enough to end above them.
-    private var isOverSteps: Bool { isLong && measures.width < Pane.stackBeside }
-    private var stack: CGFloat { isOverSteps ? Pane.stackSmall : Pane.stack }
+    private var stack: CGFloat { measures.stack(isLong: isLong) }
     private var clear: CGFloat { stack + Space.block }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading.padding(.trailing, clear)
             Spacer(minLength: isLong ? Space.inset : Space.block)
-            rail().padding(.trailing, isOverSteps ? 0 : clear)
+            rail().padding(.trailing, measures.stepsReachUnderStack(isLong: isLong) ? 0 : clear)
         }
         .padding(.horizontal, measures.edge).padding(.top, Pane.gutter)
         .frame(maxWidth: .infinity, minHeight: Pane.header, alignment: .topLeading)

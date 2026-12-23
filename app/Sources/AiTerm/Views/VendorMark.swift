@@ -34,7 +34,7 @@ extension VendorLogo {
     /// The light an agent's logo gives off in glass, and its size there beside the others'.
     static func glass(_ agent: SessionAgent) -> (glow: Color, scale: CGFloat) {
         let art = VendorArt(agent)
-        // A logo lights its glass in the ink it is drawn in.
+        // A monochrome logo lights its glass in the text's ink, any other in its own colour.
         var ink = art.bareTint ?? art.artworkGlow
         if ink == nil, case .brand(let brand) = art.logo { ink = brand.color }
         return (ink ?? Palette.text, art.glassScale)

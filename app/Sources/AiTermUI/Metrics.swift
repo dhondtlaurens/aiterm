@@ -340,7 +340,8 @@ public enum Motion {
     /// A pane's stack turning to another step: a spring, so a move cut short carries on from where it is.
     public static let turn = Animation.spring(response: 0.5, dampingFraction: 0.86)
     /// What stands on those sheets assembling itself: slower than the sheets, so it is still finishing when they lie still.
-    public static let assemble = Animation.spring(response: 0.92, dampingFraction: 0.76)
+    public static let assembleSpring = Spring(response: 0.92, dampingRatio: 0.76)
+    public static let assemble = Animation.spring(assembleSpring)
     /// How fast the dots of the Operator's status line march during an exchange, in points a second: one dot and
     /// its gap (`Space.hairline` + `Space.tight`) each quarter second.
     public static let march: CGFloat = 24

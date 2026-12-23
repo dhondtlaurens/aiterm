@@ -18,7 +18,7 @@ The drawing is the reference for anything visual this plan does not spell out: `
 - **Panes.** A mark is two to five panes of glass, back to front: flat outlines with a thickness, hinged on their foot.
   Smoked glass says where, milky glass says what, and a logo sits in a clear dark pane its colour tints.
 - **One number.** A mark is a pure function of its turn: 0 lying one sheet down, 1 standing on top, up to 2 leaving. Panes
-  swing up one after another, then the details finish: hands run round, ticks are drawn, dots swell, eyes open. Back is
+  swing up one after another, then the details finish: hands run round, ticks are drawn, dots swell, eyes open. For a mark Back is
   Continue reversed, and a move cut short carries on.
 - **Agents** are heads. The Agents sign is three in different sizes; a chosen agent is its maker's pane with one head low
   before it. **Services** (Jira, GitLab, GitHub) drop into a dock, and light in their colour runs out over the sheet.
@@ -29,8 +29,8 @@ The drawing is the reference for anything visual this plan does not spell out: `
   each a face, rim, lip, back and shine, whose gradient stops are `Palette` tokens at a share. Views name a recipe and never
   derive a colour. `DesignRulesTests` names `GlassMaterial.swift` as the one home of derived colours, as it names `Palette.swift` for
   literal ones, and the README says why a material's stops live there.
-- **A logo tints its pane**: Claude, Jira and GitLab with their `Brand` colour, Codex, PI and GitHub with `text`, as their
-  logos are inked on a dark ground, and Antigravity with its blue, a new `Palette` token since its artwork has no `Brand`.
+- **A logo tints its pane**: Claude, Jira and GitLab with their `Brand` colour, Codex, PI and GitHub with `text`, since their
+  logos are monochrome on a dark ground, and Antigravity with its blue, a new `Palette` token since its artwork has no `Brand`.
 
 ### Movement
 
@@ -43,7 +43,7 @@ The drawing is the reference for anything visual this plan does not spell out: `
 - A pane that opens shows its mark standing.
 - A mark swapped while the step stays (another agent or source picked) cross-fades, as today and by the same means: a mark is a
   view of its own on its sheet, with its identity and an opacity transition on `Motion.settle`. SwiftUI then carries a swap
-  during a swap on from what is seen.
+  during a swap on from what is seen. The turn is the sheet's, not the mark's, so a swap half way up carries on from there.
 - Reduce Motion: sheets and marks are simply in their new places, a swap included. Nothing moves at rest.
 
 ### Drawing
@@ -51,8 +51,9 @@ The drawing is the reference for anything visual this plan does not spell out: `
 - The views keep their order (ground, then each sheet with its mark, faded as one), but a sheet and a mark are each one
   `Canvas` drawn at the real size, instead of shapes drawn large and scaled down. Up to four marks of about fifteen paths
   change on every frame of a move; a sheet out of sight is not drawn, and nothing is drawn between moves.
-- **A canvas clips at its edges**, which today's views do not. So the stack's views are as tall as the header and the drawing starts
-  14 pt down in them: marks taller than the drawing's box, and a sheet leaving upwards, are cut only by the header itself.
+- **A canvas clips at its edges**, which the views before did not. So the stack's views are as tall as the header and the drawing starts
+  14 pt down in them: marks taller than the drawing's box, and a sheet leaving upwards, are cut only by the header itself. A sheet's own canvas
+  is as tall as the drawing, whose dashed lines reach past the header and rise into it as the sheet leaves.
 - Logos are the app's own (`VendorLogo`, `Icon`) through the mark's canvas's symbols, so Antigravity keeps its full colours and no
   logo is described twice. iTerm2's prompt works the same way should a shell ever stand there.
 
@@ -63,7 +64,7 @@ The drawing is the reference for anything visual this plan does not spell out: `
 - The stack is 232 wide, 14 from the header's top, and the header clips what reaches past its rule.
 - **Where it does not fit.** Only the steps of a form with more than three can reach it. Such a form has the large stack from
   the pane width at which New Signal's steps clear it (a named width in `Pane`, like `labelsBeside`, measured on its
-  snapshot, not `columns`), and below that today's 132, which ends above the line of steps and so cannot touch them.
+  snapshot, not `columns`), and below that 132, the size every stack had before, which ends above the line of steps and so cannot touch them.
   The 92 goes. The title keeps clear of the stack that is drawn, not always of the large one.
 - The cost is 32 pt of the form's height (16 for a long form). A pane takes the screen's height, so this only
   matters on a small screen, where the fields scroll as they do now.
@@ -91,6 +92,10 @@ The drawing is the reference for anything visual this plan does not spell out: `
 - `app/Tests/AiTermTests/StackGlassTests.swift` (create), `PaneStackTests.swift`, `PaneLayoutTests.swift` (modify).
 - `app/Sources/AiTermUI/README.md`, `docs/design/ui-patterns.md` (modify): the header's sizes, what the stack draws, glass as a material.
 - `docs/design/design-system.html` (modify): the proposal goes, "No open proposals." returns, header and stack entries synced.
+
+- `app/Tests/AiTermTests/AgentBoundaryTests.swift` (modify): Antigravity's blue, once, in `VendorMark.swift`.
+- `docs/plans/2026-12-23-custom-icons/round-1` to `round-4` (create): the drawings of each round with the page that showed them, kept as the
+  record of what was compared. `round-4/sets/now.mjs` is the picked one; the others are not built from.
 
 ## Proof
 
