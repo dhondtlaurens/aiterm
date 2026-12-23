@@ -53,7 +53,7 @@ struct TimelineChart {
             end = stamp.string(from: to)
         }
         formatter.dateFormat = "HH:mm"
-        elapsed = (last - first < 60 ? "<1m" : SidebarModel.elapsed(last - first)) + " elapsed"
+        elapsed = (last - first < 60 ? "<1m" : SidebarModel.elapsed(last - first))
     }
 
     /// The time under the scrubbing line, on the axis: as the start label writes it, the end label's words in the last

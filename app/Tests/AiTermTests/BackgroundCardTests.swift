@@ -434,12 +434,12 @@ struct BackgroundCardTests {
         }
         for now in [end, end + 22 * 60] {
             let finished = chart(events, now)
-            #expect(finished.elapsed == "15h 45m elapsed")
+            #expect(finished.elapsed == "15h 45m")
             #expect(finished.start == "Tue 22:26" && finished.end == "Wed 14:11")
         }
         let live = chart([prompt("1", start)], end)
-        #expect(live.end == "Wed · now" && live.elapsed == "15h 45m elapsed")
-        #expect(chart([prompt("1", start)], start + 20).elapsed == "<1m elapsed")
+        #expect(live.end == "Wed · now" && live.elapsed == "15h 45m")
+        #expect(chart([prompt("1", start)], start + 20).elapsed == "<1m")
         #expect(chart([TaskEvent(.recordingBegan, at: start)], end).elapsed == nil)
         #expect(chart(events, end + 14 * 86400).start == "6 Jan 22:26")
     }

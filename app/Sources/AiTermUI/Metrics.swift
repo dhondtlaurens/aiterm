@@ -99,6 +99,9 @@ public enum Size {
     /// inside `Space.base` above and below. Was 44, with 5 pt around the text and a 2 pt gap
     /// between the lines, which read as cramped (proposal A, 23 Sep 2026).
     public static let row: CGFloat = Space.base + chip + Space.tight + chip + Space.base
+    /// The most a row open on its work is tall, its header included: a timeline with all its lanes fits, and a longer
+    /// pane scrolls inside.
+    public static let openRow: CGFloat = 400
     /// A vendor mark in an avatar group, and the provider tile beside a project name. Also an
     /// icon-only `Badge`'s width.
     public static let avatar: CGFloat = 18

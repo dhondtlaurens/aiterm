@@ -55,11 +55,13 @@ Measured on macOS 27.2 on a Retina display, app and drawing side by side:
 
 - **A click on the status mark opens it, in place; hover no longer does.** Opening moves the rows below, so a passing
   pointer must not. One row is open at a time. The mark again, Escape or its header scrolling out of
-  view closes it, where the list then stands. The open row is not
+  view closes it. The open row is not
   saved.
-- Opening moves nothing in the row: avatar, title and status mark stay where they are, the title turns semibold, the branch gets a
-  line of its own, the tabs start on the words edge.
-- Near the footer the list scrolls just enough to show the pane. A pane taller than the list scrolls its content
+- Opening moves nothing in the row: it stays drawn as it was closed, title and branch included, and the tabs start on the words
+  edge. (Changed on 23 Dec 2026: the title turned semibold and the branch got a line of its own.) The chevron and the marks after
+  it are one button that closes the row.
+- The header stays at the row's height in the list. Only a pane that would reach past the list's foot stands on that foot, and
+  a shorter tab or closing it puts the header back. An open row is 400 pt tall at most. A taller pane scrolls its content
   under its header and a pending question. A question that would leave the rest less than three lines, as a long turn's in History or any in a low list at
   the largest size, scrolls along, so everything stays reachable. In a list too low for the header and three lines the row is taller
   than the list, which scrolls it, and closes once all of it is gone. Without the mouse → opens the selected row, ← and → move among its tabs and Escape closes it; its folds are buttons, for VoiceOver and

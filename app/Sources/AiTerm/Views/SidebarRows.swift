@@ -127,8 +127,8 @@ struct SelectableRow<Content: View, Spoken: ViewModifier>: View {
 
     var body: some View {
         let shown = work?.shown, indent = scale(Space.section)
-        // No taller than the list, but for a list too low to leave the pane its least room: that one scrolls the row.
-        let limit = shown == nil ? .infinity : max((work?.controller.activity.listHeight ?? .infinity) - 2 * scale(Space.gap),
+        // No taller than the list either, but for one too low to leave the pane its least room: that one scrolls the row.
+        let limit = shown == nil ? .infinity : max(min(scale(Size.openRow), (work?.controller.activity.listHeight ?? .infinity) - 2 * scale(Space.gap)),
                                                    headerHeight + RowPaneDeck.leastHeight(scale))
         HeightLimit(limit: limit) {
             VStack(alignment: .leading, spacing: 0) {
@@ -178,13 +178,37 @@ struct SelectableRow<Content: View, Spoken: ViewModifier>: View {
             .accessibilityAction { activate() }
             .modifier(spoken)
             .overlayPreferenceValue(RowMarkKey.self) { mark in
-                if let work, let mark {
-                    GeometryReader { proxy in
-                        RowMarkButton(work: work).position(x: proxy[mark].midX, y: proxy[mark].midY)
-                    }
-                }
+                if let work, work.shown == nil, let mark { rowButton(work, over: mark) }
+            }
+            .overlayPreferenceValue(RowCloserKey.self) { closer in
+                if let work, work.shown != nil, let closer { rowButton(work, over: closer) }
             }
     }
+
+    private func rowButton(_ work: RowWork, over place: Anchor<CGRect>) -> some View {
+        GeometryReader { proxy in
+            let frame = proxy[place]
+            RowMarkButton(work: work, size: frame.size).position(x: frame.midX, y: frame.midY)
+        }
+    }
+}
+
+/// The open row's chevron and everything after it to its status mark: what closes it.
+private struct RowCloserKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
+private extension View {
+    /// The trailing marks of an open row, which one button closes.
+    func closes(_ open: Bool) -> some View { anchorPreference(key: RowCloserKey.self, value: .bounds) { open ? $0 : nil } }
+}
+
+/// Where an open row's button draws its chevron (`RowMarkButton`).
+private struct ClosingChevronRoom: View {
+    @Environment(\.interfaceScale) private var scale
+
+    var body: some View { Color.clear.frame(width: scale(Space.tight) + scale(Size.chevron), height: SidebarRowLayout.trailingSlot(scale)) }
 }
 
 /// The open row's header, its tabs included, where its dark ground ends.
@@ -193,24 +217,26 @@ struct RowHeaderKey: PreferenceKey {
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
-/// A row's status mark as the button that opens the row on its work and closes it, over the mark's own slot. Nothing for
+/// A row's status mark as the button that opens the row on its work, over the mark's own slot, and closes it, over the
+/// chevron before the marks too: one wash under all of it. Nothing for
 /// a row with nothing to show: only a task at rest has to ask its history for that, and does so here, so a history that
 /// moved redraws no row. Which tab it opens on is worked out by the click.
 private struct RowMarkButton: View {
     let work: RowWork
+    let size: CGSize
     @Environment(\.interfaceScale) private var scale
     @State private var hovered = false
 
     var body: some View {
         if work.shown != nil || work.card.hasNow || work.history != nil {
-            let open = work.shown != nil, slot = SidebarRowLayout.trailingSlot(scale), words = open ? "Close activity" : "Show activity"
+            let open = work.shown != nil, words = open ? "Close activity" : "Show activity"
             Button { if let offered = work.shown ?? work.history { work.controller.activity.toggle(work.source, on: offered.firstTab) } } label: {
                 RoundedRectangle(cornerRadius: scale(Radius.chip)).fill(hovered ? Palette.badgeHovered : .clear)
-                    .frame(width: slot, height: slot)
+                    .frame(width: size.width, height: size.height)
                     .overlay(alignment: .leading) {
                         if open {
                             Image(systemName: "chevron.up").font(Typography.micro).foregroundStyle(hovered ? Palette.text : Palette.muted)
-                                .frame(width: scale(Space.snug)).offset(x: -scale(Space.base))
+                                .frame(width: scale(Size.chevron)).padding(.leading, scale(Space.tight))
                         }
                     }
                     .contentShape(Rectangle().inset(by: -scale(Space.tight)))
@@ -310,18 +336,16 @@ struct RowTitle: View {
     var tabular = false
     /// Set a step heavier, as unread mail is: the row waits on you.
     var waits = false
-    /// The open row's: as heavy, and as many lines as it takes.
-    var open = false
     @Environment(\.surface) private var surface
 
-    init(_ text: String, dimmed: Bool = false, tabular: Bool = false, waits: Bool = false, open: Bool = false) {
-        self.text = text; self.dimmed = dimmed; self.tabular = tabular; self.waits = waits; self.open = open
+    init(_ text: String, dimmed: Bool = false, tabular: Bool = false, waits: Bool = false) {
+        self.text = text; self.dimmed = dimmed; self.tabular = tabular; self.waits = waits
     }
 
     var body: some View {
-        let style = waits || open ? Typography.bodyWaiting : Typography.body
+        let style = waits ? Typography.bodyWaiting : Typography.body
         return Text(text).font(tabular ? style.tabular : style).foregroundStyle(dimmed ? surface.secondaryInk : surface.ink)
-            .lineLimit(open ? nil : 1).fixedSize(horizontal: false, vertical: open)
+            .lineLimit(1)
     }
 }
 
@@ -367,9 +391,9 @@ struct TaskRowView: View {
         let activate: () -> Void = { if !removing { controller.choose(task: row.id) } }
         let spoken = TaskRowSpoken(words: voiceOver, history: controller.history, task: row.id, commands: commands)
         SelectableRow(id: row.id, selected: selected, statusLine: controller.rows, work: work, spoken: spoken, activate: activate) {
-            SidebarRowContent(avatars: row.avatars, signalDisc: row.startedBySignal != nil, open: open, noted: caption.note != nil) {
+            SidebarRowContent(avatars: row.avatars, signalDisc: row.startedBySignal != nil) {
                 VStack(alignment: .leading, spacing: scale(Space.tight)) {
-                    RowTitle(row.title, dimmed: removing, waits: !removing && row.mark.waitsOnYou, open: open)
+                    RowTitle(row.title, dimmed: removing, waits: !removing && row.mark.waitsOnYou)
                     if let progress = caption.progress {
                         // In the badge line's place and at its height, so the row keeps its own.
                         HelpText(progress, fixedVerticalSize: false).frame(height: scale(Size.chip))
@@ -383,31 +407,31 @@ struct TaskRowView: View {
                             ViewThatFits(in: .horizontal) {
                                 // "Absent, not disabled": no VS Code, no badge.
                                 ForEach(badges.fits(editor: ExternalApps.vscode != nil), id: \.self) { fit in
-                                    badgeLine(fit, of: badges, beforeBranch: !row.branch.name.isEmpty && !open)
+                                    badgeLine(fit, of: badges, beforeBranch: !row.branch.name.isEmpty)
                                 }
                             }
                             .layoutPriority(1)
-                            if !open { BranchLabelView(label: row.branch, showsHelp: false) }
+                            BranchLabelView(label: row.branch, showsHelp: false)
                         }
                     }
                     // Error captions follow the same rules under projects and signals.
                     if let note = caption.note {
                         HelpText(note.text, tone: note.warns ? .warning : .secondary, fixedVerticalSize: false).lineLimit(1)
                     }
-                    // The branch's name has the width to itself, a hair closer: its line belongs to the badges'.
-                    if open { BranchLabelView(label: row.branch, showsHelp: false).padding(.top, scale(Space.hairline) - scale(Space.tight)) }
                 }
             } mark: {
                 // The status mark's spinner: the row's agents went with its window. An ended driven task's is the
                 // check, a paused one's the pause sign. The agents of the task's helper tabs (a psg review's
-                // reviewers) stand `Space.tight` before it, further off beside an open row's chevron. Only the status
-                // mark's slot opens the row.
-                HStack(spacing: open ? scale(Space.inset) + scale(Space.base) : scale(Space.tight)) {
+                // reviewers) stand `Space.tight` before it. Only the status mark's slot opens the row; the open one's
+                // chevron stands before both, so neither moves.
+                HStack(spacing: scale(Space.tight)) {
+                    if open { ClosingChevronRoom() }
                     if !row.helperAvatars.marks.isEmpty {
                         AvatarGroupView(group: row.helperAvatars, markSize: Size.vendorMark, alignment: .trailing)
                     }
                     TaskRowMarkView(mark: mark, size: SidebarRowLayout.trailingGlyph(scale), beckons: true).markSlot()
                 }
+                .closes(open)
             }
             .signalCard(signalCard, source: .task(row.id), activate: activate, commands: commands)
         }
@@ -555,9 +579,9 @@ struct TerminalRowView: View {
         let activate: () -> Void = { if let terminal { controller.choose(.terminal(terminal.id)) } }
         let spoken = TerminalRowSpoken(name: row.name, value: card.accessibilityValue(status: row.status), commands: commands)
         SelectableRow(id: row.id, selected: selected, work: work, spoken: spoken, activate: activate) {
-            SidebarRowContent(avatars: row.avatars, open: open) {
+            SidebarRowContent(avatars: row.avatars) {
                 VStack(alignment: .leading, spacing: scale(Space.tight)) {
-                    RowTitle(row.name, waits: row.status == .needsInput || row.status == .done, open: open)
+                    RowTitle(row.name, waits: row.status == .needsInput || row.status == .done)
                     HStack(spacing: scale(Space.gap)) {
                         if ExternalApps.vscode != nil {
                             Badge(icon: .brand(Palette.vscode), help: "Open in VS Code", style: .quiet,
@@ -569,7 +593,11 @@ struct TerminalRowView: View {
                     }
                 }
             } mark: {
-                StatusMark(status: row.status, size: SidebarRowLayout.trailingGlyph(scale), beckons: true).markSlot()
+                HStack(spacing: scale(Space.tight)) {
+                    if open { ClosingChevronRoom() }
+                    StatusMark(status: row.status, size: SidebarRowLayout.trailingGlyph(scale), beckons: true).markSlot()
+                }
+                .closes(open)
             }
         }
         .modifier(RowCommandContextMenu(groups: commands))
