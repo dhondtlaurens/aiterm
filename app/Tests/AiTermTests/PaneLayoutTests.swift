@@ -72,11 +72,11 @@ import AiTermUI
             return found.top - Space.margin
         }
         #expect(height(3, step: 1) == Pane.header && height(3, step: 3) == Pane.header)
-        #expect(height(5, step: 1) == Pane.headerLong && height(5, step: 5) == Pane.headerLong)
+        #expect(height(5, step: 1) == Pane.header && height(5, step: 5) == Pane.header)
         #expect(height(1, step: 1, summary: Text("On what it is for.")) == Pane.header)
         #expect(height(3, step: 1, summary: Text(String(repeating: "On what it is for. ", count: 20)), width: 608) > Pane.header)
         let page = Text(String(repeating: "On what it is for. ", count: 200))
-        #expect(height(5, step: 5, summary: page, width: 608) < Pane.headerLong + 2 * Size.chip, "it never pushes the fields out")
+        #expect(height(5, step: 5, summary: page, width: 608) < Pane.header + 2 * Size.chip, "it never pushes the fields out")
     }
 
     /// What is being created is what was approved: no step takes a change until the answer.

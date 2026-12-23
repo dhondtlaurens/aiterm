@@ -390,21 +390,22 @@ private struct PaneHeader<Rail: View>: View {
     /// The most lines the summary takes: a prompt's first line can be a page long, and the header never scrolls.
     private static var summaryLines: Int { 3 }
 
-    /// Beside many steps in a narrow window there is less room for it.
-    private var stack: CGFloat { isLong && measures.isNarrow ? Pane.stackSmall : Pane.stack }
-    private var clear: CGFloat { Pane.stack + Space.block }
+    /// Many steps reach under it in a narrow window, where it is small enough to end above them.
+    private var isOverSteps: Bool { isLong && measures.width < Pane.stackBeside }
+    private var stack: CGFloat { isOverSteps ? Pane.stackSmall : Pane.stack }
+    private var clear: CGFloat { stack + Space.block }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading.padding(.trailing, clear)
             Spacer(minLength: isLong ? Space.inset : Space.block)
-            rail().padding(.trailing, isLong && measures.isNarrow ? 0 : clear)
+            rail().padding(.trailing, isOverSteps ? 0 : clear)
         }
         .padding(.horizontal, measures.edge).padding(.top, Pane.gutter)
-        .frame(maxWidth: .infinity, minHeight: isLong ? Pane.headerLong : Pane.header, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: Pane.header, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
         .overlay(alignment: .trailing) {
-            PaneStack(step: top, marks: marks).allowsHitTesting(false).frame(width: stack, height: stack * PaneStack.canvas.height / PaneStack.canvas.width)
+            PaneStack(step: top, marks: marks).frame(width: stack)
                 .padding(.trailing, measures.isNarrow ? Pane.stackInset : measures.edge)
         }
         // The current step's line lies over the rule. None of the ground takes a click, which closes the step's list.

@@ -13,7 +13,8 @@ struct DesignRulesTests {
     private enum Rule: String, CaseIterable {
         /// Rule 1: a literal colour — a `Palette` member instead.
         case colour
-        /// Rule 1: a colour derived from a token where it is used — a named `Palette` member instead.
+        /// Rule 1: a colour derived from a token where it is used — a named `Palette` member instead, or `GlassMaterial`, whose
+        /// recipes are shares of tokens.
         case derivedColour
         /// Rule 2: a text size of the system's rather than a `Typography` style.
         case font
@@ -39,7 +40,8 @@ struct DesignRulesTests {
             switch self {
             case .colour: "AiTermUI/Palette.swift"
             case .font: "AiTermUI/Metrics.swift"
-            case .derivedColour, .length: nil
+            case .derivedColour: "AiTermUI/GlassMaterial.swift"
+            case .length: nil
             }
         }
     }

@@ -289,10 +289,8 @@ public enum Pane {
     public static let gutter: CGFloat = Space.margin * 2
     /// The line a header's title stands on.
     public static let titleLine: CGFloat = 24
-    /// The least the header is tall, and with so many steps that what was picked in them has a line of its own. It grows
-    /// with a line that wraps.
-    public static let header: CGFloat = 124
-    public static let headerLong: CGFloat = 140
+    /// The least the header is tall. It grows with a line that wraps.
+    public static let header: CGFloat = 156
     /// The line of steps or tabs on the header's rule.
     public static let rail: CGFloat = 36
     /// What follows from the step: matches, next runs, what will happen.
@@ -309,9 +307,14 @@ public enum Pane {
     public static let labelsBeside: CGFloat = 640
     /// The least form column that has room for four agent tiles in a line; in a narrower one they stand two by two.
     public static let fourTiles: CGFloat = 800
-    /// The stack's width in the header, and beside many steps in a narrow window.
-    public static let stack: CGFloat = 132
-    public static let stackSmall: CGFloat = 92
+    /// The stack's width in the header, where the header's rule cuts its lowest sheet. The small one ends above the line of
+    /// steps, for many of them in a pane under `stackBeside`.
+    public static let stack: CGFloat = 232
+    public static let stackSmall: CGFloat = 132
+    /// The least pane whose large stack stands clear of many steps.
+    public static let stackBeside: CGFloat = 776
+    /// How far down the header the stack's drawing starts.
+    public static let stackTop: CGFloat = 14
     /// The stack's distance to a narrow window's edge, nearer than the column's.
     public static let stackInset: CGFloat = 14
     /// A signal trigger's description and query editors in New Signal: three lines each, short enough that the match preview
@@ -336,6 +339,8 @@ public enum Motion {
     public static let settle = Animation.easeOut(duration: 0.2)
     /// A pane's stack turning to another step: a spring, so a move cut short carries on from where it is.
     public static let turn = Animation.spring(response: 0.5, dampingFraction: 0.86)
+    /// What stands on those sheets assembling itself: slower than the sheets, so it is still finishing when they lie still.
+    public static let assemble = Animation.spring(response: 0.92, dampingFraction: 0.76)
     /// How fast the dots of the Operator's status line march during an exchange, in points a second: one dot and
     /// its gap (`Space.hairline` + `Space.tight`) each quarter second.
     public static let march: CGFloat = 24

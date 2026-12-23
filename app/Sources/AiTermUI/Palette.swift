@@ -161,6 +161,9 @@ public enum Palette {
     /// The darker green block cursor beside the `$` on the shell mark, sampled from the same icon. A
     /// brand mark colour, not a UI colour.
     public static let itermCursor = hex(0x0A7A13)
+    /// The blue of Antigravity's arch, sampled from its artwork, for the light its logo gives off in glass: the artwork has
+    /// four colours and so no `Brand`. A brand mark colour, not a UI colour.
+    public static let antigravity = hex(0x749BFF)
 
     // Brand marks, not UI colours.
     /// Anthropic's vendor colour for the Claude logo/glyph — a brand mark, not a UI colour; never

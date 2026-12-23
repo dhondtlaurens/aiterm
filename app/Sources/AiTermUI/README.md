@@ -23,7 +23,8 @@ Before adding a control, use the first suitable option:
 
 Every colour comes from `Palette`. Views never write literal colours or derive a token using
 `.opacity(...)`: name the derived colour in `Palette`, even for one caller. `Brand.wash` is the one
-shared vendor derivation. Use `onAccent`/the surface's ink for accent content, `markPaper`/`markInk`
+shared vendor derivation, and `GlassMaterial` the one material: the panes on a stack are smoked, milky or clear glass, whose face,
+rim, walls and shine are shares of tokens, kept there together because they only mean something together. Use `onAccent`/the surface's ink for accent content, `markPaper`/`markInk`
 for vendor artwork (`itermPrompt`/`itermCursor` for the shell mark's iTerm2 prompt), and `Icon` for marks. GitHub is white on dark ground and tinted `markInk` on
 its `markPaper` integration disc. Vendor colours identify vendors, not general status or controls. The sidebar's badge line inks its
 marks with its words (`Badge(markInk: .label)`), so a row's colour is its status, unless Settings ›
@@ -67,8 +68,9 @@ segmented track, search or push button is `Size.control` high at `Radius.control
 `ControlScaleTests` measures both on what is drawn.
 
 `Pane` is the frame beside the sidebar: one column of at most `column` (880), centred, on whose edges the header, the cards
-and the footer all stand; in a window with no room for it, `Space.margin` from either side. The header is `header` (124)
-high, `headerLong` (140) for a form of more than three steps, and grows only for a line that wraps. From `columns` (961) what
+and the footer all stand; in a window with no room for it, `Space.margin` from either side. The header is `header` (156)
+high and grows only for a line that wraps; its rule cuts the lowest sheet of the `stack` (232) at its end, which a form of more
+than three steps draws at `stackSmall` (132) in a pane under `stackBeside` (776). From `columns` (961) what
 follows from the step stands beside its cards, `beside` (276) wide; below that under them. A sentence runs at most `line` (640) across. A label's column is `label` (168)
 wide, and a form column under `labelsBeside` (640) puts its labels above.
 
@@ -212,7 +214,8 @@ explains ownership and the full reusable vocabulary.
 | `SectionFoldLabel`, `SectionFoldChevron` | OPERATOR and PROJECTS fold into each other, projects open by default: the heading's click switches; the chevron sits in the trailing slot before the "+", shown folded and, open, only under the pointer; folded, its rows' `StatusCountChips`, as a folded project's header draws them, one button per chip opening the section at its first row in that status. |
 | `TaskRowView`, `OperatorActivityCaption`, `OperatorBadge`, `DecodeWordsView` | The same two-line task row in both sections, drawn from the projection's `TaskRow` (its trailing `mark` and whether it `needsYou`; an amber warning caption below the badges/branch line when a removal stopped or a detected worker question waits behind a blocked Operator wake); only the Operator activity caption decodes, when its words change, morphing from the words standing to the new ones (never from or into nothing) in one view whose layer never animates on its own, ordinary words in the secondary ink, application issues in unboxed `Palette.amber` (`surface.ink` on accent), and pending user decisions/prompts in needs-you's boxed attention chip, with a Reduce Motion swap. |
 | `SteppedPane`, `Step`, `StepNavigation`, `StepFooter`, `PaneFrame`, `PaneMeasures` | The one frame of a form with steps: header with the steps on its rule, the step’s cards, what follows and footer, on one column, exactly as high as its window; completed-step navigation, validation, a failure’s fix beside Cancel (`FooterFix`), actions and keys. |
-| `PaneStack`, `StackMark`, `StackGeometry` | One sheet per step, drawn from a position: the current one on top with a mark for what is picked; forward it leaves straight up, back it returns. |
+| `PaneStack`, `StackMark`, `StackGeometry` | One glass sheet per step, drawn from a position: the current one on top with a mark for what is picked; forward it leaves straight up, back it returns. |
+| `GlassMark`, `GlassPane`, `GlassMotion`, `Outline` | A mark of the stack in glass, a pure function of its turn: lying one sheet down, standing on top. Panes from back to front, smoked for where and milky for what, `clear` behind a logo; its middle and size are measured, never placed. A new sign is a `StackSign` case with its panes in `StackMarks.swift`. |
 | `ListPane`, `PaneFacts`, `PaneSummary` | The same frame for a list; the card of what follows: found or listed rows under a heading, and what the current picks do in words. |
 | `FormPane`, `TabbedPane` | The same frame for a form without steps (Backpack Mode) and for one of several parts, a tab each on the header’s rule (Settings). |
 | `AgentPicker`, `AgentField` | The one way an agent, its model and its reasoning are chosen: tiles, a model list and segments, in the open or behind one field. |
