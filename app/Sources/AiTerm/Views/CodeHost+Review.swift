@@ -7,7 +7,7 @@ extension CodeHost {
     var brand: Brand { self == .gitHub ? Palette.github : Palette.gitlab }
     /// "merge request" or "pull request", for a sentence.
     var reviewNoun: String { self == .gitHub ? "pull request" : "merge request" }
-    var reviewField: String { self == .gitHub ? "Pull request (optional)" : "Merge request (optional)" }
+    var reviewField: String { self == .gitHub ? "Pull request" : "Merge request" }
     var reviewPlaceholder: String { "Search by \(self == .gitHub ? "#" : "!")number, title or branch" }
     var reviewHint: String { "Select a \(reviewNoun) to fill in the name and branch." }
 }

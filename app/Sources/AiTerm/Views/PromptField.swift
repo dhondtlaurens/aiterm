@@ -28,16 +28,18 @@ struct PromptField: View {
 
     /// The shortest a prompt that fills its step gets, before the step scrolls.
     static let minimumHeight: CGFloat = 150
+    /// A prompt that fills its step is read as prose, on wider lines.
+    private var lineHeight: CGFloat { height == nil ? PromptEditor.prose : PromptEditor.line }
 
     var body: some View {
         let text = self.text()
         ZStack(alignment: .topLeading) {
             PromptEditor(text: text, agent: agent, completions: completions,
                          onFocusChange: { if focused != $0 { focused = $0 } }, focusOnAppear: focusOnAppear,
-                         tabFill: tabFillsPlaceholder ? placeholder : nil)
+                         tabFill: tabFillsPlaceholder ? placeholder : nil, lineHeight: lineHeight)
                 .frame(minHeight: height ?? Self.minimumHeight, idealHeight: height ?? Self.minimumHeight, maxHeight: height ?? .infinity)
                 .fieldBox(focused: focused)
-            PromptPlaceholder(text: text, placeholder: placeholder)
+            PromptPlaceholder(text: text, placeholder: placeholder, lineHeight: lineHeight)
         }
         .modifier(CompletionList(completions: exampleCompletions ?? completions))
     }
@@ -71,7 +73,7 @@ private struct CompletionLine: View {
 }
 
 /// A prompt as the one field of its step: its label, the editor, which takes the height that is left, its hint, and
-/// `extras`, the checkboxes for what goes to the agent with it, beside each other where they fit.
+/// `extras`, the checkboxes for what goes to the agent with it, beside each other where they fit. All on one card.
 struct FilledPrompt<Field: View, Extras: View>: View {
     let label: String
     var hint = CompletionHint.text
@@ -80,7 +82,7 @@ struct FilledPrompt<Field: View, Extras: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.snug) {
-            Text(label).font(Typography.label).foregroundStyle(Palette.muted)
+            Text(label).font(Typography.label).foregroundStyle(Palette.muted).frame(minHeight: Size.slot)
             field()
             HelpText(hint).environment(\.helpStyle, Typography.caption)
             Group(subviews: extras()) { rows in
@@ -92,6 +94,9 @@ struct FilledPrompt<Field: View, Extras: View>: View {
                 }
             }
         }
+        .padding(.horizontal, Space.block + Hairline.thickness)
+        .padding(.top, Space.gap + Hairline.thickness).padding(.bottom, Space.base + Hairline.thickness)
+        .raisedCard(clickThrough: true)
     }
 }
 
@@ -99,19 +104,22 @@ struct FilledPrompt<Field: View, Extras: View>: View {
 struct PromptPlaceholder: View {
     @Binding var text: String
     let placeholder: String?
+    let lineHeight: CGFloat
     /// The empty-prompt placeholder sits where `PromptEditor`'s first glyph would: across, its text
-    /// inset plus the container's line-fragment padding; down, its text inset plus
-    /// ``placeholderDrop``. Read from the editor, so the two move together if its inset changes.
+    /// inset plus the container's line-fragment padding; down, its text inset and
+    /// what a line of the editor's leaves over its text. Read from the editor, so the two move together if its inset changes.
     private static var placeholderInsetX: CGFloat { PromptEditor.textInset.width + PromptEditor.lineFragmentPadding }
-    private static var placeholderInsetY: CGFloat { PromptEditor.textInset.height + placeholderDrop }
-    /// A point further down, fitted to where the text view draws its first line rather than derived
-    /// from it; bespoke to this one overlay.
-    private static var placeholderDrop: CGFloat { 1 }
+    /// What the face's own line lacks of the editor's.
+    private var leading: CGFloat {
+        let font = Typography.promptMono.nsFont
+        return max(0, lineHeight - (font.ascender - font.descender).rounded(.up))
+    }
 
     var body: some View {
         if text.isEmpty, let placeholder {
-            Text(placeholder).font(Typography.promptMono).foregroundStyle(Palette.placeholder)
-                .padding(.horizontal, Self.placeholderInsetX).padding(.top, Self.placeholderInsetY).allowsHitTesting(false)
+            Text(placeholder).font(Typography.promptMono).foregroundStyle(Palette.placeholder).lineSpacing(leading)
+                .padding(.horizontal, Self.placeholderInsetX)
+                .padding(.top, PromptEditor.textInset.height + (leading / 2).rounded(.down)).allowsHitTesting(false)
         }
     }
 }

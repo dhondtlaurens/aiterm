@@ -48,10 +48,11 @@ struct NameSheet: View {
                     if let help { HelpText(help) }
                 }
                 if let closing {
-                    CreationClosingBlock {
+                    PaneSummary {
                         if let destination { DestinationLine(destination) }
-                        Text(closing(trimmed)).font(Typography.body).foregroundStyle(Palette.text)
+                        Text(closing(trimmed))
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(Space.inset).raisedCard()
                 }
             }
         } footer: {

@@ -61,7 +61,7 @@ public enum Palette {
     public static let menu = hex(0x2A2C31)
     /// A secondary button's fill: lighter than every ground it stands on, where a field is darker.
     public static let button = hex(0x2F3137)
-    /// The selected segment of a `SegmentedControl` and the avatar
+    /// The selected segment of a `SegmentedControl`, a list's selected row and the avatar
     /// group's `+n`: the lightest ground, so a selection stands off the `field` track it sits in.
     public static let controlActive = hex(0x383A41)
 
@@ -199,9 +199,6 @@ public enum Palette {
     /// The opaque colour a selected sidebar row's avatar ring is painted: `selected` composited over
     /// `sidebar` (`Surface.selected.occludingBackground`).
     public static let selectedSolid: Color = composited(selected, over: sidebar)
-    /// The same ring on a selected row on a sheet — the Archive's: `selected` over `surface`
-    /// (`Surface.selectedOnSheet.occludingBackground`).
-    public static let selectedOnSheetSolid: Color = composited(selected, over: surface)
     /// A neutral translucent wash behind an unselected count chip or badge: 6 % white.
     public static let badge = Color.white.opacity(0.06)
     /// A badge under the pointer, on any ground but a selected row or the accent.
@@ -231,8 +228,8 @@ public enum Palette {
     /// materially distort a dark base colour. sRGB is also the space the wash actually paints in on
     /// screen, so blending its components directly is the faithful composite, not an approximation.
     public static let rowHoverSolid: Color = composited(rowHover, over: sidebar)
-    /// `rowHover` over `surface`: a hovered row on a sheet, tasks.
-    public static let rowHoverOnSheetSolid: Color = composited(rowHover, over: surface)
+    /// `rowHover` over `surfaceRaised`: a hovered row of a list's card.
+    public static let rowHoverOnCardSolid: Color = composited(rowHover, over: surfaceRaised)
     /// The Operator's row at rest, behind it in `RowPill`'s pill, which selection replaces (decided 21 Oct
     /// 2026, wash A): a neutral wash of its own, fainter than the hover's, so it says the row is different
     /// without a colour meaning anything and never reads as hover. Hovered, the row takes `badgeHovered`.

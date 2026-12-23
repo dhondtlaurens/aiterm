@@ -6,20 +6,15 @@ import AiTermUI
 @testable import AiTerm
 @testable import AiTermTestSupport
 
-/// A list's rows in the pane window: one line in columns in a wide pane, two lines in a narrower one, saying the same.
+/// A list's rows in the pane window: two lines at every width, on a card for each group.
 @MainActor @Suite(.serialized) struct ListPaneTests {
-    @Test func fixedColumnsKeepTheirWidthAndTheRestShareWhatIsLeft() {
-        #expect(ListColumns.widths([.share(3), .fixed(100), .share(2)], line: 624, spacing: 12) == [300, 100, 200])
-        #expect(ListColumns.widths([.fixed(100), .share(1)], line: 80, spacing: 12) == [100, 0], "never a negative width")
-    }
-
     @Test func aRowsTitleTakesTheWholeLineWithNothingAfterIt() {
         #expect(CaptionedLine.widths(title: 600, caption: 0, line: 400, spacing: 12).title == 400)
         #expect(CaptionedLine.widths(title: 600, caption: 300, line: 400, spacing: 12, share: 0.6).caption == 240)
     }
 
     /// Every width says a signal's issue whole, its next run and that it is switched off, and an archived task's branch.
-    @Test(arguments: [Sheet.paneWidth, Pane.columns, 1080, Pane.wide] as [CGFloat]) func everyWidthSaysTheSame(_ width: CGFloat) throws {
+    @Test(arguments: [Sheet.paneWidth, Pane.columns, 1080, 1536] as [CGFloat]) func everyWidthSaysTheSame(_ width: CGFloat) throws {
         let rows: [SignalsSheetModel.Row] = [
             .init(id: UUID(), mark: ProviderIcon.source(of: .gitLab), name: "Failing", detail: "Reviews", detailIsQuery: false,
                   state: .issue("Can’t read GitLab.", detail: ["Can’t read GitLab: 401."]), switchedOff: false, canMoveUp: false, canMoveDown: true),

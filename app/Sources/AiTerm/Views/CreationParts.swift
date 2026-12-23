@@ -42,8 +42,8 @@ struct WorktreeFilesRow: View {
     }
 }
 
-/// What New Task and New Review put in their closing block: where the window opens,
-/// when that is known, and the agent and model that run in it.
+/// What New Task and New Review say will happen: where the window opens, when that is known, and the agent and model that
+/// run in it.
 struct CreationSummary<Kind: CreationKind>: View {
     let model: CreationModel<Kind>
     let destination: Destination?
@@ -51,7 +51,6 @@ struct CreationSummary<Kind: CreationKind>: View {
     var body: some View {
         if let destination { DestinationLine(destination) }
         Text("Runs \(model.draft.agent.displayName) with \(model.models.first { $0.id == model.draft.model }?.label ?? model.draft.model).")
-            .font(Typography.body).foregroundStyle(Palette.text)
     }
 }
 

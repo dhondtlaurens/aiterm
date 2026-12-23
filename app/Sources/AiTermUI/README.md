@@ -42,8 +42,8 @@ to `controlActive`; fields are darker than their ground, buttons lighter. Inks a
 Inks and hairlines take a stronger value of their own under Increase Contrast; grounds do not.
 
 A component reads `@Environment(\.surface)` for the ground beneath it, rather than taking a
-`selected` flag to derive colours. `Surface.sidebar`, `.hover`, `.hoverOnSheet`, `.washed`,
-`.washedHover`, `.selected`, `.selectedOnSheet`, `.accent`, `.sheet` and `.menu` (a popover's ground) supply ink, secondary and tertiary ink, badge washes and
+`selected` flag to derive colours. `Surface.sidebar`, `.hover`, `.hoverOnCard`, `.washed`,
+`.washedHover`, `.selected`, `.selectedOnCard`, `.accent`, `.sheet` and `.menu` (a popover's ground) supply ink, secondary and tertiary ink, badge washes and
 occluding background. The container drawing the ground declares it: `RowPill`, `menuRowHighlight` or
 `PushButtonStyle`'s primary. The label does not repeat the selection decision.
 Selection is neutral: a selected row lifts its title to white and keeps every mark's colour; only the
@@ -63,13 +63,20 @@ numbers across measurement roles are fine: their names let those roles change in
 Controls that stand on one line are one height and one corner, whatever kind they are: a field, `Select`,
 segmented track, search or push button is `Size.control` high at `Radius.control`; a small push button is
 `Size.menuRow` high. `Radius.chip` is for what sits inside a control, a segment in its track included,
-`Radius.group` for a box (a card, a Settings group, a form's closing block) and `Radius.panel` for what floats.
+`Radius.group` for a box (a card, a Settings group) and `Radius.panel` for what floats.
 `ControlScaleTests` measures both on what is drawn.
 
-`Pane` is the frame beside the sidebar: from `wide` (1200) its cover and right panel stand at full width, from
-`columns` (961) narrower, below that as a header and a panel under the step. A label's column is `label` (176) wide,
-and a form column under `labelsBeside` (640) puts its labels above. `Sheet.settingsWidth` and `Sheet.windowHeight`
+`Pane` is the frame beside the sidebar: one column of at most `column` (880), centred, on whose edges the header, the cards
+and the footer all stand; in a window with no room for it, `Space.margin` from either side. The header is `header` (124)
+high, `headerLong` (140) for a form of more than three steps, and grows only for a line that wraps. From `columns` (961) what
+follows from the step stands beside its cards, `beside` (276) wide; below that under them. A label's column is `label` (168)
+wide, and a form column under `labelsBeside` (640) puts its labels above. `Sheet.settingsWidth` and `Sheet.windowHeight`
 (760 × 720) size Settings' window; Backpack Mode's is `Sheet.width` wide and at most `windowHeight` high.
+
+What a form asks stands on cards (`FormCard`), `Space.margin` under the header and `Space.block` apart, and space parts what
+is on one: `Space.block` between single rows, `Space.gap` in a group that says one thing together, whose labels recede to
+`muted`. A `Hairline` stands only under a group's heading, between a description and the query written from it, and between
+the rows of a list.
 
 An explanation stands under its control, as wide as the control, never in the label's column: `HelpText` is 12 pt
 (`Typography.caption`) in a form, set by its frame through `helpStyle`, and 11 (`Typography.help`) elsewhere.
@@ -81,13 +88,14 @@ style `.tabular` (`Typography.chip.tabular`), which sets tabular figures.
 
 Text is drawn at the weight it is designed at. macOS thickens light text on a dark ground; the app turns that off for
 itself as it starts (`Appearance.drawTextUnthickened`), so a drawing in a browser with `-webkit-font-smoothing:
-antialiased` and the app show the same weight. `mono` is also set 0.17 pt tighter than its own advance
-(`TypeStyle.tracking`), which `.font(_:)` applies with the style.
+antialiased` and the app show the same weight. `mono`, `monoCode` and `promptMono` are also set about
+0.2 pt tighter than their own advance (`TypeStyle.tracking`): `.font(_:)` applies it with the style, and `nsFont` carries it in
+the font for a field or an editor. A few lines in an editor stand 16 pt apart, a prompt that fills its step 20.
 
 `Opacity.disabled` is the shared disabled fade. Apply it to the part actually disabled: a rejected
 segment or tab, or the Oracle's Agent/Model/Reasoning fields while it is off (not its labels/help).
 
-`Sheet.queryEditorHeight` (56 pt) is a signal trigger's description and query editors; a prompt that is
+`Sheet.queryEditorHeight` (52 pt) is a signal trigger's description and query editors; a prompt that is
 the one field of its step takes the height its form has left (`PromptField`).
 
 The Operator's status line draws from three tokens. `Palette.statusLine` (an alias of `idleRing`) is its ink at
@@ -170,7 +178,8 @@ sidebar's full width; sheets and cards follow the system setting.
 | `SettledMark` | A filled disc marks a settled state. A ring marks a state that can still move. The finished disc is green with a white check stroked at one sixth of the disc’s diameter; attention uses the same check in `amber` for a checked state still needing action. The paused disc uses `idleRing` with two bars cut out in the surface’s occluding background. On the accent every kind uses an `onAccent` disc with the glyph in the ground colour. Drawn at the caller’s size for a badge corner, a row’s trailing mark or a count chip. Decorative at every size. |
 | `HoverChip` | A one-line chip shown immediately over a hovered badge or Usage reading. `raisingHoverChip(_:shown:alignment:)` centers it on its target, ends it at the target's trailing edge (`.trailing`) or starts it at the leading edge (`.leading`), with its foot `Space.hairline` above. `layingHoverChip(_:shown:leadingOutset:)` lays it on the target's own line instead, centred on its height and starting `leadingOutset` before it, for a target whose list row clips past its pill (a project heading's failed tunnel); the nearest `drawingLaidHoverChips()` container draws it over all its content. `maxWidth` cuts its words at the tail past a cap. It takes no clicks. Uses `Size.chip`, `Typography.help` and `text` on `menu` inside `borderStrong`. |
 | `Icon` / `IconSource` | SF Symbol, joined-branches glyph, branded glyph or full-colour artwork with a fallback. Caller supplies size. |
-| `FormRow`, `FormRows`, `FormLabels` | The one labelled row of every form, a `Hairline` between each two: the label at the left, centred on the control’s first line, with at most one small button under it; at the right the control with its explanation. In a narrow column (`formLabels`) the label goes above, its button at the label’s end. |
+| `FormCard`, `FormCards`, `FormCardHeading`, `HeadedField` | A form's rows on a raised card, single or `grouped`; several cards under each other; what a group is for, a title over a line; a field that wants the card's whole width under its own label, with its button at the end of the label's line. A card's bare ground passes a click to the form, which closes an open list. |
+| `FormRow`, `FormLabels` | The one labelled row of every form, on a `FormCard`: the label at the left, centred on the control’s first line, with at most one small button under it; at the right the control with its explanation. In a narrow column (`formLabels`) the label goes above, its button at the label’s end. |
 | `HelpText` | String or composed Text in surface-aware secondary or warning ink, in the form’s `helpStyle`; paragraph or inline sizing. |
 | `Input` | Native plain/secure text field in shared chrome; optional caret-at-end on focus, optional `onFocus` and command-key delegation, monospaced option. |
 | `SearchField` | Native single-line field that delegates navigation to an open popup first. |
@@ -203,9 +212,9 @@ explains ownership and the full reusable vocabulary.
 | `DividerRow` | A named rule between projects; in the Operator's section it has no menu and its rule ends before the trailing slot, which carries the status line. |
 | `SectionFoldLabel`, `SectionFoldChevron` | OPERATOR and PROJECTS fold into each other, projects open by default: the heading's click switches; the chevron sits in the trailing slot before the "+", shown folded and, open, only under the pointer; folded, its rows' `StatusCountChips`, as a folded project's header draws them, one button per chip opening the section at its first row in that status. |
 | `TaskRowView`, `OperatorActivityCaption`, `OperatorBadge`, `DecodeWordsView` | The same two-line task row in both sections, drawn from the projection's `TaskRow` (its trailing `mark` and whether it `needsYou`; an amber warning caption below the badges/branch line when a removal stopped or a detected worker question waits behind a blocked Operator wake); only the Operator activity caption decodes, when its words change, morphing from the words standing to the new ones (never from or into nothing) in one view whose layer never animates on its own, ordinary words in the secondary ink, application issues in unboxed `Palette.amber` (`surface.ink` on accent), and pending user decisions/prompts in needs-you's boxed attention chip, with a Reduce Motion swap. |
-| `SteppedPane`, `Step`, `StepNavigation`, `StepFooter`, `PaneFrame` | The one frame of a form with steps: cover, step, what follows and footer, exactly as high as its window; completed-step navigation, validation, actions and keys. |
+| `SteppedPane`, `Step`, `StepNavigation`, `StepFooter`, `PaneFrame`, `PaneMeasures` | The one frame of a form with steps: header with the steps on its rule, the step’s cards, what follows and footer, on one column, exactly as high as its window; completed-step navigation, validation, actions and keys. |
 | `PaneStack`, `StackMark`, `StackGeometry` | One sheet per step, drawn from a position: the current one on top with a mark for what is picked; forward it leaves straight up, back it returns. |
-| `ListPane`, `PaneFacts`, `CreationClosingBlock` | The same frame for a list; the right panel’s rows, and what the current picks do. |
+| `ListPane`, `PaneFacts`, `PaneSummary` | The same frame for a list; the card of what follows: found or listed rows under a heading, and what the current picks do in words. |
 | `FormWindow`, `SheetLayout`, `SheetFooter` | Settings’ and Backpack Mode’s own window, and the header, content and footer those two and the one-field sheets share. |
 | `AgentPicker`, `AgentField` | The one way an agent, its model and its reasoning are chosen: tiles, a model list and segments, in the open or behind one field. |
 | `PromptField`, `FilledPrompt`, `EditableList`, `CheckRow`, `FieldList` | The one prompt editor, list you add to, checkbox, and list that opens from a field, drawn above the scrolling content. |
@@ -214,7 +223,7 @@ explains ownership and the full reusable vocabulary.
 | `ProjectSheet`, `NameSheet` | Add/Edit Project including Jira links, SSH connections and import; one-field terminal/divider/rename forms. |
 | `SignalTriggerStep`, `SignalMatchPreview`, `SignalNextRuns`, `SignalDoneStep` | A Start or Done trigger: its source, Describe it with its small Write button (its own spinner and "Writing…" while the Operator agent writes) beside the label, and its query, both in `Sheet.queryEditorHeight` mono editors; the match preview or the next runs; merge when ready and Then. |
 | `OperatorSettingsPane`, `OracleGroup` | Operator/Oracle role copy, an `AgentField` each, Oracle switch and standing instructions. |
-| `ListSheet`, `ListSheetRow`, `ListGroup`, `ListRowState` | The one list, on `ListPane`: search field keeping the keyboard, rows under optional `SidebarHeading` groups, empty and no-match lines, footer; ↑ ↓ highlight, ↩ opens the row's menu (first enabled item highlighted), ⌘⌫ Remove, ⎋ clears then closes, double-click the first command. In a wide pane a row is one `Size.control` line in columns every row shares, states in words. Narrower, it is the task row's grid: leading mark, title over one `Size.chip` line cut before the columns, an optional caption ending the title line (`CaptionedLine`: `Typography.help`, secondary ink, one trailing edge; the title cuts first, the caption is cut in its middle past a third of the line), an optional state ending the title line, its glyph and its words (`ListRowStateLabel`, in full in its tooltip), the menu behind `gearshape` drawn as `AddMenu`'s + (`RowMenuButton`, an AppKit menu of `RowCommandMenu` so ↩ can open it). |
+| `ListSheet`, `ListSheetRow`, `ListGroup`, `ListRowState` | The one list, on `ListPane`: search field keeping the keyboard, rows under optional `SidebarHeading` groups, empty and no-match lines, footer; ↑ ↓ highlight, ↩ opens the row's menu (first enabled item highlighted), ⌘⌫ Remove, ⎋ clears then closes, double-click the first command. Each group stands on a card, its rows `Size.row` high with a `Hairline` between them, the highlighted one filled with `controlActive` from edge to edge. A row is the leading mark, the title over one `Size.chip` line, what ends the title line (`CaptionedLine`: the title cuts first, the rest is cut past its share of the line): a caption in the secondary ink or a state, its glyph and its words (`ListRowStateLabel`, in full in its tooltip), and the menu behind `gearshape` drawn as `AddMenu`'s + (`RowMenuButton`, an AppKit menu of `RowCommandMenu` so ↩ can open it). |
 | `ArchiveSheet`, `ArchiveRow` | Search, restore and removal of archived tasks as a `ListSheet`: grouped by `ArchiveDate.group`, each row the task row (agent mark, title with the project as its caption, ticket and request badges, branch; no diff), Restore and Remove… behind the gear. |
 | `SignalsSheet`, `SignalsSheetRow` | A section's signals in priority order as a `ListSheet`: the source's `ProviderIcon`, the name, the Start's description or its query in `Typography.mono`; its state in words: an issue (`Notice`'s amber mark), a schedule's next run (`clock`) or switched off (`pause.fill`, the row at `Opacity.disabled`); Edit, Switch, Move and Remove behind the gear and as a context menu; search by name, description, query or source; New Signal… and Done in the footer. |
 | `AvatarGroupView` (signals disc) | A task a signal started wears a `SymbolMark` of the signals glyph at `Size.cornerBadge` on its first mark's bottom-trailing corner, overhanging by `Space.hairline`, ringed in the surface's `occludingBackground` at the group's ring width; the column keeps its width, and a `Size.chip` square centred on the disc opens the signal card. With no agent listed, such a task draws its agent's mark at `Opacity.disabled` under the disc (`AvatarGroup.muted`); its ring stays whole. |

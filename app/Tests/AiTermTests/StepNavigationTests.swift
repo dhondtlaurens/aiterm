@@ -142,6 +142,11 @@ import Testing
         h.settle()
         try h.clickBackground()
         #expect(h.sheet.open == [1, 0, 0], "the second step's list, not the first's")
+        // The bare ground of the step's card is the form's ground too.
+        h.sheet.open = [1, 1, 0]
+        h.settle()
+        try h.clickBackground(down: Pane.header + Space.margin + Space.base)
+        #expect(h.sheet.open == [1, 0, 0])
     }
 }
 
@@ -177,7 +182,7 @@ private struct FakeSheetView: View {
                              hasFollowing: number == 3)
                     },
                     step: $sheet.step, createLabel: "Make It", creating: sheet.creating, create: sheet.create) {
-            Text("Content of step \(sheet.step)")
+            FormCard { Text("Content of step \(sheet.step)") }
         } following: {
             Text("What it makes")
         } notices: {
@@ -244,8 +249,8 @@ private struct FakeSheetView: View {
     }
 
     /// A click on the form's ground above its step's name, where no control is.
-    func clickBackground() throws {
-        let point = NSPoint(x: content.bounds.midX, y: content.isFlipped ? 4 : content.bounds.maxY - 4)
+    func clickBackground(down: CGFloat = 4) throws {
+        let point = NSPoint(x: content.bounds.midX, y: content.isFlipped ? down : content.bounds.maxY - down)
         let location = content.convert(point, to: nil)
         for (type, pressure) in [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)] {
             let event = try #require(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,

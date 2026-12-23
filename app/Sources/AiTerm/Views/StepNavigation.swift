@@ -11,10 +11,10 @@ struct Step {
     var whyNot: String? = nil
     /// Closes the step's open list or popup, one per call, and says whether there was one.
     var closeList: () -> Bool = { false }
-    /// What a pane's cover adds: what was chosen in the step, once it is done, and the mark on its sheet of the stack.
+    /// What was chosen in the step, said in the header once it is done, and the mark on its sheet of the stack.
     var picked: String? = nil
     var mark = StackMark.sign(.prompt)
-    /// Whether a pane shows its right panel on this step.
+    /// Whether something follows from this step that a card of its own says.
     var hasFollowing = false
     /// Whether the step's one field takes the height a pane has left: the prompt.
     var fills = false

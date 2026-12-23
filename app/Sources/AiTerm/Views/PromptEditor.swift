@@ -31,6 +31,15 @@ final class PromptCompletions {
     func close() { visible = []; index = 0 }
 }
 
+/// The editor's scroll view, on the thin overlay scroller whatever Show scroll bars says: the legacy one takes its width
+/// off every line. AppKit sets the style again when the preference changes.
+private final class EditorScroll: NSScrollView {
+    override var scrollerStyle: NSScroller.Style {
+        get { .overlay }
+        set { super.scrollerStyle = .overlay }
+    }
+}
+
 /// The first-prompt editor: a real `NSTextView`, which is what makes the completion popup possible
 /// at all — SwiftUI's `TextEditor` exposes neither the caret's position nor the arrow keys.
 ///
@@ -53,10 +62,13 @@ struct PromptEditor: NSViewRepresentable {
     /// What ⇥ writes into the editor while it is empty, usually the example its placeholder shows. Nil: ⇥ is the
     /// text view's, as in every other field.
     var tabFill: String? = nil
+    /// A line's height: `line` in a field of a few lines, `prose` in the prompt that fills its step.
+    var lineHeight = line
+    static let line: CGFloat = 16, prose: CGFloat = 20
 
-    /// Where the text sits inside the field's box: `Space.snug` in from the side, `Space.base` down
-    /// from the top. `PromptField` lays its placeholder on the same inset.
-    static let textInset = CGSize(width: Space.snug, height: Space.base)
+    /// Where the text sits inside the field's box: `Space.snug` in from the side and down from the
+    /// top, inside the box's edge. `PromptField` lays its placeholder on the same inset.
+    static let textInset = CGSize(width: Space.snug, height: Space.snug + Hairline.thickness)
     /// The gap `NSTextContainer` leaves before a line's first glyph, past `textInset`. AppKit's own
     /// default, set explicitly so the placeholder can add the same amount rather than assume it.
     static let lineFragmentPadding: CGFloat = 5
@@ -68,6 +80,7 @@ struct PromptEditor: NSViewRepresentable {
         // `NSLayoutManager`, and an NSTextView left to pick TextKit 2 has none.
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
+        layout.delegate = context.coordinator
         let container = NSTextContainer(size: CGSize(width: CGFloat(0), height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
         container.lineFragmentPadding = Self.lineFragmentPadding
@@ -96,7 +109,8 @@ struct PromptEditor: NSViewRepresentable {
         textView.autoresizingMask = [.width]
         textView.string = text
 
-        let scroll = NSScrollView()
+        let scroll = EditorScroll()
+        scroll.autohidesScrollers = true
         scroll.documentView = textView
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
@@ -128,13 +142,25 @@ struct PromptEditor: NSViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSTextViewDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate, @MainActor NSLayoutManagerDelegate {
         var parent: PromptEditor
         weak var textView: NSTextView?
         /// The text last handed to or taken from the binding, so `updateNSView` can tell its own
         /// write coming back without comparing it with the text view's.
         var written: String?
         init(_ parent: PromptEditor) { self.parent = parent }
+
+        /// Every line `lineHeight` tall, its text in the middle of it: the face's own line is tighter than prose reads.
+        func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect rect: UnsafeMutablePointer<NSRect>,
+                           lineFragmentUsedRect used: UnsafeMutablePointer<NSRect>, baselineOffset: UnsafeMutablePointer<CGFloat>,
+                           in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
+            let more = parent.lineHeight - rect.pointee.height
+            guard more > 0 else { return false }
+            rect.pointee.size.height += more
+            used.pointee.size.height += more
+            baselineOffset.pointee += (more / 2).rounded(.down)
+            return true
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }

@@ -27,8 +27,8 @@ import Testing
 
     /// With a ticket picked, the review already has the ticket's name, so a merge request fills only the branch.
     @Test func theRequestFieldSaysWhatAPickFillsIn() {
-        #expect(NewReviewSheet.requestHelp(hasTicket: false) == "It fills in the name and branch.")
-        #expect(NewReviewSheet.requestHelp(hasTicket: true) == "It fills in the branch.")
+        #expect(NewReviewSheet.requestHelp(hasTicket: false) == "Optional. It fills in the name and branch.")
+        #expect(NewReviewSheet.requestHelp(hasTicket: true) == "Optional. It fills in the branch.")
     }
 
     private static let project = Project.make(name: "acme-web", path: "/p", provider: .gitlab, addedAt: Date())
@@ -45,7 +45,7 @@ import Testing
                     == "Opens in iTerm2 · task “Gift card” · feat/gift-card")
             #expect(NewReviewSheet.destination(step: step, project: Self.project, owner: nil, slug: "review-gift-card",
                                                branch: "feat/gift-card")?.text
-                    == "Opens in iTerm2 · acme-web/.worktrees/review-gift-card · feat/gift-card")
+                    == "New worktree /p/.worktrees/review-gift-card on feat/gift-card")
         }
         #expect(NewReviewSheet.destination(step: 1, project: Self.project, owner: owner, slug: "review-gift-card",
                                            branch: "feat/gift-card") == nil, "only the last step sums up")
@@ -69,17 +69,19 @@ import Testing
         #expect(NewReviewSheet.destination(step: ReviewCreation.agentStep, project: Self.project, owner: nil, slug: slug(), branch: "feat/x") == nil)
         #expect(reads == 0)
         #expect(NewReviewSheet.destination(step: ReviewCreation.lastStep, project: Self.project, owner: nil, slug: slug(), branch: "feat/x")?.text
-                == "Opens in iTerm2 · acme-web/.worktrees/review-gift-card · feat/x")
+                == "New worktree /p/.worktrees/review-gift-card on feat/x")
         #expect(reads == 1)
     }
 
-    /// Every sheet that opens a window says where in one format; a terminal opens in the project
+    /// Every sheet that opens a window says where in one format: the worktree it makes, or the window it opens in. A terminal opens in the project
     /// folder itself, and a detached checkout has no branch to name.
     @Test func everyDestinationSharesOneFormat() {
         #expect(Destination.projectFolder(Self.project, branch: "main").text == "Opens in iTerm2 · acme-web · main")
         #expect(Destination.projectFolder(Self.project, branch: "").text == "Opens in iTerm2 · acme-web")
         #expect(Destination.worktree(project: Self.project, slug: "shop-1711-monorepo", branch: "feat/shop-1711-monorepo").text
-                == "Opens in iTerm2 · acme-web/.worktrees/shop-1711-monorepo · feat/shop-1711-monorepo")
+                == "New worktree /p/.worktrees/shop-1711-monorepo on feat/shop-1711-monorepo")
+        // A new branch says where it starts; its own name is the worktree's, near enough.
+        #expect(Destination.worktree(project: Self.project, slug: "x", branch: "feat/x", base: "main").text == "New worktree /p/.worktrees/x from main")
     }
 
     /// With no CLI installed the note sends the user to where the CLIs are installed.

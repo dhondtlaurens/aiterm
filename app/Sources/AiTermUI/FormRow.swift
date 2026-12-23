@@ -24,25 +24,6 @@ public extension EnvironmentValues {
     }
 }
 
-/// A form's rows, a hairline between each two. The first stands at the column's top.
-public struct FormRows<Content: View>: View {
-    @Environment(\.formLabels) private var labels
-    let content: Content
-    public init(@ViewBuilder content: () -> Content) { self.content = content() }
-
-    public var body: some View {
-        let gap = labels == .beside ? Space.block : Space.gap
-        VStack(alignment: .leading, spacing: gap) {
-            Group(subviews: content) { rows in
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { Hairline() }
-                    row
-                }
-            }
-        }
-    }
-}
-
 /// The one labelled row of every form: its label at the left, centred on the control's first line, and at the right
 /// the control with its explanation under it, as wide as the control. The label's column holds the label and at most
 /// one button, `accessory`. In a narrow column the label goes above and its button to the label's end
@@ -52,6 +33,7 @@ public struct FormRow<Accessory: View, Content: View>: View {
     let accessory: Accessory
     let content: Content
     @Environment(\.formLabels) private var labels
+    @Environment(\.formGrouped) private var grouped
 
     public init(_ label: String, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
         self.label = label; self.accessory = accessory(); self.content = content()
@@ -62,7 +44,7 @@ public struct FormRow<Accessory: View, Content: View>: View {
         FormRowLayout(labels: labels) {
             Text(label)
                 .font(labels == .beside ? Typography.bodyEmphasis : Typography.label)
-                .foregroundStyle(labels == .beside ? Palette.text : Palette.muted)
+                .foregroundStyle(labels == .beside && !grouped ? Palette.text : Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: labels == .beside ? Size.control : Size.slot)
             accessory
@@ -148,7 +130,7 @@ public struct HelpText: View {
     }
 
     public var body: some View {
-        text.font(style)
+        text.font(style).lineSpacing(style == Typography.caption ? Space.hairline : 0)
             .foregroundStyle(tone == .warning && !surface.isOnAccent ? Palette.amber : surface.secondaryInk)
             .fixedSize(horizontal: false, vertical: fixedVerticalSize)
     }

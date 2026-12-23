@@ -10,7 +10,7 @@ struct BadgeTests {
         // reads that from the environment rather than taking a flag.
         #expect(Badge.fill(surface: .sidebar, hovered: false) == Palette.badge)
         #expect(Badge.fill(surface: .selected, hovered: false) == Palette.badgeSelected)
-        #expect(Badge.fill(surface: .selectedOnSheet, hovered: false) == Palette.badgeSelected)
+        #expect(Badge.fill(surface: .selectedOnCard, hovered: false) == Palette.badgeSelected)
         #expect(Badge.fill(surface: .accent, hovered: false) == Palette.badgeSelected)
     }
 
@@ -34,7 +34,7 @@ struct BadgeTests {
         #expect(Badge.iconTint(surface: .sidebar) == nil)
         #expect(Badge.iconTint(surface: .hover) == nil)
         #expect(Badge.iconTint(surface: .selected) == nil)
-        #expect(Badge.iconTint(surface: .selectedOnSheet) == nil)
+        #expect(Badge.iconTint(surface: .selectedOnCard) == nil)
         #expect(Badge.iconTint(surface: .sheet) == nil)
         #expect(Badge.iconTint(surface: .accent) == Palette.onAccent)
     }

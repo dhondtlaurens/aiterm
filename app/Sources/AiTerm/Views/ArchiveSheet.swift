@@ -57,9 +57,8 @@ struct ArchiveSheet: View {
     }
 }
 
-/// One archived task or review: its agent's mark, its title, its project, the ticket and merge request badges and the
-/// branch, in columns or on two lines, as `ListSheetRow` has it; the gear where a sidebar row's status mark sits. An archived task keeps no diff and no worktree, so its
-/// request badge carries none. Inked from its `Surface`, which the pill around it declares.
+/// One archived task or review: its agent's mark, its title with its project, and under it the ticket and merge request
+/// badges and the branch. An archived task keeps no diff and no worktree, so its request badge carries none.
 struct ArchiveRow: View {
     let entry: ArchiveSearch.Entry
     let commands: [[RowCommand]]
@@ -86,15 +85,7 @@ struct ArchiveRow: View {
         #endif
         let task = entry.archived.task, badges = badges
         ListSheetRow(title: task.title, commands: commands) {
-            AvatarGroupView(group: AvatarGroup(marks: [task.agent.session], overflow: 0))
-        } columns: {
-            ListColumns(columns: Self.columns) {
-                RowTitle(task.title).truncationMode(.tail)
-                project
-                HStack(spacing: 0) { badges.ticketOnly }
-                HStack(spacing: 0) { badges.requestOnly }
-                branch
-            }
+            VendorMark(agent: task.agent.session, size: Size.avatar)
         } trailing: {
             project
         } detail: {
@@ -102,9 +93,6 @@ struct ArchiveRow: View {
             HStack(spacing: Space.gap) { badges; branch }
         }
     }
-
-    /// The title takes half as much again as the branch.
-    private static let columns: [ListColumns.Column] = [.share(3), .fixed(Pane.listProject), .fixed(Pane.listTicket), .fixed(Pane.listRequest), .share(2)]
 
     private var project: some View {
         Text(caption).font(Typography.caption).foregroundStyle(surface.secondaryInk).lineLimit(1).truncationMode(.middle).help(caption)

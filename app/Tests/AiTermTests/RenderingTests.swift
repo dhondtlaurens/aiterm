@@ -54,9 +54,11 @@ import Testing
     @Test(arguments: InterfaceScale.all) func aBranchIsSetTighter(scale: InterfaceScale) {
         let text = "refactor/session-tracker"
         let own = (text as NSString).size(withAttributes: [.font: Typography.mono.scaled(by: scale).nsFont]).width
+        let natural = NSFont.monospacedSystemFont(ofSize: Typography.mono.size * scale.factor, weight: .regular).maximumAdvancement.width * CGFloat(text.count)
         let drawn = testHost(Text(text).font(Typography.mono).fixedSize().interfaceScale(scale)).fittingSize.width
-        let expected = own + CGFloat(text.count) * Typography.mono.tracking * scale.factor
+        let expected = natural + CGFloat(text.count) * Typography.mono.tracking * scale.factor
         #expect(Typography.mono.tracking < 0)
         #expect(abs(drawn - expected) <= 1, "drawn \(drawn), expected \(expected)")
+        #expect(abs(own - expected) <= 1, "an AppKit view's font sets it as tight: \(own)")
     }
 }

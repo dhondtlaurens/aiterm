@@ -12,7 +12,7 @@ struct SignalsSheet: View {
 
     var body: some View {
         let rows = model.visibleRows
-        ListSheet(title: model.title, mark: .sign(.signal), placeholder: "Search name, description, query", query: Bindable(model).query,
+        ListSheet(title: model.title, status: model.status, mark: .sign(.signal), placeholder: "Search name, query or prompt", query: Bindable(model).query,
                   groups: rows.isEmpty ? [] : [ListGroup(heading: nil, items: rows)], hasItems: !model.rows.isEmpty,
                   noMatch: { "No signal matches “\($0)”." }, highlighted: model.highlighted?.id,
                   highlight: model.highlight, activate: { if model.canEdit { model.edit($0) } }, command: command,
@@ -54,9 +54,8 @@ struct SignalsSheet: View {
     }
 }
 
-/// One signal: its source's mark, its name, its description or its query in the mono face, and its state in words, in
-/// columns or on two lines, as `ListSheetRow` has it; a switched-off one faded. Inked from its `Surface`, which the pill
-/// around it declares.
+/// One signal: its source's mark, its name with its state in words, and its description, or its query in the mono face,
+/// under it; a switched-off one faded.
 struct SignalsSheetRow: View {
     let row: SignalsSheetModel.Row
     let commands: [[RowCommand]]
@@ -65,13 +64,7 @@ struct SignalsSheetRow: View {
     var body: some View {
         let state = Self.state(row.state)
         ListSheetRow(title: row.name, dimmed: row.switchedOff, spokenState: state?.spoken, trailingShare: Self.stateShare, commands: commands) {
-            ProviderIcon(row.mark)
-        } columns: {
-            ListColumns(columns: Self.columns) {
-                RowTitle(row.name).truncationMode(.tail)
-                detail
-                HStack(spacing: 0) { if let state { ListRowStateLabel(state: state) } }
-            }
+            Icon(row.mark, size: Size.vendorMark).frame(width: Size.avatar)
         } trailing: {
             if let state { ListRowStateLabel(state: state) }
         } detail: {
@@ -79,8 +72,6 @@ struct SignalsSheetRow: View {
         }
     }
 
-    /// The state gets as much room as the description: a failing source's words are the longest.
-    private static let columns: [ListColumns.Column] = [.fixed(Pane.listName), .share(1), .share(1)]
     /// What needs saying may take more of the name's line than a caption does.
     private static let stateShare: CGFloat = 0.6
 

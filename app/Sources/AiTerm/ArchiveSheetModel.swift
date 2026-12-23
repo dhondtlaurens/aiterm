@@ -49,8 +49,8 @@ final class ArchiveSheetModel: Identifiable {
         }
         let rows = rankedRows
         let highlighted = rows.first { $0.id == highlightedId } ?? rows.first
-        let status = query.trimmingCharacters(in: .whitespaces).isEmpty ? "\(entries.count) archived" : "\(rows.count) of \(entries.count)"
-        return Projection(rows: rows, total: entries.count, highlighted: highlighted, status: status)
+        let status = query.trimmingCharacters(in: .whitespaces).isEmpty ? "" : "\(rows.count) of "
+        return Projection(rows: rows, total: entries.count, highlighted: highlighted, status: status + "\(entries.count) archived \(entries.count == 1 ? "task" : "tasks")")
     }
 
     func move(by step: Int) {

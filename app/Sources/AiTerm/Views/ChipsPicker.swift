@@ -14,7 +14,7 @@ struct PickChip: View {
 
     var body: some View {
         let removeHelp = "Remove \(label)"
-        return HStack(spacing: Space.tight) {
+        return HStack(spacing: Space.snug) {
             Icon(mark, size: Size.pickerRowLogo)
             // The label gives way when the chip is narrower than it wants to be: the mark and the ✕ keep their size.
             Text(label).font(Typography.caption).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.tail)
@@ -26,12 +26,43 @@ struct PickChip: View {
     }
 }
 
+/// What a pick is called: its key and its title, or the one of them it has.
+struct PickWords: Equatable {
+    var key: String?
+    var title: String
+    var whole: String { [key, title].compactMap { $0 }.joined(separator: " · ") }
+}
+
+/// The field of a picker that takes one, filled: the service's mark, the key, the title, and the ✕ that empties it at
+/// the trailing end. As tall as the search field it stands in for.
+struct PickedField: View {
+    let mark: IconSource
+    let words: PickWords
+    let remove: () -> Void
+
+    var body: some View {
+        let help = "Remove \(words.whole)"
+        HStack(spacing: Space.base) {
+            HStack(spacing: Space.base) {
+                Icon(mark, size: Size.inlineMark)
+                if let key = words.key { Text(key).font(Typography.body.tabular).foregroundStyle(Palette.muted).fixedSize() }
+                Text(words.title).font(Typography.body).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.tail)
+            }
+            .accessibilityElement(children: .combine)
+            .help(words.whole)
+            Spacer(minLength: 0)
+            PickerClearButton(help: help, accessibilityLabel: help, action: remove)
+        }
+        .fieldChrome()
+    }
+}
+
 /// A field of several picks: each a `PickChip`, then a search field after them that adds one more,
 /// its results hanging under the field in a `DropdownList`, with keyboard navigation through
 /// `DropdownKeys.perform`. The field wraps onto more lines as the chips fill it (`ChipFlow`). A click on it, or
 /// typing, opens the list — not focus alone, which a sheet's first field gets as the sheet appears, so the list
 /// never covers the fields under it before the person asks for it. A pick joins the chips and the field stays
-/// for the next one. The caller
+/// for the next one. With a `selectionLimit` of one, the pick fills the field (`PickedField`). The caller
 /// keeps `open`, since the sheet closes the list from outside: ⎋, and a click past it.
 ///
 /// `inlineResults` lays the list out under the field instead of over what follows: a popover is sized to its content
@@ -42,7 +73,7 @@ struct ChipsPicker<Item: Identifiable, Row: View>: View {
     @Binding var open: Bool
     let matches: (String) -> [Item]
     let mark: (Item) -> IconSource
-    let label: (Item) -> String
+    let words: (Item) -> PickWords
     let row: (Item) -> Row
     let onPick: (Item) -> Void
     let onRemove: (Item) -> Void
@@ -57,11 +88,11 @@ struct ChipsPicker<Item: Identifiable, Row: View>: View {
     static var visibleLimit: Int { 6 }
 
     init(placeholder: String, picks: [Item], open: Binding<Bool>, matches: @escaping (String) -> [Item],
-         mark: @escaping (Item) -> IconSource, label: @escaping (Item) -> String, @ViewBuilder row: @escaping (Item) -> Row,
+         mark: @escaping (Item) -> IconSource, words: @escaping (Item) -> PickWords, @ViewBuilder row: @escaping (Item) -> Row,
          onPick: @escaping (Item) -> Void, onRemove: @escaping (Item) -> Void, query: Binding<String>? = nil, selectionLimit: Int? = nil,
          inlineResults: Bool = false) {
         self.placeholder = placeholder; self.picks = picks; self._open = open; self.matches = matches
-        self.mark = mark; self.label = label; self.row = row; self.onPick = onPick; self.onRemove = onRemove
+        self.mark = mark; self.words = words; self.row = row; self.onPick = onPick; self.onRemove = onRemove
         self.externalQuery = query; self.selectionLimit = selectionLimit; self.inlineResults = inlineResults
     }
 
@@ -81,15 +112,24 @@ struct ChipsPicker<Item: Identifiable, Row: View>: View {
         .onChange(of: open, initial: true) { _, open in if open { index = 0 } }
     }
 
-    private var field: some View {
+    @ViewBuilder private var field: some View {
+        if selectionLimit == 1, let pick = picks.first {
+            PickedField(mark: mark(pick), words: words(pick), remove: { onRemove(pick) })
+        } else {
+            chips
+        }
+    }
+
+    private var chips: some View {
         ChipFlow(spacing: Space.tight, hasField: canAdd) {
-            ForEach(picks) { item in PickChip(mark: mark(item), label: label(item)) { onRemove(item) } }
+            ForEach(picks) { item in PickChip(mark: mark(item), label: words(item).whole) { onRemove(item) } }
             if canAdd { SearchField(placeholder: placeholder,
                         text: Binding(get: { text.wrappedValue }, set: { text.wrappedValue = $0; open = true; index = 0 }),
                         focused: $focused, onCommand: command, onClick: { open = true })
-                .frame(height: PickChip.lineHeight) }
+                .frame(height: PickChip.lineHeight).padding(.leading, picks.isEmpty ? 0 : Space.tight) }
         }
-        .padding(.horizontal, Space.inset).padding(.vertical, Space.tight)
+        // A chip stands as far from the field's side as from its top; words keep a field's own inset.
+        .padding(.leading, picks.isEmpty ? Space.inset : Space.tight).padding(.trailing, Space.inset).padding(.vertical, Space.tight)
         .frame(maxWidth: .infinity, minHeight: Size.control, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { if canAdd { focused = true; open = true } }
@@ -215,7 +255,7 @@ struct TicketPickerField: View {
 
     var body: some View {
         ChipsPicker(placeholder: placeholder, picks: selection.map { [$0] } ?? [], open: $open,
-                    matches: { _ in items }, mark: { .brand($0.brand) }, label: { $0.key + " · " + $0.summary },
+                    matches: { _ in items }, mark: { .brand($0.brand) }, words: { PickWords(key: $0.key, title: $0.summary) },
                     row: { PickerResultRow(mark: .brand($0.brand), key: $0.key, keyWidth: Size.pickerTicketKey, title: $0.summary, detail: $0.status) },
                     onPick: onPick, onRemove: { _ in onClear() }, query: $query, selectionLimit: 1)
     }

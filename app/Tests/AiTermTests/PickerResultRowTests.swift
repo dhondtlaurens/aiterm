@@ -18,7 +18,7 @@ struct PickerResultRowTests {
     /// Off the accent — a highlighted dropdown row declares `.sheet`, and a selected row is neutral —
     /// the mark keeps its brand colour and the key the link colour.
     @Test func offTheAccentTheMarkAndKeyKeepTheirColours() {
-        for surface in [Surface.sheet, .selected, .selectedOnSheet] {
+        for surface in [Surface.sheet, .selected, .selectedOnCard] {
             #expect(PickerResultRow.logoTint(on: surface) == nil, "\(surface)")
             #expect(PickerResultRow.keyInk(on: surface) == Palette.link, "\(surface)")
         }

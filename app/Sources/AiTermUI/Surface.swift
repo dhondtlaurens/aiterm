@@ -10,9 +10,9 @@ public enum Surface: Equatable, Sendable {
     case sidebar
     /// A hovered row: the sidebar plus a white wash.
     case hover
-    /// A hovered row on a sheet: the sheet plus `Palette.rowHover`. Its inks and washes are `hover`'s; only the
+    /// A hovered row of a list's card: the card plus `Palette.rowHover`. Its inks and washes are `hover`'s; only the
     /// ground beneath, and so `occludingBackground`, differs.
-    case hoverOnSheet
+    case hoverOnCard
     /// A row washed at rest, the Operator's: the sidebar plus `Palette.operatorRow`.
     case washed
     /// That row hovered: the sidebar plus `Palette.badgeHovered`, in the wash's place.
@@ -21,9 +21,8 @@ public enum Surface: Equatable, Sendable {
     /// title lifts to white, the secondary ink stays `muted`, and every mark keeps its own colour —
     /// amber, green, the spinner, the done ring, a brand.
     case selected
-    /// A selected row on a sheet — the Archive's: `Palette.selected` over the sheet. Inked as
-    /// `selected`; only the ground beneath, and so `occludingBackground`, differs.
-    case selectedOnSheet
+    /// A selected row of a list's card, the Archive's: `Palette.controlActive`, edge to edge. Inked as `selected`.
+    case selectedOnCard
     /// The accent: a primary button's label.
     /// Everything on it turns white.
     case accent
@@ -38,8 +37,8 @@ public enum Surface: Equatable, Sendable {
     case menu
 
     public var isOnAccent: Bool { self == .accent }
-    /// A selected row, on the sidebar or on a sheet.
-    public var isSelected: Bool { self == .selected || self == .selectedOnSheet }
+    /// A selected row, in the sidebar or on a list's card.
+    public var isSelected: Bool { self == .selected || self == .selectedOnCard }
 
     public var ink: Color { isOnAccent || isSelected ? Palette.onAccent : Palette.text }
     public var secondaryInk: Color { isOnAccent ? Palette.onAccentSecondary : Palette.muted }
@@ -49,6 +48,9 @@ public enum Surface: Equatable, Sendable {
     public var badgeWash: Color { isOnAccent || isSelected ? Palette.badgeSelected : Palette.badge }
     public var badgeWashHovered: Color { isOnAccent || isSelected ? Palette.badgeSelectedHovered : Palette.badgeHovered }
 
+    /// What a group of choices lies in: sunk into a card, raised from anything else.
+    public var wellFill: Color { self == .raised ? Palette.field : Palette.surfaceRaised }
+
     /// The surface's own colour, opaque. A ring or divider painted *over* content needs this rather
     /// than a wash: `AvatarGroupView`'s ring has to occlude the avatar behind it, and a translucent
     /// colour lets the stacked marks show through.
@@ -56,11 +58,11 @@ public enum Surface: Equatable, Sendable {
         switch self {
         case .sidebar: Palette.sidebar
         case .hover: Palette.rowHoverSolid
-        case .hoverOnSheet: Palette.rowHoverOnSheetSolid
+        case .hoverOnCard: Palette.rowHoverOnCardSolid
         case .washed: Palette.operatorRowSolid
         case .washedHover: Palette.operatorRowHoveredSolid
         case .selected: Palette.selectedSolid
-        case .selectedOnSheet: Palette.selectedOnSheetSolid
+        case .selectedOnCard: Palette.controlActive
         case .accent: Palette.accent
         case .sheet: Palette.surface
         case .header: Palette.sidebarFooter

@@ -14,14 +14,17 @@ struct SignalTriggerStep: View {
     let start: Bool
     var body: some View {
         if start {
-            FormRow("Starts on") {
-                SegmentedControl(values: [SignalModel.StartKind.item, .schedule], selection: $model.startKind) { kind, _ in
-                    Text(kind == .item ? "An item" : "A schedule")
+            FormCard(grouped: true) {
+                FormRow("Starts on") {
+                    SegmentedControl(values: [SignalModel.StartKind.item, .schedule], selection: $model.startKind) { kind, _ in
+                        Text(kind == .item ? "An item" : "A schedule")
+                    }
                 }
+                if model.isScheduled { scheduleProject } else { sourceRow($model.start) }
             }
-            if model.isScheduled { scheduleFields } else { queryFields }
+            FormCard(grouped: true) { queryFields($model.start) }
         } else {
-            FormRow("Done when") {
+            FormCard(grouped: true) { FormRow("Done when") {
                 SegmentedControl(values: model.doneKinds, selection: $model.doneKind) { kind, _ in
                     Text(Self.doneLabel(kind))
                 }
@@ -30,32 +33,36 @@ struct SignalTriggerStep: View {
                     CheckRow("Merge it when it’s ready", isOn: $model.mergeWhenReady,
                              help: "AiTerm merges through the host once it’s approved, its checks pass and its threads are resolved, unless the Oracle vetoes. Offered when the merge request is yours.")
                 }
-            }
+            } }
             switch model.doneKind {
-            case .operatorDecides: operatorFields
+            case .operatorDecides: FormCard(grouped: true) { operatorFields }
             case .youDecide: EmptyView()
-            case .query: queryFields
+            case .query: FormCard(grouped: true) { sourceRow($model.done); queryFields($model.done) }
             }
         }
     }
-    @ViewBuilder private var queryFields: some View {
-        let trigger = start ? $model.start : $model.done
-        let source = trigger.wrappedValue.source
+    /// What a query reads.
+    private func sourceRow(_ trigger: Binding<SignalTrigger>) -> some View {
         // A run has no ticket, so a scheduled signal's Done cannot read Jira.
         let jiraOff = !start && model.isScheduled
-        FormRow("Reads") {
+        return FormRow("Reads") {
             SegmentedControl(values: SignalTrigger.Source.itemSources, selection: trigger.source,
                              isSelectable: { !(jiraOff && $0 == .jira) },
                              help: { jiraOff && $0 == .jira ? "A run has no ticket for a Jira query to match." : nil }) { source, _ in
                 HStack(spacing: Space.snug) { Icon(source.mark, size: Size.pickerRowLogo); Text(source.label) }
             }
         }
-        describeField(trigger, source: source)
-        queryField(trigger, source: source, label: Self.queryLabel(source))
     }
-    @ViewBuilder private var scheduleFields: some View {
-        describeField($model.start, source: .schedule)
-        queryField($model.start, source: .schedule, label: "Cron")
+    /// What runs it: the person's words and the query written from them, a rule between the two.
+    private func queryFields(_ trigger: Binding<SignalTrigger>) -> some View {
+        let source = trigger.wrappedValue.source
+        return VStack(alignment: .leading, spacing: 0) {
+            describeField(trigger, source: source).padding(.bottom, Space.gap)
+            Hairline()
+            queryField(trigger, source: source, label: source == .schedule ? "Cron" : Self.queryLabel(source)).padding(.top, Space.inset)
+        }
+    }
+    private var scheduleProject: some View {
         FormRow("Project") {
             Select(values: [nil] + model.projects.map(\.id), selection: $model.start.project,
                    label: { id in id.flatMap { id in model.projects.first { $0.id == id }?.name } ?? "Choose a project" },
@@ -70,7 +77,7 @@ struct SignalTriggerStep: View {
             + (model.isScheduled ? " A run is skipped until the last run’s task is archived." : "")
     }
     @ViewBuilder private var operatorFields: some View {
-        FormRow("What done looks like (optional)") {
+        HeadedField("What done looks like (optional)") {
             PromptField(text: $model.done.description, agent: .operatorAgent, completions: model.doneDescribeCompletions,
                         placeholder: Self.describePlaceholder(.operator, start: false), height: Sheet.queryEditorHeight)
             HelpText("When the worker ends its turn, the Operator judges whether the work is done and the Oracle has to agree. "
@@ -78,7 +85,7 @@ struct SignalTriggerStep: View {
         }
     }
     private func describeField(_ trigger: Binding<SignalTrigger>, source: SignalTrigger.Source) -> some View {
-        FormRow("Describe it") {
+        HeadedField("Describe it") {
             writeButton(source)
         } content: {
             PromptField(text: trigger.description, agent: .operatorAgent,
@@ -88,7 +95,7 @@ struct SignalTriggerStep: View {
     }
     private func queryField(_ trigger: Binding<SignalTrigger>, source: SignalTrigger.Source, label: String) -> some View {
         let help = queryHelp(source)
-        return FormRow(label) {
+        return HeadedField(label) {
             PromptField(text: trigger.query, agent: .operatorAgent, completions: start ? model.startCompletions : model.doneCompletions,
                         placeholder: Self.queryPlaceholder(source, start: start), height: Sheet.queryEditorHeight, focusOnAppear: false,
                         tabFillsPlaceholder: true)
@@ -205,9 +212,10 @@ struct SignalNextRuns: View {
                     Text(project.name).font(Typography.help).foregroundStyle(Palette.muted).lineLimit(1)
                 }
             }
+        } note: {
+            HelpText(model.nextRuns.isEmpty ? "Enter a schedule to see its runs." : "In your Mac’s time zone, \(model.calendar.timeZone.identifier). Nothing starts when you \(model.isEditing ? "save" : "create") it. "
+                     + "A run missed while AiTerm was closed or asleep starts once when it’s back; older misses are dropped.")
         }
-        HelpText("In your Mac’s time zone, \(model.calendar.timeZone.identifier). Nothing starts when you \(model.isEditing ? "save" : "create") it. "
-                 + "A run missed while AiTerm was closed or asleep starts once when it’s back; older misses are dropped.")
     }
     /// `Mon 30 Nov 09:00`.
     static func time(_ date: Date, calendar: Calendar) -> String {
@@ -224,16 +232,21 @@ struct SignalMatchPreview: View {
     /// The most items it lists; the count says how many start in all.
     private static let limit = 20
     var body: some View {
-        PaneFacts(title: model.isSwitchedOff ? "Matches now" : model.isEditing ? "Starts when you save it" : "Starts when you create it", count: model.startCount,
-                  items: Array(model.previewItems.prefix(Self.limit))) { preview($0) }
-        if model.previewItems.count > Self.limit { HelpText("And \(model.previewItems.count - Self.limit) more.") }
-        if model.previewing { HelpText("Checking matches…") }
-        else if let error = model.previewError { HelpText(error, tone: .warning) }
-        else if model.isSwitchedOff { HelpText(SignalModel.switchedOffHelp) }
-        else if let count = model.startCount {
-            HelpText(count == 0 ? "No items start now. The signal watches for future matches."
-                     : "Existing tasks, including ones you made, continue with this prompt after their turn.")
-        } else { HelpText("Enter a query to check matches.") }
+        // Nothing starts: the heading says so, and a count of none with it would say it twice.
+        let none = model.startCount == 0 && !model.isSwitchedOff && !model.previewing && model.previewError == nil
+        PaneFacts(title: none ? "No items start now." : title, count: none ? nil : model.startCount,
+                  items: Array(model.previewItems.prefix(Self.limit))) { preview($0) } note: {
+            if model.previewItems.count > Self.limit { HelpText("And \(model.previewItems.count - Self.limit) more.") }
+            if model.previewing { HelpText("Checking matches…") }
+            else if let error = model.previewError { HelpText(error, tone: .warning) }
+            else if model.isSwitchedOff { HelpText(SignalModel.switchedOffHelp) }
+            else if none { HelpText("The signal watches for future matches.") }
+            else if model.startCount != nil { HelpText("Existing tasks, including ones you made, continue with this prompt after their turn.") }
+            else { HelpText("Enter a query to check matches.") }
+        }
+    }
+    private var title: String {
+        model.isSwitchedOff ? "Matches now" : model.isEditing ? "Starts when you save it" : "Starts when you create it"
     }
     private func preview(_ item: SignalItem) -> some View {
         let projects = ItemProjectMapper.projects(for: item.item, in: model.projects)

@@ -84,7 +84,7 @@ extension ProjectSheetModel: PaneForm {
     /// A project being added is called after its folder.
     var typedName: String? { editing ? nil : preparation.project.name }
     var stepNames: [String] { [] }
-    var stepLine: String { editing ? "" : (preparation.project.path as NSString).abbreviatingWithTildeInPath }
+    var stepLine: String { editing ? "" : preparation.project.path.abbreviatedHome }
     var creating: Bool { saving }
     /// Nothing to let go: what it reads, it reads while it is drawn.
     func stop() {}

@@ -14,11 +14,11 @@ struct CheckRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Toggle(label, isOn: $isOn).toggleStyle(.checkbox).font(Typography.body)
+            Toggle(isOn: $isOn) { Text(label).padding(.leading, Space.hairline) }.toggleStyle(.checkbox).font(Typography.body)
                 .frame(minHeight: Size.control)
                 .help(tooltip ?? "")
             // Close under its words: the row's own height already leaves room there.
-            if let help { HelpText(help).padding(.leading, Space.section).padding(.top, -Space.tight).environment(\.helpStyle, Typography.caption) }
+            if let help { HelpText(help).padding(.leading, Space.section).padding(.top, -Space.snug).padding(.bottom, Space.snug).environment(\.helpStyle, Typography.caption) }
         }
     }
 }

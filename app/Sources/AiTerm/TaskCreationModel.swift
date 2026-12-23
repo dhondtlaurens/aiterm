@@ -96,7 +96,7 @@ extension CreationModel where Kind == TaskCreation {
     var destination: Destination? {
         if let owningTask { return .existing(owningTask) }
         guard !worktreeSlug.isEmpty else { return nil }
-        return .worktree(project: project, slug: worktreeSlug, branch: draft.workingBranch)
+        return .worktree(project: project, slug: worktreeSlug, branch: draft.workingBranch, base: draft.branchSource == .new ? draft.baseBranch : nil)
     }
 
     /// The ticket field's placeholder names what it searches: the linked Jira projects, or — with

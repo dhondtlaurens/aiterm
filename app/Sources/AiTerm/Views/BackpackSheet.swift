@@ -278,7 +278,7 @@ struct BackpackSheet: View {
                     Button("Allow…") { Task { await model.backpack.setUp() } }.disabled(model.backpack.busy)
                 }
             }
-            FormRows {
+            FormCard {
                 FormRow("Hotspot") {
                     Select(values: model.choices, selection: Binding(get: { model.network }, set: { model.choose($0) }),
                            label: { $0 ?? "None" })

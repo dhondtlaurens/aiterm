@@ -56,7 +56,6 @@ struct PaletteDistinctionTests {
         ("selected", Palette.selected),
         ("selectedEdge", Palette.selectedEdge),
         ("selectedSolid", Palette.selectedSolid),
-        ("selectedOnSheetSolid", Palette.selectedOnSheetSolid),
         ("badge", Palette.badge),
         ("badgeSelected", Palette.badgeSelected),
         ("badgeHovered", Palette.badgeHovered),
@@ -65,7 +64,7 @@ struct PaletteDistinctionTests {
         ("menuHighlightPressed", Palette.menuHighlightPressed),
         ("rowHover", Palette.rowHover),
         ("rowHoverSolid", Palette.rowHoverSolid),
-        ("rowHoverOnSheetSolid", Palette.rowHoverOnSheetSolid),
+        ("rowHoverOnCardSolid", Palette.rowHoverOnCardSolid),
         ("operatorRow", Palette.operatorRow),
         ("operatorRowSolid", Palette.operatorRowSolid),
         ("operatorRowHoveredSolid", Palette.operatorRowHoveredSolid),
@@ -192,11 +191,10 @@ struct PaletteDistinctionTests {
     /// hex — so what is pinned is the relationship: each solid tracks its wash composited over its
     /// ground, whatever the ground's number becomes.
     @Test(arguments: [("rowHoverSolid", Palette.rowHoverSolid, Palette.rowHover, Palette.sidebar),
-                      ("rowHoverOnSheetSolid", Palette.rowHoverOnSheetSolid, Palette.rowHover, Palette.surface),
+                      ("rowHoverOnCardSolid", Palette.rowHoverOnCardSolid, Palette.rowHover, Palette.surfaceRaised),
                       ("operatorRowSolid", Palette.operatorRowSolid, Palette.operatorRow, Palette.sidebar),
                       ("operatorRowHoveredSolid", Palette.operatorRowHoveredSolid, Palette.badgeHovered, Palette.sidebar),
-                      ("selectedSolid", Palette.selectedSolid, Palette.selected, Palette.sidebar),
-                      ("selectedOnSheetSolid", Palette.selectedOnSheetSolid, Palette.selected, Palette.surface)])
+                      ("selectedSolid", Palette.selectedSolid, Palette.selected, Palette.sidebar)])
     func aSolidIsItsWashCompositedOverItsGround(name: String, solid: Color, wash: Color, ground: Color) {
         expectComposite(solid, of: wash, over: ground, named: name)
     }

@@ -47,9 +47,9 @@ import Testing
 
     @Test func theStatusCountsTheArchiveOrTheMatches() {
         let model = ArchiveSheetModel(entries: { [self.entry("Alpha", at: 1), self.entry("Beta", at: 2)] }, restore: { _ in }, remove: { _ in })
-        #expect(model.projection.status == "2 archived")
+        #expect(model.projection.status == "2 archived tasks")
         model.query = "alp"
-        #expect(model.projection.status == "1 of 2")
+        #expect(model.projection.status == "1 of 2 archived tasks")
     }
 
     @Test func theArchiveOpensOnlyWithNoSheetUpAndAWorkspaceThatCanChange() throws {

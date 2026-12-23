@@ -2,8 +2,11 @@ import SwiftUI
 
 public extension View {
     /// The card content stands on where it lies on a surface: `Palette.surfaceRaised` in `Radius.group`, edged inside. One
-    /// that waits on you is edged in amber.
-    func raisedCard(waits: Bool = false) -> some View { modifier(RaisedCard(waits: waits)) }
+    /// that waits on you is edged in amber. `clickThrough` leaves a click on its bare ground to what is behind it: a
+    /// form's cards, whose ground closes an open list.
+    func raisedCard(waits: Bool = false, clickThrough: Bool = false) -> some View {
+        modifier(RaisedCard(waits: waits, clickThrough: clickThrough))
+    }
 }
 
 /// | State | Look |
@@ -14,6 +17,7 @@ public extension View {
 /// What it holds stands on `Surface.raised`; the caller pads it.
 private struct RaisedCard: ViewModifier {
     let waits: Bool
+    let clickThrough: Bool
     @Environment(\.interfaceScale) private var scale
 
     func body(content: Content) -> some View {
@@ -23,6 +27,7 @@ private struct RaisedCard: ViewModifier {
             .background {
                 shape.fill(Palette.surfaceRaised)
                     .overlay { shape.strokeBorder(waits ? Palette.statusChipAttentionStroke : Palette.border, lineWidth: Hairline.thickness) }
+                    .allowsHitTesting(!clickThrough)
             }
     }
 }

@@ -15,7 +15,7 @@ struct NewReviewSheet: View {
                     createLabel: Self.createLabel(owner: model.owningTask), creating: model.creating, create: model.create) {
             content
         } following: {
-            CreationClosingBlock {
+            PaneSummary {
                 CreationSummary(model: model, destination: Self.destination(step: model.step, project: model.project, owner: model.owningTask,
                                                                             slug: model.worktreeSlug, branch: model.draft.branch))
             }
@@ -62,7 +62,7 @@ struct NewReviewSheet: View {
     }
     /// What picking a merge request fills in: with a ticket, the review is already named after it.
     static func requestHelp(hasTicket: Bool) -> String {
-        hasTicket ? "It fills in the branch." : "It fills in the name and branch."
+        hasTicket ? "Optional. It fills in the branch." : "Optional. It fills in the name and branch."
     }
     /// Every step needs a name and a branch, which the first step asks for: a review derives neither.
     static func canAdvance(step: Int, title: String, branch: String, creating: Bool) -> Bool {
@@ -99,25 +99,25 @@ struct NewReviewFirstStep: View {
     @Bindable var model: ReviewCreationModel
     @Binding var openList: NewReviewList?
     var body: some View {
-        FormRows {
+        FormCard {
             FormRow(model.codeHost.reviewField) {
                 ChipsPicker(placeholder: model.codeHost.reviewPlaceholder, picks: model.draft.mr.map { [$0] } ?? [], open: $openList.isOpen(.requests),
-                            matches: { _ in model.results }, mark: { .brand($0.host.brand) }, label: { $0.reference + " · " + $0.title },
+                            matches: { _ in model.results }, mark: { .brand($0.host.brand) }, words: { PickWords(key: $0.reference, title: $0.title) },
                             row: { PickerResultRow(mark: .brand($0.host.brand), key: $0.reference, keyWidth: Size.pickerRequestKey, title: $0.title, detail: $0.lane) },
                             onPick: { model.pick($0) }, onRemove: { _ in model.clearPick(); model.reopenSearch(); openList = .requests },
                             query: Binding(get: { model.query }, set: { model.setQuery($0) }), selectionLimit: 1)
                 if let error = model.pickRefusal ?? model.searchError { HelpText(error, tone: .warning) }
                 else if let note = model.ticketLookupNote { HelpText(note) }
-                else if model.draft.mr == nil { HelpText(NewReviewSheet.requestHelp(hasTicket: model.draft.ticket != nil)) }
+                else { HelpText(NewReviewSheet.requestHelp(hasTicket: model.draft.ticket != nil)) }
             }
-            FormRow("Ticket (optional)") {
+            FormRow("Ticket") {
                 TicketPickerField(placeholder: model.ticketPlaceholder,
                                   query: Binding(get: { model.ticketQuery }, set: { model.setTicketQuery($0) }),
                                   open: $openList.isOpen(.tickets), items: model.ticketResults, selection: model.draft.ticket,
                                   onPick: { model.pickTicket($0) },
                                   onClear: { model.clearTicket(); model.reopenTicketSearch(); openList = .tickets })
                 if let error = model.ticketSearchError { HelpText(error, tone: .warning) }
-                else if model.draft.ticket == nil { HelpText("A ticket finds its merge request.") }
+                else { HelpText("Optional. A ticket finds its merge request.") }
             }
             FormRow("Name") {
                 Input(placeholder: "Describe the review", text: Binding(get: { model.draft.title }, set: { model.draft.setTitle($0) }))

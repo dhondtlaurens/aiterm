@@ -18,9 +18,9 @@ struct ProjectSheet: View {
     }
 
     var body: some View {
-        SteppedPane(title: model.title, details: model.editing ? details : [], steps: [step], step: $model.step,
+        SteppedPane(title: model.title, summary: model.editing ? summary : nil, steps: [step], step: $model.step,
                     createLabel: model.editing ? "Save" : "Add Project", creating: model.saving, create: model.save) {
-            FormRows {
+            FormCard {
                 if !model.editing { folder }
                 jira
                 connections
@@ -28,7 +28,7 @@ struct ProjectSheet: View {
             }
             .disabled(model.saving)
         } following: {
-            CreationClosingBlock { Text(model.closing).font(Typography.body).foregroundStyle(Palette.text) }
+            PaneSummary { Text(model.closing) }
         } notices: {
             if let error = model.error { Notice(title: error) }
         }
@@ -45,16 +45,17 @@ struct ProjectSheet: View {
         }, mark: .sign(.folder), hasFollowing: true)
     }
 
-    /// Where a project already added is, under the pane's title: its folder, then its host and default branch.
-    private var details: [Text] {
-        let branch = model.preparation.defaultBranch.map { Text("\(provider) · \(Text($0).font(Typography.monoCode.font))") }
-        return [Text(model.preparation.project.path).font(Typography.monoCode.font), branch ?? Text(provider)]
+    /// Where a project already added is, under the pane's title: its folder, its host and its default branch.
+    private var summary: Text {
+        let path = Text(model.preparation.project.path.abbreviatedHome).font(Typography.mono.font)
+        guard let branch = model.preparation.defaultBranch else { return Text("\(path) · \(provider)") }
+        return Text("\(path) · \(provider) · \(Text(branch).font(Typography.mono.font))")
     }
 
     private var folder: some View {
         FormRow("Folder") {
             HStack(spacing: Space.gap) {
-                Text(model.preparation.project.path).font(Typography.monoCode).foregroundStyle(Palette.text)
+                Text(model.preparation.project.path.abbreviatedHome).font(Typography.monoCode).foregroundStyle(Palette.text)
                     .lineLimit(1).truncationMode(.middle).help(model.preparation.project.path)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Choose…") { Task { await model.chooseFolder() } }.buttonStyle(.push(.secondary)).disabled(model.preparing)
@@ -64,20 +65,20 @@ struct ProjectSheet: View {
     }
 
     private var jira: some View {
-        FormRow("Jira projects (optional)") {
+        FormRow("Jira projects") {
             ChipsPicker(placeholder: "Add a Jira project", picks: model.linked, open: $open, matches: model.matches,
-                        mark: { _ in .brand(Palette.jira) }, label: { $0.key + " · " + $0.name },
+                        mark: { _ in .brand(Palette.jira) }, words: { PickWords(key: $0.key, title: $0.name) },
                         row: { PickerResultRow(mark: .brand(Palette.jira), key: $0.key, keyWidth: Size.pickerProjectKey, title: $0.name, detail: nil) },
                         onPick: { model.linked.append($0) }, onRemove: { item in model.linked.removeAll { $0.id == item.id } },
                         query: $model.jiraQuery)
-            HelpText("New Task looks for tickets here, and signals start these projects’ tickets in \(model.preparation.project.name). Empty: New Task searches every Jira project.")
+            HelpText("Optional. New Task looks for tickets here, and signals start these projects’ tickets in \(model.preparation.project.name). Empty: New Task searches every Jira project.")
             if model.loading { HelpText("Loading Jira projects…") }
             else if let error = model.loadingError { HelpText(error, tone: .warning) }
         }
     }
 
     private var connections: some View {
-        EditableList(label: "SSH connections (optional)", addLabel: "Add Connection", items: model.connections, add: { model.addConnection() },
+        EditableList(label: "SSH connections", addLabel: "Add Connection", items: model.connections, add: { model.addConnection() },
                      removeHelp: { $0.name.isEmpty ? "Remove this connection" : "Remove \($0.name)" },
                      remove: { model.removeConnection($0.id) }) { draft in
             connection(Binding(get: { model.connections.first { $0.id == draft.id } ?? draft }, set: { changed in
@@ -85,7 +86,7 @@ struct ProjectSheet: View {
             }))
         } notes: {
             if let issue = model.connectionIssue { HelpText(issue, tone: .warning) }
-            HelpText("Hosts come from ~/.ssh/config, so their forwards and jump hosts stay there. A switched-on connection runs ssh -N in the background until you switch it off or quit AiTerm.")
+            HelpText("Optional. Hosts come from ~/.ssh/config, so their forwards and jump hosts stay there. A switched-on connection runs ssh -N in the background until you switch it off or quit AiTerm.")
         }
     }
 

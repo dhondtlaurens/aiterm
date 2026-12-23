@@ -7,7 +7,7 @@ struct SignalDoneStep: View {
     @Bindable var model: SignalModel
     var body: some View {
         SignalTriggerStep(model: model, start: false)
-        FormRow("Then") {
+        FormCard(grouped: true) { FormRow("Then") {
             SegmentedControl(values: SignalFinish.Then.allCases, selection: $model.then) { value, _ in
                 Text(Self.thenLabel(value))
             }
@@ -16,7 +16,7 @@ struct SignalDoneStep: View {
                 CheckRow("Delete its branch once merged", isOn: $model.deleteMergedBranch,
                          help: "Only when it’s merged and still at the commit that was merged.")
             }
-        }
+        } }
     }
     private var thenHelp: String {
         switch model.then {
@@ -34,7 +34,7 @@ struct SignalDoneStep: View {
 struct SignalDoneSummary: View {
     let model: SignalModel
     var body: some View {
-        life.font(Typography.body).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+        life
     }
     private var life: Text {
         let start = model.start

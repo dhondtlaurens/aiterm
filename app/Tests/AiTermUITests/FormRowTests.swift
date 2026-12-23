@@ -65,10 +65,4 @@ import Testing
         #expect(laidOut(.beside).found.style == Typography.caption)
         #expect(EnvironmentValues().helpStyle == Typography.help)
     }
-
-    /// Rows are a hairline apart with a block's room on both sides of it, and the first adds nothing above it.
-    @Test func aHairlineStandsBetweenRows() {
-        let rows = FormRows { Color.clear.frame(height: 10); Color.clear.frame(height: 10) }.environment(\.formLabels, .beside).frame(width: 200)
-        #expect(NSHostingView(rootView: rows).fittingSize.height == 20 + 2 * Space.block + Hairline.thickness)
-    }
 }

@@ -70,7 +70,7 @@ struct AgentPicker: View {
     }
 
     var body: some View {
-        FormRows {
+        FormCard {
             if !agents.isEmpty {
                 FormRow("Agent") { tiles() }
             }
@@ -135,6 +135,7 @@ private struct AgentTiles: View {
     let takesFocus: Bool
     let select: (AgentKind) -> Void
     @Environment(\.formColumnWidth) private var column
+    @Environment(\.surface) private var surface
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -151,7 +152,7 @@ private struct AgentTiles: View {
                     }
                     .padding(.horizontal, Space.gap)
                     .frame(maxWidth: .infinity, alignment: .leading).frame(height: Size.row)
-                    .background(RoundedRectangle(cornerRadius: Radius.group).fill(on ? Palette.controlActive : Palette.surfaceRaised))
+                    .background(RoundedRectangle(cornerRadius: Radius.group).fill(on ? Palette.controlActive : surface.wellFill))
                     .overlay(RoundedRectangle(cornerRadius: Radius.group).strokeBorder(on ? Palette.muted : Palette.border, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
@@ -174,6 +175,7 @@ private struct ModelList: View {
     let select: (AgentModel) -> Void
     @Environment(\.fieldListRows) private var leastInView
     @Environment(\.formScroll) private var formScroll
+    @Environment(\.surface) private var surface
     @FocusState private var focused: Bool
     /// A model's name before its description, enough for the vendors' own names; a longer one takes what it needs.
     private static let nameWidth: CGFloat = 130
@@ -197,7 +199,7 @@ private struct ModelList: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.group))
-        .groupChrome()
+        .groupChrome(fill: surface.wellFill)
         .focusRing(focused, cornerRadius: Radius.group)
         .picksWithArrows(from: models.first { $0.id == model }?.id, in: models.map(\.id), focused: $focused) { id in
             if let item = models.first(where: { $0.id == id }) { select(item) }

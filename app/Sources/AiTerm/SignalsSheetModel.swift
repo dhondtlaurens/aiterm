@@ -23,7 +23,7 @@ final class SignalsSheetModel: Identifiable {
         var switchedOff: Bool
         /// Whether a signal of its kind lies above or below it: Move Up and Move Down change their priority.
         var canMoveUp: Bool, canMoveDown: Bool
-        /// What the search reads besides the name and the second line: the description, the query and the source.
+        /// What the search reads besides the name and the second line: the description, the query, the prompt and the source.
         var searched: [String] = []
     }
 
@@ -72,10 +72,18 @@ final class SignalsSheetModel: Identifiable {
             : "No project signal yet. New Signal… starts a task in its project for each item it finds."
     }
 
+    /// How many there are, or how many of them the search finds; nil with none.
+    var status: String? {
+        let all = rows.count
+        guard all > 0 else { return nil }
+        let found = query.trimmingCharacters(in: .whitespaces).isEmpty ? "" : "\(visibleRows.count) of "
+        return found + "\(all) \(all == 1 ? "signal" : "signals")"
+    }
+
     /// The section's signals as they are now, in priority order.
     var rows: [Row] { source() }
 
-    /// The rows the search finds, in priority order: a name, description, query or source holding the query, ignoring
+    /// The rows the search finds, in priority order: a name, description, query, prompt or source holding the query, ignoring
     /// case and accents. Every row without a search.
     var visibleRows: [Row] {
         let query = Self.folded(query.trimmingCharacters(in: .whitespaces))
@@ -157,7 +165,7 @@ final class SignalsSheetModel: Identifiable {
             return Row(id: signal.id, mark: ProviderIcon.source(of: signal.start.source), name: signal.name,
                        detail: description.isEmpty ? query : description, detailIsQuery: description.isEmpty, state: state,
                        switchedOff: !signal.enabled, canMoveUp: index > 0, canMoveDown: index < signals.count - 1,
-                       searched: [description, query, signal.start.source.label])
+                       searched: [description, query, signal.work.prompt, signal.start.source.label])
         }
     }
 }
