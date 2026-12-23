@@ -489,7 +489,7 @@ public final class DaemonClient: Sendable {
             try c.encode(error, forKey: .error)
         }
     }
-    struct CreateTerminalParams: Encodable { var projectId, terminalId, cwd, title: String; var frame: Frame }
+    struct CreateTerminalParams: Encodable { var projectId, terminalId, cwd, title: String; var frame: Frame; var background: Bool }
     struct WindowParams: Encodable { var windowId: String; var frame: Frame? }
     struct CreateTabParams: Encodable { var windowId, cwd: String; var agentCommand, tabKey: String?; var background: Bool }
     struct SessionTitlesParams: Encodable { var titles: [SessionTitle] }
@@ -540,8 +540,8 @@ public final class DaemonClient: Sendable {
                                                                                     frame: frame, background: background), as: CreateTaskResult.self)
         return Opening(id: result.windowId, commandError: result.commandError)
     }
-    public func createTerminalWindow(projectId: String, terminalId: String, cwd: String, title: String, frame: Frame) async throws -> String {
-        try await request(.windowCreateTerminal, params: CreateTerminalParams(projectId: projectId, terminalId: terminalId, cwd: cwd, title: title, frame: frame), as: WindowResult.self).windowId }
+    public func createTerminalWindow(projectId: String, terminalId: String, cwd: String, title: String, frame: Frame, background: Bool) async throws -> String {
+        try await request(.windowCreateTerminal, params: CreateTerminalParams(projectId: projectId, terminalId: terminalId, cwd: cwd, title: title, frame: frame, background: background), as: WindowResult.self).windowId }
     /// A tab in an existing window, carrying that window's task or project tag.
     /// `tabKey` identifies an extra worker tab; `background` keeps it behind the person's work.
     public func createTab(windowId: String, cwd: String, agentCommand: String?, tabKey: String?, background: Bool) async throws -> Opening {

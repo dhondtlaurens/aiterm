@@ -41,7 +41,7 @@ public enum SkillCatalog {
     /// What one discovery found, and the stamps of everything it looked at to find it.
     private struct Discovery: Sendable { let stamps: FileStamps, found: [AgentCompletion] }
 
-    /// Every agent's, home's and project's last discovery. Each sheet opening and each agent picked
+    /// Every agent's, home's and project's last discovery. Each form opening and each agent picked
     /// in one asked again: dozens of directory listings, and every `SKILL.md` read. Now a discovery
     /// stands while nothing it looked at has changed — no directory it listed, no file it read, no
     /// path it found missing — which a `stat` of each tells.

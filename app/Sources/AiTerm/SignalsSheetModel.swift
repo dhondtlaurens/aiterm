@@ -8,7 +8,7 @@ import AiTermUI
 /// acts on the signal as it is now, or on nothing once it is gone.
 @MainActor @Observable
 final class SignalsSheetModel: Identifiable {
-    /// One signal as the sheet lists it.
+    /// One signal as the list draws it.
     struct Row: Equatable, Identifiable {
         var id: UUID
         /// Its Start trigger's source, as its heading marks it.
@@ -23,7 +23,7 @@ final class SignalsSheetModel: Identifiable {
         var switchedOff: Bool
         /// Whether a signal of its kind lies above or below it: Move Up and Move Down change their priority.
         var canMoveUp: Bool, canMoveDown: Bool
-        /// What the search reads besides the name and the second line: the description, the query and the source.
+        /// What the search reads besides the name and the second line: the description, the query, the prompt and the source.
         var searched: [String] = []
     }
 
@@ -46,7 +46,7 @@ final class SignalsSheetModel: Identifiable {
         var new: @MainActor () -> Void = {}
         /// Whether the workspace can change now: every action but Edit and New greys without it.
         var canChange: @MainActor () -> Bool = { true }
-        /// Whether Edit Signal… and New Signal… can open their sheet now.
+        /// Whether Edit Signal… and New Signal… can open their form now.
         var canEdit: @MainActor () -> Bool = { true }
     }
 
@@ -65,17 +65,25 @@ final class SignalsSheetModel: Identifiable {
     /// "Operator signals" or "Project signals".
     var title: String { section == .operator ? "Operator signals" : "Project signals" }
 
-    /// What the sheet says while the section has no signal.
-    var emptyText: String {
+    /// What the list says while the section has no signal.
+    var empty: (title: String, line: String) {
         section == .operator
-            ? "No Operator signal yet. New Signal… hands the items it finds to the Operator."
-            : "No project signal yet. New Signal… starts a task in its project for each item it finds."
+            ? ("No Operator signal yet.", "New Signal… hands the items it finds to the Operator.")
+            : ("No project signal yet.", "New Signal… starts a task in its project for each item it finds.")
+    }
+
+    /// How many there are, or how many of them the search finds; nil with none.
+    var status: String? {
+        let all = rows.count
+        guard all > 0 else { return nil }
+        let found = query.trimmingCharacters(in: .whitespaces).isEmpty ? "" : "\(visibleRows.count) of "
+        return found + "\(all) \(all == 1 ? "signal" : "signals")"
     }
 
     /// The section's signals as they are now, in priority order.
     var rows: [Row] { source() }
 
-    /// The rows the search finds, in priority order: a name, description, query or source holding the query, ignoring
+    /// The rows the search finds, in priority order: a name, description, query, prompt or source holding the query, ignoring
     /// case and accents. Every row without a search.
     var visibleRows: [Row] {
         let query = Self.folded(query.trimmingCharacters(in: .whitespaces))
@@ -138,7 +146,7 @@ final class SignalsSheetModel: Identifiable {
         let nextRuns = SignalSidebar.nextRuns(in: state, now: now, calendar: calendar)
         return signals.enumerated().map { index, signal in
             // Each issue whole, and its gist for the chip: a failing read's gist leaves out the server's error, which can
-            // run past the sheet, and keeps the source and when AiTerm tries again.
+            // run past the form, and keeps the source and when AiTerm tries again.
             var issues = signal.isValid ? [] : ["This signal can’t run as it is set up."]
             var gists = issues
             if let failure = failure(signal.id) {
@@ -157,7 +165,7 @@ final class SignalsSheetModel: Identifiable {
             return Row(id: signal.id, mark: ProviderIcon.source(of: signal.start.source), name: signal.name,
                        detail: description.isEmpty ? query : description, detailIsQuery: description.isEmpty, state: state,
                        switchedOff: !signal.enabled, canMoveUp: index > 0, canMoveDown: index < signals.count - 1,
-                       searched: [description, query, signal.start.source.label])
+                       searched: [description, query, signal.work.prompt, signal.start.source.label])
         }
     }
 }

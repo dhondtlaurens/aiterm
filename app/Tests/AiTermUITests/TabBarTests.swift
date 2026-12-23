@@ -10,7 +10,7 @@ import Testing
         @Published var selection = 0
     }
 
-    /// A bar of three tabs on the sheet's ground, in a window that can take the keyboard.
+    /// A bar of three tabs on the form's ground, in a window that can take the keyboard.
     private func hosted(_ state: SelectionState, isSelectable: @escaping (Int) -> Bool = { _ in true })
         -> (NSWindow, NSHostingView<some View>) {
         let host = NSHostingView(rootView:

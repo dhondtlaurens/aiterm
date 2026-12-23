@@ -23,6 +23,21 @@ import Testing
         #expect(saved == [link])
     }
 
+    /// Jira disconnected beside the form: what the account had is not there to pick any more.
+    @Test func aReadThatFailsLeavesNoProjectsToPick() async {
+        let prepared = ProjectPreparation(project: .make(path: "/projects/a"))
+        let link = JiraProjectRef(id: "1", key: "PAY", name: "Payments", siteURL: URL(string: "https://jira.example")!)
+        var connected = true
+        let model = ProjectSheetModel(preparation: prepared, editing: true, git: .hermetic(), canChange: { true },
+                                      inspect: { _ in prepared }, chooseFolder: { nil },
+                                      loadProjects: { if connected { [link] } else { throw ActionUnavailable("Connect Jira.") } }, commit: { _, _ in })
+        await model.loadProjects()
+        #expect(model.matches("") == [link])
+        connected = false
+        await model.loadProjects()
+        #expect(model.matches("").isEmpty && model.loadingError == "Connect Jira.")
+    }
+
     @Test func aChosenFolderReplacesThePreparationAndItsImportChoice() async {
         let first = ProjectPreparation(project: .make(path: "/projects/a"))
         let last = ProjectPreparation(project: .make(path: "/projects/b"),
@@ -85,7 +100,7 @@ import Testing
     }
 
     /// Save waits until every connection is named once, has a host, and a new password one has its password; only
-    /// passwords typed in this sheet are handed on.
+    /// passwords typed in this form are handed on.
     @Test func connectionsAreCheckedBeforeSave() async {
         let saved = SSHConnection(id: UUID(), name: "prd", host: "search-prd", auth: .password)
         let prepared = ProjectPreparation(project: .make(path: "/projects/a", sshConnections: [saved]))

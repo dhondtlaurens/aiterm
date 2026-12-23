@@ -865,7 +865,7 @@ import AiTermCore
         #expect(defaults.string(forKey: "gitlab.host") == nil)
     }
 
-    /// Nothing is removed until Save: a sheet cancelled after Disconnect leaves everything saved.
+    /// Nothing is removed until Save: a form cancelled after Disconnect leaves everything saved.
     @Test func disconnectWithoutSaveKeepsEverything() {
         let store = MemorySecretStore(), defaults = ScratchDefaults.make()
         JiraSettings.save(Self.jira, store: store, defaults: defaults)

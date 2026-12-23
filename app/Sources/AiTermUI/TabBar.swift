@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// A row of underline tabs: Settings' panes.
-/// It sits at the foot of a sheet's header, so its selected tab's underline lies on the header's rule.
+/// A row of underline tabs: Settings' four.
+/// It stands on the rule of a pane's header, so its selected tab's underline lies on that rule.
 ///
-/// Each tab is its label in `Typography.bodyEmphasis`, `Space.base` over its underline, the tabs
+/// Each tab is its label in `Typography.body`, in the middle of `Pane.rail` with its underline at the foot, the tabs
 /// `Space.section` apart from the leading edge. No accent: the selection is the label's ink and the
 /// bar under it.
 ///
@@ -14,15 +14,15 @@ import SwiftUI
 /// | Unselected | `Palette.muted` label, no bar |
 /// | Rejected by `isSelectable` | Faded to `Opacity.disabled` and disabled: no click, VoiceOver reads it dimmed |
 /// | Hover / pressed | As at rest: a tab is a plain button and the selection moves on click |
-/// | Keyboard focus | The bar is one focusable control: ← and → move the selection among selectable tabs, stopping at the ends. The house `focusRing` goes around the selected tab while the keyboard put focus there (⇥) or is using it (← →) — not for the focus a sheet hands its first control as it opens, nor for a click |
+/// | Keyboard focus | The bar is one focusable control: ← and → move the selection among selectable tabs, stopping at the ends. The house `focusRing` goes around the selected tab while the keyboard put focus there (⇥) or is using it (← →) — not for the focus a pane hands its first control as it opens, nor for a click |
 ///
-/// The bar has no command-number keys of its own: a sheet adds them with hidden buttons (`TabShortcuts`).
+/// The bar has no command-number keys of its own: a pane adds them with hidden buttons (`TabShortcuts`).
 public struct TabBar<Value: Hashable, Label: View>: View {
     let values: [Value]
     @Binding var selection: Value
     let isSelectable: (Value) -> Bool
     @ViewBuilder var label: (Value) -> Label
-    /// The focus is the keyboard's: ⇥ brought it, or ← → have used it since. A sheet hands its first
+    /// The focus is the keyboard's: ⇥ brought it, or ← → have used it since. A pane hands its first
     /// focusable control the focus as it opens — the bar in Settings — and a ring
     /// there would greet every opening; a click focuses it too. Neither is the keyboard's.
     @State private var keyboardFocus = false
@@ -66,12 +66,11 @@ struct TabBarTab<Label: View>: View {
 
     var body: some View {
         Button(action: select) {
-            VStack(spacing: Space.base) {
-                label().font(Typography.bodyEmphasis).foregroundStyle(on ? Palette.text : Palette.muted)
-                Rectangle().fill(on ? Palette.text : .clear).frame(height: Size.tabIndicator)
-            }
-            .fixedSize()
-            .contentShape(Rectangle())
+            label().font(Typography.body).foregroundStyle(on ? Palette.text : Palette.muted)
+                .fixedSize()
+                .frame(height: Pane.rail)
+                .overlay(alignment: .bottom) { if on { Palette.text.frame(height: Size.tabIndicator) } }
+                .contentShape(Rectangle())
         }
         .selectableButtonStyle(selectable)
         .opacity(selectable ? 1 : Opacity.disabled)

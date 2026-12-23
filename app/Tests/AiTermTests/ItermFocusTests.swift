@@ -234,7 +234,8 @@ import Testing
         let terminal = try #require(fixture.controller.state.terminals.first)
         #expect(fixture.controller.focus.selectedTerminalId == terminal.id)
         #expect(focus.seen.count == 1)
-        #expect(focus.seen.first?.last == "window.createTerminal")
+        #expect(focus.seen.first?.last == "window.activate", "its own window is in front in iTerm2 first")
+        #expect(server.requests("window.activate").map { $0.params["windowId"] as? String } == ["terminal-window"])
     }
 
     /// Moving on while the terminal opens keeps the newer choice: the terminal is added, unselected,

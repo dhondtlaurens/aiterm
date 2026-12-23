@@ -24,48 +24,25 @@ public extension EnvironmentValues {
     }
 }
 
-/// A form's rows, a hairline between each two. The first stands at the column's top.
-public struct FormRows<Content: View>: View {
-    @Environment(\.formLabels) private var labels
-    let content: Content
-    public init(@ViewBuilder content: () -> Content) { self.content = content() }
-
-    public var body: some View {
-        let gap = labels == .beside ? Space.block : Space.gap
-        VStack(alignment: .leading, spacing: gap) {
-            Group(subviews: content) { rows in
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { Hairline() }
-                    row
-                }
-            }
-        }
-    }
-}
-
 /// The one labelled row of every form: its label at the left, centred on the control's first line, and at the right
-/// the control with its explanation under it, as wide as the control. The label's column holds the label and at most
-/// one button, `accessory`. In a narrow column the label goes above and its button to the label's end
-/// (`EnvironmentValues.formLabels`).
-public struct FormRow<Accessory: View, Content: View>: View {
+/// the control with its explanation under it, as wide as the control. The label's column holds the label alone: a button
+/// for the control stands beside the control. In a narrow column the label goes above (`EnvironmentValues.formLabels`).
+public struct FormRow<Content: View>: View {
     let label: String
-    let accessory: Accessory
     let content: Content
     @Environment(\.formLabels) private var labels
+    @Environment(\.formGrouped) private var grouped
 
-    public init(_ label: String, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
-        self.label = label; self.accessory = accessory(); self.content = content()
-    }
+    public init(_ label: String, @ViewBuilder content: () -> Content) { self.label = label; self.content = content() }
 
     public var body: some View {
         // One layout that changes, not two views: a field keeps what is typed in it as the window is resized.
         FormRowLayout(labels: labels) {
             Text(label)
                 .font(labels == .beside ? Typography.bodyEmphasis : Typography.label)
-                .foregroundStyle(labels == .beside ? Palette.text : Palette.muted)
+                .foregroundStyle(labels == .beside && !grouped ? Palette.text : Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: labels == .beside ? Size.control : Size.slot)
-            accessory
             VStack(alignment: .leading, spacing: Space.snug) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.helpStyle, Typography.caption)
@@ -73,13 +50,7 @@ public struct FormRow<Accessory: View, Content: View>: View {
     }
 }
 
-public extension FormRow where Accessory == EmptyView {
-    init(_ label: String, @ViewBuilder content: () -> Content) {
-        self.init(label, accessory: { EmptyView() }, content: content)
-    }
-}
-
-/// Label, optional button, control.
+/// Label, control.
 struct FormRowLayout: Layout {
     let labels: FormLabels
 
@@ -96,24 +67,16 @@ struct FormRowLayout: Layout {
 
     private func frames(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
         guard let label = subviews.first, let control = subviews.last, subviews.count > 1 else { return [] }
-        let button = subviews.count > 2 ? subviews[1] : nil
-        let buttonSize = button?.sizeThatFits(.unspecified) ?? .zero
         func height(_ view: LayoutSubview, _ width: CGFloat) -> CGFloat { view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
-        var frames: [CGRect]
         switch labels {
         case .beside:
-            let left = height(label, Pane.label), x = Pane.label + Space.margin, rest = max(width - x, 0)
-            frames = [CGRect(x: 0, y: 0, width: Pane.label, height: left)]
-            if button != nil { frames.append(CGRect(origin: CGPoint(x: 0, y: left + Space.tight), size: buttonSize)) }
-            frames.append(CGRect(x: x, y: 0, width: rest, height: height(control, rest)))
+            let x = Pane.label + Space.margin, rest = max(width - x, 0)
+            return [CGRect(x: 0, y: 0, width: Pane.label, height: height(label, Pane.label)),
+                    CGRect(x: x, y: 0, width: rest, height: height(control, rest))]
         case .above:
-            let room = max(width - (button == nil ? 0 : buttonSize.width + Space.base), 0)
-            let line = max(height(label, room), buttonSize.height)
-            frames = [CGRect(x: 0, y: (line - height(label, room)) / 2, width: room, height: height(label, room))]
-            if button != nil { frames.append(CGRect(origin: CGPoint(x: width - buttonSize.width, y: (line - buttonSize.height) / 2), size: buttonSize)) }
-            frames.append(CGRect(x: 0, y: line + Space.snug, width: width, height: height(control, width)))
+            let line = height(label, width)
+            return [CGRect(x: 0, y: 0, width: width, height: line), CGRect(x: 0, y: line + Space.snug, width: width, height: height(control, width))]
         }
-        return frames
     }
 }
 
@@ -148,7 +111,7 @@ public struct HelpText: View {
     }
 
     public var body: some View {
-        text.font(style)
+        text.font(style).lineSpacing(style == Typography.caption ? Space.hairline : 0)
             .foregroundStyle(tone == .warning && !surface.isOnAccent ? Palette.amber : surface.secondaryInk)
             .fixedSize(horizontal: false, vertical: fixedVerticalSize)
     }

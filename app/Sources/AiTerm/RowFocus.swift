@@ -79,8 +79,10 @@ final class RowFocus {
     /// The request bringing the selected row's window forward, while one is in flight: a selection
     /// write cancels it, and makes it stale.
     private let activation = LatestTask()
-    /// Moves on with every selection write, so work that started for an older one can tell.
-    var generation: Int { activation.generation }
+    /// Moves on with every row the person chooses, so a form or a window that was asked for before it can tell, and stays
+    /// behind. Where the app moves the selection itself, to the row a create made or off one that went, it stands still
+    /// (`onItsOwn`): what was asked for last still comes.
+    @ObservationIgnored private(set) var choices = 0
     /// The window this app last asked iTerm2 to raise. Its `window.activated` is that request's echo,
     /// not news, and can arrive after the arrows have moved on to a row with no window.
     @ObservationIgnored private var selfRaised: String?
@@ -196,9 +198,18 @@ final class RowFocus {
         setSelection(row)
     }
 
+    /// A selection the app makes, not the person.
+    @discardableResult
+    func onItsOwn<Result>(_ select: () -> Result) -> Result {
+        let before = choices
+        defer { choices = before }
+        return select()
+    }
+
     /// Every selection write: it makes whatever activation was in flight for the old one stale.
     private func setSelection(_ row: RowSelection?) {
         activation.cancel()
+        choices += 1
         chosenBeforeItsWindow = nil
         // Any row but a draft's or a list has the terminals' frame to itself.
         if row?.pane == nil { pane?.hide() }
@@ -261,8 +272,7 @@ final class RowFocus {
     @discardableResult
     func raiseCreated(_ row: RowSelection) -> Task<Void, Never>? {
         guard selection == row else { return nil }
-        if chosenBeforeItsWindow == row { return select(row) }
-        return peek(row, force: true)
+        return onItsOwn { chosenBeforeItsWindow == row ? select(row) : peek(row, force: true) }
     }
 
     /// `peek`, for the list, which knows its rows by id alone.
@@ -344,12 +354,18 @@ final class RowFocus {
 
     /// A draft closed or discarded: its row is gone, and the selection with it.
     func draftClosed(_ id: UUID) {
-        if selection == .draft(id) { browse(nil) }
+        if selection == .draft(id) { onItsOwn { browse(nil) } }
     }
 
     /// Drops a selection whose row has gone.
     private func dropStale() {
-        if let selection, row(id: selection.id) == nil { browse(nil) }
+        if let selection, row(id: selection.id) == nil { onItsOwn { browse(nil) } }
+    }
+
+    /// A form was asked for, which can still be reading what it opens on: no window chosen before it comes over it.
+    func formAsked() {
+        activation.cancel()
+        chosenBeforeItsWindow = nil
     }
 
     /// Cancels an activation in flight, as the app stops.

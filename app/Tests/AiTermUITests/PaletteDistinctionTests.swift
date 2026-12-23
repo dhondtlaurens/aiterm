@@ -5,7 +5,7 @@ import Foundation
 
 /// After the 4b unification, two `Palette` members that are written differently must not resolve
 /// to the same value — that is precisely the defect 6d0c853 introduced. Members that are *written*
-/// as aliases (`codeBackground = well`) are exempt: they declare their sameness honestly.
+/// as aliases (`statusLine = idleRing`) are exempt: they declare their sameness honestly.
 @MainActor
 struct PaletteDistinctionTests {
     /// Every semantic colour `Palette` declares, by its Swift name. Kept here rather than generated:
@@ -14,8 +14,6 @@ struct PaletteDistinctionTests {
     /// `everyPaletteColourIsInTheManifest` below fails the build if you forget. Aliases and vendor
     /// marks need nothing more: both are read from the source.
     private static let colors: [(name: String, color: Color)] = [
-        ("well", Palette.well),
-        ("codeBackground", Palette.codeBackground),
         ("field", Palette.field),
         ("sidebar", Palette.sidebar),
         ("sidebarFooter", Palette.sidebarFooter),
@@ -56,7 +54,6 @@ struct PaletteDistinctionTests {
         ("selected", Palette.selected),
         ("selectedEdge", Palette.selectedEdge),
         ("selectedSolid", Palette.selectedSolid),
-        ("selectedOnSheetSolid", Palette.selectedOnSheetSolid),
         ("badge", Palette.badge),
         ("badgeSelected", Palette.badgeSelected),
         ("badgeHovered", Palette.badgeHovered),
@@ -65,7 +62,7 @@ struct PaletteDistinctionTests {
         ("menuHighlightPressed", Palette.menuHighlightPressed),
         ("rowHover", Palette.rowHover),
         ("rowHoverSolid", Palette.rowHoverSolid),
-        ("rowHoverOnSheetSolid", Palette.rowHoverOnSheetSolid),
+        ("rowHoverOnCardSolid", Palette.rowHoverOnCardSolid),
         ("operatorRow", Palette.operatorRow),
         ("operatorRowSolid", Palette.operatorRowSolid),
         ("operatorRowHoveredSolid", Palette.operatorRowHoveredSolid),
@@ -118,7 +115,7 @@ struct PaletteDistinctionTests {
         Set(try captures(#"static (?:let|var) (\w+)"#, in: body).map(\.name))
     }
 
-    /// The members written as another member's name — `codeBackground = well` — which declare their
+    /// The members written as another member's name — `statusLine = idleRing` — which declare their
     /// sameness in the source and so are exempt from the distinctness check. Read from the source,
     /// so declaring an alias there is the whole of the work.
     private static func aliases(in body: String) throws -> Set<String> {
@@ -172,9 +169,9 @@ struct PaletteDistinctionTests {
     @Test func theScansFindTheAliasesAndTheMarks() throws {
         let body = try Self.paletteBody()
         let aliases = try Self.aliases(in: body)
-        #expect(aliases.isSuperset(of: ["codeBackground", "devBuildInk", "idleRing", "selectedEdge", "focusEdge"]))
+        #expect(aliases.isSuperset(of: ["statusLine", "devBuildInk", "idleRing", "selectedEdge", "focusEdge"]))
         // The sidebar, the popover and the Operator's wash are grounds and washes of their own now,
-        // no longer the sheet's, the card's and the badge's.
+        // no longer the form's, the card's and the badge's.
         for distinct in ["surface", "sidebar", "menu", "operatorRow", "onAccentSecondary"] {
             #expect(!aliases.contains(distinct), "\(distinct) is read as an alias")
         }
@@ -186,17 +183,16 @@ struct PaletteDistinctionTests {
     /// through `ColorProbe`, to one 8-bit step per channel, so a hardcoded or stale `rowHoverSolid`
     /// fails here rather than only showing up as a hover halo. Every other solid is on the same
     /// rule over its own ground: the Operator row's rings at rest and hovered and a selected row's
-    /// over the sidebar, a selected Archive row's over the sheet, a hovered sheet card over the card.
+    /// over the sidebar, a selected Archive row's over the form, a hovered form card over the card.
     ///
     /// Both sides are resolved live, in-process, through `ColorProbe` — never against a literal
     /// hex — so what is pinned is the relationship: each solid tracks its wash composited over its
     /// ground, whatever the ground's number becomes.
     @Test(arguments: [("rowHoverSolid", Palette.rowHoverSolid, Palette.rowHover, Palette.sidebar),
-                      ("rowHoverOnSheetSolid", Palette.rowHoverOnSheetSolid, Palette.rowHover, Palette.surface),
+                      ("rowHoverOnCardSolid", Palette.rowHoverOnCardSolid, Palette.rowHover, Palette.surfaceRaised),
                       ("operatorRowSolid", Palette.operatorRowSolid, Palette.operatorRow, Palette.sidebar),
                       ("operatorRowHoveredSolid", Palette.operatorRowHoveredSolid, Palette.badgeHovered, Palette.sidebar),
-                      ("selectedSolid", Palette.selectedSolid, Palette.selected, Palette.sidebar),
-                      ("selectedOnSheetSolid", Palette.selectedOnSheetSolid, Palette.selected, Palette.surface)])
+                      ("selectedSolid", Palette.selectedSolid, Palette.selected, Palette.sidebar)])
     func aSolidIsItsWashCompositedOverItsGround(name: String, solid: Color, wash: Color, ground: Color) {
         expectComposite(solid, of: wash, over: ground, named: name)
     }

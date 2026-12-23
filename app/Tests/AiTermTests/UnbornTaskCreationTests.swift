@@ -38,7 +38,7 @@ import Testing
         #expect(try fixture.controller.savedWorkspace().tasks.map(\.id) == [task.id])
     }
 
-    /// The fix runs from any step, and the form can be changed while it does: what was approved is what is created.
+    /// What was approved is what is created, whatever changes the draft while its fix runs.
     @Test func aFixCreatesTheDraftItWasPressedOn() async {
         var submitted: [TaskDraft] = [], change: () -> Void = {}
         let model = TaskCreationModel(project: .make(name: "Repo", path: "/tmp/repo", addedAt: Date()),
@@ -49,10 +49,47 @@ import Testing
                                           if submitted.count == 1 { throw UnbornBranchError(branch: "main") }
                                       }, recover: { _ in change() })
         await model.loadAgentCatalogue()
+        model.draft.setTitle("First task")
         change = { model.selectAgent(.codex) }
         #expect(await model.create() == false && model.error?.recovery != nil)
         #expect(await model.recoverAndCreate())
         #expect(submitted.count == 2 && submitted.last?.agent == .claude && submitted.last?.model == submitted.first?.model)
+    }
+
+    /// The fix is for the branch it failed on: another one gives the create back, and the prompt or another agent does not.
+    @Test func anotherBranchTakesTheFixAway() async {
+        let model = TaskCreationModel(project: .make(name: "Repo", path: "/tmp/repo", addedAt: Date()),
+                                      draft: TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil),
+                                      context: .scratch(), searchIssues: { _ in [] },
+                                      createTask: { _ in throw UnbornBranchError(branch: "main") }, recover: { _ in })
+        await model.loadAgentCatalogue()
+        #expect(await model.create() == false && model.fix?.title == "Create Empty Commit")
+        model.promptText = "Something to do"
+        model.selectAgent(.codex)
+        #expect(model.draft.agent == .codex && model.fix != nil, "the branch is still the one that failed")
+        model.draft.baseBranch = "develop"
+        #expect(model.fix == nil && model.error == nil)
+    }
+
+    /// A branch git refuses by its name alone is said before the fix touches the repository.
+    @Test func aFixWaitsForAValidBranch() async {
+        var fixes = 0
+        let model = TaskCreationModel(project: .make(name: "Repo", path: "/tmp/repo", addedAt: Date()),
+                                      draft: TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil),
+                                      context: .scratch(), searchIssues: { _ in [] },
+                                      createTask: { _ in throw UnbornBranchError(branch: "main") }, recover: { _ in fixes += 1 })
+        await model.loadAgentCatalogue()
+        model.draft.setTitle("Fix login")
+        #expect(await model.create() == false && model.fix != nil)
+        model.draft.setFullBranch("feat/my task")
+        #expect(await model.recoverAndCreate() == false && fixes == 0)
+        #expect(model.error?.reason.contains("not a valid Git branch name") == true)
+
+        // Nor one the first commit itself makes in the project folder.
+        #expect(await model.create() == false && model.fix != nil)
+        model.draft.setFullBranch("main")
+        #expect(await model.recoverAndCreate() == false && fixes == 0)
+        #expect(model.error?.reason == "“main” is the project folder’s own branch. Give the task another one.")
     }
 
     @Test func anIdentityFailureKeepsTheDraftAndOffersAnExplicitRetry() async throws {
@@ -128,7 +165,7 @@ import Testing
             var draft = TaskDraft.initial(project: project, state: controller.state, git: git,
                                           home: ScratchHome.bare, defaults: ScratchDefaults.make())
             draft.setTitle("First task")
-            let model = controller.sheets.makeCreationModel(project: project, draft: draft,
+            let model = controller.forms.makeCreationModel(project: project, draft: draft,
                                                            catalogue: ScratchHome.catalogue(.claude), jira: nil)
             await model.loadAgentCatalogue()
             #expect(model.agentIsReady)

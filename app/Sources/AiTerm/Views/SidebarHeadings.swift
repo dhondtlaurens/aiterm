@@ -256,7 +256,7 @@ struct HeadingRow: View, Equatable {
                     if let current = controller.state.project(id: id) { controller.panes.newReview(project: current) }
                 },
                  RowCommand(title: "New Terminal…", enabled: enabled) {
-                    if let current = controller.state.project(id: id) { controller.sheets.presentNewTerminal(project: current) }
+                    if let current = controller.state.project(id: id) { controller.panes.newTerminal(project: current) }
                 }],
                 RowCommand.open(path: project.path),
                 [RowCommand(title: "Edit Project…", enabled: enabled) {
@@ -377,7 +377,7 @@ struct SectionHeading: View {
             return groups
         case .projects:
             return [[RowCommand(title: "Add Project…", enabled: controller.canChangeWorkspace) { Task { await controller.projects.addProject() } },
-                     RowCommand(title: "Add Divider…", enabled: controller.canChangeWorkspace) { controller.sheets.presentNewDivider() }],
+                     RowCommand(title: "Add Divider…", enabled: controller.canChangeWorkspace) { controller.panes.addDivider() }],
                     [RowCommand(title: "New Signal…", enabled: controller.canPresentNewSignal) { controller.presentNewSignal(kind: .project) }]]
         }
     }
@@ -452,7 +452,7 @@ struct SectionOperatorIssueButton: View {
 /// The OPERATOR heading's decisions button, left of its signals icon while any native decision waits
 /// or is open for reconsideration: `checkmark.shield` and the count in `Typography.chip.tabular`, in
 /// `Palette.amber` while decisions wait and the surface's secondary ink when only declined decisions
-/// remain. One click opens `OperatorDecisionPanel`.
+/// remain. One click opens `DecisionsPane`.
 struct SectionDecisionsButton: View {
     static let symbol = "checkmark.shield"
     let waiting: Int
@@ -499,7 +499,7 @@ struct SectionDecisionsButton: View {
 }
 
 /// A section heading's signals icon, left of its "+": the signals glyph and how many signals the section has, in the
-/// "+"'s ink. Its click opens the section's signals sheet; VoiceOver says the count in words ("3 Operator signals").
+/// "+"'s ink. Its click opens the section's signals list; VoiceOver says the count in words ("3 Operator signals").
 struct SectionSignalsButton: View {
     let section: SidebarSection
     let count: Int

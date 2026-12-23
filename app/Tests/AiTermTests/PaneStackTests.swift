@@ -12,7 +12,7 @@ import AiTermCore
         #expect(gone.offset < 0 && gone.opacity == 0, "it left upward")
     }
 
-    /// Continue and Back are one move in two directions: there is one place for a sheet at a position, so what is asked
+    /// Continue and Back are one move in two directions: there is one place for a form at a position, so what is asked
     /// here is that nothing jumps on the way.
     @Test func movingASheetIsContinuous() {
         var last = StackGeometry.place(of: 1, at: 0)
@@ -24,7 +24,7 @@ import AiTermCore
         }
     }
 
-    /// A spring may pass its goal a little, and a far sheet is out of sight.
+    /// A spring may pass its goal a little, and a far form is out of sight.
     @Test func placesOutsideTheStepsHold() {
         #expect(StackGeometry.place(of: 0, at: -0.05).offset > 0)
         #expect(StackGeometry.place(of: 9, at: 0).opacity == 0)

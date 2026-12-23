@@ -2,19 +2,19 @@ import SwiftUI
 import AppKit
 import AiTermUI
 
-/// A list of rows in the pane window, the one way the app draws one: `ListPane`'s cover, a search field that keeps the
-/// keyboard, the rows under optional group headings, and the footer's actions. The Operator's and the projects' signals
+/// A list of rows in the pane window, the one way the app draws one: `ListPane`'s header, a search field that keeps the
+/// keyboard, a card of rows for each group under its optional heading, and the footer's actions. The Operator's and the projects' signals
 /// and the Archive are configurations of it.
 ///
 /// The view owns how a list behaves, the model what it holds: ↑ ↓ move the model's highlight, ↩ opens the highlighted
 /// row's menu below its gear with the first enabled item highlighted, ⌘⌫ asks the highlighted row's Remove question, ⎋ clears a search and then closes, a click highlights a row and a double-click
-/// runs its first command. The footer's primary answers ⌘↩. Nothing archived or listed yet is the `empty` content; a
-/// search that matches nothing says so with the query.
-struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View where Item.ID == UUID {
+/// runs its first command. The footer's primary answers ⌘↩. Nothing archived or listed yet is the `empty` state; a
+/// search that matches nothing says so with the query, and where it looked.
+struct ListSheet<Item: Identifiable, Row: View, Footer: View>: View where Item.ID == UUID {
     typealias Group = ListGroup<Item>
 
     let title: String
-    /// What the list holds, on the cover.
+    /// What the list holds, under the title.
     var status: String? = nil
     let mark: StackMark
     let placeholder: String
@@ -22,8 +22,10 @@ struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View
     let groups: [Group]
     /// Whether the list holds anything before the search: false shows `empty`.
     let hasItems: Bool
-    /// The line a search with no match shows, the query trimmed in it.
+    /// What a search with no match says, the query trimmed in it, and where the search looks.
     let noMatch: (String) -> String
+    let searched: String
+    let empty: EmptyState
     let highlighted: UUID?
     let highlight: (UUID) -> Void
     /// A double-click: the row's first command.
@@ -32,7 +34,6 @@ struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View
     let command: (Selector) -> Bool
     let commands: (Item) -> [[RowCommand]]
     @ViewBuilder let row: (Item) -> Row
-    @ViewBuilder let empty: () -> Empty
     @ViewBuilder let footer: () -> Footer
     @State private var focused = true
     @State private var hovered: UUID?
@@ -42,7 +43,7 @@ struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View
 
     var body: some View {
         let items = groups.flatMap(\.items)
-        ListPane(title: title, status: status, mark: mark) { width in
+        ListPane(title: title, status: status, mark: mark) {
             VStack(alignment: .leading, spacing: Space.gap) {
                 HStack(spacing: Space.base) {
                     Image(systemName: "magnifyingglass").font(Typography.caption).foregroundStyle(Palette.muted)
@@ -50,12 +51,11 @@ struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View
                 }
                 .fieldChrome(focused: focused)
                 if !hasItems {
-                    empty()
+                    empty.onCard()
                 } else if items.isEmpty {
-                    Text(noMatch(query.trimmingCharacters(in: .whitespaces))).font(Typography.body).foregroundStyle(Palette.text)
-                        .fixedSize(horizontal: false, vertical: true)
+                    EmptyState(title: noMatch(query.trimmingCharacters(in: .whitespaces)), searched).onCard()
                 } else {
-                    rows.environment(\.listInColumns, width == .wide)
+                    rows
                 }
             }
         } footer: {
@@ -66,13 +66,14 @@ struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View
     private var rows: some View {
         ScrollViewReader { scroller in
             PaneScroll(axis: .vertical) {
-                LazyVStack(alignment: .leading, spacing: Space.tight) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(groups) { group in
-                        if let heading = group.heading { ListSheetGroupHeading(heading, first: group.id == groups.first?.id) }
+                        if let heading = group.heading { ListSheetGroupHeading(heading) }
                         ForEach(group.items) { item in
                             let commands = commands(item)
                             row(item)
-                                .modifier(RowPill(selected: item.id == highlighted, hovered: hovered == item.id, ground: .sheet))
+                                .modifier(ListCardRow(isFirst: item.id == group.items.first?.id, isLast: item.id == group.items.last?.id,
+                                                      selected: item.id == highlighted, hovered: hovered == item.id))
                                 .onHover { inside in
                                     if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
                                 }
@@ -114,11 +115,11 @@ struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View
 }
 
 extension EnvironmentValues {
-    /// ↩'s pending request to open this list sheet row's menu, nil on every row it is not for.
+    /// ↩'s pending request to open this list row's menu, nil on every row it is not for.
     @Entry var rowMenuOpening: RowMenuOpening? = nil
 }
 
-/// A run of a list sheet's rows under an optional heading: the Archive's dates, or one unheaded group.
+/// A run of a list's rows under an optional heading: the Archive's dates, or one unheaded group.
 struct ListGroup<Item> {
     var heading: String?
     var items: [Item]
@@ -127,18 +128,46 @@ struct ListGroup<Item> {
 extension ListGroup: Identifiable { var id: String { heading ?? "" } }
 extension ListGroup: Equatable where Item: Equatable {}
 
-/// A group's heading between a list sheet's rows: `SidebarHeading` on a `Size.menuRow` row, level with
-/// the rows' pills, `Space.gap` clear of the rows above it.
+/// A group's heading over its card: `SidebarHeading` on a `Size.menuRow` line, `Space.gap` clear of what is above it.
 struct ListSheetGroupHeading: View {
     let text: String
-    let first: Bool
-    init(_ text: String, first: Bool = false) { self.text = text; self.first = first }
+    init(_ text: String) { self.text = text }
 
     var body: some View {
         SidebarHeading(text)
             .frame(maxWidth: .infinity, minHeight: Size.menuRow, alignment: .leading)
-            .padding(.top, first ? 0 : Space.gap)
+            .padding(.top, Space.gap)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A row's part of its group's card (`raisedCard`'s ground and edge, drawn a row at a time so the list stays lazy): the
+/// first row has the card's upper corners, the last its lower, and a rule parts it from the row above.
+///
+/// | State | Ground |
+/// | --- | --- |
+/// | At rest | `Palette.surfaceRaised` |
+/// | Hovered | the same under `Palette.rowHover` |
+/// | Selected | `Palette.controlActive`, from edge to edge |
+private struct ListCardRow: ViewModifier {
+    let isFirst: Bool
+    let isLast: Bool
+    let selected: Bool
+    let hovered: Bool
+
+    func body(content: Content) -> some View {
+        let top = isFirst ? Radius.group : 0, bottom = isLast ? Radius.group : 0
+        let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top)
+        content
+            .surface(selected ? .selectedOnCard : hovered ? .hoverOnCard : .raised)
+            .padding(.top, Hairline.thickness).padding(.bottom, isLast ? Hairline.thickness : 0)
+            .background {
+                shape.fill(selected ? Palette.controlActive : Palette.surfaceRaised)
+                    .overlay { if hovered, !selected { shape.fill(Palette.rowHover) } }
+                    // The row under it draws the edge between them.
+                    .overlay { shape.strokeBorder(Palette.border, lineWidth: Hairline.thickness).padding(.bottom, isLast ? 0 : -Hairline.thickness) }
+                    .clipped()
+            }
     }
 }
 
@@ -178,16 +207,10 @@ struct ListRowStateLabel: View {
     }
 }
 
-extension EnvironmentValues {
-    /// Whether a list's rows are one line in columns, as in a wide pane, rather than two lines.
-    @Entry var listInColumns = false
-}
-
-/// A list's row: the leading mark, what it says, and the row's menu behind `gearshape` (`RowMenuButton`), drawn as the
-/// headings' +. In a wide pane one line of `Size.control`, its `columns` at the same widths in every row; in a narrower
-/// one `Size.row`, the title over `detail`, with `trailing` ending the title's line, so neither leaves anything out.
-/// `dimmed` fades all but the menu, as a switched-off signal is. Inked from the `Surface` its pill declares.
-struct ListSheetRow<Mark: View, Columns: View, Trailing: View, Detail: View>: View {
+/// A list's row, on two lines: the leading mark, the title over `detail` with `trailing` ending the title's line, and the
+/// row's menu behind `gearshape` (`RowMenuButton`), centred on both. `Size.row` high. `dimmed` fades all but the menu, as
+/// a switched-off signal is. Inked from the `Surface` its card declares.
+struct ListSheetRow<Mark: View, Trailing: View, Detail: View>: View {
     let title: String
     var dimmed = false
     /// What VoiceOver says of the row after its words.
@@ -196,28 +219,20 @@ struct ListSheetRow<Mark: View, Columns: View, Trailing: View, Detail: View>: Vi
     var trailingShare = CaptionedLine.captionShare
     let commands: [[RowCommand]]
     @ViewBuilder let mark: () -> Mark
-    @ViewBuilder let columns: () -> Columns
     @ViewBuilder let trailing: () -> Trailing
     @ViewBuilder let detail: () -> Detail
-    @Environment(\.interfaceScale) private var scale
     @Environment(\.rowMenuOpening) private var menuOpening
-    @Environment(\.listInColumns) private var inColumns
 
     var body: some View {
-        let spacing = inColumns ? Space.gap : Space.inset
-        HStack(spacing: spacing) {
-            HStack(spacing: spacing) {
+        HStack(spacing: Space.inset) {
+            HStack(spacing: Space.inset) {
                 mark()
-                if inColumns {
-                    columns()
-                } else {
-                    VStack(alignment: .leading, spacing: Space.tight) {
-                        CaptionedLine(spacing: Space.gap, share: trailingShare) {
-                            RowTitle(title).truncationMode(.tail)
-                            HStack(spacing: 0) { trailing() }
-                        }
-                        detail().frame(height: Size.chip)
+                VStack(alignment: .leading, spacing: Space.tight) {
+                    CaptionedLine(spacing: Space.gap, share: trailingShare) {
+                        RowTitle(title).truncationMode(.tail)
+                        HStack(spacing: 0) { trailing() }
                     }
+                    detail().frame(height: Size.chip)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -225,9 +240,8 @@ struct ListSheetRow<Mark: View, Columns: View, Trailing: View, Detail: View>: Vi
             RowMenuButton(help: "Actions for \(title)", commands: commands, opening: menuOpening)
                 .accessibilityLabel("Actions for \(title)")
         }
-        .padding(.leading, Space.base).padding(.vertical, inColumns ? 0 : Space.base)
-        .padding(.trailing, SidebarRowLayout.trailingInset(scale))
-        .frame(minHeight: inColumns ? Size.control : Size.row)
+        .padding(.leading, Space.block + Hairline.thickness).padding(.trailing, Space.block - Space.hairline)
+        .frame(height: Size.row - Hairline.thickness)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(dimmed ? "switched off" : spokenState ?? "")
@@ -235,38 +249,7 @@ struct ListSheetRow<Mark: View, Columns: View, Trailing: View, Detail: View>: Vi
     }
 }
 
-/// A row's cells side by side at widths every row of the list shares: a fixed one is as wide as it says, and the others
-/// divide what is left by their share.
-struct ListColumns: Layout {
-    enum Column: Equatable { case fixed(CGFloat), share(CGFloat) }
-    let columns: [Column]
-
-    static func widths(_ columns: [Column], line: CGFloat, spacing: CGFloat) -> [CGFloat] {
-        var fixed: CGFloat = 0, shares: CGFloat = 0
-        for column in columns {
-            switch column { case .fixed(let width): fixed += width; case .share(let share): shares += share }
-        }
-        let left = max(line - fixed - spacing * CGFloat(max(columns.count - 1, 0)), 0)
-        return columns.map { switch $0 { case .fixed(let width): width; case .share(let share): left * share / shares } }
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let line = proposal.replacingUnspecifiedDimensions().width
-        let widths = Self.widths(columns, line: line, spacing: Space.gap)
-        let height = zip(subviews, widths).map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }.max() ?? 0
-        return CGSize(width: line, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        for (cell, width) in zip(subviews, Self.widths(columns, line: bounds.width, spacing: Space.gap)) {
-            cell.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: width, height: bounds.height))
-            x += width + Space.gap
-        }
-    }
-}
-
-/// A list sheet row's title line with a caption: the title from the leading edge, the caption ending on the trailing
+/// A list row's title line with a caption: the title from the leading edge, the caption ending on the trailing
 /// one, `spacing` apart. The title is what cuts; the caption stays whole while it takes at most a third of the line, and
 /// past that is offered the third, so the title always keeps the rest. Its first subview is the title, its second the
 /// caption, both one line.
@@ -317,6 +300,6 @@ struct ListPaneFooter<Leading: View, Primary: View>: View {
             primary()
         }
         .buttonStyle(.push(.secondary))
-        .sheetEscapeKey(closeList: closeList, cancel: { formClose?.leave() })
+        .formEscapeKey(closeList: closeList, cancel: { formClose?.leave() })
     }
 }

@@ -58,7 +58,7 @@ struct HoverChipTests {
     }
 
     /// Trailing, the chip's trailing edge meets its target's, so a mark at a row's end raises its words over the row
-    /// rather than past the sheet's edge; it still stands `Space.hairline` above the target.
+    /// rather than past the form's edge; it still stands `Space.hairline` above the target.
     @Test(arguments: InterfaceScale.all)
     func aTrailingChipEndsWhereItsTargetEnds(scale: InterfaceScale) throws {
         let top: CGFloat = 40, leading: CGFloat = 200, width: CGFloat = 12

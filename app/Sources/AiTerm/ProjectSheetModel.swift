@@ -9,7 +9,7 @@ struct ConnectionDraft: Identifiable, Equatable {
     var host: String
     var auth: SSHConnection.Auth
     var password = ""
-    /// Whether a password was saved for it before this sheet opened.
+    /// Whether a password was saved for it before this form opened.
     let hasSavedPassword: Bool
 
     init(_ connection: SSHConnection) {
@@ -51,6 +51,7 @@ struct ProjectSave {
     private(set) var projects: [JiraProjectRef] = []
     private(set) var loading = true
     private(set) var loadingError: String?
+    @ObservationIgnored private var loads = 0
     private(set) var error: String?
     private(set) var saving = false
     private(set) var preparing = false
@@ -110,14 +111,18 @@ struct ProjectSave {
             self.error = error.localizedDescription
         }
     }
+    /// Read as the form is drawn and once other accounts are saved; the latest read counts. One that fails leaves no
+    /// projects of an account that may be gone to pick from.
     func loadProjects() async {
+        loads += 1
+        let load = loads
         do {
-            let values = try await load()
-            guard !Task.isCancelled else { return }
+            let values = try await self.load()
+            guard !Task.isCancelled, load == loads else { return }
             projects = values; loadingError = nil
         } catch {
-            guard !Task.isCancelled else { return }
-            loadingError = error.localizedDescription
+            guard !Task.isCancelled, load == loads else { return }
+            projects = []; loadingError = error.localizedDescription
         }
         loading = false
     }

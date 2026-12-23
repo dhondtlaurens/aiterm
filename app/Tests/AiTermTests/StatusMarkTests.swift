@@ -84,7 +84,7 @@ struct StatusMarkTests {
     /// accent — and none turns white, as it does on the accent.
     @Test(arguments: [(TaskStatus.working, Palette.spinner), (.needsInput, Palette.amber), (.done, Palette.done)])
     func onASelectedRowAMarkKeepsItsColour(status: TaskStatus, ink: Color) throws {
-        for surface in [Surface.selected, .selectedOnSheet] {
+        for surface in [Surface.selected, .selectedOnCard] {
             let bitmap = try drawn(status, on: surface)
             let ring = try (0..<360).map { try pixel(bitmap, radius: band, degrees: CGFloat($0)) }
             #expect(try ring.contains { try matches($0, ink) }, "\(status) on \(surface) lost its colour")

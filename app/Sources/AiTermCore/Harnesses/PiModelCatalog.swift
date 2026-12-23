@@ -19,7 +19,7 @@ public enum ModelListError: Error, Equatable, Sendable, LocalizedError {
         return "The \(agent.displayName) model catalogue is unavailable."
     }
 
-    /// What the New Task sheet says in place of the agent's models when it has none to offer: the
+    /// What the New Task form says in place of the agent's models when it has none to offer: the
     /// summary, with the CLI's own last line of complaint when it gave one.
     public var errorDescription: String? {
         guard case .failed(_, _, let stderr) = self,

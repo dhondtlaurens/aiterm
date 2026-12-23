@@ -3,7 +3,7 @@ import AiTermUI
 import AiTermCore
 
 #if DEBUG
-/// The Jira projects sheet and every Settings tab.
+/// The Jira projects form and every Settings tab.
 @MainActor
 enum SettingsSnapshots {
     static var all: [Snapshot] {
@@ -16,61 +16,57 @@ enum SettingsSnapshots {
             // Its SSH connections: dev by the SSH config, prd by a password already in the Keychain.
             Snapshot("edit-project-ssh.png") { projectSheet(editing: true, open: false) },
             Snapshot("add-project.png") { projectSheet(editing: false, open: false) },
-        // Operator’s full role groups are drawn by SignalSettingsSnapshots.
-        ] + SettingsTab.allCases.filter { $0 != .operator }.map { tab in
+        ] + SettingsTab.allCases.map { tab in
             // A Jira site and email typed in, no token yet.
-            Snapshot("settings-\(tab.rawValue.lowercased()).png") {
+            Snapshot("settings-\(tab.rawValue.lowercased()).png", hostedOnly: true) {
                 let jira = JiraConfig(siteURL: URL(string: "https://example.atlassian.net")!, email: "you@example.com", token: "")
-                return settings(jira: jira, iterm: .connected(version: "3.7.2"), environment: ready, tab: tab)
+                return pane(settings(jira: jira, tab: tab))
             }
         } + [
-            // The window clips a tab to its height, and the Interface tab runs on past it into the
-            // keyboard section, so the whole tab is drawn once more at full length, on the window's
-            // ground and inside its margins.
-            Snapshot("settings-interface-full.png") {
-                let preferences = Fixture.preferences
-                return InterfaceSettingsPane(matchItermBackground: .constant(preferences.matchItermBackground),
-                                             badgeDetails: .constant(preferences.badgeDetails),
-                                             interfaceSize: .constant(preferences.interfaceSize))
-                    .settingsForm().padding(Space.margin).frame(width: Sheet.settingsWidth).background(Palette.surface)
+            // The Interface tab runs on past the window into the keyboard section: the whole of it.
+            Snapshot("settings-interface-full.png", hostedOnly: true) {
+                SettingsView(model: settings(tab: .interface)).frame(width: 1080, height: 2900)
             },
             // An agent's default picked: the picker over the cards, from its field.
             Snapshot("settings-agents-picker.png", hostedOnly: true) {
-                settings(jira: nil, iterm: .connected(version: "3.7.2"), environment: ready, tab: .agents).seeded(openPicker: .agent(.codex))
+                let model = settings(tab: .agents)
+                model.openPicker = .agent(.codex)
+                return pane(model)
             },
             Snapshot("settings-operator-picker.png", hostedOnly: true) {
-                settings(jira: nil, iterm: .connected(version: "3.7.2"), environment: ready, tab: .operator,
-                         operatorSettings: SignalSettingsSnapshots.model(off: false)).seeded(openPicker: .operatorAgent)
+                let model = settings(tab: .operator)
+                model.openPicker = .operatorAgent
+                return pane(model)
+            },
+            Snapshot("settings-operator-codex.png", hostedOnly: true) {
+                pane(settings(tab: .operator, operatorSettings: SignalSettingsSnapshots.model(agent: .codex, off: false)))
             },
             // The iTerm card's other shape: a broken link, and the numbered steps that mend it.
-            Snapshot("settings-iterm-off.png") {
-                let apiOff = ItermEnvironment(installed: true, pythonAPIEnabled: false)
-                return settings(jira: nil, iterm: .waitingForIterm, environment: apiOff, tab: .integrations)
-                    .seeded(itermEnvironment: apiOff)
+            Snapshot("settings-iterm-off.png", hostedOnly: true) {
+                pane(settings(iterm: .waitingForIterm, environment: ItermEnvironment(installed: true, pythonAPIEnabled: false), tab: .integrations))
             },
-            Snapshot("settings-credential-mismatch.png") {
+            Snapshot("settings-credential-mismatch.png", hostedOnly: true) {
                 let prepared = IntegrationSettingsState(
                     jira: .init(address: "https://jira-b.invalid", email: "person@example.invalid", hasSavedSetup: true,
                                 state: .mismatched(CredentialOrigin(URL(string: "https://jira-a.invalid")!)!)),
                     gitLab: .init(address: "https://gitlab-b.invalid", hasSavedSetup: true,
                                   state: .mismatched(CredentialOrigin(URL(string: "https://gitlab-a.invalid")!)!)))
-                return settings(jira: nil, iterm: .connected(version: "3.7.2"), environment: ready,
-                                tab: .integrations, prepared: prepared).integrationSettings
-                    .settingsForm().padding(Space.margin).frame(width: Sheet.settingsWidth).background(Palette.surface)
+                return pane(settings(tab: .integrations, prepared: prepared))
             },
-            // Keys saved before origins were bound: Use Saved Key… on each token's label row.
-            Snapshot("settings-credential-legacy.png") {
-                let prepared = IntegrationSettingsState(
-                    jira: .init(address: "https://jira-a.invalid", email: "person@example.invalid", hasSavedSetup: true,
-                                state: .legacy(SavedKeyFingerprint("synthetic-legacy-jira"))),
-                    gitLab: .init(address: "https://gitlab-a.invalid", hasSavedSetup: true,
-                                  state: .legacy(SavedKeyFingerprint("synthetic-legacy-gitlab"))))
-                return settings(jira: nil, iterm: .connected(version: "3.7.2"), environment: ready,
-                                tab: .integrations, prepared: prepared).integrationSettings
-                    .settingsForm().padding(Space.margin).frame(width: Sheet.settingsWidth).background(Palette.surface)
+            // Keys saved before origins were bound: Use Saved Key… beside each token's field.
+            Snapshot("settings-credential-legacy.png", hostedOnly: true) {
+                pane(settings(tab: .integrations, prepared: legacyKeys))
             },
         ]
     }
+
+    private static func pane(_ model: SettingsModel) -> some View { SettingsView(model: model).frame(width: 1080, height: 860) }
+
+    static let legacyKeys = IntegrationSettingsState(
+        jira: .init(address: "https://jira-a.invalid", email: "person@example.invalid", hasSavedSetup: true,
+                    state: .legacy(SavedKeyFingerprint("synthetic-legacy-jira"))),
+        gitLab: .init(address: "https://gitlab-a.invalid", hasSavedSetup: true,
+                      state: .legacy(SavedKeyFingerprint("synthetic-legacy-gitlab"))))
 
     static func projectSheet(editing: Bool, open: Bool = false, width: CGFloat = 1080) -> some View {
         ProjectSheet(model: projectModel(editing: editing)).seeded(open: open).frame(width: width, height: 860)
@@ -109,7 +105,7 @@ enum SettingsSnapshots {
         JiraProjectRef(id: "5", key: "PLT", name: "Platform engineering", siteURL: site),
         JiraProjectRef(id: "6", key: "SEC", name: "Security", siteURL: site),
     ]
-    private static let ready = ItermEnvironment(installed: true, pythonAPIEnabled: true)
+    static let ready = ItermEnvironment(installed: true, pythonAPIEnabled: true)
 
     /// The delivery check passed Claude Code 2.1 and iTerm2; Codex updated itself past the 0.150 it passed,
     /// so its card says so and offers Run check.
@@ -127,16 +123,16 @@ enum SettingsSnapshots {
     static let verified = CompatVerified(lines: [.claude: "2.1", .codex: "0.150"])
 
     /// Settings on `tab`, its Agents tab on the fixture harnesses.
-    private static func settings(jira: JiraConfig?, iterm: ItermConnection, environment: ItermEnvironment,
-                                 tab: SettingsTab, prepared: IntegrationSettingsState = .empty,
-                                 operatorSettings: OperatorSettingsModel? = nil) -> SettingsView {
-        SettingsView(jiraConfig: jira, gitLabConfig: nil, preparedIntegrations: prepared, harnessModel: .preview(),
-                     agents: .inert(configPaths: [.claude: "/Users/you/.config/claude"]),
-                     messaging: .preview(file: messaging, versions: [.claude: "2.1.305", .codex: "0.161.0", .pi: "1.4.0"]),
-                     verified: verified,
-                     itermConnection: { iterm }, checkIterm: { environment },
-                     preferences: Fixture.preferences, setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
-                     initialTab: tab, operatorSettings: operatorSettings)
+    static func settings(jira: JiraConfig? = nil, iterm: ItermConnection = .connected(version: "3.7.2"), environment: ItermEnvironment = ready,
+                         tab: SettingsTab, prepared: IntegrationSettingsState = .empty,
+                         operatorSettings: OperatorSettingsModel = SignalSettingsSnapshots.model(off: false)) -> SettingsModel {
+        SettingsModel(jiraConfig: jira, gitLabConfig: nil, preparedIntegrations: prepared, harnessModel: .preview(),
+                      agents: .inert(configPaths: [.claude: "/Users/you/.config/claude"]),
+                      messaging: .preview(file: messaging, versions: [.claude: "2.1.305", .codex: "0.161.0", .pi: "1.4.0"]),
+                      verified: verified,
+                      itermConnection: { iterm }, checkIterm: { environment },
+                      preferences: Fixture.preferences, setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
+                      tab: tab, operatorSettings: operatorSettings)
     }
 }
 #endif

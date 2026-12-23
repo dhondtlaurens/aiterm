@@ -34,11 +34,11 @@ public actor HarnessService {
     private let resolveClientRuntime: @Sendable () -> HookClientRuntime?
     private let makeDrivers: @Sendable (HookClientRuntime) -> [AgentKind: any HarnessDriver]
     private let makeTestClient: @Sendable (HookClientRuntime?) -> HarnessTestClient
-    /// The model lists, shared with the creation sheets in the app; it keeps the last list each
+    /// The model lists, shared with the creation forms in the app; it keeps the last list each
     /// agent's probe read, for a probe whose read fails.
     private let catalogue: ModelCatalogue
 
-    /// `catalogue` is the app's, shared with the sheets; without one, the service reads `home`'s
+    /// `catalogue` is the app's, shared with the forms; without one, the service reads `home`'s
     /// through `runner` on its own.
     public init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                 endpoint: HookEndpoint? = nil, clientRuntime: HookClientRuntime? = nil,

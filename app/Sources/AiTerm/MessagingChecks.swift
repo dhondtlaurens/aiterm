@@ -42,6 +42,10 @@ final class MessagingChecks {
     @ObservationIgnored private let watcher: DeliveryCheckWatch
     @ObservationIgnored private let readVersions: @Sendable ([AgentKind]) -> [AgentKind: String]
     @ObservationIgnored private let interval: Duration
+    #if DEBUG
+    /// A snapshot's: it keeps what it was given.
+    @ObservationIgnored private var isStill = false
+    #endif
     /// The latest read, which waits for the one before it.
     @ObservationIgnored private var reading: Task<Void, Never>?
 
@@ -104,6 +108,9 @@ final class MessagingChecks {
     /// Reads at once, then again every `interval` until the task is cancelled: Settings and New Signal
     /// run it for as long as they are open.
     func watch() async {
+        #if DEBUG
+        if isStill { return }
+        #endif
         await refresh(force: true)
         await PollLoop.run(interval: interval, sleepFirst: true) {
             await refresh()
@@ -158,11 +165,12 @@ final class MessagingChecks {
 
 #if DEBUG
 extension MessagingChecks {
-    /// Already read, as `file` and `versions` say, for the snapshots: the renderer runs no task to read them.
+    /// Already read, as `file` and `versions` say, for the snapshots.
     static func preview(file: DeliveryCheckFile, versions: [AgentKind: String]) -> MessagingChecks {
         let checks = inert()
         checks.file = file
         checks.versions = versions
+        checks.isStill = true
         return checks
     }
 }

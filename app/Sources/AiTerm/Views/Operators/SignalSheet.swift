@@ -3,7 +3,7 @@ import AiTermCore
 import AiTermUI
 
 /// Signal → Starts when → Agents → Prompt → Done when, in a pane. What a trigger finds now, a schedule's next runs and
-/// what the signal will do stand in its right panel.
+/// what the signal will do stand on the card that follows.
 struct SignalSheet: View {
     @Bindable var model: SignalModel
     /// The agent whose picker is open: one at a time.
@@ -19,7 +19,7 @@ struct SignalSheet: View {
             switch model.step {
             case SignalModel.startStep:
                 if model.isScheduled { SignalNextRuns(model: model) } else { SignalMatchPreview(model: model) }
-            default: CreationClosingBlock { SignalDoneSummary(model: model) }
+            default: PaneSummary { SignalDoneSummary(model: model) }
             }
         } notices: {
             if let error = model.error { Notice(title: error) }
@@ -91,24 +91,20 @@ struct SignalSheet: View {
         }
     }
 
-    /// The most a sentence that opens a form runs across: past it, a line is hard to follow.
-    private static let introWidth: CGFloat = 680
-
     @ViewBuilder private var content: some View {
         switch model.step {
         case SignalModel.nameStep:
-            FormRows {
-                intro.font(Typography.body).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: Self.introWidth, alignment: .leading)
+            FormCard(grouped: true) {
+                intro
                 FormRow("Name") {
                     Input(placeholder: "Name the signal", text: $model.name)
                     // Signals are listed in their section's signals; neither kind has a heading of its own.
                     HelpText(model.isProject ? "Its tasks start in their projects." : "Listed in the Operator’s signals.")
                 }
             }
-        case SignalModel.startStep: FormRows { SignalTriggerStep(model: model, start: true) }
+        case SignalModel.startStep: FormCards { SignalTriggerStep(model: model, start: true) }
         case SignalModel.agentsStep:
-            if model.isProject { projectAgent } else { FormRows { agents } }
+            if model.isProject { projectAgent } else { FormCard(grouped: true) { agents } }
         case SignalModel.promptStep:
             // A run has no ticket or merge request to describe.
             FilledPrompt(label: "Prompt", hint: "Start to end, including how the work is checked. Type / for skills.") {
@@ -120,17 +116,14 @@ struct SignalSheet: View {
                 else if model.start.source == .jira { ticketToggle; requestToggle }
                 else { requestToggle; ticketToggle }
             }
-        default: FormRows { SignalDoneStep(model: model) }
+        default: FormCards { SignalDoneStep(model: model) }
         }
     }
 
-    private var intro: Text {
-        if model.isProject {
-            let heading = Text("A project signal starts tasks for you. ").fontWeight(.semibold).foregroundStyle(Palette.text)
-            return Text("\(heading)It starts on an item a query finds in Jira, GitLab or GitHub, or on a schedule, and its agent takes your prompt in the item’s project. It is done when a query matches, or when you decide.")
-        }
-        let heading = Text("A signal starts tasks for you. ").fontWeight(.semibold).foregroundStyle(Palette.text)
-        return Text("\(heading)It starts on an item a query finds in Jira, GitLab or GitHub, or on a schedule. It is done when a query matches, or when the Operator decides.")
+    private var intro: some View {
+        model.isProject
+            ? FormCardHeading("A project signal starts tasks for you", "It starts on an item a query finds in Jira, GitLab or GitHub, or on a schedule, and its agent takes your prompt in the item’s project. It is done when a query matches, or when you decide.")
+            : FormCardHeading("A signal starts tasks for you", "It starts on an item a query finds in Jira, GitLab or GitHub, or on a schedule. It is done when a query matches, or when the Operator decides.")
     }
 
     /// Who takes the prompt: the Operator's worker, or a project signal's agent.

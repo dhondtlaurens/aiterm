@@ -28,7 +28,7 @@ public extension AppState {
         return task
     }
 
-    /// The archive as the sheet searches it: each row with its project's name and host.
+    /// The archive as the form searches it: each row with its project's name and host.
     var archiveEntries: [ArchiveSearch.Entry] {
         archive.compactMap { archived in
             project(id: archived.task.projectId).map {

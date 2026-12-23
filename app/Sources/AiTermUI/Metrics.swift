@@ -9,7 +9,7 @@ import SwiftUI
 // right beside its neighbour.
 //
 // A consistency audit (17 Sep 2026) counted nine text sizes, five corner radii, seventeen padding
-// values, two chip heights and three sheet footers across `Views/` before this file existed. This
+// values, two chip heights and three form footers across `Views/` before this file existed. This
 // file is the source of truth; see `app/Sources/AiTermUI/README.md`.
 
 /// Distance between things. Three named steps off the 4 pt rhythm (`hairline`, `snug`, `inset`)
@@ -34,11 +34,11 @@ public enum Space {
     /// Two fields side by side; the quiet badges along a sidebar row's subtitle line, which have
     /// no box to separate them.
     public static let gap: CGFloat = 12
-    /// Field to field, section to section, and a sheet footer's padding.
+    /// Field to field, section to section, and a form footer's padding.
     public static let block: CGFloat = 16
-    /// A task row's indent under its project; a sheet header's top.
+    /// A task row's indent under its project; a form header's top.
     public static let section: CGFloat = 20
-    /// The sheet gutter.
+    /// The form gutter.
     public static let margin: CGFloat = 24
     /// One section of the sidebar to the next: past ``section``, which parts two groups within one.
     public static let part: CGFloat = 32
@@ -51,7 +51,7 @@ public enum Radius {
     public static let chip: CGFloat = 5
     /// Fields, buttons, segmented tracks and sidebar rows.
     public static let control: CGFloat = 7
-    /// Cards, the boxed groups in Settings and a form's closing block.
+    /// Cards and the boxed groups in Settings.
     public static let group: CGFloat = 10
     /// Menus, dropdowns, the completion popup.
     public static let panel: CGFloat = 12
@@ -124,13 +124,12 @@ public enum Size {
     /// request's check, orange while threads remain open and green once all are resolved. Over the badge's 10 pt
     /// icon, overhanging it by `Space.hairline`; large enough for the check to read.
     public static let cornerBadge: CGFloat = 8
-    /// A vendor mark beside a picked item in a picker's field: the ticket, the merge request, the
-    /// Jira project.
-    public static let pickerLogo: CGFloat = 13
-    /// A vendor mark in a picker's result row — smaller than ``pickerLogo``, to sit inside a
-    /// ``menuRow``.
+    /// A line of an editor of a few lines, and of the prompt that fills its step, in `Typography.promptMono`.
+    public static let editorLine: CGFloat = 16
+    public static let promptLine: CGFloat = 20
+    /// A vendor mark in a picker's result row, small enough to sit inside a ``menuRow``.
     public static let pickerRowLogo: CGFloat = 11
-    /// The bar under a `TabBar`'s selected tab, drawn over the sheet header's rule: twice a
+    /// The bar under a `TabBar`'s selected tab, drawn over the form header's rule: twice a
     /// hairline, so it reads as the selection rather than as a second rule. A stroke, so it does
     /// not scale.
     public static let tabIndicator: CGFloat = 2
@@ -154,7 +153,8 @@ public struct TypeStyle: Sendable, Equatable {
     /// does not shift as it changes and a column of them lines up — in the system face, which is for
     /// words; the monospaced face is for code alone.
     public let tabularFigures: Bool
-    /// What is added to every letter's advance, at the standard size; the view that sets the style applies it, a `Font` cannot.
+    /// What is added to every letter's advance, at the standard size: `.font(_:)` applies it with the
+    /// style, and `nsFont` carries it in the monospaced face's advance.
     public let tracking: CGFloat
 
     public init(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default, tabularFigures: Bool = false,
@@ -199,7 +199,13 @@ public struct TypeStyle: Sendable, Equatable {
         case .black: nsWeight = .black
         default: nsWeight = .regular
         }
-        if design == .monospaced { return .monospacedSystemFont(ofSize: size, weight: nsWeight) }
+        if design == .monospaced {
+            let font = NSFont.monospacedSystemFont(ofSize: size, weight: nsWeight)
+            guard tracking != 0 else { return font }
+            // A view that takes an `NSFont` has nothing to add the tracking with, so the font carries it in its advance.
+            let tracked = font.fontDescriptor.addingAttributes([.fixedAdvance: font.maximumAdvancement.width + tracking])
+            return NSFont(descriptor: tracked, size: size) ?? font
+        }
         return tabularFigures ? .monospacedDigitSystemFont(ofSize: size, weight: nsWeight) : .systemFont(ofSize: size, weight: nsWeight)
     }
 }
@@ -223,7 +229,7 @@ private struct ScaledFont: ViewModifier {
 /// The macOS system text scale. AiTerm draws with `.system(size:)` rather than a text style, so the
 /// comment on each line is the style it is the size of, where it is one.
 public enum Typography {
-    /// A sheet's own title: 17 semibold, between `.title3` and `.title2`, so it heads the sheet
+    /// A form's own title: 17 semibold, between `.title3` and `.title2`, so it heads the form
     /// rather than sitting level with the groups under it.
     public static let title = TypeStyle(size: 17, weight: .semibold)
     /// `.body`, semibold — a group's heading: a Settings card's title.
@@ -239,7 +245,7 @@ public enum Typography {
     public static let bodyWaiting = TypeStyle(size: 13, weight: .semibold)
     /// `.callout` — a field's label. Also the sidebar's own `+` add glyph.
     public static let label = TypeStyle(size: 12, weight: .medium)
-    /// `.callout` — a sheet's subtitle, an error, a step's name.
+    /// `.callout` — a form's subtitle, an error, a step's name.
     public static let caption = TypeStyle(size: 12)
     /// `.subheadline` — help text, banners, a completion's detail and source.
     public static let help = TypeStyle(size: 11)
@@ -257,84 +263,62 @@ public enum Typography {
     /// A branch name, a shell job's command, a tool call and its JSON, a check's failure output.
     public static let mono = TypeStyle(size: 11, design: .monospaced, tracking: -0.17)
     /// A branch in a picker or its field, a completion's name.
-    public static let monoCode = TypeStyle(size: 12, design: .monospaced)
+    public static let monoCode = TypeStyle(size: 12, design: .monospaced, tracking: -0.2)
     /// The first-prompt editor's own size, monospaced — has to match `PromptEditor`'s real
     /// `NSTextView` font exactly, or its placeholder sits where typed text will not.
-    public static let promptMono = TypeStyle(size: 13, design: .monospaced)
+    public static let promptMono = TypeStyle(size: 13, design: .monospaced, tracking: -0.22)
     /// The terminal-background swatch's `#17`: a colour's hex digits, code.
     public static let monoChip = TypeStyle(size: 10, weight: .medium, design: .monospaced)
 }
 
-/// A sheet's footprint: its width, its preferred heights, and the height it actually gets on a
-/// short screen. Everything inside it measures in ``Space``, ``Radius`` and ``Size``.
-public enum Sheet {
-    /// `preferred`, or less on a screen too short for it: the main screen's visible height less
-    /// `screenMargin`, but never under `minimumHeight`. With no screen, `preferred`.
-    @MainActor public static func fittingHeight(_ preferred: CGFloat) -> CGFloat {
-        guard let visible = NSScreen.main?.visibleFrame.height else { return preferred }
-        return min(preferred, max(minimumHeight, visible - screenMargin))
-    }
-    /// The shortest a sheet is drawn however short the screen — its header, a field and its footer
-    /// — below which it scrolls rather than shrinks.
-    private static let minimumHeight: CGFloat = 320
-    /// What a sheet leaves free of the screen's visible height, so it never meets the menu bar or
-    /// the Dock.
-    private static let screenMargin: CGFloat = 100
-    public static let width: CGFloat = 560
-    /// The sheets whose content runs past any one height and scrolls: New Signal and the
-    /// Archive; and the most a sheet that fits its content (`NameSheet`, Backpack Mode) grows to.
-    public static let height: CGFloat = 560
-    /// A signal trigger's description and query editors in New Signal: three lines each, short enough that the match preview
-    /// stays on the sheet beneath it.
-    public static let queryEditorHeight: CGFloat = 56
-    /// Settings' window: wide enough for a label beside its field inside a card.
-    public static let settingsWidth: CGFloat = 760
-    /// The height of Settings' window, and the most Backpack Mode's takes.
-    public static let windowHeight: CGFloat = 720
-    /// An SSH connection's name field in Edit Project: room for `dev`, `acc`, `prd` and a little more, as the
-    /// heading's chip says it; the host takes the rest of the row.
-    public static let connectionNameWidth: CGFloat = 72
-    /// How that connection signs in, after its host: the host takes the room left.
-    public static let connectionAuthWidth: CGFloat = 124
-    /// The narrowest a pane is laid out: a sheet's width and a gutter either side. In a narrower frame the pane keeps
-    /// this width and scrolls sideways.
-    public static let paneWidth: CGFloat = width + Space.margin * 2
-}
-
-/// The frame every pane is laid out in (the Fold design, 22 Dec 2026): a cover with the title, the steps and the
-/// stack, the current step, and at the right what follows from it. `PaneWidth` picks the arrangement.
+/// The frame every pane is laid out in: a dark header with the title, the steps and the stack, cards on one column, what
+/// follows from the step beside or under them, and the footer on the same edges. `PaneMeasures` works it out for a width.
 public enum Pane {
-    /// From this window width on, the cover and the right panel take their full widths.
-    public static let wide: CGFloat = 1200
-    /// From this window width on, the cover stands at the left; under it the cover is a header.
+    /// The narrowest the column gets, and the narrowest a pane is laid out: that column and a gutter either side. In a
+    /// narrower frame the pane keeps this width and scrolls sideways.
+    public static let leastColumn: CGFloat = 560
+    public static let least: CGFloat = leastColumn + Space.margin * 2
+    /// The most the column runs across; a wider window leaves the rest free at both sides.
+    public static let column: CGFloat = 880
+    /// From this window width on, what follows from the step stands beside its cards; in a narrower one it goes under.
     public static let columns: CGFloat = 961
-    /// Room above every title, since a pane has no title bar, and at the sides of a wide pane's step.
+    /// Room above every title, since a pane has no title bar.
     public static let gutter: CGFloat = Space.margin * 2
-    public static let cover: CGFloat = 360
-    public static let coverNarrow: CGFloat = 300
+    /// The line a header's title stands on.
+    public static let titleLine: CGFloat = 24
+    /// The least the header is tall, and with so many steps that what was picked in them has a line of its own. It grows
+    /// with a line that wraps.
+    public static let header: CGFloat = 124
+    public static let headerLong: CGFloat = 140
+    /// The line of steps or tabs on the header's rule.
+    public static let rail: CGFloat = 36
     /// What follows from the step: matches, next runs, what will happen.
-    public static let following: CGFloat = 340
-    public static let followingNarrow: CGFloat = 280
-    /// The most of a narrow pane's height that panel takes, under the step.
-    public static let followingHeight: CGFloat = 264
+    public static let beside: CGFloat = 276
+    /// The most of its height it takes under a prompt.
+    public static let followingHeight: CGFloat = 220
+    /// The most room what was picked in a step takes after its name.
+    public static let pick: CGFloat = 190
+    /// The most a line of running text runs across: past it, it is hard to follow.
+    public static let line: CGFloat = 640
     /// A form row's label column.
-    public static let label: CGFloat = 176
+    public static let label: CGFloat = 168
     /// The least form column that has room for a label beside its control; in a narrower one it goes above.
     public static let labelsBeside: CGFloat = 640
     /// The least form column that has room for four agent tiles in a line; in a narrower one they stand two by two.
     public static let fourTiles: CGFloat = 800
-    /// The stack's room at the foot of the cover, and in a window shorter than `shortWindow`.
-    public static let stack: CGFloat = 300
-    public static let stackShort: CGFloat = 180
-    public static let shortWindow: CGFloat = 780
-    /// The stack's width in a narrow pane's header.
-    public static let stackHeader: CGFloat = 132
-    /// A list's columns in a wide pane, the same in every row: an archived task's project, ticket and request; a
-    /// signal's name.
-    public static let listProject: CGFloat = 96
-    public static let listTicket: CGFloat = 78
-    public static let listRequest: CGFloat = 62
-    public static let listName: CGFloat = 220
+    /// The stack's width in the header, and beside many steps in a narrow window.
+    public static let stack: CGFloat = 132
+    public static let stackSmall: CGFloat = 92
+    /// The stack's distance to a narrow window's edge, nearer than the column's.
+    public static let stackInset: CGFloat = 14
+    /// A signal trigger's description and query editors in New Signal: three lines each, short enough that the match preview
+    /// stays in sight beneath it.
+    public static let queryEditor: CGFloat = 52
+    /// An SSH connection's name field in Edit Project: room for `dev`, `acc`, `prd` and a little more, as the
+    /// heading's chip says it; the host takes the rest of the row.
+    public static let connectionName: CGFloat = 96
+    /// How that connection signs in, after its host: the host takes the room left.
+    public static let connectionAuth: CGFloat = 128
 }
 
 /// How far a control fades while it can't be used: a segment `SegmentedControl`'s or a tab `TabBar`'s `isSelectable` rejects, Settings ›

@@ -5,7 +5,7 @@ import Testing
 @testable import AiTermTestSupport
 
 /// File › New Task, New Review and New Terminal act on the target project — the selected header's,
-/// or the selected row's — and every File item is off behind a sheet or over a locked workspace.
+/// or the selected row's — and every File item is off behind a form or over a locked workspace.
 /// Discard Draft is on only while a draft's form has the keyboard, which none here has.
 @MainActor
 @Suite(.serialized) struct FileMenuTests {
@@ -58,7 +58,7 @@ import Testing
         #expect(controller.rows.operatorOpen)
         #expect(try enabled(controller)["Add Divider…"] == true)
         AiTermApp(controller: controller).addDivider()
-        #expect(controller.sheet?.id == AppController.SheetKind.newDivider.id)
+        #expect(controller.panes.name?.question == .newDivider)
     }
 
     @Test func commandSOpensNewSignalWithoutASelectedProject() async throws {
@@ -147,16 +147,6 @@ import Testing
         #expect(items["New Task…"] == false)
         #expect(items["New Review…"] == false)
         #expect(items["New Terminal…"] == true)
-    }
-
-    @Test func aSheetTurnsTheWholeMenuOff() throws {
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let controller = try controller()
-        let work = TaskItem.make(project: git.id, worktreePath: "/wt", model: "sonnet", createdAt: Date())
-        controller.workspace.mutate { $0.tasks = [work] }
-        controller.focus.browse(.task(work.id))
-        controller.sheet = .newDivider
-        #expect(try enabled(controller).values.allSatisfy { !$0 })
     }
 
     @Test func aWorkspaceThatHasNotLoadedTurnsTheWholeMenuOff() throws {

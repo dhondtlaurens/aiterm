@@ -1,6 +1,6 @@
 import Foundation
 
-/// When a row was archived, as the Archive sheet's group headings say it: "Today", "Yesterday", "This week", then the
+/// When a row was archived, as the Archive's group headings say it: "Today", "Yesterday", "This week", then the
 /// month ("October"), with its year once it is another year's ("September 2025"). Rows are newest first, so the groups
 /// come in this order too.
 public enum ArchiveDate {

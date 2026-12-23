@@ -63,10 +63,13 @@ enum KeyBindings {
         ]),
         KeyBindingGroup(title: "Sidebar", help: "While the list has the keyboard.", bindings: [
             KeyBinding(action: "Peek at a row’s window", keys: ["↑", "↓"]),
-            KeyBinding(action: "Go to the row’s window, fold or open a project or signal, or open an empty project’s menu", keys: ["↩"]),
+            KeyBinding(action: "Go to the row’s window, fold or open a project or signal, or start a task or terminal in an empty project", keys: ["↩"]),
+            KeyBinding(action: "Open the row on its work, then its next tab", keys: ["→"]),
+            KeyBinding(action: "The open row’s previous tab", keys: ["←"]),
+            KeyBinding(action: "Close the open row", keys: ["⎋"]),
             KeyBinding(action: "Remove the task, review or terminal", keys: ["⌘", "⌫"]),
         ]),
-        KeyBindingGroup(title: "Forms", help: "New Task, New Review, New Signal, Add Project and their edits beside the sidebar, the Archive, Settings, Backpack Mode, New Terminal, Rename and Add Divider.", bindings: [
+        KeyBindingGroup(title: "Forms", help: "New Task, New Review, New Signal, Add Project and their edits beside the sidebar, the Archive, Settings, Backpack Mode, Review Decisions, New Terminal, Rename and Add Divider.", bindings: [
             KeyBinding(action: "Go to a completed creation step", keys: ["⌘", "1–4"]),
             KeyBinding(action: "Continue, create or save", keys: ["⌘", "↩"]),
             KeyBinding(action: "Close the list; then back to the sidebar from a draft, or cancel", keys: ["⎋"]),
@@ -85,33 +88,33 @@ enum KeyBindings {
 }
 
 /// The Interface tab's "Keyboard shortcuts" section: every key, read-only for now, under one line of
-/// help. Each group is a `SettingsGroup`, as "Sidebar badges" is above it, with rows split by a
-/// `Hairline` and the keys in `Kbd`'s caps, inked for the sheet they sit on, at the trailing edge.
+/// help. Each group is a card, as "Sidebar badges" is above it, with rows split by a
+/// `Hairline` and the keys in `Kbd`'s caps, inked for the card they lie on, at the trailing edge.
 struct KeyboardSettingsPane: View {
+    /// A line of one key to read.
+    private static let line: CGFloat = 36
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.block) {
-            VStack(alignment: .leading, spacing: Space.tight) {
-                Text("Keyboard shortcuts").font(Typography.bodyEmphasis).foregroundStyle(Palette.text)
-                    .accessibilityAddTraits(.isHeader)
-                HelpText("Shortcuts can’t be changed yet.")
-            }
+        SettingsSection("Keyboard shortcuts", line: "Shortcuts can’t be changed yet.", follows: true) {
             ForEach(KeyBindings.all) { group($0) }
         }
     }
 
     private func group(_ group: KeyBindingGroup) -> some View {
-        SettingsGroup(title: group.title, help: group.help) {
-            ForEach(Array(group.bindings.enumerated()), id: \.element.id) { index, binding in
-                if index > 0 { Hairline() }
-                HStack(spacing: Space.gap) {
-                    Text(binding.action).font(Typography.body).foregroundStyle(Palette.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Kbd(binding.keys)
+        FormCard(grouped: true) {
+            FormCardHeading(group.title, group.help)
+            SettingsLines(row: Self.line) {
+                ForEach(group.bindings) { binding in
+                    HStack(spacing: Space.block) {
+                        Text(binding.action).font(Typography.body).foregroundStyle(Palette.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Kbd(binding.keys)
+                    }
+                    // The caps are hidden from VoiceOver, so the row reads its keys out in words.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(binding.action)
+                    .accessibilityValue(binding.spokenKeys)
                 }
-                // The caps are hidden from VoiceOver, so the row reads its keys out in words.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(binding.action)
-                .accessibilityValue(binding.spokenKeys)
             }
         }
     }

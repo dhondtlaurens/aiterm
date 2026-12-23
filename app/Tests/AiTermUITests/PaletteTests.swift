@@ -5,10 +5,10 @@ import Testing
 
 @MainActor
 struct PaletteTests {
-    /// The grounds, darkest first, as the layered foundation stacks them (13 Nov 2026): the well, the
-    /// sidebar footer, a field, the window, the sheet, a card, a popover, a button and a selected segment.
+    /// The grounds, darkest first, as the layered foundation stacks them (13 Nov 2026): the
+    /// sidebar footer, a field, the window, the form, a card, a popover, a button and a selected segment.
     private static let ramp: [(name: String, color: Color)] = [
-        ("well", Palette.well), ("sidebarFooter", Palette.sidebarFooter), ("field", Palette.field), ("sidebar", Palette.sidebar),
+        ("sidebarFooter", Palette.sidebarFooter), ("field", Palette.field), ("sidebar", Palette.sidebar),
         ("surface", Palette.surface), ("surfaceRaised", Palette.surfaceRaised), ("menu", Palette.menu),
         ("button", Palette.button), ("controlActive", Palette.controlActive),
     ]
@@ -22,7 +22,7 @@ struct PaletteTests {
     }
 
     /// Each ground is lighter than the one under it, in both appearances: a field is sunk below the
-    /// window it sits on, a card lifts off the sheet, and the selected segment (`controlActive`) is
+    /// window it sits on, a card lifts off the form, and the selected segment (`controlActive`) is
     /// the lightest of all, so a selection stands off the `field` track it sits in.
     @Test(arguments: [NSAppearance.Name.darkAqua, .accessibilityHighContrastDarkAqua])
     func theGroundsRiseInOrder(appearanceName: NSAppearance.Name) throws {

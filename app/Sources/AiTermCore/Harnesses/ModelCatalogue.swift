@@ -1,14 +1,14 @@
 import Foundation
 import Synchronization
 
-/// Every agent's model list, for the New Task and New Review sheets and for Settings alike: one
+/// Every agent's model list, for the New Task and New Review forms and for Settings alike: one
 /// entry point, so the two never disagree, and a `runner` that says how PI is found and launched,
 /// so neither a test nor a snapshot launches the developer's CLI.
 ///
 /// Reading a list is not free. Claude's means parsing `~/.claude.json`, often megabytes; PI's is a
 /// launch of its CLI, up to a five-second deadline. So what was read is kept, against stamps of the
 /// files it came from (`ModelListing.sources`), and read again only when one of them has changed:
-/// a sheet opened twice, or an agent picked twice, costs a `stat` of each. A read that failed is
+/// a form opened twice, or an agent picked twice, costs a `stat` of each. A read that failed is
 /// never kept — the next one tries again — and the last list that was read stands in for it.
 ///
 /// Blocking, and meant to be called off the main actor, through `BackgroundWork`.
@@ -76,8 +76,8 @@ public final class ModelCatalogue: Sendable {
         }
     }
 
-    /// The list a sheet offers: the one read, or the last one when reading it again failed. With
-    /// none to offer, why not — which the sheet shows in its place.
+    /// The list a form offers: the one read, or the last one when reading it again failed. With
+    /// none to offer, why not — which the form shows in its place.
     public func models(for agent: AgentKind) throws -> [AgentModel] {
         let reading = read(agent)
         if let failure = reading.failure, reading.models.isEmpty { throw failure }

@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// A real `NSPopUpButton`. Its menu is a window of its own, so it opens *over* whatever is below it
-/// instead of pushing the sheet around, and it fills the column it is given — which neither
+/// instead of pushing the form around, and it fills the column it is given — which neither
 /// SwiftUI's menu-style `Picker` nor `Menu` will do: both hug their widest title and centre
 /// themselves in the space left over.
 ///
@@ -86,7 +86,7 @@ struct NativePopUp: NSViewRepresentable {
         // drew a ~21 pt bezel stretched into a 28 pt slot.
         button.controlSize = .large
         // Without these the button refuses to shrink below its widest title, and a long model name
-        // would push the whole row wider than the sheet.
+        // would push the whole row wider than the form.
         button.setContentHuggingPriority(.defaultLow, for: .horizontal)
         button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return button

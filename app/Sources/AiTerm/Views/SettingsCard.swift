@@ -2,7 +2,7 @@ import SwiftUI
 import AiTermUI
 
 /// A card's status line: a tone and one sentence. A test result replaces it in place, so the
-/// answer lands beside the thing that was tested rather than in the sheet's footer.
+/// answer lands beside the thing that was tested rather than in the footer.
 struct SettingsStatus: Equatable {
     var tone: SettingsTone
     var text: String
@@ -16,10 +16,10 @@ struct SettingsStatus: Equatable {
     }
 }
 
-/// The one box every Settings entry is drawn in — a coding harness on the Agents tab, Jira or
-/// GitLab on Integrations — and the Backpack sheet's result once it is safe. Its header is a
+/// The card of everything Settings connects or tests — a coding harness on the Agents tab, Jira or
+/// GitLab on Integrations — and Backpack Mode's result once it is safe. Its header is a
 /// sidebar row's anatomy: a round mark, a title with optional chips beside it, a status line under
-/// it, and the card's actions trailing. Fields sit below a divider.
+/// it, and the card's actions trailing, over a rule. Fields sit below it, a group's rows.
 struct SettingsCard<Mark: View, Chips: View, Actions: View, Content: View>: View {
     let title: String
     let status: SettingsStatus
@@ -45,25 +45,23 @@ struct SettingsCard<Mark: View, Chips: View, Actions: View, Content: View>: View
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.block) {
-            header
-            Hairline()
+        FormCard(grouped: true) {
+            header.padding(.bottom, Space.gap + Hairline.thickness).overlay(alignment: .bottom) { Hairline() }
             content
         }
-        .padding(Space.block)
-        .groupChrome()
     }
 
     private var header: some View {
         HStack(spacing: Space.inset) {
             mark.frame(width: Self.markSize, height: Self.markSize)
-            VStack(alignment: .leading, spacing: Space.tight) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Space.snug) {
                     // Never cut: three chips and a long status line (Codex's Messaging) took its room.
                     Text(title).font(Typography.card).foregroundStyle(Palette.text).fixedSize()
+                        .frame(minHeight: Size.slot).accessibilityAddTraits(.isHeader)
                     chips
                 }
-                HStack(spacing: Space.tight) {
+                HStack(spacing: Space.snug) {
                     ToneRing(tone: status.tone, size: Size.statusMarkSmall)
                     Text(status.text).font(Typography.help).foregroundStyle(status.tone.color)
                         .lineLimit(1).truncationMode(.tail)
@@ -87,46 +85,24 @@ extension SettingsCard where Chips == EmptyView, Actions == EmptyView {
     }
 }
 
-/// A Settings group that connects and tests nothing — Sidebar size, Sidebar badges, each keyboard
-/// group: a `SettingsCard`'s box and rule without its mark, status line or actions. A heading over
-/// one line of `HelpText`, a `Hairline`, then the rows, one heading gap (`Space.gap`) either side of
-/// the rule and between the rows, so every group in Settings starts its rows at the same depth.
-/// The rows draw their own `Hairline` between them where they want one. An `accessory`, such as
-/// the Oracle switch, sits at the heading's trailing edge, as a card's actions do.
-struct SettingsGroup<Accessory: View, Rows: View>: View {
-    let title: String
-    let help: String
-    let accessory: Accessory
-    let rows: Rows
-
-    init(title: String, help: String, @ViewBuilder accessory: () -> Accessory, @ViewBuilder rows: () -> Rows) {
-        self.title = title
-        self.help = help
-        self.accessory = accessory()
-        self.rows = rows()
-    }
+/// A Settings card's rows that are read or switched, not filled in: the badges' switches and the keyboard's keys. Under
+/// the heading's rule, a `Hairline` between each two, each row at least `row` high.
+struct SettingsLines<Lines: View>: View {
+    let row: CGFloat
+    @ViewBuilder let lines: () -> Lines
+    /// What the last row leaves of the card's own padding under it: the row has room of its own.
+    private var foot: CGFloat { row == Size.row ? Space.inset : Space.tight }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.gap) {
-            HStack(alignment: .top, spacing: Space.gap) {
-                VStack(alignment: .leading, spacing: Space.tight) {
-                    Text(title).font(Typography.card).foregroundStyle(Palette.text)
-                    HelpText(help)
+        VStack(alignment: .leading, spacing: 0) {
+            Group(subviews: lines()) { rows in
+                ForEach(rows) { line in
+                    line.frame(maxWidth: .infinity, minHeight: row, alignment: .leading)
+                        .overlay(alignment: .top) { if line.id != rows.first?.id { Hairline() } }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                accessory
             }
-            Hairline()
-            rows
         }
-        .padding(Space.block)
-        .groupChrome()
-    }
-}
-
-extension SettingsGroup where Accessory == EmptyView {
-    init(title: String, help: String, @ViewBuilder rows: () -> Rows) {
-        self.init(title: title, help: help, accessory: { EmptyView() }, rows: rows)
+        .padding(.top, Space.snug - Space.gap).padding(.bottom, foot - Space.block)
     }
 }
 
@@ -175,9 +151,16 @@ struct IntegrationMark: View {
     }
 }
 
-/// Numbered steps below a card's rule, or on a sheet: a `Typography.help.tabular` number in
+/// What a card is for, where it has nothing to fill in or that is all it says: nearer the rule and the card's edge than a row.
+struct SettingsCardLine: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { HelpText(text).frame(maxWidth: Pane.line, alignment: .leading).padding(.vertical, -Space.snug) }
+}
+
+/// Numbered steps below a card's rule: a `Typography.help.tabular` number in
 /// `Palette.muted` beside a `Typography.caption` step, `Space.base` apart. The iTerm2 card's mending
-/// steps, the Mac card's missing permissions and the Backpack sheet's phone steps.
+/// steps, the Mac card's missing permissions and Backpack Mode's phone steps.
 struct NumberedSteps: View {
     let steps: [String]
     /// Steps already done, kept as help: the text in `Palette.muted` like the numbers.
@@ -189,7 +172,7 @@ struct NumberedSteps: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.snug) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                 HStack(alignment: .firstTextBaseline, spacing: Space.base) {
                     Text("\(index + 1)").font(Typography.help.tabular).foregroundStyle(Palette.muted)
@@ -197,26 +180,32 @@ struct NumberedSteps: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
+                .frame(minHeight: Size.slot)
             }
         }
     }
 }
 
-/// A heading over a tab's run of cards — Integrations' Core and Services — in
-/// `Typography.bodyEmphasis`, as Interface heads its keyboard section, `Space.block` above the cards.
+/// A heading over a tab's run of cards — Integrations' Core and Services, Interface's keyboard shortcuts — as a list's
+/// groups are headed (`ListSheetGroupHeading`), with a line under it where it needs one. `follows` other cards: it
+/// stands clear of them.
 struct SettingsSection<Content: View>: View {
     let title: String
+    let line: String?
+    let follows: Bool
     let content: Content
 
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
+    init(_ title: String, line: String? = nil, follows: Bool = false, @ViewBuilder content: () -> Content) {
+        self.title = title; self.line = line; self.follows = follows
         self.content = content()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.block) {
-            Text(title).font(Typography.bodyEmphasis).foregroundStyle(Palette.text)
-            content
+        VStack(alignment: .leading, spacing: 0) {
+            SidebarHeading(title).accessibilityAddTraits(.isHeader)
+                .frame(height: follows ? Size.menuRow : Size.slot).padding(.top, follows ? Space.gap : 0).padding(.bottom, follows ? 0 : Space.tight)
+            if let line { HelpText(line).padding(.top, -Space.tight).padding(.bottom, Space.tight) }
+            FormCards { content }
         }
     }
 }

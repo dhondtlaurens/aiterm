@@ -171,7 +171,7 @@ import Testing
     @Test func aProjectThatIsGoneSkipsTheFiring() {
         var (world, id) = world()
         world.state.signals[0].start.project = UUID()
-        // A missing project makes the signal invalid only for the sheet; a saved signal keeps its configuration.
+        // A missing project makes the signal invalid only for the form; a saved signal keeps its configuration.
         let outcome = decide(world, now: "2026-11-23 09:00")
         #expect(outcome.due.isEmpty && outcome.skipped.map(\.reason) == ["Its project is no longer in AiTerm."])
         #expect(outcome.cursors[id] == Self.at("2026-11-23 09:00"))

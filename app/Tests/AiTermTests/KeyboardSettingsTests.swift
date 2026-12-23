@@ -125,10 +125,7 @@ import Testing
         #expect(Self.keys(of: viewItem) == ["⌘", ","])
         #expect(viewItem.action == appItem.action)
         #expect(app.validateMenuItem(viewItem) == app.validateMenuItem(appItem))
-        #expect(app.validateMenuItem(viewItem), "on while nothing is up")
-        controller.sheets.presentNewDivider()
-        #expect(app.validateMenuItem(viewItem) == app.validateMenuItem(appItem))
-        #expect(!app.validateMenuItem(viewItem), "off while a sheet is up, as Settings… is")
+        #expect(app.validateMenuItem(viewItem))
         let first = try #require(menus.flatMap(\.items).first { $0.keyEquivalent == "," })
         #expect(first.title == "Settings…", "the app menu comes first, so it owns ⌘,")
     }
@@ -159,10 +156,6 @@ import Testing
 
         controller.workspace.mutate { $0.operatorSession = OperatorSession(createdAt: Date()) }
         let decisions = controller.signalController.userDecisions
-        controller.signalController.decisionPanel = OperatorDecisionPanelPresenter(decisions: decisions, present: { panel in
-            panel.alphaValue = 0; panel.ignoresMouseEvents = true
-        })
-        defer { controller.signalController.decisionPanel.close() }
         let candidate = OperatorUserDecisions.Candidate.shell(command: "./inspect", directory: "/synthetic", reason: "Check.")
         let pending = try decisions.check(candidate)
         #expect(app.validateMenuItem(item), "on while a decision waits")
@@ -181,7 +174,7 @@ import Testing
         #expect(!app.validateMenuItem(item), "off again once no reviewable decisions remain")
     }
 
-    /// View › Show Archive, ⌘A, after the views; off while a sheet is up. (The Archive is the archive in code.)
+    /// View › Show Archive, ⌘A, after the views; off while a form is up. (The Archive is the archive in code.)
     @Test func theViewMenuCarriesShowArchive() throws {
         let saved = NSApplication.shared.mainMenu
         defer { NSApplication.shared.mainMenu = saved }
@@ -193,8 +186,6 @@ import Testing
         let item = try #require(view.items.first { $0.title == "Show Archive" })
         #expect(Self.keys(of: item) == ["⌘", "A"], "The local monitor preserves Select All during text editing")
         #expect(app.validateMenuItem(item))
-        controller.sheets.presentNewDivider()
-        #expect(!app.validateMenuItem(item), "not over a sheet")
     }
 
     /// View › Show Archive answers ⌘A: a plain ⌘ key, no other modifier, and no other menu item claims it.
@@ -259,6 +250,7 @@ import Testing
         let items = try #require(NSApplication.shared.mainMenu).items.compactMap(\.submenu).flatMap(\.items)
         #expect(items.filter { $0.keyEquivalent.lowercased() == "i" }.isEmpty)
         let sidebar = try #require(KeyBindings.all.first { $0.title == "Sidebar" })
+        #expect(sidebar.bindings.contains { $0.keys == ["→"] } && sidebar.bindings.contains { $0.keys == ["⎋"] })
         #expect(sidebar.bindings.contains { $0.action.contains("signal") }, "↩ names what it does on a signal header")
     }
 }

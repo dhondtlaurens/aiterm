@@ -151,7 +151,7 @@ import Testing
         let model = try sheet(controller)
         controller.workspace.mutate { $0.removeSignal(id: id) }
         model.edit(id); model.switchOnOff(id); model.move(id, .up)
-        #expect(controller.sheet == nil && controller.panes.lists[.signals(.operator)] != nil, "the list stays")
+        #expect(controller.panes.drafts.isEmpty && controller.panes.lists[.signals(.operator)] != nil, "the list stays")
         #expect(model.rows.isEmpty)
     }
 

@@ -6,11 +6,13 @@ import AiTermCore
 @testable import AiTerm
 @testable import AiTermTestSupport
 
-/// Settings › Operator's Instructions is the last field of a scrolling window: its `/` popup opens
+/// Settings › Operator's Instructions is the last field of a scrolling pane: its `/` popup opens
 /// above the line, where there is room, and lies wholly inside the window.
 @MainActor
 @Suite(.serialized, .enabled(if: !LoginSession.isLocked, "a window cannot become key while the screen is locked"))
 struct OperatorInstructionsPopupTests {
+    private static let pane = CGSize(width: 800, height: 720)
+
     @Test func theOpenPopupLiesInsideTheWindow() throws {
         let skills = (1...12).map { AgentCompletion(name: "skill-\($0)", kind: .skill, detail: nil, source: .user) }
         let model = OperatorSettingsModel(load: { fatalError("handed in") }, save: { _ in })
@@ -18,12 +20,8 @@ struct OperatorInstructionsPopupTests {
                              models: [.claude: [AgentModel(id: "claude-opus-5-5", label: "Opus 5.5", detail: nil,
                                                            efforts: ["high"], defaultEffort: "high")]],
                              agentDefaults: [:], skills: skills))
-        let settings = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: HarnessSettingsModel.preview(),
-                                    itermConnection: { .connected(version: "3.7.2") },
-                                    checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                                    preferences: .scratch(), setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
-                                    initialTab: .operator, testRecord: ServiceTestRecord(), operatorSettings: model)
-        let host = testHost(settings, size: CGSize(width: Sheet.settingsWidth, height: Sheet.windowHeight))
+        let settings = SettingsView(model: .still(tab: .operator, operatorSettings: model))
+        let host = testHost(settings, size: Self.pane)
         let window = testWindow(contentRect: host.frame, styleMask: [])
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
@@ -33,8 +31,8 @@ struct OperatorInstructionsPopupTests {
 
         let editor = try #require(textView(in: host))
         let editorScroll = try #require(editor.enclosingScrollView)
-        let sheetScroll = try #require(editorScroll.enclosingScrollView, "the tab scrolls in the sheet's scroll view")
-        // Scrolled to the end, where Instructions sits as the sheet's last field.
+        let sheetScroll = try #require(editorScroll.enclosingScrollView, "the tab scrolls in the pane's scroll view")
+        // Scrolled to the end, where Instructions sits as the pane's last field.
         let document = try #require(sheetScroll.documentView)
         sheetScroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.frame.height - sheetScroll.contentView.bounds.height)))
         sheetScroll.reflectScrolledClipView(sheetScroll.contentView)
@@ -55,7 +53,7 @@ struct OperatorInstructionsPopupTests {
         #expect(rows.allSatisfy { content.contains($0) && $0.minY >= window.convertPoint(toScreen: CGPoint(x: 0, y: line.maxY)).y - Space.base }, "\(rows) over \(line)")
     }
 
-    /// ⎋ with the `/` popup open closes the popup and keeps the sheet and its edits; the next ⎋ is Cancel.
+    /// ⎋ with the `/` popup open closes the popup and keeps Settings and its edits; the next ⎋ leaves.
     @Test func escapeClosesTheOpenPopupBeforeSettingsCancels() throws {
         let skills = (1...3).map { AgentCompletion(name: "skill-\($0)", kind: .skill, detail: nil, source: .user) }
         let model = OperatorSettingsModel(load: { fatalError("handed in") }, save: { _ in })
@@ -63,14 +61,10 @@ struct OperatorInstructionsPopupTests {
                              models: [.claude: [AgentModel(id: "claude-opus-5-5", label: "Opus 5.5", detail: nil,
                                                            efforts: ["high"], defaultEffort: "high")]],
                              agentDefaults: [:], skills: skills))
-        var cancels = 0
-        let settings = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: HarnessSettingsModel.preview(),
-                                    itermConnection: { .connected(version: "3.7.2") },
-                                    checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                                    preferences: .scratch(), setMatchItermBackground: { _ in },
-                                    setInterfaceSize: { _ in cancels += 1 },
-                                    initialTab: .operator, testRecord: ServiceTestRecord(), operatorSettings: model)
-        let host = testHost(settings, size: CGSize(width: Sheet.settingsWidth, height: Sheet.windowHeight))
+        var left = 0
+        let settings = SettingsView(model: .still(tab: .operator, operatorSettings: model))
+            .environment(\.formClose, FormClose(cancel: { left += 1 }, done: { left += 1 }, leave: { left += 1 }))
+        let host = testHost(settings, size: Self.pane)
         let window = testWindow(contentRect: host.frame, styleMask: [])
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
@@ -87,7 +81,7 @@ struct OperatorInstructionsPopupTests {
         _ = window.performKeyEquivalent(with: escape)
         settle(host)
         #expect(!model.completions.isOpen, "the first ⎋ closes the popup")
-        #expect(cancels == 0, "and Settings' Cancel has not run")
+        #expect(left == 0, "and Settings is not left")
     }
 
     /// Opening an agent picker closes the popup, and so does a click on the cards: one list is open at a time.
@@ -98,12 +92,8 @@ struct OperatorInstructionsPopupTests {
                              models: [.claude: [AgentModel(id: "claude-opus-5-5", label: "Opus 5.5", detail: nil,
                                                            efforts: ["high"], defaultEffort: "high")]],
                              agentDefaults: [:], skills: skills))
-        let settings = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: HarnessSettingsModel.preview(),
-                                    itermConnection: { .connected(version: "3.7.2") },
-                                    checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                                    preferences: .scratch(), setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
-                                    initialTab: .operator, testRecord: ServiceTestRecord(), operatorSettings: model)
-        let host = testHost(settings, size: CGSize(width: Sheet.settingsWidth, height: Sheet.windowHeight))
+        let settings = SettingsView(model: .still(tab: .operator, operatorSettings: model))
+        let host = testHost(settings, size: Self.pane)
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         settle(host) { textView(in: host) != nil }

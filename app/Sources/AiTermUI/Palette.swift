@@ -36,11 +36,6 @@ public enum Palette {
     }
 
     // -- grounds, darkest first -------------------------------------------------------------
-    /// The well, sunk below everything that holds it: the command block.
-    public static let well = hex(0x111214)
-    /// The command preview block in a sheet: the well, declared as an alias so the block reads
-    /// locally.
-    public static let codeBackground = well
     /// What you type into or pick from, a step darker than the ground it sits on: `fieldBox` (an
     /// `Input`, a `Select`, the prompt editor's box) and a segmented control's track.
     public static let field = hex(0x141518)
@@ -49,19 +44,19 @@ public enum Palette {
     /// `set_aiterm_look`), so the terminal and the sidebar read as one surface.
     public static let sidebar = hex(0x17181B)
     /// The sidebar footer's own ground under its System and Usage telemetry: a step darker than the
-    /// window, between the well and a field, so the readings sit apart from the list above them.
+    /// window, darker than a field, so the readings sit apart from the list above them.
     public static let sidebarFooter = hex(0x131416)
-    /// The sheet: its whole ground, its footer included, a step lighter than the window it hangs on.
+    /// The form: its whole ground, its footer included, a step lighter than the window it hangs on.
     public static let surface = hex(0x1E1F23)
-    /// Cards and groups on a sheet: `groupChrome`'s default fill for Settings cards and sheet cards.
+    /// Cards and groups on a form: `groupChrome`'s default fill for Settings cards and form cards.
     public static let surfaceRaised = hex(0x26272C)
     /// The fill of anything that hangs over content: a dropdown, a `ChipsPicker`'s results, the
-    /// completion popup, the background-work card and the toast (`menuChrome`). Lighter than a card,
+    /// completion popup, the signal card and the toast (`menuChrome`). Lighter than a card,
     /// so a popup over a card still stands off it.
     public static let menu = hex(0x2A2C31)
     /// A secondary button's fill: lighter than every ground it stands on, where a field is darker.
     public static let button = hex(0x2F3137)
-    /// The selected segment of a `SegmentedControl` and the avatar
+    /// The selected segment of a `SegmentedControl`, a list's selected row and the avatar
     /// group's `+n`: the lightest ground, so a selection stands off the `field` track it sits in.
     public static let controlActive = hex(0x383A41)
 
@@ -81,7 +76,7 @@ public enum Palette {
     /// (`groupChrome`).
     public static let border = contrast(white(0.07), white(0.22))
     /// The firm hairline: a field's outline (`fieldBox`), a popover's edge (`menuChrome`) and a
-    /// sheet-level edge, which has to hold against a darker or a floating ground.
+    /// form-level edge, which has to hold against a darker or a floating ground.
     public static let borderStrong = contrast(white(0.12), white(0.32))
 
     /// The system accent colour: primary buttons, focus rings, switches and checkboxes.
@@ -189,7 +184,7 @@ public enum Palette {
     public static let openai = Brand("openai", 0x000000, path: Logos.openaiPath, fallbackSymbol: "hexagon")
 
     // -- selection and washes, over a ground ----------------------------------------------
-    /// A selected row's ground (`RowPill`): a neutral white wash over the sidebar or the sheet, not
+    /// A selected row's ground (`RowPill`): a neutral white wash over the sidebar, not
     /// the accent. On it the title lifts to white and every mark keeps its own colour
     /// (`Surface.selected`).
     public static let selected = Color.white.opacity(0.09)
@@ -199,9 +194,6 @@ public enum Palette {
     /// The opaque colour a selected sidebar row's avatar ring is painted: `selected` composited over
     /// `sidebar` (`Surface.selected.occludingBackground`).
     public static let selectedSolid: Color = composited(selected, over: sidebar)
-    /// The same ring on a selected row on a sheet — the Archive's: `selected` over `surface`
-    /// (`Surface.selectedOnSheet.occludingBackground`).
-    public static let selectedOnSheetSolid: Color = composited(selected, over: surface)
     /// A neutral translucent wash behind an unselected count chip or badge: 6 % white.
     public static let badge = Color.white.opacity(0.06)
     /// A badge under the pointer, on any ground but a selected row or the accent.
@@ -231,8 +223,8 @@ public enum Palette {
     /// materially distort a dark base colour. sRGB is also the space the wash actually paints in on
     /// screen, so blending its components directly is the faithful composite, not an approximation.
     public static let rowHoverSolid: Color = composited(rowHover, over: sidebar)
-    /// `rowHover` over `surface`: a hovered row on a sheet, tasks.
-    public static let rowHoverOnSheetSolid: Color = composited(rowHover, over: surface)
+    /// `rowHover` over `surfaceRaised`: a hovered row of a list's card.
+    public static let rowHoverOnCardSolid: Color = composited(rowHover, over: surfaceRaised)
     /// The Operator's row at rest, behind it in `RowPill`'s pill, which selection replaces (decided 21 Oct
     /// 2026, wash A): a neutral wash of its own, fainter than the hover's, so it says the row is different
     /// without a colour meaning anything and never reads as hover. Hovered, the row takes `badgeHovered`.

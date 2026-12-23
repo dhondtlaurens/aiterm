@@ -4,7 +4,7 @@ import AiTermCore
 extension AppController {
     /// Whether Review Decisions… has a current waiting or declined native decision and the workspace is unlocked.
     var canReviewOperatorDecisions: Bool { canChangeWorkspace && !signalController.userDecisions.reviewable.isEmpty }
-    func reviewOperatorDecisions() { signalController.reviewDecisions() }
+    func reviewOperatorDecisions() { panes.openDecisions(signalController.userDecisions) }
     func attempt(_ title: String, _ work: @escaping @MainActor () async throws -> Void) {
         Task { @MainActor in await attemptNow(title, work) }
     }
@@ -23,7 +23,7 @@ extension AppController {
     }
 
     func presentAgentSettings(for agent: AgentKind) {
-        sheets.presentSettings(tab: .agents, agent: agent)
+        presentSettings(agent: agent)
     }
 
     @discardableResult

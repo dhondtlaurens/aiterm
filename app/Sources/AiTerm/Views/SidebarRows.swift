@@ -31,7 +31,7 @@ enum SidebarRowLayout {
 }
 
 /// The add glyph of the OPERATOR and PROJECTS headings and a project's header, drawn identically wherever it appears; a
-/// list sheet row's gear is drawn the same way (`RowMenuButton`). `.borderlessButton` hands the label to
+/// list row's gear is drawn the same way (`RowMenuButton`). `.borderlessButton` hands the label to
 /// an AppKit pop-up button, which draws the same `Image` a point larger than a `Button` does;
 /// `.button` + `.plain` keeps the menu's click and gives back the button's own rendering.
 struct AddMenu<Items: View>: View {
@@ -63,7 +63,7 @@ extension DividerRow {
                   enabled: controller.canChangeWorkspace,
                   rename: {
                       if let current = controller.state.items.first(where: { $0.id == divider.id })?.divider {
-                          controller.sheets.presentRename(divider: current)
+                          controller.panes.rename(divider: current)
                       }
                   },
                   move: { controller.projects.move(itemId: divider.id, $0) },
@@ -136,7 +136,7 @@ struct SelectableRow<Content: View, Spoken: ViewModifier>: View {
                     header(indent: shown == nil ? 0 : indent)
                     if let shown, let work { RowPaneTabs(card: shown, activity: work.controller.activity) }
                 }
-                .surface(shown == nil ? RowPill.surface(selected: selected, hovered: drawsHover, washed: washed, ground: .sidebar) : .header)
+                .surface(shown == nil ? RowPill.surface(selected: selected, hovered: drawsHover, washed: washed) : .header)
                 .background(alignment: .bottom) { if shown != nil { Hairline() } }
                 .background { if let work, shown != nil, motionStill != .snapshot { OpenRowFollower(activity: work.controller.activity, asked: work.controller.activity.asked) } }
                 .anchorPreference(key: RowHeaderKey.self, value: .bounds) { $0 }
@@ -195,16 +195,16 @@ struct RowHeaderKey: PreferenceKey {
 
 /// A row's status mark as the button that opens the row on its work and closes it, over the mark's own slot. Nothing for
 /// a row with nothing to show: only a task at rest has to ask its history for that, and does so here, so a history that
-/// moved redraws no row.
+/// moved redraws no row. Which tab it opens on is worked out by the click.
 private struct RowMarkButton: View {
     let work: RowWork
     @Environment(\.interfaceScale) private var scale
     @State private var hovered = false
 
     var body: some View {
-        if let offered = work.shown ?? RowWork.resolved(work.card, source: work.source, controller: work.controller) {
+        if work.shown != nil || work.card.hasNow || work.history != nil {
             let open = work.shown != nil, slot = SidebarRowLayout.trailingSlot(scale), words = open ? "Close activity" : "Show activity"
-            Button { work.controller.activity.toggle(work.source, on: offered.firstTab) } label: {
+            Button { if let offered = work.shown ?? work.history { work.controller.activity.toggle(work.source, on: offered.firstTab) } } label: {
                 RoundedRectangle(cornerRadius: scale(Radius.chip)).fill(hovered ? Palette.badgeHovered : .clear)
                     .frame(width: slot, height: slot)
                     .overlay(alignment: .leading) {
@@ -234,27 +234,24 @@ struct RowHelp: ViewModifier {
 }
 
 /// The pill a selectable sidebar row is drawn in — a task's, a terminal's, the Operator's, a project's
-/// header, and the Archive sheet's rows, which read as the sidebar's: the neutral selection
-/// (`Palette.selected`, edged inside in `Palette.selectedEdge`), else the hover wash, behind the row's own
-/// padding. It declares the ground everything inside reads — `ground` at rest, the sidebar's unless the
-/// pill sits on a sheet; selected, `.selected` on the sidebar and `.selectedOnSheet` on a sheet. A `washed`
+/// header: the neutral selection (`Palette.selected`, edged inside in `Palette.selectedEdge`), else the hover
+/// wash, behind the row's own padding. It declares the ground everything inside reads (`surface`). A `washed`
 /// row, the Operator's, wears `Palette.operatorRow` at rest and `Palette.badgeHovered` hovered, in the
 /// hover wash's place; selection replaces either, as it does the hover.
 struct RowPill: ViewModifier {
     let selected: Bool
     var hovered = false
     var washed = false
-    var ground = Surface.sidebar
     /// The row stands open on its work: a dark header over the pane's surface, edged firmly while it is selected.
     var open = false
     @Environment(\.interfaceScale) private var scale
 
-    /// The ground the row declares: `.selected` (or `.selectedOnSheet` on a sheet) selected, `.hover` (or
-    /// `.hoverOnSheet`) or `.washedHover` hovered, `.washed` at rest on the Operator's.
-    static func surface(selected: Bool, hovered: Bool, washed: Bool, ground: Surface) -> Surface {
-        if selected { return ground == .sheet ? .selectedOnSheet : .selected }
+    /// The ground the row declares: `.selected` selected, `.hover` or `.washedHover` hovered, `.washed` at rest on the
+    /// Operator's.
+    static func surface(selected: Bool, hovered: Bool, washed: Bool) -> Surface {
+        if selected { return .selected }
         if washed { return hovered ? .washedHover : .washed }
-        return hovered ? (ground == .sheet ? .hoverOnSheet : .hover) : ground
+        return hovered ? .hover : .sidebar
     }
 
     /// The pill's fill, under the row's own padding.
@@ -271,7 +268,7 @@ struct RowPill: ViewModifier {
             // solids for `.washed` and `.washedHover`, the selection's for `.selected`). The marks on a row
             // (`StatusMark`, `TaskRowMarkView`) and a badge's colours branch only on `isOnAccent`, which no
             // row ground is: a selected row keeps every mark's colour.
-            .surface(Self.surface(selected: selected, hovered: hovered, washed: washed, ground: ground))
+            .surface(Self.surface(selected: selected, hovered: hovered, washed: washed))
             .backgroundPreferenceValue(RowHeaderKey.self) { header in
                 if open {
                     let shape = RoundedRectangle(cornerRadius: scale(Radius.panel))
@@ -428,7 +425,7 @@ struct TaskRowView: View {
             }])
         }
         groups.append([RowCommand(title: "Rename…", enabled: enabled) {
-            if let current = controller.state.task(id: row.id) { controller.sheets.presentRename(task: current) }
+            if let current = controller.state.task(id: row.id) { controller.panes.rename(task: current) }
         }])
         var open = RowCommand.open(path: row.worktreePath)
         if let url = row.jiraUrl {
@@ -583,7 +580,7 @@ struct TerminalRowView: View {
         let enabled = controller.canChangeWorkspace
         return [
             [RowCommand(title: "Rename…", enabled: enabled) {
-                if let current = controller.state.terminal(id: row.id) { controller.sheets.presentRename(terminal: current) }
+                if let current = controller.state.terminal(id: row.id) { controller.panes.rename(terminal: current) }
             }],
             RowCommand.open(path: project.path),
             [RowCommand(title: "Remove Terminal", role: .destructive, enabled: enabled) {

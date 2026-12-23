@@ -17,7 +17,7 @@ struct MetricsTests {
         #expect([Radius.chip, Radius.control, Radius.group, Radius.panel] == [5, 7, 10, 12])
     }
 
-    /// The type steps the foundation picked: a sheet's title at 17 semibold heads the sheet, a group's
+    /// The type steps the foundation picked: a form's title at 17 semibold heads the form, a group's
     /// heading is body-sized semibold, and a sidebar section's heading is 11 semibold.
     @Test func theHeadingStyles() {
         #expect(Typography.title == TypeStyle(size: 17, weight: .semibold))

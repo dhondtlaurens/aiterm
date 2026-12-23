@@ -44,7 +44,7 @@ struct SidebarView: View {
     private static var titlebarHeight: CGFloat { NSWindow.frameRect(forContentRect: .zero, styleMask: .titled).height }
 
     /// Every view below reads the controller directly: with Observation each one re-renders for the
-    /// properties it read, not for every change. So the toast, the sheet and the footer are views of
+    /// properties it read, not for every change. So the toast, the form and the footer are views of
     /// their own — read here, any of them would re-run this body on every change to it. The list
     /// reads `controller.rows`, which changes only when a row does: not the workspace, whose sidebar
     /// frame and remembered choices no row draws.
@@ -119,6 +119,8 @@ struct SidebarView: View {
     /// what the list draws under the Operator's, and the snapshots stack.
     @ViewBuilder static func projectRows(in rows: SidebarProjection, controller: AppController) -> some View {
         SectionHeading(controller: controller, kind: .projects).standing(rows.projectsDistance).selectionDisabled()
+        // Seen also while the projects are folded: what is unsaved never waits out of sight.
+        ForEach(rows.unsavedSettings) { row in SettingsRowView(row: row, controller: controller).standing(.within).tag(row.id) }
         if !rows.operatorOpen {
             ForEach(rows.projectDrafts) { row in DraftRowView(row: row, project: nil, controller: controller).standing(.within).tag(row.id) }
             if !rows.hasProjects { SidebarEmptyState(controller: controller).standing(.within).selectionDisabled() }
@@ -152,7 +154,7 @@ struct SidebarView: View {
                     .background(NativeRowHighlight.off)
                     .background(OverlayScroller(overhang: SidebarRowLayout.listOverhang(scale)))
                     .background(SectionCrossing { controller.crossSections(down: $0) })
-                    // A plain ↩: ⌘↩ is the sheets' commit key, not the list's.
+                    // A plain ↩: ⌘↩ is the forms' commit key, not the list's.
                     .onKeyPress(.return, phases: .down) { press in
                         guard press.modifiers.isEmpty else { return .ignored }
                         controller.activateSelection()
@@ -170,7 +172,7 @@ struct SidebarView: View {
                         return controller.stepActivity(press.key == .rightArrow ? 1 : -1) ? .handled : .ignored
                     }
                     // On the list, not a menu command: a menu's key equivalent would beat a text field's
-                    // own ⌘⌫ — delete to the line's start — in every sheet and field of the app. ⌫ arrives
+                    // own ⌘⌫ — delete to the line's start — in every form and field of the app. ⌫ arrives
                     // as U+007F: `KeyEquivalent.delete` is U+0008, which a key press never matches.
                     .onKeyPress("\u{7F}", phases: .down) { press in
                         guard press.modifiers == .command else { return .ignored }
@@ -207,7 +209,6 @@ struct SidebarView: View {
         // otherwise read `.sheet`, the default for everything away from the sidebar.
         .surface(.sidebar)
         .environment(\.signalCardPresenter, signalCards)
-        .background { SidebarSheetPresenter(controller: controller) }
         // A fixture root can already have pinned motion. Do not overwrite its captured pose.
         .environment(\.motionStill, motionStill ?? (reduceMotion ? .reduceMotion : nil))
     }
@@ -215,7 +216,12 @@ struct SidebarView: View {
     /// Written by the list's own arrow keys, so a change peeks at the row's window. A click then
     /// commits through the row's tap.
     private var selection: Binding<UUID?> {
-        Binding(get: { controller.focus.selection?.id }, set: { controller.focus.peek(id: $0) })
+        Binding(get: { controller.focus.selection?.id }, set: { id in
+            // Settings' row goes as the last edit is put back, and the list then says that nothing is selected. Settings is
+            // still what is shown.
+            if id == nil, case .list? = controller.focus.selection { return }
+            controller.focus.peek(id: id)
+        })
     }
 }
 
@@ -284,7 +290,7 @@ struct SelectedRowSidebarFooter: View {
                       mac: MacModePresentation.line(mode: MacMode(state: backpack.state, transition: backpack.transition),
                                                     hotspot: backpack.network, wifi: backpack.currentNetwork,
                                                     until: backpack.state.until),
-                      openMacSettings: { controller.sheets.presentSettings(tab: .integrations) },
+                      openMacSettings: { controller.presentSettings(tab: .integrations) },
                       openResets: openResets, resetsRowChanged: resetsRowChanged)
     }
 }
@@ -327,16 +333,6 @@ struct SidebarToast: View {
     }
 }
 
-/// Presents `controller.sheet`. Its own view, reading nothing else, so a change to the list does
-/// not rebuild the open sheet's root — nor a sheet opening or closing re-run the list's body.
-struct SidebarSheetPresenter: View {
-    @Bindable var controller: AppController
-
-    var body: some View {
-        Color.clear.sheet(item: $controller.sheet) { SidebarSheet(kind: $0, controller: controller) }
-    }
-}
-
 /// Actionable notices above the list: a failed save, a failed operation or a connection problem.
 struct SidebarBanners: View {
     let controller: AppController
@@ -357,7 +353,7 @@ struct SidebarBanners: View {
 
         if let banner = controller.helper.connectionBanner {
             SidebarConnectionBanner(banner: banner, openIterm: controller.openIterm, openSettings: {
-                controller.sheets.presentSettings(tab: SettingsTab.opening(
+                controller.presentSettings(tab: SettingsTab.opening(
                     iterm: controller.helper.itermConnection, serviceTestFailed: false))
             })
         }
@@ -423,34 +419,5 @@ struct SidebarBanner<Content: View>: View {
             .padding(.trailing, scale(trailing))
             .padding(.vertical, scale(vertical))
             .surface(.sidebar)
-    }
-}
-
-/// The sheet each `SheetKind` presents, wired to the controller that asked for it.
-struct SidebarSheet: View {
-    let kind: AppController.SheetKind
-    let controller: AppController
-
-    var body: some View {
-        // Sheets keep the standard scale: their switches and checkboxes are AppKit's own and do
-        // not grow, so a scaled sheet's fields would outgrow them.
-        Group {
-            switch kind {
-                case .newTerminal(let project, let name, let branch): NameSheet.newTerminal(project: project, suggestedName: name, branch: branch, canCreate: controller.canChangeWorkspace, createTerminal: { controller.terminals.newTerminal(project: project, name: $0) })
-                case .newDivider:
-                    NameSheet.newDivider(canSubmit: controller.canChangeWorkspace, submit: { controller.projects.addDivider(name: $0) })
-                case .rename(let target):
-                    NameSheet.rename(target, canSubmit: controller.canChangeWorkspace, submit: { name in
-                        switch target {
-                        case .divider(let divider): controller.projects.rename(divider: divider, to: name)
-                        case .task(let task): controller.projects.rename(task: task, to: name)
-                        case .terminal(let terminal): controller.projects.rename(terminal: terminal, to: name)
-                        }
-                    })
-            }
-        }
-        .interfaceScale(.standard)
-        // A sheet presented from the sidebar would otherwise inherit its `.sidebar` ground.
-        .surface(.sheet)
     }
 }

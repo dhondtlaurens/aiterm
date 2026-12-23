@@ -138,9 +138,11 @@ class WindowManager:
     async def create_terminal(self, p: Any) -> dict[str, Any]:
         project_id, title = param(p, "projectId", str), optional_param(p, "title", str)
         terminal_id = optional_param(p, "terminalId", str)
+        # A new terminal opens behind, as a task does; AiTerm raises it once it is there.
+        background = bool(optional_param(p, "background", bool))
         tags = {PROJECT_TAG: project_id} | ({TERMINAL_TAG: terminal_id} if terminal_id else {})
         if not terminal_id:
-            return await self._create(p, tags, title or "terminal")
+            return await self._create(p, tags, title or "terminal", background=background)
         # A timed-out reopen can still be creating its window when the row retries.
         # Match both tags on one live session, without inheriting a sibling's project.
         frame_param(p)
@@ -151,7 +153,7 @@ class WindowManager:
             for session in await guard(self.iterm.snapshot()):
                 if session.user_vars.get(TERMINAL_TAG) == terminal_id and session.user_vars.get(PROJECT_TAG) == project_id:
                     return {"windowId": session.window_id}
-            return await self._create(p, tags, title or "terminal")
+            return await self._create(p, tags, title or "terminal", background=background)
 
     async def create_tab(self, p: Any) -> dict[str, Any]:
         wid, cmd = param(p, "windowId", str), optional_param(p, "agentCommand", str)

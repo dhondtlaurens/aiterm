@@ -3,8 +3,8 @@ import AiTermUI
 import AiTermCore
 
 #if DEBUG
-/// Every step of the New Task and New Review sheets, a failed create's footer, the `NameSheet`
-/// flows, and Backpack Mode's sheet in each state. The sheets need the fixture's project and tasks
+/// Every step of the New Task and New Review forms, a failed create's footer, the `NamePane`
+/// flows, and Backpack Mode's form in each state. The forms need the fixture's project and tasks
 /// but no controller: each is handed a model of its own, as the app hands it one.
 @MainActor
 enum SheetSnapshots {
@@ -73,7 +73,7 @@ enum SheetSnapshots {
             Snapshot("review-step2.png") { reviewSheet(step: ReviewCreation.agentStep) { $0.draft.apply(mr: mergeRequests[0]) } },
             // The last step is reached only with a branch, which its destination line names.
             Snapshot("review-step3.png") { reviewSheet(step: ReviewCreation.lastStep) { $0.draft.apply(mr: mergeRequests[0]) } },
-            // A branch that is already a task's: the sheet says the review opens there.
+            // A branch that is already a task's: the form says the review opens there.
             Snapshot("review-in-task.png") {
                 let working = Fixture().working
                 return reviewSheet(step: ReviewCreation.lastStep, owner: working) {
@@ -104,11 +104,7 @@ enum SheetSnapshots {
             },
             Snapshot("review-rebase.png") { refusedReview(WorktreeError.branchDiverged("feat-gift-card", local: 2, remote: 5)) },
             Snapshot("review-rebase-conflicted.png") { refusedReview(WorktreeError.rebaseConflicted("feat-gift-card", detail: nil)) },
-            Snapshot("terminal.png") {
-                NameSheet.newTerminal(project: Fixture().project, suggestedName: "shell 2", branch: "main", canCreate: true,
-                                      createTerminal: { _ in })
-            },
-        ] + nameSheets + backpackSheets + archiveSheets + signalsSheets
+        ] + archiveSheets + signalsSheets
     }
 
     /// Appended after the existing regression set so its images keep their render order.
@@ -145,14 +141,14 @@ enum SheetSnapshots {
 
     /// The lists in a wide and in the narrowest pane, for what each says in columns and on two lines.
     static var listWidths: [Snapshot] {
-        [1536, Sheet.paneWidth].flatMap { width in
+        [1536, Pane.least].flatMap { width in
             [Snapshot("pane-archive-\(Int(width)).png", hostedOnly: true) { list(ArchiveSheet(model: ArchiveSnapshots.model(query: "")), width: width) },
              Snapshot("pane-signals-\(Int(width)).png", hostedOnly: true) { list(SignalsSheet(model: signalsModel()), width: width) }]
         }
     }
 
-    /// The Operator's signals sheet: a query signal, one with a failing read and a skipped item, a schedule with its
-    /// next run, and one switched off; and the sheet with no signal.
+    /// The Operator's signals list: a query signal, one with a failing read and a skipped item, a schedule with its
+    /// next run, and one switched off; and the form with no signal.
     private static var signalsSheets: [Snapshot] {
         [
             Snapshot("signals-sheet-operator.png") { list(SignalsSheet(model: signalsModel())) },
@@ -160,13 +156,13 @@ enum SheetSnapshots {
         ]
     }
 
-    /// The projects' signals sheet: a review signal done on approval, and a weekly schedule you decide on. Drawn last
-    /// with the project signals' sheets, so no earlier image moves.
+    /// The projects' signals list: a review signal done on approval, and a weekly schedule you decide on. Drawn last
+    /// with the project signals' forms, so no earlier image moves.
     static var projectSignalsSheets: [Snapshot] {
         [Snapshot("signals-sheet-projects.png") { list(SignalsSheet(model: projectSignalsModel())) }]
     }
 
-    /// The projects' signals sheet with two sources failing, each with when AiTerm tries again, and a scheduled run skipped.
+    /// The projects' signals list with two sources failing, each with when AiTerm tries again, and a scheduled run skipped.
     static func signalIssuesModel() -> SignalsSheetModel {
         let at = Snapshots.clock.now, project = Fixture().project
         let agents = [AgentChoice(agent: .claude, model: "claude-opus-5-5", reasoning: "high")]
@@ -362,7 +358,7 @@ enum SheetSnapshots {
 
     /// New Task's and New Review's steps, each at the three widths.
     private static var creationPanes: [Snapshot] {
-        let widths = [1536, 1080, Int(Sheet.paneWidth)]
+        let widths = [1536, 1080, Int(Pane.least)]
         let tasks = widths.flatMap { width in
             (1...TaskCreation.lastStep).map { step in
                 Snapshot("pane-new-task-\(width)-\(step).png", hostedOnly: true) { pane(width: CGFloat(width), step: step) }
@@ -414,72 +410,51 @@ enum SheetSnapshots {
         footer(CreationFailure(error))
     }
 
-    /// The last of three steps' footer showing `failure`, as wide as a sheet.
+    /// The last of three steps' footer showing `failure`, as wide as a form.
     private static func footer(_ failure: CreationFailure, createLabel: String = "Create Review") -> some View {
         StepFooter(step: 3, count: 3, createLabel: createLabel, creating: false, canAdvance: true,
-                           closeList: { false }, cancel: {}, back: {}, advance: {}) {
-            CreationNotices(error: failure, creating: false, recoverAndCreate: { false })
+                   fix: failure.recovery.map { FooterFix(title: $0.title, help: $0.help) { false } },
+                   closeList: { false }, cancel: {}, back: {}, advance: {}) {
+            CreationNotices(error: failure)
         }
-        .padding(Space.margin).frame(width: Sheet.width).background(Palette.surface)
+        .padding(.horizontal, Space.margin).frame(width: Pane.leastColumn).background(Palette.surface)
     }
 
-    /// The other `NameSheet` flows, built as `SidebarSheet` builds them: Add divider, and the
-    /// renames of a divider, a task and a terminal, each with the sentence under its title.
-    private static var nameSheets: [Snapshot] {
-        [
-            Snapshot("name-new-divider.png") { NameSheet.newDivider(canSubmit: true, submit: { _ in }) },
-            Snapshot("name-rename-divider.png") {
-                NameSheet.rename(.divider(SidebarDivider(id: UUID(), name: "Clients")), canSubmit: true, submit: { _ in })
-            },
-            Snapshot("name-rename-task.png") {
-                NameSheet.rename(.task(Fixture().working), canSubmit: true, submit: { _ in })
-            },
-            Snapshot("name-rename-terminal.png") {
-                let terminal = TerminalItem(id: UUID(), projectId: Fixture().project.id, name: "shell", windowId: "w",
-                                            createdAt: Snapshots.clock.now)
-                return NameSheet.rename(.terminal(terminal), canSubmit: true, submit: { _ in })
-            },
-        ]
-    }
-
-    /// Backpack Mode's sheet in each of its states, on an inert controller set to draw it: its
-    /// `.task` — the load, the scans and the lid — does not run in an offscreen render.
-    private static var backpackSheets: [Snapshot] {
+    /// Backpack Mode in each of its states, on an inert controller set to draw it.
+    static var backpackStates: [(name: String, model: @MainActor @Sendable () -> BackpackSheetModel)] {
         let ready = BackpackSetup(sleepRule: true, location: true, network: hotspot)
-        let safe = BackpackState.on(BackpackStatus(network: hotspot, joined: true, power: PowerReading(level: 64, onBattery: true)))
         return [
-            backpackSheet("hotspot", setup: ready, chosen: hotspot),
-            backpackSheet("looking", setup: ready, chosen: nil),
-            backpackSheet("allow", setup: BackpackSetup(sleepRule: false, location: false, network: hotspot), chosen: hotspot),
-            backpackSheet("connecting", setup: ready, chosen: hotspot, started: true, phase: .keepingAwake, busy: true),
-            backpackSheet("not-found", setup: ready, chosen: hotspot, started: true, phase: .notInRange, busy: true),
-            backpackSheet("failed", setup: ready, chosen: hotspot, started: true, phase: .failed(.joinFailed(network: hotspot))),
-            backpackSheet("safe", setup: ready, chosen: hotspot, started: true, phase: .safe, state: safe),
-            backpackSheet("safe-with-work", setup: ready, chosen: hotspot, started: true, phase: .safe,
-                          state: .on(BackpackStatus(network: hotspot, joined: true,
-                                                   power: PowerReading(level: 64, onBattery: true), until: .agentsStop))),
+            ("", { backpack(setup: ready) }),
+            ("-looking", { backpack(setup: ready, chosen: nil) }),
+            ("-allow", { backpack(setup: BackpackSetup(sleepRule: false, location: false, network: hotspot)) }),
+            ("-connecting", { backpack(setup: ready, started: true, phase: .keepingAwake, busy: true) }),
+            ("-missing", { backpack(setup: ready, started: true, phase: .notInRange, busy: true) }),
+            ("-failed", { backpack(setup: ready, started: true, phase: .failed(.joinFailed(network: hotspot))) }),
+            ("-on", { backpack(setup: ready, started: true, phase: .safe, state: safe(.turnedOff)) }),
+            ("-on-work", { backpack(setup: ready, started: true, phase: .safe, state: safe(.agentsStop)) }),
         ]
     }
 
-    private static let hotspot = "Laurens’s iPhone"
+    private static let hotspot = "Sam’s iPhone"
 
-    /// `backpack-sheet-<name>.png`: the hotspot chosen as a scan would choose it, and Connect pressed
-    /// when `started`.
-    private static func backpackSheet(_ name: String, setup: BackpackSetup, chosen: String?, started: Bool = false,
-                                      phase: ConnectPhase? = nil, busy: Bool = false, state: BackpackState = .off) -> Snapshot {
-        Snapshot("backpack-sheet-\(name).png") {
-            let backpack = BackpackController.inert()
-            backpack.network = hotspot
-            backpack.preview(state: state, setup: setup, phase: phase, busy: busy)
-            let model = BackpackSheetModel(backpack: backpack)
-            model.choose(chosen)
-            if started { model.previewStarted() }
-            return BackpackSheet(model: model)
-        }
+    private static func safe(_ until: BackpackUntil) -> BackpackState {
+        .on(BackpackStatus(network: hotspot, joined: true, power: PowerReading(level: 64, onBattery: true), until: until))
+    }
+
+    /// The hotspot chosen as a scan would choose it, and Connect pressed when `started`.
+    private static func backpack(setup: BackpackSetup, chosen: String? = hotspot, started: Bool = false,
+                                 phase: ConnectPhase? = nil, busy: Bool = false, state: BackpackState = .off) -> BackpackSheetModel {
+        let backpack = BackpackController.inert()
+        backpack.network = hotspot
+        backpack.preview(state: state, setup: setup, phase: phase, busy: busy)
+        let model = BackpackSheetModel(backpack: backpack)
+        if let chosen { model.choose(chosen); model.password = "0123456789" }
+        if started { model.previewStarted() }
+        return model
     }
 }
 
-/// The Archive sheet's rows for the snapshots: the proposal's five, then a long title and a long project, at fixed dates
+/// The Archive's rows for the snapshots: the proposal's five, then a long title and a long project, at fixed dates
 /// against a fixed now.
 @MainActor enum ArchiveSnapshots {
     static let now = Date(timeIntervalSince1970: 1_791_800_000)

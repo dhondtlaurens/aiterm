@@ -75,15 +75,21 @@ final class RowActivity {
 }
 
 extension AppController {
-    /// → and ← on the sidebar: → opens the selected row on its work, then both move among the open row's tabs. False when
-    /// there is nothing to open or no other tab, so the key goes on.
+    /// → and ← on the sidebar: → opens the selected row on its work, then both move among the open row's tabs. An
+    /// open terminal has none, so → goes on to the row selected beside it. False when there is nothing to open or no other tab, so the key goes on.
     func stepActivity(_ delta: Int) -> Bool {
-        guard let row = activity.open ?? (delta > 0 ? focus.selection : nil), let card = rows.backgroundCard(for: row),
-              let work = RowWork.resolved(RowActivity.eligible(card, source: row, controller: self), source: row, controller: self) else { return false }
-        guard activity.open != nil else { activity.show(row, on: work.firstTab); return true }
-        guard let tab = SelectionStep.next(from: activity.tab, by: delta, in: work.tabs, isSelectable: { _ in true }) else { return false }
-        activity.select(tab)
+        if let open = activity.open, let tabs = work(of: open)?.tabs, !tabs.isEmpty {
+            guard let tab = SelectionStep.next(from: activity.tab, by: delta, in: tabs, isSelectable: { _ in true }) else { return false }
+            activity.select(tab)
+            return true
+        }
+        guard delta > 0, let row = focus.selection, row != activity.open, let work = work(of: row) else { return false }
+        activity.show(row, on: work.firstTab)
         return true
+    }
+
+    private func work(of row: RowSelection) -> BackgroundCard? {
+        rows.backgroundCard(for: row).flatMap { RowWork.resolved(RowActivity.eligible($0, source: row, controller: self), source: row, controller: self) }
     }
 }
 
@@ -104,6 +110,9 @@ struct RowWork {
         isOpen = controller.activity.isOpen(source)
         shown = isOpen ? Self.resolved(card, source: source, controller: controller) : nil
     }
+
+    /// What the row would open on, its history read.
+    var history: BackgroundCard? { Self.resolved(card, source: source, controller: controller) }
 
     /// The card with its history, which gives it tabs; nil when neither has anything to say.
     static func resolved(_ card: BackgroundCard, source: RowSelection, controller: AppController) -> BackgroundCard? {

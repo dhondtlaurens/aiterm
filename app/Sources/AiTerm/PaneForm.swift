@@ -9,6 +9,8 @@ enum DraftPlace: Hashable {
     case section(SidebarSection)
     /// After the last project: one being added.
     case newProject
+    /// Over the projects, also while they are folded: Settings with something unsaved.
+    case settings
 }
 
 /// What the panes know of a form left open beside the sidebar, whichever it is: what its row, its window and the question
@@ -61,7 +63,7 @@ extension CreationModel: PaneForm {
     }
     /// Since the form opened, a search included.
     var isEdited: Bool { isDraftEdited || !query.isEmpty || kind.isSearching }
-    func stop() { cancelSearch(); kind.stop() }
+    func stop() { stopped = true; cancelSearch(); kind.stop() }
 }
 
 extension SignalModel: PaneForm {
@@ -84,7 +86,7 @@ extension ProjectSheetModel: PaneForm {
     /// A project being added is called after its folder.
     var typedName: String? { editing ? nil : preparation.project.name }
     var stepNames: [String] { [] }
-    var stepLine: String { editing ? "" : (preparation.project.path as NSString).abbreviatingWithTildeInPath }
+    var stepLine: String { editing ? "" : preparation.project.path.abbreviatedHome }
     var creating: Bool { saving }
     /// Nothing to let go: what it reads, it reads while it is drawn.
     func stop() {}

@@ -12,7 +12,7 @@ struct StatusMark: View {
     let size: CGFloat
     /// Whether a needs-input or done ring glows, swelling and fading on `Motion.beckon`, because here it means a
     /// task waits on you: only a sidebar row's mark (task, terminal, the Operator's workload) asks for it. A count
-    /// chip, a card or a sheet's checklist keeps the plain ring. Reduce Motion keeps it plain everywhere.
+    /// chip, a card or a form's checklist keeps the plain ring. Reduce Motion keeps it plain everywhere.
     var beckons = false
     /// The ground under the mark. Only the accent — a busy primary button — turns it white; a
     /// selected row is neutral (`Surface.selected`), so there the mark keeps its own colours.

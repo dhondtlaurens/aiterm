@@ -13,7 +13,7 @@ final class SnapshotAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Renders the sidebar, every sheet and every Settings tab to PNGs, offscreen, so the
+/// Renders the sidebar, every form and every Settings tab to PNGs, offscreen, so the
 /// implementation can be checked against the design without a screen recorder.
 /// Only runs when `AITERM_SNAPSHOT_DIR` is set; `scripts/snapshots.sh` is the front door, and it
 /// runs the debug build, so a release build carries none of this.
@@ -45,9 +45,9 @@ enum Snapshots {
     static var regressionSet: [Snapshot] {
         SidebarSnapshots.rows + SheetSnapshots.all + SettingsSnapshots.all + [SidebarSnapshots.marks]
             + SidebarSnapshots.states + SidebarSnapshots.drafts + SheetSnapshots.initialization
-            + SidebarSnapshots.backgroundWorkCards + SignalSnapshots.all + SignalSidebarSnapshots.all + SignalSettingsSnapshots.all
+            + SidebarSnapshots.backgroundWorkCards + SignalSnapshots.all + SignalSidebarSnapshots.all
             + OperatorDecisionSnapshots.all + SheetSnapshots.listWidths + SettingsSnapshots.projectWidths + SignalSnapshots.widths
-            + SignalSnapshots.scheduled + SignalSnapshots.project + SheetSnapshots.projectSignalsSheets + SignalSidebarSnapshots.errors + SignalSidebarSnapshots.cards + SignalSidebarSnapshots.line
+            + SignalSnapshots.scheduled + DrawnForms.all + SignalSnapshots.project + SheetSnapshots.projectSignalsSheets + SignalSidebarSnapshots.errors + SignalSidebarSnapshots.cards + SignalSidebarSnapshots.line
     }
 
     static func runIfRequested() -> Bool {
@@ -146,7 +146,7 @@ struct Snapshot {
 }
 
 /// Set while `ImageRenderer` draws, which cannot materialise a `ScrollView`'s contents:
-/// `SheetLayout` then lays its content out flat and clipped instead.
+/// what scrolls then lays its content out flat and clipped instead.
 private struct SnapshotRenderingKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {

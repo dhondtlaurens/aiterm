@@ -23,7 +23,8 @@ struct RaceFixture {
          launchIterm: @escaping @MainActor () -> Void = {},
          itermRunning: @escaping @MainActor () -> Bool = { true }, scan: CheckoutMonitor.Scanner? = nil,
          checkoutPollInterval: Duration = .seconds(2),
-         provider: Provider = .git, remoteUrl: String? = nil, controllerGit: (any GitRunning)? = nil) async throws {
+         provider: Provider = .git, remoteUrl: String? = nil, controllerGit: (any GitRunning)? = nil,
+         backpackPorts: BackpackPorts = FakeBackpack().ports) async throws {
         root = try await BackgroundWork.run {
             let raw = try ScratchFolder.make("controller-").path
             return URL(fileURLWithPath: realpath(raw, nil).map { defer { free($0) }; return String(cString: $0) } ?? raw)
@@ -36,7 +37,7 @@ struct RaceFixture {
         self.prompter = prompter
         controller = AppController(store: StateStore(url: root.appendingPathComponent("state.json")), preferences: .scratch(), prompter: prompter,
                                    activateIterm: activateIterm, launchIterm: launchIterm, itermRunning: itermRunning,
-                                   checkoutPollInterval: checkoutPollInterval,
+                                   backpackPorts: backpackPorts, checkoutPollInterval: checkoutPollInterval,
                                    git: controllerGit ?? GitRunner.hermetic(), scan: scan ?? {
                                        WorkspaceScan.run(cwds: $0, projects: $1, tasks: $2, branches: $3, remotes: $4, diffs: $5)
                                    })

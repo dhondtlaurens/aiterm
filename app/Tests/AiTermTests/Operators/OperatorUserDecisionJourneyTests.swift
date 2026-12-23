@@ -221,16 +221,12 @@ import Testing
         #expect(h.workspace.state.operatorHasWork && !h.workspace.state.currentOperatorQuestions.isEmpty)
         #expect(await attempt("claim-only", from: decision.id)?[kind == .shell ? "decision" : "status"] == .string(kind == .shell ? "deny" : "pending"))
         #expect(!root.waker.unread, "the Operator's own referral, claim and answers do not wake it")
-        let presenter = OperatorDecisionPanelPresenter(decisions: root.userDecisions, present: { panel in
-            panel.alphaValue = 0; panel.ignoresMouseEvents = true
-        })
-        root.decisionPanel = presenter
-        root.reviewDecisions()
-        root.userDecisions.dismiss(); presenter.close()
+        root.userDecisions.review()
+        root.userDecisions.dismiss()
         #expect(!root.userDecisions.showing && root.userDecisions.available.isEmpty)
-        root.reviewDecisions()
+        root.userDecisions.review()
         let native = try #require(root.userDecisions.presentation(for: decision.id))
-        native.respond(approve ? .approve : .decline); presenter.close()
+        native.respond(approve ? .approve : .decline)
         if !approve {
             let withdrawn = await root.tools.respond(request("resolve_question", ["question": .string(decision.id), "withdraw": "Dropped by the Operator.", "key": "withdraw-after-decline"]))
             #expect(withdrawn.value?["status"] == "declined")
@@ -367,13 +363,9 @@ import Testing
         #expect(workerDeliveries().isEmpty)
 
         // 6. Person approves natively in AiTerm -> Operator wakes with question_waiting once idle.
-        let presenter = OperatorDecisionPanelPresenter(decisions: root.userDecisions, present: { panel in
-            panel.alphaValue = 0; panel.ignoresMouseEvents = true
-        })
-        root.decisionPanel = presenter
-        root.reviewDecisions()
+        root.userDecisions.review()
         let native = try #require(root.userDecisions.presentation(for: decisionId))
-        native.respond(.approve); presenter.close()
+        native.respond(.approve)
         live.sessions[0].state = .done
         await ports.work.settled()
         #expect(wakeDeliveries().count == 2)

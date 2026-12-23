@@ -5,7 +5,7 @@ import Foundation
 /// is fetched online; the CLI's "Fetching available models..." goes to stderr.
 ///
 /// The rows of one model are folded into one entry, its efforts the levels its rows name, so the
-/// sheets offer a model and a reasoning level as they do for the other agents; the launch puts the
+/// forms offer a model and a reasoning level as they do for the other agents; the launch puts the
 /// two back together (`Harness.agy`). A row whose label names no effort (`Orchestrator`) is a model
 /// with none, and so is one whose parenthesised word is no level: 1.5.24 names an orchestrator's
 /// family there (`gemini-pro-orchestrator-neon	Orchestrator (Neon)`), and each is a model of its own.

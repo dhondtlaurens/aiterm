@@ -11,7 +11,7 @@ public struct OperationIssue: Equatable, Sendable {
     public enum Action: Equatable, Sendable {
         /// Replay the project's local default branch on origin's, after a pull found them diverged.
         case rebaseDefault(UUID)
-        /// The signals sheet of the section that holds this signal, whose source fails to read.
+        /// The signals list of the section that holds this signal, whose source fails to read.
         case openSignals(signal: UUID)
         /// Settings › Integrations, where a source's connection is set.
         case openSettings

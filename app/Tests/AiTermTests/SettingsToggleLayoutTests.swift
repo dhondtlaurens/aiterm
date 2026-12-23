@@ -8,14 +8,12 @@ import AiTermCore
 
 @MainActor
 struct SettingsToggleLayoutTests {
+    private static let width: CGFloat = 720
+
     private func settings(_ preferences: InterfacePreferences, setMatchItermBackground: @escaping (Bool) -> Void = { _ in },
-                          setInterfaceSize: @escaping (InterfaceSize) -> Void = { _ in }) -> SettingsView {
-        SettingsView(jiraConfig: nil, gitLabConfig: nil,
-                     harnessModel: HarnessSettingsModel.preview(),
-                     itermConnection: { .connected(version: "3.7.2") },
-                     checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                     preferences: preferences, setMatchItermBackground: setMatchItermBackground,
-                     setInterfaceSize: setInterfaceSize, initialTab: .interface)
+                          setInterfaceSize: @escaping (InterfaceSize) -> Void = { _ in }) -> SettingsModel {
+        SettingsModel.still(tab: .interface, preferences: preferences, setMatchItermBackground: setMatchItermBackground,
+                            setInterfaceSize: setInterfaceSize)
     }
 
     /// Settings opens on the switches as last saved, and Save hands the sidebar what they now say.
@@ -40,13 +38,15 @@ struct SettingsToggleLayoutTests {
         let settings = settings(preferences, setMatchItermBackground: { background = $0 }, setInterfaceSize: { size = $0 })
         #expect(settings.interfaceSize == .large)
         #expect(settings.matchItermBackground)
+        settings.pickInterfaceSize(.extraLarge)
         settings.saveInterface()
-        #expect(size == .large)
+        settings.stop()
+        #expect(size == .extraLarge, "saved, closing puts nothing back")
         #expect(background == true)
     }
 
-    /// A picked size reaches the sidebar at once, before Save, and Cancel puts back the size the
-    /// sheet opened on.
+    /// A picked size reaches the sidebar at once, before Save, and Cancel puts back the size it
+    /// opened on.
     @Test func aPickedSizeAppliesAtOnceAndCancelPutsTheOpeningOneBack() {
         let preferences = InterfacePreferences.scratch()
         preferences.interfaceSize = .standard
@@ -56,7 +56,7 @@ struct SettingsToggleLayoutTests {
         #expect(sizes == [.large])
         settings.pickInterfaceSize(.extraLarge)
         #expect(sizes == [.large, .extraLarge])
-        settings.cancel()
+        settings.stop()
         #expect(sizes == [.large, .extraLarge, .standard])
     }
 
@@ -67,7 +67,7 @@ struct SettingsToggleLayoutTests {
         preferences.matchItermBackground = true
         let settings = settings(preferences)
         #expect(settings.matchItermBackground)
-        let host = testHost(settings, size: CGSize(width: Sheet.settingsWidth, height: Sheet.windowHeight))
+        let host = testHost(SettingsView(model: settings), size: CGSize(width: Self.width, height: 720))
         let window = testWindow(contentRect: host.frame, styleMask: [])
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
@@ -85,11 +85,11 @@ struct SettingsToggleLayoutTests {
 
         #expect(switchThumb.width <= 17,
                 "switch thumb width \(switchThumb.width) should use the compact native size")
-        // The tab is taller than the sheet, so it scrolls; a legacy scroller (a mouse attached, or
+        // The tab is taller than the pane, so it scrolls; a legacy scroller (a mouse attached, or
         // "Show scroll bars: Always") takes its width from the cards, an overlay one takes none.
         let scroller = NSScroller.preferredScrollerStyle == .legacy
             ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        #expect(switchThumb.maxX >= Sheet.settingsWidth - 45 - scroller,
+        #expect(switchThumb.maxX >= Self.width - 45 - scroller,
                 "switch trailing edge \(switchThumb.maxX) with \(switchThumb.width) pt thumb should reach the card's 16 pt inset")
     }
 

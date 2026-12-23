@@ -10,6 +10,7 @@ struct AgentField: View {
     var label = "Agent"
     @Binding var isOpen: Bool
     @FocusState private var focused: Bool
+    @State private var older = OlderModels()
     /// The most room the picker takes from a wide field: its own columns need no more.
     private static let pickerWidth: CGFloat = 560
 
@@ -39,8 +40,8 @@ struct AgentField: View {
             isOpen = true
             return .handled
         }
-        .onChange(of: isOpen) { _, open in if !open { focused = true } }
-        .fieldList(isOpen: isOpen, maxWidth: Self.pickerWidth, close: { isOpen = false }) { AgentPanel(picker: picker, label: label) }
+        .onChange(of: isOpen) { _, open in if !open { focused = true; older = OlderModels() } }
+        .fieldList(isOpen: isOpen, maxWidth: Self.pickerWidth, close: { isOpen = false }) { AgentPanel(picker: picker, label: label, older: $older) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(picker.spoken)
@@ -50,18 +51,19 @@ struct AgentField: View {
 }
 
 /// The picker as it opens from a field: its rows under each other with their labels above, on a floating ground. It
-/// takes the keyboard as it appears, on the first thing it lets choose.
+/// takes the keyboard as it appears, on the first thing it lets choose, or on the models when unfolding them drew it anew.
 private struct AgentPanel: View {
     let picker: AgentPicker
     let label: String
+    @Binding var older: OlderModels
     @Environment(\.formScroll) private var formScroll
     @FocusState private var inReasoning: Bool
     private static let reasoning = "reasoning row"
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.gap) {
-            if !picker.agents.isEmpty { picker.tiles(takesFocus: true) }
-            picker.modelRow(takesFocus: picker.agents.isEmpty)
+            if !picker.agents.isEmpty { picker.tiles(takesFocus: !older.wasAsked) }
+            picker.modelRow(takesFocus: picker.agents.isEmpty || older.wasAsked, older: $older)
             picker.reasoningRow.focused($inReasoning).id(Self.reasoning)
         }
         .onChange(of: inReasoning) { _, entered in if entered { formScroll?.scrollTo(Self.reasoning) } }

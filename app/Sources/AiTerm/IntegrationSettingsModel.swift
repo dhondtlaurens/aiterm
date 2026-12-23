@@ -109,7 +109,7 @@ struct GitHubFields: ServiceFields {
 
 /// Whether each saved service's last connection test failed, which the tab Settings opens on reads.
 /// Held for the app's run: every opening tests again anyway, so this only has to outlive one
-/// presentation of the sheet until the next.
+/// presentation of the form until the next.
 @MainActor
 final class ServiceTestRecord {
     static let shared = ServiceTestRecord()
@@ -184,7 +184,10 @@ final class ServiceConnection<Fields: ServiceFields> {
     }
 
     /// Untouched unusable cards can stay inert while another card is saved.
-    var hasEdits: Bool { fields != initialFields }
+    /// An empty card stays one with its address typed and taken out again, the `https://` it began with included.
+    var hasEdits: Bool { fields != initialFields && (fields.hasInput || initialFields.hasInput) }
+    /// Whether the card says anything else than what is saved: an edit, complete or not, or a Disconnect not saved yet.
+    var differs: Bool { hasEdits || (disconnecting && !fields.hasInput) }
     var status: SettingsStatus {
         if let openingNotice, !hasEdits, test == nil, !disconnecting {
             return SettingsStatus(.attention, openingNotice)
@@ -376,6 +379,9 @@ final class IntegrationSettingsModel {
         }
     }
 
+    /// Whether any card says something else than what is saved.
+    var differs: Bool { jira.differs || gitLab.differs || gitHub.differs }
+
     private static func notice(_ state: IntegrationCredentialState) -> String? {
         switch state {
         case .mismatched(let origin): "Saved credential is approved for \(origin). Enter a credential for this origin."
@@ -471,7 +477,7 @@ final class IntegrationSettingsModel {
     /// disconnected and left blank. All or nothing: every card is checked before the first write,
     /// so a card that cannot save leaves the others as they were, and a write the Keychain refuses
     /// puts back the ones made before it. `nil` when all of it was done; else what stopped it, for
-    /// the sheet's footer — and which services stayed changed, if the Keychain refused to put
+    /// the form's footer — and which services stayed changed, if the Keychain refused to put
     /// them back too. Both are optional, so blank fields store nothing.
     func save() -> String? {
         let writes: [PendingWrite]

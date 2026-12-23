@@ -12,13 +12,12 @@ struct NewTaskSheet: View {
     init(model: TaskCreationModel) { self.model = model }
     var body: some View {
         SteppedPane(title: "New task", place: model.project.name, steps: steps, step: $model.step,
-                    createLabel: model.createLabel, creating: model.creating, create: model.create) {
+                    createLabel: model.createLabel, creating: model.creating, fix: model.fix, create: model.create) {
             content
         } following: {
-            CreationClosingBlock { CreationSummary(model: model, destination: model.destination) }
+            PaneSummary { CreationSummary(model: model, destination: model.destination) }
         } notices: {
-            CreationNotices(error: model.error,
-                            creating: model.creating, recoverAndCreate: model.recoverAndCreate)
+            CreationNotices(error: model.error)
         }
         .creationLoads(model)
         .task { await model.loadCheckouts() }
@@ -95,19 +94,19 @@ struct NewTaskFirstStep: View {
     @Binding var openList: NewTaskList?
     /// The base-branch field’s column: room for `main`, `develop` or a short release branch in
     /// monospace, the rest of the row left to the branch.
-    private static let baseBranchWidth: CGFloat = 190
+    private static let baseBranchWidth: CGFloat = 150
     private var existing: Bool { model.draft.branchSource == .existing }
     var body: some View {
         let owner = model.owningTask
-        FormRows {
-            FormRow("Ticket (optional)") {
+        FormCard {
+            FormRow("Ticket") {
                 TicketPickerField(placeholder: model.ticketPlaceholder,
                                   query: Binding(get: { model.query }, set: { model.setQuery($0) }),
                                   open: $openList.isOpen(.tickets), items: model.results, selection: model.draft.ticket,
                                   onPick: { model.cancelSearch(); model.draft.apply(ticket: $0) },
                                   onClear: { model.draft.apply(ticket: nil); model.reopenSearch(); openList = .tickets })
                 if let error = model.searchError { HelpText(error, tone: .warning) }
-                else if model.draft.ticket == nil || owner != nil { HelpText(Self.ticketHelp(existing: existing, owner: owner)) }
+                else { HelpText(Self.ticketHelp(existing: existing, owner: owner)) }
             }
             FormRow("Name") {
                 if let owner {
@@ -172,8 +171,8 @@ struct NewTaskFirstStep: View {
     }
 
     static func ticketHelp(existing: Bool, owner: TaskItem?) -> String {
-        if owner != nil { return "It goes to the agent with your prompt." }
-        return existing ? "A ticket fills in the name." : "A ticket fills in the name and branch."
+        if owner != nil { return "Optional. It goes to the agent with your prompt." }
+        return existing ? "Optional. A ticket fills in the name." : "Optional. A ticket fills in the name and branch."
     }
 
     static func nameHelp(existing: Bool, owner: TaskItem?) -> String {

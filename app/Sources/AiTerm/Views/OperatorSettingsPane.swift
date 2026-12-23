@@ -34,10 +34,12 @@ struct OperatorSettingsPane: View {
     static func oracleFieldsDimmed(_ oracle: OracleSetting) -> Bool { !oracle.isOn }
     var body: some View {
         if model.isLoaded {
-            VStack(alignment: .leading, spacing: Space.block) {
-                SettingsGroup(title: "Operator", help: Self.operatorHelp) {
-                    SettingsRoleLines(lines: Self.operatorDoes)
-                    HelpText(Self.operatorNever)
+            FormCards {
+                FormCard(grouped: true) {
+                    FormCardHeading("Operator", Self.operatorHelp) {
+                        SettingsRoleLines(lines: Self.operatorDoes)
+                        HelpText(Self.operatorNever)
+                    }
                     FormRow("Agent") {
                         AgentField(picker: picker, isOpen: openPicker.isOpen(.operatorAgent))
                         if !model.isOperatorAgentInstalled {
@@ -78,12 +80,13 @@ private struct AgentChoiceNote: View {
 private struct SettingsRoleLines: View {
     let lines: [String]
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.tight) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(lines, id: \.self) { line in
-                HStack(alignment: .firstTextBaseline, spacing: Space.gap) {
-                    Text("•").font(Typography.caption).foregroundStyle(Palette.muted).accessibilityHidden(true)
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text("•").font(Typography.caption).foregroundStyle(Palette.muted).frame(width: Space.block).accessibilityHidden(true)
                     HelpText(line)
                 }
+                .frame(minHeight: Size.slot)
             }
         }
     }
@@ -95,12 +98,14 @@ struct OracleGroup: View {
     var body: some View {
         let oracle = model.oracle
         let dimmed = OperatorSettingsPane.oracleFieldsDimmed(oracle)
-        SettingsGroup(title: "Oracle", help: OperatorSettingsPane.oracleHelp) {
-            SettingsSwitch(title: "Oracle", isOn: Binding(get: { model.oracle.isOn }, set: { model.oracle.isOn = $0 }))
-        } rows: {
-            HelpText("The Operator asks it")
-            SettingsRoleLines(lines: OperatorSettingsPane.oracleAsks)
-            HelpText(OperatorSettingsPane.oracleNever)
+        FormCard(grouped: true) {
+            FormCardHeading("Oracle", OperatorSettingsPane.oracleHelp) {
+                SettingsSwitch(title: "Oracle", isOn: Binding(get: { model.oracle.isOn }, set: { model.oracle.isOn = $0 }))
+            } more: {
+                HelpText("The Operator asks it")
+                SettingsRoleLines(lines: OperatorSettingsPane.oracleAsks)
+                HelpText(OperatorSettingsPane.oracleNever)
+            }
             FormRow("Agent") {
                 AgentField(picker: picker, isOpen: isOpen).disabled(dimmed).opacity(dimmed ? Opacity.disabled : 1)
                 AgentChoiceNote(picker: picker)
@@ -122,7 +127,8 @@ private struct OperatorInstructionsGroup: View {
     /// A few standing sentences, shorter than a creation form's prompt.
     private static let editorHeight: CGFloat = 96
     var body: some View {
-        SettingsGroup(title: "Steer the Operator", help: OperatorSettingsPane.instructionsHelp) {
+        FormCard(grouped: true) {
+            FormCardHeading("Steer the Operator", OperatorSettingsPane.instructionsHelp)
             FormRow("Instructions") {
                 PromptField(text: Binding(get: { model.instructions }, set: { model.instructions = $0 }), agent: model.agent,
                             completions: model.completions, placeholder: OperatorSettingsPane.instructionsPlaceholder,

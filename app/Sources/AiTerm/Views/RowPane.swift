@@ -196,7 +196,8 @@ struct RowPaneDeck: View {
         if let lanes = card.timeline?.lanes, !lanes.spans.isEmpty {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 TaskTimelineView(chart: TimelineChart(lanes: lanes, now: clock?.now ?? context.date, calendar: clock?.calendar ?? .autoupdatingCurrent),
-                                 snapshot: motionStill == .snapshot, pointer: timelinePointer)
+                                 snapshot: motionStill == .snapshot, pointer: timelinePointer,
+                                 most: available - scale(Space.gap) - scale(Space.inset) - scale(Space.base))
             }
             .padding(.top, scale(Space.inset))
             .padding(.leading, RowPaneLayout.markInset(scale))

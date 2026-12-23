@@ -19,8 +19,8 @@ import AppKit
         #expect(handle(#selector(NSResponder.cancelOperation(_:))) == .closed)
     }
 
-    /// Returning `.unhandled` is what leaves a key with the field and the sheet — notably ⎋, which
-    /// must close the sheet when no popup is open.
+    /// Returning `.unhandled` is what leaves a key with the field and the form — notably ⎋, which
+    /// must close the form when no popup is open.
     @Test func testAClosedOrEmptyPopupHandlesNothing() {
         #expect(handle(#selector(NSResponder.cancelOperation(_:)), open: false) == .unhandled)
         #expect(handle(#selector(NSResponder.moveDown(_:)), count: 0) == .unhandled)

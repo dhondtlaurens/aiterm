@@ -47,7 +47,7 @@ struct SettledMarkTests {
         #expect(try matches(pixel(bitmap, 0.59, 0.515), Palette.onAccent), "the check's long stroke")
     }
 
-    @Test(arguments: [Surface.sidebar, .hover, .selected, .selectedOnSheet])
+    @Test(arguments: [Surface.sidebar, .hover, .selected, .selectedOnCard])
     func attentionIsTheExistingOrangeDiscWithAWhiteCheck(surface: Surface) throws {
         let bitmap = try drawn(.attention, on: surface)
         #expect(try matches(pixel(bitmap, 0.5, 0.2), Palette.amber), "the disc, above the check")

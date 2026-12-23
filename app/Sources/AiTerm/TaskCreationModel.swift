@@ -40,13 +40,14 @@ final class TaskCreation: CreationKind {
     }
 
     func slug(for draft: TaskDraft) -> String { draft.worktreeSlug }
+    func branch(of draft: TaskDraft) -> String { draft.workingBranch }
 
     /// The owning task's name when it opens in one.
     func name(of draft: TaskDraft) -> String { owningTask?.title ?? draft.title }
 
 }
 
-/// The New Task sheet's state.
+/// The New Task form's state.
 typealias TaskCreationModel = CreationModel<TaskCreation>
 
 extension CreationModel where Kind == TaskCreation {
@@ -77,7 +78,7 @@ extension CreationModel where Kind == TaskCreation {
             ? kind.findOwner(draft.existingBranch, kind.checkouts) : nil
     }
 
-    /// What git reports checked out, read off the main actor when the sheet opens. Unknown, no task
+    /// What git reports checked out, read off the main actor when the form opens. Unknown, no task
     /// is found to own the branch, and git refuses the task's own worktree if one does.
     func loadCheckouts() async {
         let path = project.path, git = git
@@ -94,9 +95,9 @@ extension CreationModel where Kind == TaskCreation {
 
     /// Where the window opens: the owning task's, or a new worktree.
     var destination: Destination? {
-        if let owningTask { return .existing(owningTask) }
+        if let owningTask { return .existing(owningTask, branch: draft.workingBranch) }
         guard !worktreeSlug.isEmpty else { return nil }
-        return .worktree(project: project, slug: worktreeSlug, branch: draft.workingBranch)
+        return .worktree(project: project, slug: worktreeSlug, branch: draft.workingBranch, base: draft.branchSource == .new ? draft.baseBranch : nil)
     }
 
     /// The ticket field's placeholder names what it searches: the linked Jira projects, or — with

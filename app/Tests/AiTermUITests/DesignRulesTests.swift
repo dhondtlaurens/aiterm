@@ -185,8 +185,9 @@ struct DesignRulesTests {
     }
 
     /// The views each a shared part took over from: none comes back beside it.
-    private static let replaced = ["AgentsStep": "EditableList and AgentField", "AgentStep": "AgentPicker", "DescriptionToggle": "CheckRow", "FormField": "FormRow", "FrontToBackStack": "FieldList", "ModelReasoningFields": "AgentPicker", "PromptStep": "PromptField",
-                                   "SheetStepper": "SteppedPane", "SteppedSheet": "SteppedPane", "WorktreeIncludeToggle": "WorktreeFilesRow"]
+    private static let replaced = ["AgentsStep": "EditableList and AgentField", "AgentStep": "AgentPicker", "DescriptionToggle": "CheckRow", "CreationClosingBlock": "PaneSummary", "FormField": "FormRow", "FormRows": "FormCard", "ListColumns": "ListSheetRow", "FrontToBackStack": "FieldList", "ModelReasoningFields": "AgentPicker", "PromptStep": "PromptField",
+                                   "SheetLayout": "FormPane", "SheetStack": "FormPane", "SheetFooter": "ListPaneFooter", "SheetPrimaryButton": "PrimaryButton", "NameSheet": "NamePane",
+                                   "OperatorDecisionPanel": "DecisionsPane", "SheetStepper": "SteppedPane", "SteppedSheet": "SteppedPane", "WorktreeIncludeToggle": "WorktreeFilesRow"]
 
     @Test func noSecondVersionOfASharedPartComesBack() throws {
         for (file, lines) in try Self.sources() {

@@ -82,7 +82,7 @@ import Testing
     /// failure, a partial answer, a typed search let go, and a direct search let go.
     func trace(_ field: any Driven, _ lookup: HeldLookup) async -> [Shown] {
         var shown: [Shown] = []
-        // The sheet's opening search, then a typed query.
+        // The form's opening search, then a typed query.
         let opening = Task { await field.search("", debounce: false) }
         await eventually(describing: "the opening search asked") { lookup.asked.count == 1 }
         lookup.answer(0, .success(["all"]))

@@ -9,7 +9,7 @@ public struct SearchField: NSViewRepresentable {
     @Binding var focused: Bool
     let onCommand: (Selector) -> Bool
     /// A click on the field while it is not being edited: unlike focus, which the window also gives
-    /// the first field of a sheet that has just appeared, only the person clicks.
+    /// the first field of a form that has just appeared, only the person clicks.
     let onClick: (() -> Void)?
 
     public init(placeholder: String, text: Binding<String>, focused: Binding<Bool>,

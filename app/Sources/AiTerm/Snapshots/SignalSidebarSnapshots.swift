@@ -13,7 +13,7 @@ import AiTermUI
              Snapshot("signals-heading-icon.png") { headingIcon() },
              Snapshot("signals-heading-decisions.png") { headingDecisions() }]
     }
-    /// A failing source and a skipped item, step 9's: both headings' icons amber, the signals sheet saying each reason with
+    /// A failing source and a skipped item, step 9's: both headings' icons amber, the signals list saying each reason with
     /// its retry time, and the banner a source raises at its third failure in a row. Drawn after the rest.
     static var errors: [Snapshot] {
         [Snapshot("signals-heading-issue.png") { headingIssue() },

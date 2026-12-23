@@ -25,15 +25,10 @@ final class AppController {
     var persistenceError: String? { workspace.persistenceError }
     var canChangeWorkspace: Bool { workspace.canChangeWorkspace }
 
-    /// The sheet slot, every way into it, and the creation sheets' models.
-    let sheets: SheetCoordinator
+    /// What a pane's form reads before it opens, and the creation forms' models.
+    let forms: FormPreparation
     /// The forms left open in the pane window beside the sidebar, each with a row of its own.
     let panes: PaneCoordinator
-    /// `sheets`', forwarded: the sidebar presents it, and the menus grey behind it.
-    var sheet: SheetKind? {
-        get { sheets.sheet }
-        set { sheets.sheet = newValue }
-    }
     /// The projects, dividers and names: every edit that is the workspace's alone, and the pull.
     let projects: ProjectActions
     /// Tasks and reviews created, and their windows opened.
@@ -84,7 +79,7 @@ final class AppController {
     let messaging: MessagingChecks
     /// Every modal question the app asks goes through here, so tests answer them from a script.
     let prompter: Prompter
-    /// Backpack Mode: its state, setup and battery reading. The footer's Mac rows, its sheet, Settings ›
+    /// Backpack Mode: its state, setup and battery reading. The footer's Mac rows, its form, Settings ›
     /// Integrations › Mac and the View menu's item read it.
     let backpack: BackpackController
     /// The Mac's CPU, memory and battery, sampled every 5 s for the footer's readings row.
@@ -192,8 +187,12 @@ final class AppController {
         self.tunnels = tunnels
         projects = ProjectActions(workspace: workspace, work: work, notices: notices, prompter: prompter, checkouts: checkouts,
                                   agents: agents, git: git, workflow: workflow, jiraSettings: jiraSettings, tunnels: tunnels)
+        forms = FormPreparation(projects: projects, workspace: workspace, checkouts: checkouts, agents: agents, git: git, harnessHome: harnessHome,
+                                  jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
+                                  integrationSettings: ports.integrationSettings,
+                                  launcher: launcher, defaults: preferences.defaults)
         terminals = TerminalActions(workspace: workspace, work: work, notices: notices, checkouts: checkouts, focus: focus,
-                                    tiling: tiling, daemon: daemon, activateIterm: activateIterm)
+                                    tiling: tiling, daemon: daemon, formsAsked: { [forms] in forms.asked })
         // The live sessions hear each helper event first: every other hook reads the tabs as that event left them.
         helper.onEvent { [weak live] in live?.handle($0) }
         // A window iTerm2 brought forward, by a click there or a notification, selects its row.
@@ -266,11 +265,7 @@ final class AppController {
         helper.onAttach { [weak helper, weak workspace] in
             if let workspace { helper?.sendWorktrees(workspace.state.taskWorktrees) }
         }
-        sheets = SheetCoordinator(projects: projects, workspace: workspace, checkouts: checkouts, agents: agents, git: git, harnessHome: harnessHome,
-                                  jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
-                                  integrationSettings: ports.integrationSettings,
-                                  launcher: launcher, defaults: preferences.defaults)
-        let panes = PaneCoordinator(sheets: sheets, projects: projects, focus: focus, workspace: workspace, prompter: prompter)
+        let panes = PaneCoordinator(forms: forms, projects: projects, terminals: terminals, focus: focus, workspace: workspace, prompter: prompter)
         self.panes = panes
         signalController.connectionsChanged = { [weak panes] in panes?.accountsChanged() }
         projects.drafts = { [weak panes] id in panes?.drafts(in: id).map { $0.model.typedName ?? $0.model.formName } ?? [] }
@@ -330,6 +325,8 @@ final class AppController {
         focus.onSelectionChanged { [weak signalController] selection in
             if case .task(let id)? = selection { signalController?.projectSignals.rowChosen(id) }
         }
+        // A form asked for keeps the keyboard: neither a window on its way to the front nor one that waits for iTerm2 takes it.
+        forms.onAsked = { [focus, weak windows] in focus.formAsked(); windows?.dropPending() }
         // A row chosen while iTerm2 was away is chosen again once it is synced, if it is still selected.
         windows.onPendingOpen { [weak self] row in
             guard let self else { return }
@@ -399,7 +396,7 @@ final class AppController {
         agentProbe?.cancel()
         agentProbe = nil
         checkouts.stop()
-        sheets.cancelPreparation()
+        forms.cancelPreparation()
         panes.cancelPreparations()
         focus.cancel()
         windows.stop()
@@ -409,16 +406,19 @@ final class AppController {
         usageWriter.flush()
     }
 
-    /// The Mac's rows' click and ⌘B. Backpack Mode goes off at once; desk mode opens the sheet, unless
-    /// another one is up. Ignored while it switches — a connect or turn-off, or the rejoin after the
-    /// mode ended itself, which runs without `busy`.
+    /// ⌘B. Backpack Mode goes off at once; desk mode opens its form. A form open already comes back,
+    /// also while it connects, so a connect can always be cancelled. Ignored while it turns off, or in the rejoin after
+    /// the mode ended itself, which runs without `busy`.
     func toggleBackpack() {
+        if panes.backpack != nil, backpack.transition == .turningOn || (backpack.transition == nil && !backpack.isOn) {
+            return panes.openBackpack(backpack)
+        }
         guard !backpack.busy, backpack.transition == nil else { return }
         if backpack.isOn {
             let backpack = self.backpack
             Task { await backpack.turnOff() }
         } else {
-            sheets.presentBackpack(backpack)
+            panes.openBackpack(backpack)
         }
     }
 
@@ -447,9 +447,9 @@ final class AppController {
         setBadge(label)
     }
 
-    // Whether Focus View would change any project's collapsed state. A sheet keeps ⌘F for its search fields.
+    // Whether Focus View would change any project's collapsed state.
     var canShowFocusView: Bool { canApplyView(rows.viewLayout(focus: true)) }
-    /// Whether List View would open any project with rows. A sheet keeps the command disabled.
+    /// Whether List View would open any project with rows.
     var canShowListView: Bool { canApplyView(rows.viewLayout(focus: false)) }
 
     /// ⌘F: opens projects, in both sections, with a row needing attention, folds the rest in one save, then peeks
@@ -468,23 +468,32 @@ final class AppController {
     func showListView() { applyView(rows.viewLayout(focus: false)) }
 
     private func canApplyView(_ layout: ViewLayout) -> Bool {
-        canChangeWorkspace && sheet == nil && !layout.isEmpty
+        canChangeWorkspace && !layout.isEmpty
     }
 
     /// Whether the layout was stored. A locked workspace stores nothing; `canApplyView` asks it too,
     /// but only to grey the menus.
     @discardableResult
     private func applyView(_ layout: ViewLayout) -> Bool {
-        guard sheet == nil, !layout.isEmpty, canChangeWorkspace else { return false }
+        guard !layout.isEmpty, canChangeWorkspace else { return false }
         guard projects.setCollapsed(layout) else { return false }
         refreshRows()
         return true
     }
 
-    // -- sheets ---------------------------------------------------------------------
-    /// `sheets`', forwarded: the menus grey behind an open sheet.
-    var canPresentSettings: Bool { sheets.canPresentSettings }
+    // -- forms ---------------------------------------------------------------------
     var canPresentArchive: Bool { canUseFileMenu }
+
+    /// Settings (⌘,), on the tab or at the agent's card asked for: open already, it comes back as it was left.
+    func presentSettings(tab: SettingsTab? = nil, agent: AgentKind? = nil) {
+        panes.openSettings(tab: tab, agent: agent) { [self] saved in
+            SettingsModel(jiraConfig: saved.integrations.jira.config, gitLabConfig: saved.integrations.gitLab.config, gitHubConfig: saved.gitHub,
+                          preparedIntegrations: saved.integrations, harnessModel: agents.harnessSettingsModel(), agents: agents, messaging: messaging,
+                          itermConnection: { [helper] in helper.itermConnection }, checkIterm: helper.checkIterm, preferences: preferences,
+                          setMatchItermBackground: { [helper] in helper.setMatchItermBackground($0) },
+                          setInterfaceSize: { [tiling] in tiling.setInterfaceSize($0) }, tab: tab, card: agent, prompter: prompter, backpack: backpack)
+        }
+    }
 
     /// The Archive in the pane window, reading the current archived tasks and reviews whenever it draws.
     func presentArchive() {
@@ -502,7 +511,7 @@ final class AppController {
     /// once that window has opened or the choosing gave up, or at once when nothing started.
     func restoreFromArchive(_ id: UUID) async {
         guard let archived = state.archived(id: id)?.task else { return }
-        let chosen = focus.generation, presented = sheets.presentations
+        let chosen = focus.choices, asked = forms.asked
         let restored: TaskItem?
         do { restored = try await launcher.restore(id) }
         catch {
@@ -514,7 +523,7 @@ final class AppController {
         if workspace.persistenceError == nil { notices.showToast("\(restored.kindName) restored.", symbol: "tray.and.arrow.up") }
         // A person who went on to something else meanwhile, a row, a form, Settings or Backpack Mode, is left there, and
         // so is the list. Otherwise it goes now that there is a row to go to; a refusal leaves it and its search.
-        guard focus.generation == chosen, sheets.presentations == presented else { return }
+        guard focus.choices == chosen, forms.asked == asked else { return }
         panes.close(.archive)
         await choose(.task(id))?.value
     }
@@ -542,7 +551,7 @@ final class AppController {
             guard let signal = state.signal(id: id) else { return }
             presentSignals(signal.isProject ? .projects : .operator)
         case .openSettings:
-            sheets.presentSettings(tab: .integrations)
+            presentSettings(tab: .integrations)
         case .openOperatorChat:
             reveal(.operatorChat)
             _ = choose(.operatorChat)
@@ -565,16 +574,15 @@ final class AppController {
         }
     }
 
-    /// Whether the File menu's items can run at all: off behind a sheet, as the View items are, and
-    /// while the workspace can't change.
-    var canUseFileMenu: Bool { canChangeWorkspace && sheet == nil }
+    /// Whether the File menu's items can run at all: off while the workspace can't change.
+    var canUseFileMenu: Bool { canChangeWorkspace }
     /// New Terminal… needs a target project.
     var canCreateTerminal: Bool { canUseFileMenu && targetProject != nil }
     /// New Task… and New Review… need a target project with a provider, as the "+" menu has them.
     var canCreateTask: Bool { canUseFileMenu && targetProject.map { $0.provider != .none } == true }
 
     // -- the selected row -------------------------------------------------------------
-    /// Return folds a populated heading; an empty project heading opens its main creation sheet. A
+    /// Return folds a populated heading; an empty project heading opens its main creation form. A
     /// project's heading in the Operator's section is never empty: Return folds it there.
     /// Other rows open their window through the managed focus path.
     @discardableResult
@@ -589,7 +597,7 @@ final class AppController {
             } else if canCreateTask {
                 panes.newTask(project: project)
             } else if canCreateTerminal {
-                sheets.presentNewTerminal(project: project)
+                panes.newTerminal(project: project)
             }
             return nil
         }

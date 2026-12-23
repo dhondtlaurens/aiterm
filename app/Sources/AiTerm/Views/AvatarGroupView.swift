@@ -17,7 +17,7 @@ import AiTermCore
 /// its agent's mark faded to `Opacity.disabled` (`AvatarGroup.muted`), so the disc rests on an avatar, not on nothing.
 struct AvatarGroupView: View {
     /// How far each mark overlaps the one before it, so the group reads as a stack rather than a row.
-    private static let overlap: CGFloat = -5
+    private nonisolated static let overlap: CGFloat = -5
     /// The occluding ring every mark and the `+n` slot draw around themselves. A stroke, so it does not scale.
     static let ringWidth: CGFloat = 2
     /// The signals glyph (O6), as the section headings' signals icon draws it.
@@ -26,15 +26,15 @@ struct AvatarGroupView: View {
     private var size: CGFloat { scale(markSize) }
     /// The group's fixed width: two stacked marks, which is all `SidebarModel.avatarMax` lets a row
     /// draw. A group with one mark still takes this width, so every row's title starts at the same x.
-    static func columnWidth(_ scale: InterfaceScale) -> CGFloat { scale(Size.avatar) * 2 + scale(overlap) }
+    nonisolated static func columnWidth(_ scale: InterfaceScale) -> CGFloat { scale(Size.avatar) * 2 + scale(overlap) }
     let group: AvatarGroup
-    /// Each mark's diameter before scaling: `Size.avatar` on a row; the background-work card's heading draws the group
-    /// at `Size.vendorMark`, inside its `Size.chip` line, two marks wide at that size.
+    /// Each mark's diameter before scaling: `Size.avatar` on a row; a row's helpers and an open row's lines draw the group
+    /// at `Size.vendorMark`, two marks wide at that size.
     var markSize: CGFloat = Size.avatar
     /// Whether the first mark wears the signals disc.
     var signalDisc = false
-    /// Where fewer marks than the two slots sit in the group's fixed width: leading in the avatar column and the card's
-    /// heading; trailing for a task row's helpers before its status mark, so one mark sits against the gap.
+    /// Where fewer marks than the two slots sit in the group's fixed width: leading in the avatar column and an open
+    /// row's lines; trailing for a task row's helpers before its status mark, so one mark sits against the gap.
     var alignment: Alignment = .leading
     /// Replaces the `ring: Color` this view used to take. The ring is painted *over* the avatar
     /// behind it, so it needs `Surface.occludingBackground` — an opaque colour — rather than a
@@ -51,8 +51,8 @@ struct AvatarGroupView: View {
                     .frame(width: size, height: size).overlay(Circle().stroke(surface.occludingBackground, lineWidth: Self.ringWidth))
             }
         }
-        // Two marks at this group's own size: `columnWidth` on a row, narrower in the background-work card's heading and
-        // in a row's helpers before its status mark.
+        // Two marks at this group's own size: `columnWidth` on a row, narrower in a row's helpers before its
+        // status mark and in an open row's lines.
         .frame(width: size * 2 + scale(Self.overlap), alignment: alignment)
         .overlay(alignment: .topLeading) {
             if signalDisc { disc }

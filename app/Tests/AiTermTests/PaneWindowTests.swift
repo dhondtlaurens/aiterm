@@ -61,52 +61,6 @@ import AiTermUI
         #expect(focusedField(window) === secondFields[1])
     }
 
-    /// Shown without the keyboard while a form in a window of its own has it: beside that form, not over it.
-    @Test func aPaneShownWithoutTheKeyboardStaysBehindTheFormBeingTypedIn() async throws {
-        let fixture = try await RaceFixture()
-        defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        let pane = paneWindow(fixture.controller)
-        defer { pane.window?.orderOut(nil) }
-        let draft = try await fixture.openDraft()
-        let window = try #require(pane.window)
-        let settings = testWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.titled])
-        settings.makeKeyAndOrderFront(nil)
-        defer { settings.orderOut(nil) }
-        pane.keyWindow = { settings }
-        pane.show(draft.id, key: false)
-        let order = NSApp.orderedWindows
-        #expect(try #require(order.firstIndex(of: settings)) < (try #require(order.firstIndex(of: window))))
-    }
-
-    /// A sheet on the sidebar (the forms not yet drafts): the pane window steps out of its way, and the chosen draft
-    /// comes back once it has gone.
-    @Test func aSheetPutsThePaneAwayUntilItHasGone() async throws {
-        let fixture = try await RaceFixture()
-        defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        let controller = fixture.controller
-        let pane = paneWindow(controller)
-        defer { pane.window?.orderOut(nil) }
-        let draft = try await fixture.openDraft()
-        let window = try #require(pane.window)
-        // The draft as the arrows show it: in front, without the keyboard.
-        controller.focus.browse(.project(fixture.project.id))
-        controller.focus.peek(id: draft.id)
-        #expect(window.isVisible && !window.isKeyWindow)
-
-        pane.sheetWillBegin()
-        #expect(!window.isVisible)
-        #expect(controller.focus.selection == .draft(draft.id), "the draft stays chosen")
-        pane.sheetDidEnd()
-        #expect(window.isVisible && pane.front == draft.id)
-        #expect(!window.isKeyWindow, "a draft shown without the keyboard comes back without it")
-
-        // Put away while hidden already, it stays hidden: nothing to bring back.
-        controller.focus.browse(.project(fixture.project.id))
-        pane.sheetWillBegin()
-        pane.sheetDidEnd()
-        #expect(!window.isVisible)
-    }
-
     @Test func anotherRowOrdersThePaneOutAndTheDraftBringsItBack() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
@@ -127,9 +81,9 @@ import AiTermUI
         #expect(pane.front == draft.id)
     }
 
-    /// A list in the pane window: ⎋ clears its search first and then closes it, a sheet it opened gives it back, and
+    /// A list in the pane window: ⎋ clears its search first and then closes it, and
     /// ⌘W closes it, each time with the draft it was opened from shown again.
-    @Test func aListComesBackAfterItsSheetAndClosesOnEscapeAndOnCommandW() async throws {
+    @Test func aListClosesOnEscapeAndOnCommandW() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
@@ -140,11 +94,6 @@ import AiTermUI
         let window = try #require(pane.window)
         #expect(pane.front == PaneList.archive.id && window.title == "Archive")
         guard case .archive(let archive)? = controller.panes.lists[.archive]?.model else { Issue.record("no Archive"); return }
-
-        pane.sheetWillBegin()
-        #expect(!window.isVisible)
-        pane.sheetDidEnd()
-        #expect(window.isVisible && pane.front == PaneList.archive.id)
 
         archive.query = "login"
         let content = try #require(window.contentView)
@@ -160,6 +109,30 @@ import AiTermUI
         controller.presentArchive()
         pane.closeFront()
         #expect(controller.panes.lists.isEmpty && pane.front == draft.id)
+    }
+
+    /// A pane that closes on its own, answered or done, over the draft it was opened from: the draft is shown again and the
+    /// sidebar has the keyboard, not a window with no field in it.
+    @Test func aPaneThatClosesItselfGivesTheSidebarTheKeyboard() async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        // Panels that take the keyboard without the app being the active one, which a test is not.
+        func panel(_ width: CGFloat) -> NSPanel {
+            testPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 760), styleMask: [.titled, .nonactivatingPanel])
+        }
+        let sidebar = panel(300)
+        controller.tiling.sidebarWindow = sidebar
+        sidebar.orderFront(nil)
+        let pane = PaneWindow(controller: controller) { panel(800) }
+        controller.focus.pane = pane
+        defer { pane.window?.orderOut(nil); sidebar.orderOut(nil) }
+        let draft = try await fixture.openDraft()
+        controller.presentArchive()
+        #expect(pane.isKey && pane.front == PaneList.archive.id)
+        controller.panes.close(.archive)
+        #expect(pane.front == draft.id && pane.window?.isVisible == true)
+        #expect(!pane.isKey && sidebar.isKeyWindow)
     }
 
     @Test func aClosedDraftLeavesTheWindow() async throws {
@@ -188,7 +161,7 @@ import AiTermUI
         settle(content, describing: "the pane's scroll view") { content.firstDescendant(NSScrollView.self) != nil }
         let scroll = try #require(content.firstDescendant(NSScrollView.self))
         let document = try #require(scroll.documentView)
-        #expect(document.frame.width >= Sheet.paneWidth - 1, "the pane, whole, to scroll across")
+        #expect(document.frame.width >= Pane.least - 1, "the pane, whole, to scroll across")
         #expect(document.frame.height <= scroll.contentSize.height + 1, "exactly the window's height")
         #expect(scroll.hasHorizontalScroller || document.frame.width > scroll.contentSize.width)
     }

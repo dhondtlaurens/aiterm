@@ -11,7 +11,7 @@ import Foundation
                           targetBranch: "main", author: "L", state: "opened", draft: false,
                           url: "https://git.example.net/web/acme-web/-/merge_requests/4")
 
-    /// Fixed workload: two sheets, three text searches per sheet. Before reuse: 6 requests.
+    /// Fixed workload: two forms, three text searches per form. Before reuse: 6 requests.
     @Test func aGitHubListingIsKeptForTheSheetsLife() async throws {
         let pulls = (1...40).map { number -> [String: Any] in
             ["number": number, "title": "Change \(number)", "html_url": "https://github.com/owner/repo/pull/\(number)",
@@ -29,7 +29,7 @@ import Foundation
             #expect(try await search("topic-40").map(\.iid) == [40])
             #expect(try await search("sam").map(\.iid) == [40])
         }
-        #expect(stub.requests.count == 2) // 6 before, 2 after: one complete read per sheet, before filtering.
+        #expect(stub.requests.count == 2) // 6 before, 2 after: one complete read per form, before filtering.
     }
 
     private func model(search: @escaping @MainActor (String) async throws -> [MergeRequest] = { _ in [] },
@@ -57,7 +57,7 @@ import Foundation
                             searchMergeRequests: search, createReview: create, recover: recover)
     }
 
-    /// The GitLab connection and the project's remote are read once, when the sheet is prepared —
+    /// The GitLab connection and the project's remote are read once, when the form is prepared —
     /// a Keychain read and a look at the checkout — and every query uses what was read then.
     @Test func aSearchUsesTheConnectionAndRemoteItWasPreparedWith() async {
         let remote = ProviderDetector.detect(remoteUrl: project.remoteUrl)
@@ -146,7 +146,7 @@ import Foundation
     }
 
     /// A failed create leaves the draft intact so the branch can be corrected and retried, and
-    /// renders a GitError the way the task sheet and the banner do: git’s failure line as a
+    /// renders a GitError the way the task form and the banner do: git’s failure line as a
     /// sentence, and its whole output in the tooltip.
     @Test func testFailedCreateKeepsTheDraftAndShowsGitsOwnMessage() async {
         let m = model(create: { _ in throw GitError(args: ["worktree", "add"], code: 128, stderr: "fatal: already used by worktree") })
@@ -160,16 +160,33 @@ import Foundation
 
     @Test func rebaseRefusalsKeepTheirSentenceAndDivergenceOffersRecovery() {
         let conflict = CreationFailure(WorktreeError.rebaseConflicted("feat/work", detail: "CONFLICT x"))
-        #expect(conflict.reason == "Rebasing “feat/work” onto origin’s hit a conflict, so it was left as it was. Rebase it by hand.")
+        #expect(conflict.reason == "The rebase hit a conflict and changed nothing. Rebase “feat/work” by hand, then try again.")
         #expect(conflict.recovery == nil)
         #expect(conflict.detail == "CONFLICT x")
         let diverged = CreationFailure(WorktreeError.branchDiverged("feat/work", local: 2, remote: 5))
-        #expect(diverged.reason == "Your local “feat/work” has 2 commits that aren’t on origin, and origin has 5 commits it doesn’t. " + OperationIssue.rebaseOffer)
+        #expect(diverged.reason == "“feat/work” and origin have diverged: 2 commits here, 5 there. A rebase pushes nothing.")
         #expect(diverged.recovery == .rebase("feat/work"))
-        #expect(diverged.recovery?.title == "Rebase")
+        #expect(diverged.recovery?.title == "Rebase onto Origin")
+        #expect(CreationFailure(WorktreeError.branchDiverged("feat/work", local: nil, remote: 5)).reason == "“feat/work” and origin have diverged. A rebase pushes nothing.")
+        let folder = CreationFailure(WorktreeError.branchInProjectFolder("feat/work", at: "/code/atlas", switchTo: "main", hasChanges: false))
+        #expect(folder.reason == "“feat/work” is checked out in atlas itself, so it can’t get its own worktree." && folder.recovery?.title == "Switch atlas to main")
+        let changes = CreationFailure(WorktreeError.branchInProjectFolder("feat/work", at: "/code/atlas", switchTo: "main", hasChanges: true))
+        #expect(changes.reason == "“feat/work” has uncommitted changes in atlas. Commit or stash them, then try again." && changes.recovery == nil)
     }
 
-    /// Where a review will open is decided by its branch, and the sheet has to know before
+    /// The fix is for the branch: what else goes to the agent does not take it away.
+    @Test func aFixStaysUntilTheBranchChanges() async {
+        let m = model(create: { _ in throw WorktreeError.branchDiverged("feat-gift-card", local: 1, remote: 2) })
+        m.draft.apply(mr: mr)
+        await m.loadAgentCatalogue()
+        #expect(await m.create() == false && m.fix != nil)
+        m.draft.appendRequest.toggle()
+        #expect(m.fix != nil)
+        m.draft.setBranch("feat-someone-else")
+        #expect(m.fix == nil && m.error == nil)
+    }
+
+    /// Where a review will open is decided by its branch, and the form has to know before
     /// anything is created: a branch that is a task's opens in that task, not a worktree of its own.
     @Test func testTheOwningTaskFollowsTheBranch() {
         let owner = TaskItem.make(project: project.id, title: "Gift card", branch: "feat-gift-card",
@@ -185,8 +202,8 @@ import Foundation
     }
 
     /// Finding the owner reads the workspace, so it happens when the branch or the checkouts
-    /// change: a render that did it would redraw the sheet on every change to the workspace, and
-    /// the sheet reads `owningTask` three times a render.
+    /// change: a render that did it would redraw the form on every change to the workspace, and
+    /// the form reads `owningTask` three times a render.
     @Test func theOwningTaskIsFoundOnceABranchIsPickedNotOnEachRead() {
         var lookups = 0
         let m = ReviewCreationModel(project: project, draft: ReviewDraft(mr: nil, agent: .claude, model: "sonnet", reasoning: nil),
@@ -201,7 +218,7 @@ import Foundation
         #expect(lookups == before + 1)
     }
 
-    /// As in New Task: typing the prompt redraws the prompt step and the command, not the sheet
+    /// As in New Task: typing the prompt redraws the prompt step and the command, not the form
     /// with its destination and button. (The frame they share is New Task's test.)
     @Test func aPromptKeystrokeDoesNotRedrawTheSheet() {
         let m = model()
@@ -358,7 +375,7 @@ import Foundation
         #expect(!NewReviewSheet.canAdvance(step: ReviewCreation.lastStep, model: m))
     }
 
-    /// What the sheet says in place of merge requests, for every way the host can be unavailable,
+    /// What the form says in place of merge requests, for every way the host can be unavailable,
     /// including the wording when a remote or the configured host has no name.
     @Test(arguments: [
         (CodeHosts.Unavailable.notConnected(.gitHub), "Connect GitHub in Settings › Integrations, or pick a branch instead."),

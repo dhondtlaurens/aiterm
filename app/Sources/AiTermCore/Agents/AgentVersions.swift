@@ -7,7 +7,7 @@ import Synchronization
 /// answer until an executable changes; a launch can explicitly retry an unavailable result, or read
 /// past the cache altogether when the version it holds is too old.
 public final class AgentVersions: Sendable {
-    /// The app's, over the locator Settings and the New Task sheet go by.
+    /// The app's, over the locator Settings and the New Task form go by.
     public static let shared = AgentVersions()
 
     private let executables: @Sendable () -> [String: String]?

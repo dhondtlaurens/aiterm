@@ -7,7 +7,7 @@ public enum TicketSource: Codable, Equatable, Hashable, Sendable {
     case gitLab(project: String)
 }
 
-/// A ticket as the New Task and New Review sheets show and prompt with it: a Jira issue, or a GitLab
+/// A ticket as the New Task and New Review forms show and prompt with it: a Jira issue, or a GitLab
 /// issue. A GitLab issue's `key` is `#55`, its `status` its first label (the picker's lane column)
 /// and its `issueType` its labels, from which `BranchType(issueType:)` reads the branch type.
 public struct JiraTicket: Equatable, Sendable {

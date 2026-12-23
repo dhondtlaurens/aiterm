@@ -5,7 +5,7 @@ import AiTermUI
 @testable import AiTermTestSupport
 @testable import AiTerm
 
-/// A list sheet row's title line with a caption: the title cuts first, the caption stays whole up to a third of the
+/// A list row's title line with a caption: the title cuts first, the caption stays whole up to a third of the
 /// line and is cut to that third beyond it.
 @MainActor
 struct CaptionedLineTests {

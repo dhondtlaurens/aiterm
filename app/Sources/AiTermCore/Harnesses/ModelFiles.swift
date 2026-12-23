@@ -12,7 +12,7 @@ public enum ModelFiles {
     /// Claude Code 2.1.251+ drives its own `/model` picker
     /// from a signed catalogue it caches under `~/.claude/cache/model-catalog/<org>-<hash>-cc.json`
     /// — real ids, the CLI's names and one-liners, and the effort levels each model publishes. That
-    /// file is the list, so the sheet reads it exactly as it reads Codex's `models_cache.json`.
+    /// file is the list, so the form reads it exactly as it reads Codex's `models_cache.json`.
     /// Anything Claude Code caches as an *extra* option in `~/.claude.json`
     /// (`additionalModelOptionsCache`, where the 1M-context variants live) is appended, as is
     /// `availableModels` from `~/.claude/settings.json`. Only when there is no catalogue at all —
@@ -37,7 +37,7 @@ public enum ModelFiles {
                 // at all falls back to the legacy three.
                 let base = out.first { $0.id == id.prefix(while: { $0 != "[" }) }
                 add(AgentModel(id: id, label: (option["label"] as? String) ?? id, detail: option["description"] as? String,
-                               efforts: base?.efforts ?? Harness.claude.fallbackEfforts, defaultEffort: base.map(\.defaultEffort) ?? Harness.claude.defaultEffort))
+                               efforts: base?.efforts ?? Harness.claude.fallbackEfforts, defaultEffort: base.map(\.defaultEffort) ?? Harness.claude.defaultEffort, isOlder: base?.isOlder ?? false))
             }
         }
         return out
@@ -66,6 +66,7 @@ public enum ModelFiles {
     /// least costly level: never the last, which is Max, the costliest.
     /// `thinking.type == "none"` (Haiku) means the model takes no `--effort` at all, which is why
     /// an empty `efforts` is a real answer here and not a missing one.
+    /// `section` is `main` for the models `/model` shows at once and `overflow` for the ones it keeps behind a row.
     static func claudeCatalogModels(_ catalogJSON: Data?) -> [AgentModel] {
         guard let data = catalogJSON, let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let catalog = root["catalog"] as? [String: Any], let config = catalog["config"] as? [String: Any],
@@ -80,7 +81,7 @@ public enum ModelFiles {
             }?["id"] as? String
             let fallback = efforts.contains(Harness.claude.defaultEffort) ? Harness.claude.defaultEffort : efforts.first
             return AgentModel(id: id, label: (entry["name"] as? String) ?? id, detail: entry["description"] as? String,
-                              efforts: efforts, defaultEffort: badged ?? fallback)
+                              efforts: efforts, defaultEffort: badged ?? fallback, isOlder: entry["section"] as? String == "overflow")
         }
     }
 

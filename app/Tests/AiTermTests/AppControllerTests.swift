@@ -78,11 +78,10 @@ import Testing
         let original = controller.state
         controller.projects.toggleCollapsed(project)
         controller.panes.newTask(project: project)
-        controller.sheets.presentNewTerminal(project: project)
+        controller.panes.newTerminal(project: project)
         #expect(controller.terminals.newTerminal(project: project, name: "Shell") == nil)
         await controller.projects.confirmRemove(project: project)
-        #expect(controller.sheet == nil)
-        #expect(controller.panes.drafts.isEmpty && controller.panes.preparing.isEmpty)
+        #expect(controller.panes.lists.isEmpty && controller.panes.drafts.isEmpty && controller.panes.preparing.isEmpty)
         #expect(controller.state == original)
         let draft = TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil)
         do {
@@ -222,9 +221,8 @@ import Testing
         #expect(controller.focus.selection == .project(waiting.id))
     }
 
-    /// Greyed out while a sheet is up — its search fields are where ⌘F would otherwise land — and
-    /// while the workspace cannot be saved, when it must change nothing even if called.
-    @Test func focusViewIsOffBehindASheetAndInALockedWorkspace() throws {
+    /// Greyed out while the workspace cannot be saved, when it must change nothing even if called.
+    @Test func focusViewIsOffInALockedWorkspace() throws {
         let (controller, dir) = try loadedController()
         defer { try? FileManager.default.removeItem(at: dir) }
         let project = fixtureProject("Busy")
@@ -236,18 +234,14 @@ import Testing
         controller.workspace.mutate { state in state.updateProject(id: project.id) { $0.collapsed = true } }
         #expect(controller.canShowFocusView)
 
-        controller.sheets.presentNewDivider()
-        #expect(!controller.canShowFocusView)
-        controller.sheet = nil
-
         try controller.breakSaving()
         #expect(!controller.canShowFocusView)
         controller.showFocusView()
         #expect(controller.state.projects.map(\.collapsed) == [true])
     }
 
-    /// List View (⌘L) opens every project with rows and saves it; like Focus View it is off behind
-    /// a sheet and in a locked workspace, and with no project to open.
+    /// List View (⌘L) opens every project with rows and saves it; like Focus View it is off in a
+    /// locked workspace, and with no project to open.
     @Test func listViewOpensEveryProjectWithRowsAndIsOffWhenItCannotSave() throws {
         let (controller, dir) = try loadedController()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -260,10 +254,6 @@ import Testing
             state.terminals = [TerminalItem(id: UUID(), projectId: folded.id, name: "Shell", windowId: nil, createdAt: Date())]
         }
         #expect(controller.canShowListView)
-
-        controller.sheets.presentNewDivider()
-        #expect(!controller.canShowListView)
-        controller.sheet = nil
 
         controller.showListView()
         #expect(controller.state.projects.map(\.collapsed) == [false, true])
@@ -628,11 +618,11 @@ import Testing
         #expect(throws: (any Error).self) { try controller.workspace.load() }
         controller.projects.addDivider(name: "Work")
         #expect(controller.state.items.isEmpty)
-        controller.sheets.presentNewDivider()
-        #expect(controller.sheet == nil)
+        controller.panes.addDivider()
+        #expect(controller.panes.name == nil)
     }
 
-    @Test func theRenameAndNewDividerSheetsCarryTheirTarget() throws {
+    @Test func renameAndAddDividerCarryTheirTarget() throws {
         let (controller, dir) = try loadedController()
         defer { try? FileManager.default.removeItem(at: dir) }
         let project = fixtureProject("repo")
@@ -641,18 +631,18 @@ import Testing
             createdAt: Date())
         controller.workspace.mutate { $0.tasks = [task] }
 
-        controller.sheets.presentNewDivider()
-        #expect(controller.sheet?.id == "divider-new")
+        controller.panes.addDivider()
+        #expect(controller.panes.name?.question == .newDivider && controller.panes.name?.name == "")
 
-        controller.sheets.presentRename(task: task)
-        #expect(controller.sheet?.id == "rename-\(task.id)")
-        guard case .rename(let target)? = controller.sheet else { Issue.record("expected a rename sheet"); return }
+        controller.panes.rename(task: task)
+        #expect(controller.panes.name?.name == "Old")
+        guard case .rename(let target)? = controller.panes.name?.question else { Issue.record("expected Rename"); return }
         #expect(target.name == "Old")
         #expect(target.title == "Rename task")
         #expect(target.subtitle == "The branch and worktree keep their names.")
     }
 
-    /// A terminal is renamed through the same `NameSheet` as a task: the row's name changes and is
+    /// A terminal is renamed through the same `NamePane` as a task: the row's name changes and is
     /// saved; its window and everything else about it stay as they are.
     @Test func renamingATerminalChangesAndSavesOnlyItsName() throws {
         let (controller, dir) = try loadedController()
@@ -662,8 +652,8 @@ import Testing
         let terminal = TerminalItem(id: UUID(), projectId: project.id, name: "Terminal", windowId: "w1", createdAt: Date())
         controller.workspace.mutate { $0.terminals = [terminal] }
 
-        controller.sheets.presentRename(terminal: terminal)
-        guard case .rename(let target)? = controller.sheet else { Issue.record("expected a rename sheet"); return }
+        controller.panes.rename(terminal: terminal)
+        guard case .rename(let target)? = controller.panes.name?.question else { Issue.record("expected Rename"); return }
         #expect(target == .terminal(terminal))
         #expect(target.title == "Rename terminal")
         #expect(target.fieldLabel == "Terminal name")

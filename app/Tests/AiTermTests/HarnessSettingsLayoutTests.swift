@@ -29,14 +29,11 @@ import AiTermUI
         }
     }
 
-    /// Decided as the sheet opens, from the record and the connection as they stand then.
+    /// Decided as Settings opens, from the record and the connection as they stand then.
     @Test func theOpeningTabIsReadWhenSettingsOpens() {
         let record = ServiceTestRecord()
         func open(_ iterm: ItermConnection) -> SettingsTab {
-            SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: HarnessSettingsModel.preview(),
-                         itermConnection: { iterm }, checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                         preferences: .scratch(), setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
-                         testRecord: record).tab
+            SettingsModel.still(iterm: iterm, testRecord: record).tab
         }
         #expect(open(.connected(version: "3.7.2")) == .agents)
         #expect(open(.waitingForIterm) == .integrations)
@@ -45,17 +42,13 @@ import AiTermUI
     }
 
     /// Settings only hands the harness model to the Agents pane, the one view that reads it: a
-    /// probe or a picker landing there redraws that pane, never the whole sheet and its other tabs.
+    /// probe or a picker landing there redraws that pane, never the whole of Settings.
     @Test func settingsLeavesTheHarnessModelToTheAgentsPane() {
         let harness = HarnessSettingsModel.preview()
-        let settings = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: harness,
-                                    itermConnection: { .connected(version: "3.7.2") },
-                                    checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                                    preferences: .scratch(), setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
-                                    initialTab: .agents, testRecord: ServiceTestRecord())
+        let settings = SettingsView(model: .still(tab: .agents, harness: harness))
         #expect(!invalidates({ _ = settings.body }, by: { harness.selectReasoning("low", for: .claude) }))
         #expect(invalidates({ _ = harness.preferences }, by: { harness.selectReasoning("medium", for: .claude) }),
-                "the write the sheet ignored is one its pane sees")
+                "the write Settings ignored is one its pane sees")
     }
 
     @Test func modelsAndDeliveryAreNotChips() {
@@ -166,25 +159,22 @@ import AiTermUI
         #expect(options.first?.label.contains("openai/removed") == true)
     }
 
-    @Test func allHarnessCardsAreReachableInsideTheSettingsSheet() async throws {
+    @Test func allHarnessCardsAreReachableInTheSettingsPane() async throws {
         let model = HarnessSettingsModel.preview()
-        let settings = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: model,
-                                    itermConnection: { .connected(version: "3.7.2") },
-                                    checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                                    preferences: .scratch(), setMatchItermBackground: { _ in }, setInterfaceSize: { _ in }, initialTab: .agents)
-        let host = testHost(settings, size: CGSize(width: Sheet.settingsWidth, height: Sheet.windowHeight))
+        let settings = SettingsView(model: .still(tab: .agents, harness: model))
+        let host = testHost(settings, size: CGSize(width: Pane.least, height: 600))
         let window = testWindow(contentRect: host.frame, styleMask: [])
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
         // Laid out once the settings have scrolled content: taller than what shows of it.
-        settle(host) { host.firstDescendant(NSScrollView.self).map { ($0.documentView?.frame.height ?? 0) > $0.contentView.bounds.height } ?? false }
+        func overlong() -> NSScrollView? { host.descendants(NSScrollView.self).first { ($0.documentView?.frame.height ?? 0) > $0.contentView.bounds.height } }
+        settle(host) { overlong() != nil }
 
-        #expect(host.fittingSize.width <= Sheet.settingsWidth)
-        let scroll = try #require(host.firstDescendant(NSScrollView.self))
+        #expect(host.fittingSize.width <= Pane.least)
+        let scroll = try #require(overlong())
         let document = try #require(scroll.documentView)
-        #expect(document.frame.height > scroll.contentView.bounds.height)
         let bottom = max(0, document.frame.height - scroll.contentView.bounds.height)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
         scroll.reflectScrolledClipView(scroll.contentView)

@@ -1,7 +1,7 @@
 import AppKit
 
 /// AiTerm supports dark appearance only. Applying it to the application makes windows,
-/// sheets, native controls, and startup alerts inherit the same appearance.
+/// forms, native controls, and startup alerts inherit the same appearance.
 @MainActor
 enum Appearance {
     /// Text at the weight it is designed at. macOS thickens light text on a dark ground, by a quarter to a third here; with

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The New Task sheet must not offer an agent whose CLI is not installed — a task created
+/// The New Task form must not offer an agent whose CLI is not installed — a task created
 /// for a missing agent opens a window whose first line is "command not found".
 ///
 /// Installed means the `LoginShellLocator` finds it: the same answer Settings' harness cards go
@@ -11,7 +11,7 @@ import Foundation
 /// look, without a shell of their own. `locator` is injectable so the unit test never shells out.
 public enum AgentAvailability {
     /// `nil` when the login shell itself failed or ran out of time: that says nothing about which
-    /// agents exist, and an empty set would block every New Task sheet until the app is relaunched.
+    /// agents exist, and an empty set would block every New Task form until the app is relaunched.
     public static func installed(locator: LoginShellLocator = .shared) -> Set<AgentKind>? {
         locator.current().map { answers in Set(AgentKind.allCases.filter { answers.executables[$0.harness.executable] != nil }) }
     }

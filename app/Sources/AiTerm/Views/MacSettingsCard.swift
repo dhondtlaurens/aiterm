@@ -25,7 +25,7 @@ enum MacCardPresentation {
 
     static let summary = "Backpack Mode keeps the Mac awake with the lid closed and finds your iPhone’s hotspot. AiTerm never reads where you are. Remove takes the lid-sleep rule out again."
 
-    /// Under the permission rows the Backpack Mode sheet shows when one is missing.
+    /// Under the permission rows the Backpack Mode form shows when one is missing.
     static let alsoInSettings = "Also in Settings › Integrations › Mac."
 }
 
@@ -51,7 +51,7 @@ struct MacSettingsCard: View {
             }
         } content: {
             let steps = MacCardPresentation.steps(setup)
-            if steps.isEmpty { HelpText(MacCardPresentation.summary) } else { NumberedSteps(steps) }
+            if steps.isEmpty { SettingsCardLine(MacCardPresentation.summary) } else { NumberedSteps(steps) }
         }
     }
 

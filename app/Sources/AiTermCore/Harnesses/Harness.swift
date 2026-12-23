@@ -52,7 +52,7 @@ public struct Harness: Sendable {
     /// The reasoning levels offered while no model is picked, and the one picked then.
     let fallbackEfforts: [String]
     let defaultEffort: String
-    /// What the harness card and the task sheets say when the agent lists no models: how to get
+    /// What the harness card and the task forms say when the agent lists no models: how to get
     /// some, where the CLI has a way.
     public let noModelsExplanation: String
     /// What a picked skill is written with in the prompt; a command is always written with `/`.

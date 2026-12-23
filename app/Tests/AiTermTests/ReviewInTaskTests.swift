@@ -71,7 +71,7 @@ import Testing
     }
 
     /// The saved window id can outlive the window by a poll. iTerm2's "no such window" means it
-    /// is gone, so the task gets a new one rather than the sheet an error.
+    /// is gone, so the task gets a new one rather than the form an error.
     @Test func aReviewWhoseWindowJustClosedReopensIt() async throws {
         let fixture = try await TaskFixture(windowOpen: true, provider: .gitlab)
         let server = RecordingDaemon(failing: ["tab.create": .notFound])
@@ -139,7 +139,7 @@ import Testing
         #expect(fixture.controller.state.tasks.map(\.id) == [fixture.task.id])
     }
 
-    /// Nothing has been created when this fails, so it is the sheet's error and the draft survives
+    /// Nothing has been created when this fails, so it is the form's error and the draft survives
     /// for a retry — unlike a new worktree, whose recovery the workspace owns.
     @Test func aReviewInATaskWhileDisconnectedFailsWithoutTouchingTheTask() async throws {
         let fixture = try await TaskFixture(windowOpen: true, provider: .gitlab)

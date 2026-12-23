@@ -83,7 +83,7 @@ extension Repository {
     /// The branch is brought to what origin has first: a local branch is whatever was last pulled,
     /// and the fetch never moves it. Behind origin, it is fast-forwarded; ahead, its unpushed commits
     /// are kept; diverged, it is refused rather than moved, with how far apart the two are — the
-    /// sheet offers `rebaseOntoOrigin` for it. Checked out somewhere, it is refused with where — and
+    /// form offers `rebaseOntoOrigin` for it. Checked out somewhere, it is refused with where — and
     /// in the project's own folder, with what `switchProjectFolder` would do. Only on origin, it gets a local branch
     /// tracking origin's, which `releaseReviewBranch` takes back once the review is removed. Every
     /// refusal comes before anything is created, and no failure path deletes a branch that holds

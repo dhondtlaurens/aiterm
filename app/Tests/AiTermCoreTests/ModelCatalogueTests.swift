@@ -51,7 +51,7 @@ import Testing
         })
     }
 
-    /// Each sheet opening and each agent switch used to launch PI. Now a list read stands while
+    /// Each form opening and each agent switch used to launch PI. Now a list read stands while
     /// PI's sign-ins, its custom models and the CLI itself are unchanged.
     @Test func piIsLaunchedOnceUntilItsConfigurationChanges() throws {
         let home = try ScratchFolder.make("aiterm-catalogue-")
@@ -75,7 +75,7 @@ import Testing
         #expect(launches.value == 3, "Settings' probe checks that PI still launches")
     }
 
-    /// PI's failure is said, not swallowed into an empty list: the sheet shows it in place of the
+    /// PI's failure is said, not swallowed into an empty list: the form shows it in place of the
     /// models. Once a list has been read, a failed read again offers that one, marked stale.
     @Test func aFailedPiReadSaysWhyAndIsNeverKept() throws {
         let home = try ScratchFolder.make("aiterm-catalogue-")
@@ -100,7 +100,7 @@ import Testing
     }
 
     /// What `pi --offline --list-models` really prints with no provider signed in: status 0, and
-    /// a sentence where the table would be. That is an empty list — the sheet and Settings then
+    /// a sentence where the table would be. That is an empty list — the form and Settings then
     /// say to run /login — and it is kept like any list read, not launched again on every opening.
     static let piSignedOut = """
         No models available. Use /login to log into a provider via OAuth or API key. See:

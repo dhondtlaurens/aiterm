@@ -28,7 +28,7 @@ struct HairlineTests {
 
     private final class Box { var size = CGSize.zero }
 
-    /// A sheet's section break and the sidebar's rule are one weight: the hairline draws exactly
+    /// A form's section break and the sidebar's rule are one weight: the hairline draws exactly
     /// the soft `border` a card is edged in, not a brighter `Divider` under it, and not the firm
     /// `borderStrong` a field is outlined in.
     @Test func itDrawsTheBorder() throws {

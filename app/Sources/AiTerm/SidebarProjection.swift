@@ -79,6 +79,8 @@ struct ViewLayout: Equatable {
     private(set) var projectDrafts: [DraftRow] = []
     /// The projects being added, after the last one.
     private(set) var newProjectDrafts: [DraftRow] = []
+    /// Settings while something in it is not saved, over the projects whichever section is open; empty otherwise.
+    private(set) var unsavedSettings: [DraftRow] = []
     private(set) var entries: [SidebarEntry] = []
     private(set) var sections: [ProjectSection] = []
     /// Each task's saved agent, which the footer names while its window is closed (`usageRow(for:)`).
@@ -316,6 +318,7 @@ struct ViewLayout: Equatable {
         case .draft(let id):
             operatorOpen ? operatorDrafts.contains { $0.id == id }
                 : (projectDrafts + newProjectDrafts).contains { $0.id == id } || sections.contains { !$0.collapsed && $0.drafts.contains { $0.id == id } }
+        // Settings' row comes and goes with what is unsaved in it, never with a fold: the selection does not follow it.
         case .list: false
         }
     }
@@ -357,15 +360,18 @@ struct ViewLayout: Equatable {
     }
 
     /// Where an arrow key crosses the fold between the sections: ↓ on the Operator's last row reaches the first
-    /// row under Projects, ↑ on that row the Operator's last row. Nil anywhere else, where the list moves on its own,
-    /// and while there is no fold.
+    /// row under Projects, ↑ on that row the Operator's last row. Unsaved Settings stands between them, drawn in both.
+    /// Nil anywhere else, where the list moves on its own, and while there is no fold.
     func crossing(from row: RowSelection, down: Bool) -> RowSelection? {
-        guard operatorHeading.folds, let first = projectDrafts.first.map({ RowSelection.draft($0.id) })
+        guard operatorHeading.folds else { return nil }
+        let settings: RowSelection? = unsavedSettings.isEmpty ? nil : .list(.settings)
+        let first = projectDrafts.first.map({ RowSelection.draft($0.id) })
                 ?? sections.first.map({ RowSelection.project($0.project.id) }) ?? newProjectDrafts.first.map({ RowSelection.draft($0.id) })
-        else { return nil }
-        if down, operatorOpen, row == operatorPath.last { return first }
-        if !down, !operatorOpen, row == first { return operatorPath.last }
-        return nil
+        if down {
+            guard operatorOpen else { return nil }
+            return row == operatorPath.last ? settings ?? first : row == settings ? first : nil
+        }
+        return !operatorOpen && row == settings ?? first ? operatorPath.last : nil
     }
     @discardableResult func refresh() -> Bool {
         let state = workspace.state
@@ -414,6 +420,8 @@ struct ViewLayout: Equatable {
         if projectDrafts != sectionDrafts.projects { projectDrafts = sectionDrafts.projects; changed = true }
         let adding = next.drafts[.newProject] ?? []
         if newProjectDrafts != adding { newProjectDrafts = adding; changed = true }
+        let unsaved = next.drafts[.settings] ?? []
+        if unsavedSettings != unsaved { unsavedSettings = unsaved; changed = true }
         if operatorPaused != next.operatorRow.paused { operatorPaused = next.operatorRow.paused; changed = true }
         if signalOperator != next.operatorRow { signalOperator = next.operatorRow }
         if operatorEntries != sidebar.operatorEntries { operatorEntries = sidebar.operatorEntries }
@@ -480,7 +488,7 @@ struct ViewLayout: Equatable {
             }
         }
         if operatorOpen { walk(operatorEntries, drafts: signalOperator.shown || !operatorDrafts.isEmpty, heading: OperatorSession.projectRowID) }
-        else { walk(entries, drafts: !projectDrafts.isEmpty) { $0 } }
+        else { walk(entries, drafts: !projectDrafts.isEmpty || !unsavedSettings.isEmpty) { $0 } }
         let projects = operatorOpen && (signalOperator.shown || !operatorDrafts.isEmpty || !operatorEntries.isEmpty) ? RowDistance.section : .headings
         guard distances != next || projectsDistance != projects else { return false }
         if distances != next { distances = next }
@@ -513,7 +521,7 @@ struct ViewLayout: Equatable {
     }
 
     /// What a section's signals icon says on hover while it is amber: the first of `signals` (one section's, in its
-    /// sheet's order) whose source fails, "“Reviews for me” can’t read GitLab.", else the first skipped item,
+    /// list's order) whose source fails, "“Reviews for me” can’t read GitLab.", else the first skipped item,
     /// "“Reviews for me” skipped !12: Several projects match."; nil while none.
     static func signalIssue(_ signals: [Signal], failures: Set<UUID>, skipped: [UUID: [String]]) -> String? {
         if let failing = signals.first(where: { failures.contains($0.id) }) {

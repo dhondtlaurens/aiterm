@@ -8,7 +8,7 @@ public enum ProjectFiles {
     /// The key that opens the file list, at the start of a word.
     public static let trigger: Character = "@"
     /// How many entries a folder that is not a git checkout is read to, so a home directory
-    /// picked as a project does not stall the sheet.
+    /// picked as a project does not stall the form.
     static let walkLimit = 20_000
 
     /// Every file git tracks in `path`, and every folder that holds one. Tracked files only: they

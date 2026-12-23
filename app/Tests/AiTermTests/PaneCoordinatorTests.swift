@@ -76,77 +76,74 @@ extension RaceFixture {
         #expect(controller.focus.selection == .project(fixture.project.id))
     }
 
-    /// A sheet opened while the form was read (⌘N, then ⌘D): the sheet keeps the keyboard, and the draft's row waits.
-    @Test func aLatePreparationLeavesASheetOpenedMeanwhileTheKeyboard() async throws {
+    /// Add Divider asked for while the form was read (⌘N, then ⌘D) keeps the keyboard, also when it is closed again: it was
+    /// the last thing asked for, so the draft only waits in the sidebar.
+    @Test(arguments: [false, true]) func aLatePreparationTakesNothingFromAOneFieldForm(closedAgain: Bool) async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
         let pane = RecordingPane()
         controller.focus.pane = pane
         controller.panes.newTask(project: fixture.project)
-        controller.sheets.presentNewDivider()
+        controller.panes.addDivider()
+        let asked = try #require(controller.panes.lists.keys.first)
+        if closedAgain { controller.panes.close(asked) }
         for preparing in controller.panes.preparing { await preparing.value }
 
         #expect(controller.panes.drafts.count == 1)
-        #expect(controller.sheet?.id == AppController.SheetKind.newDivider.id)
-        #expect(pane.shown.isEmpty, "the pane window does not take the keyboard from the sheet")
+        #expect(pane.shown.allSatisfy { $0.id == asked.id })
+        #expect(controller.focus.selection == (closedAgain ? nil : .list(asked)))
     }
 
-    /// The same with the sheet closed again before the form was ready: it was the last thing asked for, so the draft
-    /// still only waits in the sidebar.
-    @Test func aLatePreparationYieldsToASheetOpenedAndClosedMeanwhile() async throws {
-        let fixture = try await RaceFixture()
-        defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        let controller = fixture.controller
-        let pane = RecordingPane()
-        controller.focus.pane = pane
-        controller.panes.newTask(project: fixture.project)
-        controller.sheets.presentNewDivider()
-        controller.sheet = nil
-        for preparing in controller.panes.preparing { await preparing.value }
-
-        #expect(controller.panes.drafts.count == 1)
-        #expect(pane.shown.isEmpty)
-    }
-
-    /// Settings is a window of its own, and opening it counts as a sheet's opening does, also when it is closed again.
+    /// Settings asked for while the form was read is what is being typed in, also when it is closed again.
     @Test(arguments: [false, true]) func aLatePreparationTakesNothingFromSettings(closedAgain: Bool) async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
-        let pane = RecordingPane()
-        controller.focus.pane = pane
-        controller.sheets.presentSettings()
         // Asked for after Settings, a draft would drop it; asked for before, it finds Settings open.
-        await controller.sheets.preparingSheet?.value
-        controller.sheets.settingsClosed()
-        controller.panes.newTask(project: fixture.project)
-        controller.sheets.presentSettings()
-        await controller.sheets.preparingSheet?.value
-        let opened = controller.sheets.settings != nil
-        if closedAgain { controller.sheets.settingsClosed() }
-        for preparing in controller.panes.preparing { await preparing.value }
-
-        #expect(opened && controller.panes.drafts.count == 1)
-        #expect(pane.shown.isEmpty)
-    }
-
-    /// Open already, Settings and Backpack Mode come forward: that too keeps the keyboard from a draft read meanwhile.
-    @Test(arguments: [false, true]) func aLatePreparationTakesNothingFromAWindowBroughtForward(backpack: Bool) async throws {
-        let fixture = try await RaceFixture()
-        defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        let controller = fixture.controller
+        try await fixture.openSettings()
+        controller.panes.close(.settings)
         let pane = RecordingPane()
         controller.focus.pane = pane
-        func ask() { if backpack { controller.sheets.presentBackpack(controller.backpack) } else { controller.sheets.presentSettings() } }
-        ask()
-        await controller.sheets.preparingSheet?.value
         controller.panes.newTask(project: fixture.project)
-        ask()
+        try await fixture.openSettings()
+        if closedAgain { controller.panes.close(.settings) }
         for preparing in controller.panes.preparing { await preparing.value }
 
         #expect(controller.panes.drafts.count == 1)
-        #expect(pane.shown.isEmpty)
+        #expect(pane.shown.allSatisfy { $0.id == PaneList.settings.id })
+        #expect(controller.focus.selection == (closedAgain ? nil : .list(.settings)))
+    }
+
+    /// Open already, Settings and Backpack Mode come forward: that too keeps the keyboard from a draft read meanwhile.
+    @Test(arguments: [false, true]) func aLatePreparationTakesNothingFromAFormBroughtForward(backpack: Bool) async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        if backpack { controller.panes.openBackpack(controller.backpack) } else { try await fixture.openSettings() }
+        let pane = RecordingPane()
+        controller.focus.pane = pane
+        controller.panes.newTask(project: fixture.project)
+        if backpack { controller.panes.openBackpack(controller.backpack) } else { controller.presentSettings() }
+        for preparing in controller.panes.preparing { await preparing.value }
+
+        #expect(controller.panes.drafts.count == 1)
+        #expect(pane.shown.allSatisfy { $0.id == (backpack ? PaneList.backpack : .settings).id })
+    }
+
+    /// ⌘N, then ⌘R before either is read: the one asked for last is typed into, whichever is ready first.
+    @Test(arguments: [false, true]) func theDraftAskedForLastIsChosen(reviewLast: Bool) async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let panes = fixture.controller.panes, project = fixture.project
+        if reviewLast { panes.newTask(project: project); panes.newReview(project: project) }
+        else { panes.newReview(project: project); panes.newTask(project: project) }
+        for preparing in panes.preparing { await preparing.value }
+
+        #expect(panes.drafts.count == 2)
+        let chosen = try #require(panes.drafts.first { fixture.controller.focus.selection == .draft($0.id) })
+        let isReview = if case .newReview = chosen.form { true } else { false }
+        #expect(isReview == reviewLast)
     }
 
     /// ⌘, then ⌘N: the draft asked for last is the form typed into, and Settings, still being read, is dropped.
@@ -154,13 +151,13 @@ extension RaceFixture {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
-        controller.sheets.presentSettings()
-        let preparing = try #require(controller.sheets.preparingSheet)
+        controller.presentSettings()
+        let preparing = try #require(controller.forms.preparing)
         let draft = try await fixture.openDraft()
         await preparing.value
 
         #expect(preparing.isCancelled)
-        #expect(controller.sheets.settings == nil)
+        #expect(controller.panes.settings == nil)
         #expect(controller.focus.selection == .draft(draft.id))
     }
 
@@ -310,6 +307,22 @@ extension RaceFixture {
         #expect(controller.focus.selection == nil)
     }
 
+    /// A signal's save that ends goes back to its list on its own: Settings asked for meanwhile still comes.
+    @Test func aSavedSignalLeavesSettingsAskedForMeanwhileToCome() async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller, pane = RecordingPane()
+        controller.focus.pane = pane
+        controller.presentSignals(.projects)
+        controller.panes.open(signal: SignalSnapshots.model(.jira))
+        let draft = try #require(controller.panes.drafts.first)
+        controller.presentSettings()
+        controller.panes.close(draft.id)
+        #expect(controller.focus.selection == .list(.signals(.projects)))
+        await controller.forms.preparing?.value
+        #expect(controller.focus.selection == .list(.settings))
+    }
+
     /// The Archive opened while a draft submits: the draft is no longer chosen, so its create takes nothing.
     @Test func aCreateThatFinishesBehindTheArchiveTakesNothing() async throws {
         let fixture = try await RaceFixture()
@@ -371,6 +384,30 @@ extension RaceFixture {
         #expect(open.params["background"] as? Bool == true, "opened behind, then raised")
         try await server.received("window.activate")
         #expect(server.requests("window.activate").first?.params["windowId"] as? String == task.windowId)
+    }
+
+    /// Settings asked for while the task's window opens still comes, over the task the create selects on its own.
+    @Test func aCreateLeavesSettingsAskedForMeanwhileToCome() async throws {
+        let fixture = try await RaceFixture()
+        let server = RecordingDaemon(holding: "window.createTask")
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        controller.helper.setDaemonClient(server)
+        let model = try await fixture.openDraft()
+        let create = Task { try await controller.launcher.createTask(draft: fixture.draft("Work"), project: fixture.project, form: model.id) }
+        try await server.received("window.createTask")
+        let choices = controller.focus.choices
+        server.release()
+        try await create.value
+        #expect(controller.focus.selection == .task(try #require(controller.state.tasks.first).id))
+        #expect(controller.focus.choices == choices, "the app moved it, not the person")
+
+        let next = try await fixture.openDraft()
+        let again = Task { try await controller.launcher.createTask(draft: fixture.draft("More"), project: fixture.project, form: next.id) }
+        controller.presentSettings()
+        try await again.value
+        await eventually(describing: "Settings") { controller.panes.settings != nil }
+        #expect(controller.focus.selection == .list(.settings))
     }
 
     /// The person moved on while the window opened: it stays behind, and nothing is selected for them.
@@ -494,7 +531,7 @@ extension RaceFixture {
         let git = fixture.git, repo = fixture.repo.path
         try await BackgroundWork.run { try git.run(["switch", "-q", "-c", "elsewhere"], in: repo) }
 
-        try await controller.launcher.recover(.switchProjectFolder(off: "elsewhere", to: "main"), in: fixture.project)
+        try await controller.launcher.recover(.switchProjectFolder(off: "elsewhere", to: "main", folder: "atlas"), in: fixture.project)
         #expect(controller.work.isRunning(.creatingTask, onProject: fixture.project.id), "held for the create")
         await controller.projects.confirmRemove(project: fixture.project)
         #expect(controller.state.project(id: fixture.project.id) != nil, "its removal is refused meanwhile")
@@ -514,9 +551,40 @@ extension RaceFixture {
         let git = fixture.git, repo = fixture.repo.path
         try await BackgroundWork.run { try git.run(["switch", "-q", "-c", "elsewhere"], in: repo) }
         await #expect(throws: (any Error).self) {
-            try await controller.launcher.recover(.switchProjectFolder(off: "elsewhere", to: "nowhere"), in: fixture.project)
+            try await controller.launcher.recover(.switchProjectFolder(off: "elsewhere", to: "nowhere", folder: "atlas"), in: fixture.project)
         }
         #expect(!controller.work.isRunning(.creatingTask, onProject: fixture.project.id))
+    }
+
+    /// Every open form has the new accounts at once, however slow the search of the one before it.
+    @Test func aSlowSearchKeepsNoOtherFormOnTheOldAccounts() async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let panes = fixture.controller.panes
+        let prepared = ProjectPreparation(project: fixture.project)
+        let entered = TestLatch(), release = TestLatch()
+        let slow = ProjectSheetModel(preparation: prepared, editing: true, git: .hermetic(), canChange: { true }, inspect: { _ in prepared },
+                                     chooseFolder: { nil }, loadProjects: { entered.signal(); await release.wait(); return [] }, commit: { _, _ in })
+        panes.open(PaneCoordinator.Draft(form: .project(slow)), select: false)
+        let model = try await fixture.openDraft()
+        await model.reconnect(search: { _ in [] }, jiraConnected: true)
+        panes.accountsChanged()
+        await entered.wait()
+        await eventually(describing: "the second form's accounts") { !model.kind.jiraConnected }
+        release.signal()
+        await panes.reconnecting?.value
+    }
+
+    /// Two drafts that want one folder: once the first has made it, the second names the next.
+    @Test func aDraftNamesAnotherFolderOnceItsOwnIsTaken() async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let first = try await fixture.openDraft(), second = try await fixture.openDraft()
+        second.draft.setFullBranch("fix/login")
+        #expect(second.worktreeSlug == "login")
+        try FileManager.default.createDirectory(atPath: "\(fixture.project.path)/\(Worktree.directoryName)/login", withIntermediateDirectories: true)
+        fixture.controller.panes.close(first.id)
+        #expect(second.worktreeSlug == "login-2")
     }
 
     /// Another account saved in Settings beside an open form: the search goes on with it, for what is typed.
@@ -533,5 +601,11 @@ extension RaceFixture {
         fixture.controller.signalController.connectionsChanged()
         await fixture.controller.panes.reconnecting?.value
         #expect(!model.kind.jiraConnected && model.searchError != nil)
+
+        // One discarded while its accounts are read starts nothing again.
+        fixture.controller.panes.close(model.id)
+        model.itemSearch.query = "pay"
+        await model.reconnect(search: { asked.append($0); return [] }, jiraConnected: true)
+        #expect(asked == ["pay"])
     }
 }

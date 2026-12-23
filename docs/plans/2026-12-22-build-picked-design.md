@@ -73,7 +73,8 @@ Measured on macOS 27.2 on a Retina display, app and drawing side by side:
   `TaskTimeline` in Core are not touched). The row's VoiceOver keeps saying the work; the mark becomes a button with
   "Show activity" and "Close activity".
 - What the presenter works out for the open card moves with it, into one resolver the row uses: a stale question dropped
-  when iTerm2 or the checkout is gone, nothing while the row is being removed, and the task's timeline read for the open row alone.
+  when iTerm2 or the checkout is gone, nothing while the row is being removed, and the open row's timeline. A closed row's mark reads it only while the task has nothing going on now, to know whether it opens;
+  VoiceOver's history reads it for every task, as today.
   Without that timeline a card has no tabs. An idle task with only a history still opens, on History.
 - The signal card still floats on hover over the signals disc, so the presenter stays, for that card alone.
 
@@ -133,7 +134,7 @@ Measured on macOS 27.2 on a Retina display, app and drawing side by side:
   failed stays dim until it is done; Continue and Back on the steps before it keep working; an Add button stands under its list, in the fields' column; a label never carries a button under it, in either column
   arrangement: Write stands beside its editor's heading and, with Settings in 5a, Use Saved Key beside its input, after which `FormRow`'s accessory under a label goes, with its
   test in `FormRowTests` and its README entry; every empty state is one component with
-  a title and a line.
+  a title and a line, or its line alone in a row's open pane; the sidebar's first run keeps its own words and button.
 
 ## Files
 
@@ -203,15 +204,15 @@ card presenter.
 - [x] **1. Rendering:** the setting, the list's inset, the mono tracking, the comparison script.
 - [x] **2. The sidebar on its grid**, with the README's rules for it.
 - [x] **3. Now, History and Timeline in the row**, with the shared empty state, the status line aimed at the mark and a native capture that fails loudly. Then a full test run and a merge: the sidebar ships first.
-- [ ] **4a. The frame**, with every form and list that stands in the old one: they share it, so they move together.
-- [ ] **4b. The rules from the drawing round** in those forms: fix button, Add buttons, empty states.
-- [ ] **4c. Current and older models.**
-- [ ] **5a. Settings as a pane;** its window goes.
-- [ ] **5b. Backpack Mode as a pane;** `FormWindow` goes.
-- [ ] **6a. New Terminal, Rename and Add Divider as panes;** the sheet slot, its layout and what the tiling and the pane window do for a sheet
+- [x] **4a. The frame**, with every form and list that stands in the old one: they share it, so they move together.
+- [x] **4b. The rules from the drawing round** in those forms: fix button, Add buttons, empty states.
+- [x] **4c. Current and older models.**
+- [x] **5a. Settings as a pane;** its window goes.
+- [x] **5b. Backpack Mode as a pane;** `FormWindow` goes.
+- [x] **6a. New Terminal, Rename and Add Divider as panes;** the sheet slot, its layout and what the tiling and the pane window do for a sheet
   (`sheetWillBegin`, `sheetDidEnd`, their notifications and tests) go; the rest of `SidebarTiling` stays.
-- [ ] **6b. Review Decisions as a pane;** its panel goes.
-- [ ] **7. Clean up:** what nothing uses any more, the README, the design-system page, `docs/desktop.png`. Then a full test run and a merge.
+- [x] **6b. Review Decisions as a pane;** its panel goes.
+- [x] **7. Clean up:** what nothing uses any more, the README, the design-system page, `docs/desktop.png`. Then a full test run and a merge.
 
 ## Not in this plan
 

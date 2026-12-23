@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The segmented track for Sidebar size and New Signal's source, query mode, event and Then.
-/// Tabs are not segments: a sheet's tabs are a `TabBar`.
+/// Tabs are not segments: a form's tabs are a `TabBar`.
 ///
 /// 28 pt overall (`Size.control`, so it lines up with the fields beside it), which is a 24 pt
 /// segment inside a 2 pt track: a `Radius.chip` segment inside the track's `Radius.control`. The

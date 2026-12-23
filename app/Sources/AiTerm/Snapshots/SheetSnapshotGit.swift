@@ -2,7 +2,7 @@ import Foundation
 import AiTermCore
 
 #if DEBUG
-/// Read-only answers for creation-sheet fixtures. Every unlisted operation fails closed.
+/// Read-only answers for creation-form fixtures. Every unlisted operation fails closed.
 struct SheetSnapshotGit: GitRunning {
     func run(_ args: [String], in dir: String, timeout: TimeInterval, environment: [String: String]) throws -> String {
         if args == ["for-each-ref", "--format=%(refname)", "--sort=-committerdate", "refs/heads", "refs/remotes/origin"] {

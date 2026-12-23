@@ -6,7 +6,7 @@ import Foundation
 @testable import AiTermTestSupport
 
 /// Settings › Operator: its agent, its autonomy, the Oracle and its instructions, staged in
-/// `OperatorSettingsModel` and written by the sheet's Save through `OperatorProfileStore.save`.
+/// `OperatorSettingsModel` and written by the form's Save through `OperatorProfileStore.save`.
 @MainActor struct OperatorSettingsPaneTests {
     nonisolated static let opus = AgentModel(id: "claude-opus-5-5", label: "Opus 5.5", detail: nil, efforts: ["low", "medium", "high"], defaultEffort: "high")
     nonisolated static let sonnet = AgentModel(id: "claude-sonnet-5", label: "Sonnet 5", detail: nil, efforts: [], defaultEffort: nil)
@@ -138,12 +138,8 @@ import Foundation
         await operatorSettings.load()
         #expect(operatorSettings.model == "claude-opus-5-5" && !operatorSettings.oracle.isOn)
         harness.select(Self.sonnet, for: .claude)
-        let view = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: harness,
-                                itermConnection: { .connected(version: "3.7.2") },
-                                checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                                preferences: .scratch(), setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
-                                initialTab: .operator, testRecord: ServiceTestRecord(), operatorSettings: operatorSettings)
-        #expect(view.save())
+        let model = SettingsModel.still(tab: .operator, harness: harness, operatorSettings: operatorSettings)
+        #expect(model.save())
         #expect(ModelSettings.load(for: .claude, defaults: defaults)?.model == "claude-sonnet-5")
         #expect(saved(defaults).model == "claude-sonnet-5", "the Operator is not pinned to the default Settings opened with")
         #expect(!saved(defaults).oracle.isOn)
@@ -169,7 +165,7 @@ import Foundation
                                                    oracle: .standard, instructions: "Draft MRs only on Fridays."))
     }
 
-    /// Cancel is not saving: the edits stay in the model the sheet drops.
+    /// Cancel is not saving: the edits stay in the model the form drops.
     @Test func cancelDiscards() async throws {
         let defaults = ScratchDefaults.make()
         let kept = OperatorProfile(model: "claude-opus-5-5", reasoning: "low")

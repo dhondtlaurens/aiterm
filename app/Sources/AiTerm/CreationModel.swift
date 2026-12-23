@@ -10,8 +10,9 @@ struct CreationFailure: Equatable {
     /// not a closure, as `OperationIssue.Action` is: the app maps it to its call, and a failure
     /// stays `Equatable`.
     enum Recovery: Equatable {
-        /// The project's own folder switched off the branch a review or task checks out, onto `to`, its default.
-        case switchProjectFolder(off: String, to: String)
+        /// The project's own folder, named `folder`, switched off the branch a review or task checks out, onto `to`, its
+        /// default.
+        case switchProjectFolder(off: String, to: String, folder: String)
         /// The diverged branch a review or task checks out, rebased onto origin's.
         case rebase(String)
         /// Explicit consent to an empty first commit on the task's unborn base.
@@ -19,15 +20,21 @@ struct CreationFailure: Equatable {
 
         var title: String {
             switch self {
-            case .switchProjectFolder(_, let target): "Switch to \(target)"
-            case .rebase: "Rebase"
-            case .initializeRepository: "Create Empty Commit and Retry"
+            case .switchProjectFolder(_, let target, let name): "Switch \(Self.short(name)) to \(Self.short(target))"
+            case .rebase: "Rebase onto Origin"
+            case .initializeRepository: "Create Empty Commit"
             }
+        }
+
+        /// A name with its middle left out past what the footer's one line has room for in the narrowest pane.
+        private static func short(_ name: String) -> String {
+            let most = 18
+            return name.count > most ? "\(name.prefix(most / 2))…\(name.suffix(most / 2 - 1))" : name
         }
 
         var help: String {
             switch self {
-            case .switchProjectFolder(_, let target): "Switches the project’s folder to \(target), then tries again."
+            case .switchProjectFolder(_, let target, let name): "Switches the project’s folder, \(name), to \(target), then tries again."
             case .rebase(let branch): "Rebases your \(branch) onto origin’s, then tries again."
             case .initializeRepository(let branch): "Creates an empty first commit on \(branch), then retries task creation. Your staged and unstaged files stay uncommitted in the project folder."
             }
@@ -53,8 +60,8 @@ struct CreationFailure: Equatable {
             detail = gitError.map { "git \($0.args.joined(separator: " ")) failed:\n\($0.stderr)" }
         }
         switch error as? WorktreeError {
-        case .branchInProjectFolder(let branch, _, let target, hasChanges: false)?:
-            recovery = .switchProjectFolder(off: branch, to: target)
+        case .branchInProjectFolder(let branch, let path, let target, hasChanges: false)?:
+            recovery = .switchProjectFolder(off: branch, to: target, folder: folder(path))
         case .branchDiverged(let branch, _, _)?:
             recovery = .rebase(branch)
         default:
@@ -66,20 +73,50 @@ struct CreationFailure: Equatable {
                 recovery = nil
             }
         }
-        let offer = if case .rebase = recovery { " " + OperationIssue.rebaseOffer } else { "" }
-        reason = OperationIssue.reason(of: error) + offer
+        reason = Self.words(for: error) ?? OperationIssue.reason(of: error)
+    }
+
+    /// A refusal as the form says it, short enough for one line over the buttons: the fix, when there is one, is a
+    /// button there, so the words say what is wrong and what stays as it is. Nil for any other error.
+    private static func words(for error: Error) -> String? {
+        if let unborn = error as? UnbornBranchError {
+            return "“\(unborn.branch)” has no commits yet, so a task can’t start from it. Your files stay uncommitted."
+        }
+        switch error as? WorktreeError {
+        case .branchInProjectFolder(let branch, let path, _, hasChanges: false)?:
+            return "“\(branch)” is checked out in \(folder(path)) itself, so it can’t get its own worktree."
+        case .branchInProjectFolder(let branch, let path, _, hasChanges: true)?:
+            return "“\(branch)” has uncommitted changes in \(folder(path)). Commit or stash them, then try again."
+        case .branchDiverged(let branch, let local, let remote)?:
+            let apart = if let local, let remote { ": \(local) \(local == 1 ? "commit" : "commits") here, \(remote) there" } else { "" }
+            return "“\(branch)” and origin have diverged\(apart). A rebase pushes nothing."
+        case .rebaseConflicted(let branch, _)?:
+            return "The rebase hit a conflict and changed nothing. Rebase “\(branch)” by hand, then try again."
+        default: return nil
+        }
     }
 }
 
-/// What one kind of creation sheet brings to `CreationModel`: what it searches and builds, and what
+/// The branch a task asks for is the one the project folder is on, which has no commits yet.
+struct UnbornBranchTaken: LocalizedError {
+    let branch: String
+    var errorDescription: String? { "“\(branch)” is the project folder’s own branch. Give the task another one." }
+}
+
+/// A checkout as the form names it: by its folder.
+private func folder(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent }
+
+/// What one kind of creation form brings to `CreationModel`: what it searches and builds, and what
 /// it adds around the draft. `TaskCreation` searches Jira tickets and `ReviewCreation` merge
-/// requests. The model calls these at the points where the two sheets differ.
+/// requests. The model calls these at the points where the two forms differ.
 @MainActor
 protocol CreationKind {
     associatedtype Draft: AgentDraft & Equatable
     associatedtype Item: Equatable & Sendable
     /// The worktree directory `draft` would get, before `BranchNaming.unused` makes it one not taken.
     func slug(for draft: Draft) -> String
+    /// The branch `draft` works on.
+    func branch(of draft: Draft) -> String
     /// Told after anything in the draft but its prompt changed, with what the draft was before.
     func draftChanged(from old: Draft, in model: CreationModel<Self>)
     /// The fix a failure offered (`CreationFailure.recovery`), run before the create is tried again.
@@ -127,7 +164,7 @@ struct CreationContext {
     var canChangeWorkspace: @MainActor () -> Bool = { true }
 }
 
-/// What the New Task and New Review sheets share: the draft, the chosen agent's model catalogue and
+/// What the New Task and New Review forms share: the draft, the chosen agent's model catalogue and
 /// prompt completions, the branch list, a debounced search whose stale answers are dropped, and the
 /// one create call. `Kind` is the rest (`TaskCreationModel`, `ReviewCreationModel`).
 ///
@@ -144,13 +181,15 @@ final class CreationModel<Kind: CreationKind> {
     nonisolated let id: UUID
     let project: Project
     let kind: Kind
-    /// The agent CLIs this machine has, read live: one Settings installs while the sheet is up is
+    /// The agent CLIs this machine has, read live: one Settings installs while the form is up is
     /// offered at once, and the views that read this redraw for it.
     var availableAgents: Set<AgentKind> { context.availableAgents() }
     /// Everything in the draft but its prompt, which reads as empty here.
     private var fields: Draft
     /// The prompt as typed. Observed under its own name, and not through `draft`.
     @ObservationIgnored private var prompt: String
+    /// Its form closed: a read still on its way starts nothing for it again.
+    var stopped = false
     /// The picker's field: its query, the rows it found and why it failed, searched for a pause after each keystroke.
     let itemSearch: DebouncedSearch<Item>
     var query: String {
@@ -199,6 +238,8 @@ final class CreationModel<Kind: CreationKind> {
     @ObservationIgnored private var catalogueGeneration = 0
     @ObservationIgnored private var skillGeneration = 0
     @ObservationIgnored private var resetModel = false
+    /// Read with the memo below, so the form draws again once the folders are to be read again.
+    private var foldersRead = 0
     /// Written while a body reads `worktreeSlug`, so it must not count as a change to the model.
     @ObservationIgnored private var unusedSlugMemo: (slug: String, unused: String)?
 
@@ -214,7 +255,7 @@ final class CreationModel<Kind: CreationKind> {
     }
 
     /// The draft as create submits it, prompt included. A view reading it is not redrawn as the
-    /// prompt is typed — that is what keeps a keystroke from redrawing the whole sheet — so one
+    /// prompt is typed — that is what keeps a keystroke from redrawing the whole form — so one
     /// that draws the prompt reads `promptText`. `TaskCreationModelTests.aPromptKeystrokeRedrawsOnlyWhatDrawsThePrompt`
     /// guards it.
     var draft: Draft {
@@ -246,17 +287,24 @@ final class CreationModel<Kind: CreationKind> {
         }
     }
 
-    /// The worktree directory the sheet names: the one create will make.
+    /// The worktree directory the form names: the one create will make.
     var worktreeSlug: String { unusedSlug(kind.slug(for: fields)) }
 
     /// `slug` as create will make it, through `BranchNaming.unused`. Remembered per slug, so a
     /// render stats the worktree directory only after the branch changed.
     func unusedSlug(_ slug: String) -> String {
         guard !slug.isEmpty else { return "" }
+        _ = foldersRead
         if let memo = unusedSlugMemo, memo.slug == slug { return memo.unused }
         let unused = BranchNaming.unused(slug, in: project.path, reserved: context.reservedSlugs)
         unusedSlugMemo = (slug, unused)
         return unused
+    }
+
+    /// Another draft closed, which can have made the folder this one names: it is looked for again.
+    func readFoldersAgain() {
+        unusedSlugMemo = nil
+        foldersRead += 1
     }
 
     var selectedModelIsCurrent: Bool {
@@ -264,7 +312,7 @@ final class CreationModel<Kind: CreationKind> {
     }
 
     /// Whether the draft's agent can run: its CLI is installed and its model is one the catalogue
-    /// still offers. Both sheets' agent and prompt steps ask it, and so does `create`.
+    /// still offers. Both forms' agent and prompt steps ask it, and so does `create`.
     var agentIsReady: Bool { availableAgents.contains(draft.agent) && selectedModelIsCurrent }
 
     /// What the form's agent step has chosen, in one line: "Claude Code · Opus · High".
@@ -358,7 +406,7 @@ final class CreationModel<Kind: CreationKind> {
         branchesLoaded = true
     }
 
-    /// The project's files and folders, read once when the sheet opens, off the main actor as the
+    /// The project's files and folders, read once when the form opens, off the main actor as the
     /// branches are, for the prompt's `@` completions.
     func loadProjectFiles() async {
         let path = project.path, git = git
@@ -367,10 +415,10 @@ final class CreationModel<Kind: CreationKind> {
         completions.files = found
     }
 
-    /// What the project's `.worktreeinclude` selects, read when the sheet opens, off the main actor
+    /// What the project's `.worktreeinclude` selects, read when the form opens, off the main actor
     /// as the branches are: the files step 1's checkbox copies and its tooltip names. Empty — and
     /// the checkbox absent — when the project has no such file, nothing matches, or git could not
-    /// say. Create reads them again (`TaskCreator`), so this is only what the sheet offers.
+    /// say. Create reads them again (`TaskCreator`), so this is only what the form offers.
     var worktreeIncludes: [String] = []
 
     func loadWorktreeIncludes() async {
@@ -413,6 +461,7 @@ final class CreationModel<Kind: CreationKind> {
     /// The accounts changed in Settings beside the form: it goes on searching with the ones connected now, for what is
     /// typed. What was picked stays.
     func reconnect(search: @escaping @MainActor (String) async throws -> [Item]) async {
+        guard !stopped else { return }
         itemSearch.lookup = search
         cancelSearch()
         await self.search(text: query)
@@ -438,12 +487,19 @@ final class CreationModel<Kind: CreationKind> {
 
     private func create(after recovery: CreationFailure.Recovery?) async -> Bool {
         guard !creating, canChangeWorkspace(), agentIsReady else { return false }
-        // What was approved: a fix can take a while, and the steps before the last can be changed meanwhile.
+        // What was approved, whatever becomes of the draft while the fix runs.
         let draft = self.draft
         creating = true; show(nil)
         defer { creating = false }
         if let recovery {
-            do { try await kind.recover(recovery) } catch { show(CreationFailure(error)); return false }
+            // The fix changes the repository, and a create git refuses by its name alone would leave only that.
+            let branch = kind.branch(of: draft), git = context.git
+            do {
+                // The first commit makes that branch, in the project folder: no worktree can have it too.
+                if recovery == .initializeRepository(on: branch) { throw UnbornBranchTaken(branch: branch) }
+                guard try await BackgroundWork.run({ try BranchNaming.isValid(branch, git: git) }) else { throw TaskCreator.Failure.invalidBranch(branch) }
+                try await kind.recover(recovery)
+            } catch { show(CreationFailure(error)); return false }
         }
         do { try await submit(draft); return true }
         catch { show(CreationFailure(error)) }

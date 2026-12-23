@@ -10,8 +10,8 @@ import AiTermCore
 final class AgentIntegrations {
     /// which agent CLIs are actually on the login shell's `PATH`. Probed once at launch,
     /// and joined by any CLI Settings installs; until the probe answers, every agent is assumed
-    /// present so the sheet is never wrongly blocked. Written only by `probe()` and Settings'
-    /// installs, and by tests that need an agent missing; the creation sheets read it live.
+    /// present so the form is never wrongly blocked. Written only by `probe()` and Settings'
+    /// installs, and by tests that need an agent missing; the creation forms read it live.
     var availableAgents: Set<AgentKind> = Set(AgentKind.allCases) {
         didSet { profileAvailability.set(availableAgents) }
     }
@@ -32,8 +32,8 @@ final class AgentIntegrations {
     @ObservationIgnored private var statusLineReadsStarted = 0
     @ObservationIgnored private var statusLineReadsApplied = 0
     let nativeSkills: NativeSkills
-    /// Every agent's model list, kept until its files change: what the creation sheets offer and
-    /// what Settings' cards show, read through one catalogue so the two agree, and so a sheet opened
+    /// Every agent's model list, kept until its files change: what the creation forms offer and
+    /// what Settings' cards show, read through one catalogue so the two agree, and so a form opened
     /// again does not read `~/.claude.json` or launch PI again.
     let catalogue: ModelCatalogue
     let config: HarnessConfig
@@ -75,7 +75,7 @@ final class AgentIntegrations {
     private let defaults: UserDefaults
 
     /// The model each agent last ran with, from the workspace. Read live by the Settings model,
-    /// which outlives any one sheet.
+    /// which outlives any one form.
     private let rememberedModels: @MainActor () -> [AgentKind: String]
     private let harnessHome: URL
     private let bundledResourcesURL: URL?
@@ -90,7 +90,7 @@ final class AgentIntegrations {
     /// Whether an agent's settings in a home run a shim at a path: the adapter's answer, which
     /// a test that orders two reads replaces.
     private let statusLineIsInstalled: @Sendable (_ agent: AgentKind, _ home: URL, _ shimPath: String, _ config: HarnessConfig) -> Bool
-    @ObservationIgnored private var retainedHarnessSettings: HarnessSettingsModel?
+    @ObservationIgnored private(set) var retainedHarnessSettings: HarnessSettingsModel?
 
     init(harnessHome: URL, bundledResourcesURL: URL?, locateAgents: @escaping @Sendable () -> Set<AgentKind>?,
          rememberedModels: @escaping @MainActor () -> [AgentKind: String],
@@ -114,7 +114,7 @@ final class AgentIntegrations {
     }
 
     /// Over a scratch store (``ScratchDefaults``) and no login shell, every agent assumed present: for
-    /// a Settings sheet or a test that never probes.
+    /// a Settings form or a test that never probes.
     static func inert(configPaths: [AgentKind: String] = [:]) -> AgentIntegrations {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("AiTerm.inert-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
@@ -244,8 +244,8 @@ final class AgentIntegrations {
     }
 
     /// Retained across Settings presentations, and its service with it, so the last-known-good PI
-    /// catalogue survives a transient discovery failure and SwiftUI recomposing the sheet root does
-    /// not probe again. The remembered models are read live for the same reason: it outlives a sheet.
+    /// catalogue survives a transient discovery failure and SwiftUI recomposing the form root does
+    /// not probe again. The remembered models are read live for the same reason: it outlives a form.
     ///
     /// `service` stands in for the real one in a test that must not launch a login shell. It is used
     /// by the call that builds the model, the first; a later one is handed the model already built,

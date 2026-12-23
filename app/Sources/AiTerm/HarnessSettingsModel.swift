@@ -28,7 +28,7 @@ final class HarnessSettingsModel {
     /// What the cards show.
     var preferences: [AgentKind: ModelPreference] { saved.merging(picks) { _, pick in pick } }
     private(set) var running: Set<AgentKind> = []
-    /// The Agents sheet may display an earlier snapshot until this fresh catalogue arrives.
+    /// The Agents form may display an earlier snapshot until this fresh catalogue arrives.
     private(set) var probing: Set<AgentKind> = []
 
     private let service: any HarnessServicing
@@ -42,7 +42,7 @@ final class HarnessSettingsModel {
     let cliInstalled: @MainActor (AgentKind) -> Void
 
     /// `cliInstalled` hears of an Install that put a missing CLI on the `PATH`, so the New Task and
-    /// New Review sheets offer that agent without a relaunch.
+    /// New Review forms offer that agent without a relaunch.
     init(service: any HarnessServicing, rememberedModels: @escaping @MainActor () -> [AgentKind: String],
          defaults: UserDefaults = .standard,
          integrationChanged: @escaping @MainActor (AgentKind) -> Void = { _ in },
@@ -121,7 +121,7 @@ final class HarnessSettingsModel {
               snapshot.models.contains(model) else { return }
         var preference = preferences[agent] ?? ModelPreference(model: model.id, reasoning: nil)
         preference.select(model)
-        picks[agent] = preference
+        pick(preference, for: agent)
         snapshots[agent] = applyingSelection(preference, to: snapshot)
     }
 
@@ -130,7 +130,13 @@ final class HarnessSettingsModel {
               var preference = preferences[agent], let model = snapshot.models.first(where: { $0.id == preference.model }),
               model.efforts.contains(reasoning) else { return }
         preference.reasoning = reasoning
-        picks[agent] = preference
+        pick(preference, for: agent)
+    }
+
+    /// The saved default picked again is no pick. The one shown while none is saved is: Save then pins it.
+    private func pick(_ preference: ModelPreference, for agent: AgentKind) {
+        let isSaved = ModelSettings.load(for: agent, defaults: defaults) != nil
+        picks[agent] = isSaved && preference == saved[agent] ? nil : preference
     }
 
     /// Settings' Cancel.

@@ -121,7 +121,7 @@ import Testing
         #expect(model.canConnect)
     }
 
-    /// One sheet: Connect runs in place — the fields hold still and no second Connect is offered —
+    /// One form: Connect runs in place — the fields hold still and no second Connect is offered —
     /// and it ends safe.
     @Test func connectRunsInPlaceAndEndsSafe() async {
         let fake = FakeBackpack()
@@ -191,16 +191,14 @@ import Testing
         #expect(BackpackSheetPresentation.looking == "Looking for hotspots…")
     }
 
-    /// The permission ask is a Notice: what is missing as its title, the steps and where
-    /// else to find them as its description, Allow… its one link. Nothing missing, no Notice.
-    @Test func theMissingPermissionsAreANotice() {
+    /// The permission ask: what is missing as its title, over the steps. Nothing missing, no card.
+    @Test func theMissingPermissionsAreAsked() {
         func setup(_ sleep: Bool, _ location: Bool) -> BackpackSetup { BackpackSetup(sleepRule: sleep, location: location, network: nil) }
-        let lid = BackpackSheetPresentation.permissionNotice(setup(false, true))
+        let lid = BackpackSheetPresentation.permissionAsk(setup(false, true))
         #expect(lid?.title == "Backpack Mode needs lid sleep")
-        #expect(lid?.description == "Allow AiTerm to keep the Mac awake with the lid closed. macOS asks for your password once. "
-                + "Also in Settings › Integrations › Mac.")
-        #expect(BackpackSheetPresentation.permissionNotice(setup(false, false))?.title == "Backpack Mode needs lid sleep and network discovery")
-        #expect(BackpackSheetPresentation.permissionNotice(setup(true, true)) == nil)
+        #expect(lid?.steps == ["Allow AiTerm to keep the Mac awake with the lid closed. macOS asks for your password once."])
+        #expect(BackpackSheetPresentation.permissionAsk(setup(false, false))?.title == "Backpack Mode needs lid sleep and network discovery")
+        #expect(BackpackSheetPresentation.permissionAsk(setup(true, true)) == nil)
     }
 
     @Test func theChecksFollowThePhase() {
@@ -266,8 +264,8 @@ import Testing
         #expect(model.backpack.phase == nil)
     }
 
-    /// The sheet is over — it closes — once a connect it started has left the mode off with nothing
-    /// running: turned off under the sheet, or ended by itself. Not before Connect, and not in the
+    /// The form is over — it closes — once a connect it started has left the mode off with nothing
+    /// running: turned off under the form, or ended by itself. Not before Connect, and not in the
     /// turn between Connect and the connect starting.
     @Test func theSheetIsOverOnceItsModeIsOffAndIdle() async {
         let fake = FakeBackpack()
@@ -283,8 +281,7 @@ import Testing
         #expect(model.isOver)
     }
 
-    // -- the lid closing under the sheet ------------------------------------------------
-
+    // -- the lid closing under the form ------------------------------------------------
     /// Before Connect: a lid close is a Cancel, and nothing was changed to put back.
     @Test func aLidCloseBeforeConnectCancels() async {
         let fake = FakeBackpack()
@@ -316,7 +313,7 @@ import Testing
         #expect(fake.lid.calls.isEmpty)
     }
 
-    /// Connecting, waiting for a hotspot that isn't showing: with the sheet gone nobody is left to
+    /// Connecting, waiting for a hotspot that isn't showing: with the form gone nobody is left to
     /// Cancel, so the wait stops at once — not after its retry's wait — and the undo puts the Wi-Fi back.
     /// That wait outlasts `eventually`'s wall clock, so a stop it sees came before the retry, however
     /// loaded the machine.

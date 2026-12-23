@@ -15,7 +15,7 @@ struct HeadingValue: Equatable, Identifiable {
     var collapsed: Bool
     var empty: Bool
     var counts: [StatusCount]
-    /// A folded Operator project's finished tasks, counted apart from the statuses in the green chip; none on a project.
+    /// A folded Operator project's finished tasks, counted apart from the statuses in the finished chip; none on a project.
     var finished = 0
     var help: String
     var kind: Kind

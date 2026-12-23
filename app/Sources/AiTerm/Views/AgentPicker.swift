@@ -23,6 +23,7 @@ struct AgentPicker: View {
     var warning: String?
     let selectAgent: (AgentKind) -> Void
     let selectModel: (AgentModel) -> Void
+    @State private var older = OlderModels()
 
     static let unavailableHelp = "A model marked Unavailable is no longer offered. Choose a current one."
     /// Names every CLI and where Settings installs them when none can run.
@@ -70,14 +71,14 @@ struct AgentPicker: View {
     }
 
     var body: some View {
-        FormRows {
+        FormCard {
             if !agents.isEmpty {
                 FormRow("Agent") { tiles() }
             }
             if agents.isEmpty, agent == nil {
                 HelpText(Self.noAgentNote, tone: .warning).environment(\.helpStyle, Typography.caption)
             } else {
-                modelRow()
+                modelRow(older: $older)
                 reasoningRow
             }
         }
@@ -88,10 +89,11 @@ struct AgentPicker: View {
         AgentTiles(agents: agents, agent: agent, takesFocus: takesFocus, select: selectAgent)
     }
 
-    func modelRow(takesFocus: Bool = false) -> some View {
+    /// `older` is kept by whoever shows the row: a list that opens from a field is drawn anew when it no longer fits.
+    func modelRow(takesFocus: Bool = false, older: Binding<OlderModels>) -> some View {
         FormRow("Model") {
             if modelChoices.isEmpty { HelpText(noModels).frame(minHeight: Size.control) }
-            else { ModelList(models: modelChoices, model: model, takesFocus: takesFocus) { picked in
+            else { ModelList(models: modelChoices, model: model, takesFocus: takesFocus, older: older) { picked in
                 // One no longer offered is shown, not picked.
                 if models.contains(picked) { selectModel(picked) }
             } }
@@ -135,6 +137,7 @@ private struct AgentTiles: View {
     let takesFocus: Bool
     let select: (AgentKind) -> Void
     @Environment(\.formColumnWidth) private var column
+    @Environment(\.surface) private var surface
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -151,7 +154,7 @@ private struct AgentTiles: View {
                     }
                     .padding(.horizontal, Space.gap)
                     .frame(maxWidth: .infinity, alignment: .leading).frame(height: Size.row)
-                    .background(RoundedRectangle(cornerRadius: Radius.group).fill(on ? Palette.controlActive : Palette.surfaceRaised))
+                    .background(RoundedRectangle(cornerRadius: Radius.group).fill(on ? Palette.controlActive : surface.wellFill))
                     .overlay(RoundedRectangle(cornerRadius: Radius.group).strokeBorder(on ? Palette.muted : Palette.border, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
@@ -166,14 +169,44 @@ private struct AgentTiles: View {
     }
 }
 
-/// The models as a list: every one in view, with what it is for. One control to the keyboard: ↑ ↓ move the choice.
+/// Whether the older models are unfolded, and whether that was ever asked for: the keyboard is in the list then.
+struct OlderModels: Equatable {
+    private(set) var isOpen = false, wasAsked = false
+    mutating func toggle() { isOpen.toggle(); wasAsked = true }
+}
+
+/// The models a list shows, with the older ones behind a row that counts them: folded, only a chosen one of them is in
+/// sight, over that row, so the choice never hides.
+struct ModelFold: Equatable {
+    let shown: [AgentModel]
+    /// Where the row that folds them stands among `shown`; nil when there is nothing to fold.
+    let row: Int?
+    let count: Int
+
+    init(_ models: [AgentModel], chosen: String, isOpen: Bool) {
+        let current = models.filter { !$0.isOlder }, older = models.filter(\.isOlder)
+        count = older.count
+        // With only older ones there is nothing to put them behind.
+        guard !current.isEmpty, !older.isEmpty else { shown = models; row = nil; return }
+        let kept = isOpen ? [] : older.filter { $0.id == chosen }
+        shown = current + (isOpen ? older : kept)
+        row = current.count + kept.count
+    }
+
+    var title: String { "\(count) older \(count == 1 ? "model" : "models")" }
+}
+
+/// The models as a list: every current one in view, with what it is for, and the older ones behind a row (`ModelFold`).
+/// One control to the keyboard: ↑ ↓ move the choice through what is in view, and Space opens or folds the older ones.
 private struct ModelList: View {
     let models: [AgentModel]
     let model: String
     let takesFocus: Bool
+    @Binding var older: OlderModels
     let select: (AgentModel) -> Void
     @Environment(\.fieldListRows) private var leastInView
     @Environment(\.formScroll) private var formScroll
+    @Environment(\.surface) private var surface
     @FocusState private var focused: Bool
     /// A model's name before its description, enough for the vendors' own names; a longer one takes what it needs.
     private static let nameWidth: CGFloat = 130
@@ -181,10 +214,13 @@ private struct ModelList: View {
     /// The picked dot's ring, as thick as it leaves a small hole in the middle.
     private static let dotRing: CGFloat = 4
 
+    private var fold: ModelFold { ModelFold(models, chosen: model, isOpen: older.isOpen) }
+    private var lines: Int { fold.shown.count + (fold.row == nil ? 0 : 1) }
+
     var body: some View {
         Group {
-            if let leastInView, models.count > leastInView {
-                let least = CGFloat(leastInView) * Size.control, all = CGFloat(models.count) * (Size.control + Hairline.thickness)
+            if let leastInView, lines > leastInView {
+                let least = CGFloat(leastInView) * Size.control, all = CGFloat(lines) * Size.control
                 ScrollViewReader { reader in
                     ScrollView { rows }
                         .frame(minHeight: least, idealHeight: least, maxHeight: all)
@@ -197,10 +233,15 @@ private struct ModelList: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.group))
-        .groupChrome()
+        .groupChrome(fill: surface.wellFill)
         .focusRing(focused, cornerRadius: Radius.group)
-        .picksWithArrows(from: models.first { $0.id == model }?.id, in: models.map(\.id), focused: $focused) { id in
+        .picksWithArrows(from: models.first { $0.id == model }?.id, in: fold.shown.map(\.id), focused: $focused) { id in
             if let item = models.first(where: { $0.id == id }) { select(item) }
+        }
+        .onKeyPress(.space) {
+            guard fold.row != nil else { return .ignored }
+            older.toggle()
+            return .handled
         }
         .onAppear { if takesFocus { focused = true } }
         .accessibilityLabel("Model")
@@ -208,9 +249,9 @@ private struct ModelList: View {
 
     private var rows: some View {
         VStack(spacing: 0) {
-            ForEach(Array(models.enumerated()), id: \.element.id) { index, item in
+            ForEach(Array(fold.shown.enumerated()), id: \.element.id) { index, item in
                 let on = item.id == model
-                if index > 0 { Hairline() }
+                if index == fold.row { foldRow }
                 // Also the one it is on: a default only shown becomes the person's own once they pick it.
                 Button { select(item) } label: {
                     HStack(spacing: Space.inset) {
@@ -225,12 +266,30 @@ private struct ModelList: View {
                     }
                     .padding(.horizontal, Space.gap).frame(height: Size.control)
                     .background(on ? Palette.selected : .clear)
+                    .overlay(alignment: .top) { if index > 0 { Hairline() } }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
+            if fold.row == fold.shown.count { foldRow }
         }
+    }
+
+    private var foldRow: some View {
+        Button { older.toggle() } label: {
+            HStack(spacing: Space.inset) {
+                Icon(.symbol("chevron.right"), size: Size.trailingGlyph).rotationEffect(.degrees(older.isOpen ? 90 : 0)).frame(width: Self.dot)
+                Text(fold.title).font(Typography.body)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Palette.muted)
+            .padding(.horizontal, Space.gap).frame(height: Size.control)
+            .overlay(alignment: .top) { Hairline() }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(older.isOpen ? "Expanded" : "Collapsed")
     }
 }
 

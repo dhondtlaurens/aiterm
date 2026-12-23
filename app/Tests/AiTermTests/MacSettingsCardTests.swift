@@ -11,7 +11,7 @@ struct MacSettingsCardTests {
         BackpackSetup(sleepRule: sleep, location: location, network: nil)
     }
 
-    /// A network is the sheet's business now: a card without one is still Ready, as the first case
+    /// A network is the form's business now: a card without one is still Ready, as the first case
     /// says (`setup` names none).
     @Test func theStatusSaysWhatIsMissing() {
         #expect(MacCardPresentation.status(setup(true, true)) == SettingsStatus(.ready, "Ready for Backpack Mode"))

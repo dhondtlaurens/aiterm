@@ -3,7 +3,8 @@ import SwiftUI
 
 /// A plain text field dressed in the house field chrome; `secure` hides what is typed, for a token.
 /// `caretAtEnd` puts the insertion point after the text when the field is focused, where AppKit
-/// would select it all: for a value filled in as if typed — the Backpack sheet's saved password.
+/// would select it all: for a value filled in as if typed — the Backpack Mode form's saved password.
+/// `focusOnAppear` hands it the keyboard once, as it comes into its window: a form of one field.
 /// `onFocus` is told each time the field takes the keyboard: Waiting on you gives ⌘↩ to the block
 /// whose field was focused last.
 ///
@@ -18,18 +19,20 @@ public struct Input: View {
     var monospaced: Bool
     var secure: Bool
     var caretAtEnd: Bool
+    var focusOnAppear: Bool
     var onFocus: (() -> Void)?
     var onCommand: ((Selector) -> Bool)?
     @Environment(\.interfaceScale) private var scale
     @State private var focused: Bool = false
 
     public init(placeholder: String, text: Binding<String>, monospaced: Bool = false, secure: Bool = false,
-                caretAtEnd: Bool = false, onFocus: (() -> Void)? = nil, onCommand: ((Selector) -> Bool)? = nil) {
+                caretAtEnd: Bool = false, focusOnAppear: Bool = false, onFocus: (() -> Void)? = nil, onCommand: ((Selector) -> Bool)? = nil) {
         self.placeholder = placeholder
         self._text = text
         self.monospaced = monospaced
         self.secure = secure
         self.caretAtEnd = caretAtEnd
+        self.focusOnAppear = focusOnAppear
         self.onFocus = onFocus
         self.onCommand = onCommand
     }
@@ -37,7 +40,7 @@ public struct Input: View {
     public var body: some View {
         InputField(placeholder: placeholder, text: $text, focused: $focused,
                    font: (monospaced ? Typography.monoCode : Typography.body).scaled(by: scale).nsFont,
-                   secure: secure, caretAtEnd: caretAtEnd, onCommand: onCommand)
+                   secure: secure, caretAtEnd: caretAtEnd, focusOnAppear: focusOnAppear, onCommand: onCommand)
             .fieldChrome(focused: focused)
             .onChange(of: focused) { _, now in if now { onFocus?() } }
     }
@@ -60,6 +63,8 @@ private struct InputField: NSViewRepresentable {
     let secure: Bool
     /// The caret after the text on focus, rather than all of it selected (`Input.caretAtEnd`).
     let caretAtEnd: Bool
+    /// Read once, as `secure` is.
+    let focusOnAppear: Bool
     var onCommand: ((Selector) -> Bool)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -74,6 +79,7 @@ private struct InputField: NSViewRepresentable {
         } else {
             let plainField = FocusableTextField()
             plainField.onFocus = report
+            plainField.wantsFocus = focusOnAppear
             field = plainField
         }
         field.delegate = context.coordinator

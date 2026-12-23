@@ -27,14 +27,14 @@ import Testing
 
     /// With a ticket picked, the review already has the ticket's name, so a merge request fills only the branch.
     @Test func theRequestFieldSaysWhatAPickFillsIn() {
-        #expect(NewReviewSheet.requestHelp(hasTicket: false) == "It fills in the name and branch.")
-        #expect(NewReviewSheet.requestHelp(hasTicket: true) == "It fills in the branch.")
+        #expect(NewReviewSheet.requestHelp(hasTicket: false) == "Optional. It fills in the name and branch.")
+        #expect(NewReviewSheet.requestHelp(hasTicket: true) == "Optional. It fills in the branch.")
     }
 
     private static let project = Project.make(name: "acme-web", path: "/p", provider: .gitlab, addedAt: Date())
 
     /// Opening in a task instead of a new worktree must never be a surprise, so both places the
-    /// sheet says where the review goes say which: the destination line, on the last step, and the
+    /// form says where the review goes say which: the destination line, on the last step, and the
     /// button.
     @Test func testTheSheetSaysWhetherTheReviewOpensInATask() {
         let owner = TaskItem.make(project: UUID(), title: "Gift card", branch: "feat/gift-card", worktreePath: "/p/.worktrees/gift-card",
@@ -45,8 +45,10 @@ import Testing
                     == "Opens in iTerm2 · task “Gift card” · feat/gift-card")
             #expect(NewReviewSheet.destination(step: step, project: Self.project, owner: nil, slug: "review-gift-card",
                                                branch: "feat/gift-card")?.text
-                    == "Opens in iTerm2 · acme-web/.worktrees/review-gift-card · feat/gift-card")
+                    == "New worktree /p/.worktrees/review-gift-card on feat/gift-card")
         }
+        #expect(NewReviewSheet.destination(step: ReviewCreation.lastStep, project: Self.project, owner: owner, slug: "review-b", branch: "fix/b")?.text
+                == "Opens in iTerm2 · task “Gift card” · fix/b", "the branch its worktree is on now, not the one it was made on")
         #expect(NewReviewSheet.destination(step: 1, project: Self.project, owner: owner, slug: "review-gift-card",
                                            branch: "feat/gift-card") == nil, "only the last step sums up")
         #expect(NewReviewSheet.destination(step: 1, project: Self.project, owner: nil, slug: "", branch: "") == nil,
@@ -69,17 +71,19 @@ import Testing
         #expect(NewReviewSheet.destination(step: ReviewCreation.agentStep, project: Self.project, owner: nil, slug: slug(), branch: "feat/x") == nil)
         #expect(reads == 0)
         #expect(NewReviewSheet.destination(step: ReviewCreation.lastStep, project: Self.project, owner: nil, slug: slug(), branch: "feat/x")?.text
-                == "Opens in iTerm2 · acme-web/.worktrees/review-gift-card · feat/x")
+                == "New worktree /p/.worktrees/review-gift-card on feat/x")
         #expect(reads == 1)
     }
 
-    /// Every sheet that opens a window says where in one format; a terminal opens in the project
+    /// Every form that opens a window says where in one format: the worktree it makes, or the window it opens in. A terminal opens in the project
     /// folder itself, and a detached checkout has no branch to name.
     @Test func everyDestinationSharesOneFormat() {
         #expect(Destination.projectFolder(Self.project, branch: "main").text == "Opens in iTerm2 · acme-web · main")
         #expect(Destination.projectFolder(Self.project, branch: "").text == "Opens in iTerm2 · acme-web")
         #expect(Destination.worktree(project: Self.project, slug: "shop-1711-monorepo", branch: "feat/shop-1711-monorepo").text
-                == "Opens in iTerm2 · acme-web/.worktrees/shop-1711-monorepo · feat/shop-1711-monorepo")
+                == "New worktree /p/.worktrees/shop-1711-monorepo on feat/shop-1711-monorepo")
+        // A new branch says where it starts; its own name is the worktree's, near enough.
+        #expect(Destination.worktree(project: Self.project, slug: "x", branch: "feat/x", base: "main").text == "New worktree /p/.worktrees/x from main")
     }
 
     /// With no CLI installed the note sends the user to where the CLIs are installed.
@@ -88,7 +92,7 @@ import Testing
         for available: Set<AgentKind> in [[], [.codex], Set(AgentKind.allCases)] {
             let view = AgentPicker(agents: AgentKind.allCases.filter(available.contains), agent: available.isEmpty ? nil : .claude, models: [], model: "",
                                    reasoning: .constant(nil), selectAgent: { _ in }, selectModel: { _ in })
-            let host = testHost(view, size: CGSize(width: Sheet.width, height: Sheet.height))
+            let host = testHost(view, size: CGSize(width: Pane.leastColumn, height: 560))
             let window = testWindow(hosting: host, styleMask: [])
             defer { window.orderOut(nil) }
             settle(host)
@@ -140,8 +144,8 @@ import Testing
     }
 }
 
-/// The keys, driven through a hosted sheet rather than through `DropdownKeys` — which is a
-/// pure function and so says nothing about how this sheet composes two pickers and a footer.
+/// The keys, driven through a hosted form rather than through `DropdownKeys` — which is a
+/// pure function and so says nothing about how this form composes two pickers and a footer.
 /// Mirrors `NewTaskSheetKeyboardTests`, which drives the field's delegate the same way.
 @MainActor
 @Suite(.serialized) struct NewReviewSheetKeyboardTests {
@@ -154,11 +158,11 @@ import Testing
                                                          targetBranch: "main", author: "S", state: "opened", draft: true,
                                                          url: "https://git.example.net/x/-/merge_requests/7")
 
-    /// Collects the drafts the sheet asks to create. A class so the sheet's escaping closure and
+    /// Collects the drafts the form asks to create. A class so the form's escaping closure and
     /// the test see the same box.
     @MainActor private final class Created { var drafts: [ReviewDraft] = [] }
 
-    /// Keeps `create()` on the failure branch, which leaves the sheet up. A hosted sheet has no
+    /// Keeps `create()` on the failure branch, which leaves the form up. A hosted form has no
     /// presentation for `dismiss()` to close, and SwiftUI crashes rather than shrugging.
     private struct Refused: Error, LocalizedError { var errorDescription: String? { "Refused." } }
 
@@ -191,7 +195,7 @@ import Testing
         // The search's answer, as `.task` would land it; a bare `NSHostingView` never runs it.
         model.results = mergeRequests
         let sheet = NewReviewSheet(model: model).seeded(step: step, open: mrOpen ? .requests : branchOpen ? .branch : nil)
-        let host = testHost(sheet, size: CGSize(width: Sheet.paneWidth, height: 760))
+        let host = testHost(sheet, size: CGSize(width: Pane.least, height: 760))
         let window = testWindow(hosting: host, styleMask: [])
         host.layoutSubtreeIfNeeded()
         settle(host)
@@ -209,7 +213,7 @@ import Testing
         field.delegate?.control?(field, textView: NSTextView(), doCommandBy: selector) ?? false
     }
 
-    /// Whether that picker's list is open, asked the only way the rendered sheet answers it: an
+    /// Whether that picker's list is open, asked the only way the rendered form answers it: an
     /// open list with rows takes ↓, a closed one hands it back.
     private func listIsOpen(_ placeholder: String, in host: NSView) -> Bool {
         guard let field = field(placeholder, in: host) else { return false }
@@ -275,7 +279,7 @@ import Testing
         let closes = Closes()
         let form = NewReviewSheet(model: model).seeded(step: step, open: mrOpen ? .requests : nil)
             .environment(\.formClose, FormClose(cancel: { closes.cancelled += 1 }, done: {}, leave: { closes.left += 1 }))
-        let content = testHost(form, size: CGSize(width: Sheet.paneWidth, height: 760))
+        let content = testHost(form, size: CGSize(width: Pane.least, height: 760))
         let window = testWindow(hosting: content, styleMask: [.titled])
         settle(content)
         return Shown(model: model, window: window, content: content, closes: closes)

@@ -102,8 +102,14 @@ forward and keeps the form as you left it; choosing the form's row brings it bac
 you create or save, press Cancel or ⌘W, or when the project or signal it is for is removed. Forms
 are not saved: they are gone after AiTerm quits.
 
-The Archive and the signals lists stand in the same place, without a row. Settings and Backpack Mode
-are windows of their own, so you can keep one open beside a form or a task.
+The Archive, the signals lists, Settings and Backpack Mode stand in the same place, without a row, and stay as
+you left them until you close them. While something in Settings is not saved it has a row, over your projects,
+and closing it asks first. Backpack Mode goes on connecting behind another row; ⌘B
+brings it back, and closing it cancels. It closes on its own when the lid closes or the mode ends.
+
+New Terminal, Rename, Add Divider and Review Decisions stand there too, but are not kept: choosing another row
+closes them, without asking. A new terminal's window opens behind and comes forward once it is there, unless you
+chose something else meanwhile.
 
 ### You add a project and import its worktrees
 

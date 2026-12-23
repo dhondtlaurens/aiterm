@@ -391,7 +391,7 @@ import Testing
     }
 
     /// A lid already closed (clamshell with a display) never yields; only a close does.
-    /// Laurens's Mac often runs lid-closed on an external display: the sheet opening must not end it.
+    /// Laurens's Mac often runs lid-closed on an external display: the form opening must not end it.
     @Test func aLidAlreadyClosedNeverYields() async {
         let fake = FakeBackpack()
         fake.lidSensor.closed = true
@@ -581,7 +581,7 @@ import Testing
         #expect(await backpack.savedPassword() == nil)
     }
 
-    /// One scan, as names: the sheet lists them, nameless ones dropped.
+    /// One scan, as names: the form lists them, nameless ones dropped.
     @Test func networksInRangeAreOneScansNames() async {
         let fake = FakeBackpack()
         fake.wifi.inRange = ["Home", "", "Phone"]
@@ -597,7 +597,7 @@ import Testing
 }
 
 @MainActor @Suite(.blocking) struct BackpackAppControllerTests {
-    /// The sheet's popup follows workspace changes while it is open. Connect carries the selected option.
+    /// The form's popup follows workspace changes while it is open. Connect carries the selected option.
     @Test func backpackChoicesFollowEnabledSignals() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -608,11 +608,11 @@ import Testing
         try controller.workspace.load()
         controller.backpack.network = "Phone"
         controller.toggleBackpack()
-        guard let model = controller.sheets.backpack else { Issue.record("not opened"); return }
+        guard let model = controller.panes.backpack else { Issue.record("not opened"); return }
         await model.load()
         #expect(model.until == .turnedOff)
         model.until = .agentsStop
-        let host = testHost(BackpackSheet(model: model), size: CGSize(width: Sheet.width, height: Sheet.height))
+        let host = testHost(BackpackSheet(model: model), size: CGSize(width: Pane.leastColumn, height: 560))
         testWindow(hosting: host, orderFront: false).close()
         settle(host)
         let button = try #require(host.descendants(NSPopUpButton.self).last)
@@ -670,7 +670,7 @@ import Testing
         #expect(!backpack.isOn)
     }
 
-    /// The desk click opens the form once; ⌘B while it connects neither replaces it, nor
+    /// ⌘B opens the form once; while it connects it neither replaces it, nor
     /// opens another once it is gone, nor turns anything off. The hotspot is out
     /// of range, so the connect keeps retrying and `busy` holds until the Cancel.
     @Test func toggleWhileConnectingDoesNothing() async {
@@ -682,14 +682,16 @@ import Testing
         let controller = AppController(store: StateStore(url: url), preferences: .scratch(), backpackPorts: fake.ports)
         let backpack = controller.backpack
         controller.toggleBackpack()
-        guard let model = controller.sheets.backpack else { Issue.record("not opened"); return }
+        guard let model = controller.panes.backpack else { Issue.record("not opened"); return }
         let connecting = Task { await backpack.connect(network: "Phone", password: nil) }
         await eventually(describing: "the connect to start") { backpack.busy }
         controller.toggleBackpack()
-        #expect(controller.sheets.backpack === model)
-        controller.sheets.backpackClosed()
+        #expect(controller.panes.backpack === model)
+        // Gone as the lid takes it: the attempt under way goes on.
+        model.end()
+        controller.panes.close(.backpack)
         controller.toggleBackpack()
-        #expect(controller.sheets.backpack == nil, "it does not open while it connects")
+        #expect(controller.panes.backpack == nil, "it does not open while it connects")
         #expect(backpack.busy && !backpack.isOn)
         await backpack.cancelConnect()
         await connecting.value
@@ -697,7 +699,7 @@ import Testing
     }
 
     /// The mode ended itself and is rejoining Wi-Fi: no `busy`, but it switches, so a click does
-    /// nothing. Once the rejoin is over the click opens the sheet again.
+    /// nothing. Once the rejoin is over the click opens the form again.
     @Test func toggleWhileTheSelfEndingRejoinRunsDoesNothing() {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString).appendingPathComponent("state.json")
@@ -707,9 +709,9 @@ import Testing
         controller.backpack.preview(state: .off, setup: setup, transition: .turningOff)
         #expect(!controller.backpack.busy)
         controller.toggleBackpack()
-        #expect(controller.sheets.backpack == nil, "it does not open while it switches")
+        #expect(controller.panes.backpack == nil, "it does not open while it switches")
         controller.backpack.preview(state: .off, setup: setup, transition: nil)
         controller.toggleBackpack()
-        #expect(controller.sheets.backpack != nil, "it opens once it has switched")
+        #expect(controller.panes.backpack != nil, "it opens once it has switched")
     }
 }

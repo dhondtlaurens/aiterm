@@ -25,11 +25,6 @@ final class SidebarTiling {
     /// The re-tiling under way. A newer one, for a newer frame, cancels it: two running at once
     /// would leave each window wherever the later reply put it.
     private var snapTask: Task<Void, Never>?
-    /// The sidebar's frame as a sheet began, held until it ends. AppKit slides the sidebar aside to
-    /// fit a sheet wider than it — the 560-point ones beside a 360-point sidebar at the screen's
-    /// edge — and back once it closes; New Terminal opens its window while its sheet is closing.
-    private var frameBeforeSheet: CGRect?
-
     init(preferences: InterfacePreferences, moveDelay: TimeInterval = 0.15, workspace: WorkspaceStore,
          daemon: @escaping @MainActor () -> (any DaemonCommands)?, sizeChanged: @escaping @MainActor () -> Void = {}) {
         self.moveDelay = moveDelay
@@ -44,10 +39,9 @@ final class SidebarTiling {
     /// frame the daemon can still apply than a crash.
     private static let defaultTaskFrame = Frame(x: 312, y: 0, w: 1128, h: 800)
 
-    /// Where a task's or terminal's window goes: beside the sidebar, on its screen — where it rests,
-    /// not where a sheet has pushed it.
+    /// Where a task's or terminal's window goes: beside the sidebar, on its screen.
     func taskFrame() -> Frame {
-        let sidebar = frameBeforeSheet ?? sidebarWindow?.frame ?? Self.defaultSidebarRect
+        let sidebar = sidebarWindow?.frame ?? Self.defaultSidebarRect
         guard let screen = sidebarWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else { return Self.defaultTaskFrame }
         return Frame(Snap.taskFrame(sidebar: sidebar, screenVisible: screen.visibleFrame))
     }
@@ -55,12 +49,12 @@ final class SidebarTiling {
     /// Where the pane window stands: the terminals' frame, but never over the sidebar (`Snap.paneFrame`), on the
     /// sidebar's screen.
     func paneFrame() -> CGRect {
-        let sidebar = frameBeforeSheet ?? sidebarWindow?.frame ?? Self.defaultSidebarRect
+        let sidebar = sidebarWindow?.frame ?? Self.defaultSidebarRect
         guard let screen = sidebarWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else {
             let frame = Self.defaultTaskFrame
             return CGRect(x: frame.x, y: frame.y, width: frame.w, height: frame.h)
         }
-        return Snap.paneFrame(sidebar: sidebar, screenVisible: screen.visibleFrame, card: Sheet.paneWidth)
+        return Snap.paneFrame(sidebar: sidebar, screenVisible: screen.visibleFrame, card: Pane.least)
     }
 
     /// Draws the sidebar at `size`, keeping its window in proportion to its content, then re-tiles
@@ -82,8 +76,6 @@ final class SidebarTiling {
         // Before the frame: a minimum above the current width would otherwise hold the old one.
         window.minSize = NSSize(width: scale(Size.sidebarMinWidth), height: window.minSize.height)
         window.setFrame(frame, display: true)
-        // Settings' Save runs under its sheet: the frame the sidebar returns to takes the new width.
-        frameBeforeSheet?.size.width = frame.width
         return sidebarFrameChanged()
     }
 
@@ -113,28 +105,15 @@ final class SidebarTiling {
         settle()
     }
 
-    /// A sheet is about to open: before AppKit moves the sidebar to make room for it.
-    func sheetWillBegin() {
-        if frameBeforeSheet == nil { frameBeforeSheet = sidebarWindow?.frame }
-    }
-
-    /// The sheet is gone and the sidebar back where it rests, or wherever it was dragged meanwhile.
-    func sheetDidEnd() {
-        frameBeforeSheet = nil
-        sidebarMoved()
-    }
-
     private func settle() {
         pendingMove = nil
-        // The sheet's slide is not saved nor tiled to: `sheetDidEnd()` settles the sidebar after it.
-        guard frameBeforeSheet == nil else { return }
         sidebarFrameChanged()
     }
 
     @discardableResult
     private func sidebarFrameChanged() -> Task<Void, Never>? {
         guard let window = sidebarWindow else { return nil }
-        let frame = frameBeforeSheet ?? window.frame
+        let frame = window.frame
         workspace.mutate { $0.sidebarFrame = frame }
         paneMoved?()
         return snapAll()

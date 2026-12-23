@@ -17,6 +17,13 @@ enum StackSign: Shape {
     case signal, clock, agents
     /// A project and the archive.
     case folder, archive
+    /// Settings' tabs, beside `agents`.
+    case chat, plug, panels
+    case backpack
+    /// A rule between projects.
+    case divider
+    /// What waits for the person's yes.
+    case shield
 
     static let box: CGFloat = 24
 
@@ -49,6 +56,28 @@ enum StackSign: Shape {
             line((3, 17), (3, 6.5), (4.5, 5), (9, 5), (11.5, 7.5), (19.5, 7.5), (21, 9), (21, 18), (19.5, 19.5), (4.5, 19.5), (3, 18), (3, 17))
         case .archive:
             line((2, 4), (22, 4), (22, 9), (2, 9), (2, 4)); line((4, 9), (4, 20), (20, 20), (20, 9)); line((10, 13), (14, 13))
+        case .chat:
+            line((4, 5), (20, 5), (20, 16), (11, 16), (7, 20), (7, 16), (4, 16)); path.closeSubpath()
+        case .plug:
+            line((9, 2), (9, 8)); line((15, 2), (15, 8)); line((12, 17), (12, 22))
+            line((6, 11), (6, 8), (18, 8), (18, 11))
+            path.addArc(center: CGPoint(x: 12, y: 11), radius: 6, startAngle: .zero, endAngle: .degrees(180), clockwise: false)
+        case .divider: line((3, 12), (21, 12)); line((7, 6.5), (17, 6.5)); line((7, 17.5), (17, 17.5))
+        case .shield:
+            path.move(to: CGPoint(x: 12, y: 3)); path.addLine(to: CGPoint(x: 19.5, y: 5.8)); path.addLine(to: CGPoint(x: 19.5, y: 11.2))
+            path.addCurve(to: CGPoint(x: 12, y: 21), control1: CGPoint(x: 19.5, y: 15.8), control2: CGPoint(x: 16.4, y: 19.1))
+            path.addCurve(to: CGPoint(x: 4.5, y: 11.2), control1: CGPoint(x: 7.6, y: 19.1), control2: CGPoint(x: 4.5, y: 15.8))
+            path.addLine(to: CGPoint(x: 4.5, y: 5.8)); path.closeSubpath()
+            line((8.7, 11.9), (11.1, 14.3), (15.4, 9.7))
+        case .backpack:
+            path.move(to: CGPoint(x: 6, y: 10))
+            path.addArc(center: CGPoint(x: 12, y: 10), radius: 6, startAngle: .degrees(180), endAngle: .zero, clockwise: false)
+            path.addLine(to: CGPoint(x: 18, y: 19)); path.addQuadCurve(to: CGPoint(x: 16, y: 21), control: CGPoint(x: 18, y: 21))
+            path.addLine(to: CGPoint(x: 8, y: 21)); path.addQuadCurve(to: CGPoint(x: 6, y: 19), control: CGPoint(x: 6, y: 21))
+            path.closeSubpath()
+            line((9.5, 4.5), (9.5, 2.5), (14.5, 2.5), (14.5, 4.5)); line((9, 21), (9, 15), (15, 15), (15, 21)); line((9.5, 10.5), (14.5, 10.5))
+        case .panels:
+            line((3, 5), (21, 5), (21, 19), (3, 19)); path.closeSubpath(); line((9, 5), (9, 19))
         }
         return path.applying(CGAffineTransform(scaleX: rect.width / Self.box, y: rect.height / Self.box))
             .offsetBy(dx: rect.minX, dy: rect.minY)

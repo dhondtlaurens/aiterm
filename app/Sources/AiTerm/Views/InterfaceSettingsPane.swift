@@ -37,15 +37,14 @@ struct InterfaceSettingsPane: View {
     @Environment(\.badgeHelpWidths) private var helpWidths
     #endif
     let interfaceSize: Binding<InterfaceSize>
-    /// The terminal-profile preview swatch's own size, beside the toggle description. One call
-    /// site; no existing `Size` step is close enough to stand in without visibly shrinking it.
-    private static let swatch: CGFloat = 42
+    /// The preview of a terminal's ground beside its switch.
+    private static let swatch: CGFloat = 40
+    /// The column of the badges' previews.
+    private static let previews: CGFloat = 88
 
-    /// The keys sit a section's step below the preferences, since they are a list to read rather than
-    /// something to set.
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.section) {
-            VStack(alignment: .leading, spacing: Space.block) {
+        VStack(alignment: .leading, spacing: 0) {
+            FormCards {
                 backgroundToggle
                 sizeGroup
                 badgeGroup
@@ -55,27 +54,26 @@ struct InterfaceSettingsPane: View {
     }
 
     private var backgroundToggle: some View {
-        HStack(alignment: .top, spacing: Space.gap) {
-            // The colour the switch paints AiTerm's terminals: the sidebar's own ground.
-            Color.clear.frame(width: Self.swatch, height: Self.swatch)
-                .groupChrome(fill: Palette.sidebar)
-                .overlay(Text("#17").font(Typography.monoChip).foregroundStyle(Palette.muted))
-            VStack(alignment: .leading, spacing: Space.tight) {
-                Text("Match AiTerm’s look")
-                    .font(Typography.bodyEmphasis).foregroundStyle(Palette.text)
-                HelpText("Terminal windows opened by AiTerm take the sidebar’s dark background, and their text grows with the sidebar size. Your iTerm2 profiles stay unchanged.")
+        FormCard {
+            HStack(spacing: Space.block) {
+                // The colour the switch paints AiTerm's terminals: the sidebar's own ground.
+                RoundedRectangle(cornerRadius: Radius.control).fill(Palette.sidebar).frame(width: Self.swatch, height: Self.swatch)
+                    .overlay(Text("#17").font(Typography.monoChip).foregroundStyle(Palette.muted))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Match AiTerm’s look").font(Typography.bodyEmphasis).foregroundStyle(Palette.text).frame(minHeight: Size.slot)
+                    HelpText("Terminal windows opened by AiTerm take the sidebar’s dark background, and their text grows with the sidebar size. Your iTerm2 profiles stay unchanged.")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                SettingsSwitch(title: "Match AiTerm’s look", isOn: matchItermBackground)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            SettingsSwitch(title: "Match AiTerm’s look", isOn: matchItermBackground)
         }
-        .padding(Space.block).groupChrome()
     }
 
     /// The sidebar's size. Settings itself keeps Apple's sizes, so the change shows in the sidebar
     /// beside it, as soon as it is picked; Cancel puts the old size back.
     private var sizeGroup: some View {
-        SettingsGroup(title: "Sidebar size",
-                      help: "Draws the sidebar’s text, rows and badges larger, and AiTerm’s terminal text with them when it matches AiTerm’s look. View › Zoom In (⌘+), Zoom Out (⌘−) and Actual Size (⌘0) pick the same sizes.") {
+        FormCard(grouped: true) {
+            FormCardHeading("Sidebar size", "Draws the sidebar’s text, rows and badges larger, and AiTerm’s terminal text with them when it matches AiTerm’s look. View › Zoom In (⌘+), Zoom Out (⌘−) and Actual Size (⌘0) pick the same sizes.")
             SegmentedControl(values: InterfaceSize.allCases, selection: interfaceSize) { size, _ in
                 Text(size.title).font(Typography.body)
             }
@@ -90,13 +88,12 @@ struct InterfaceSettingsPane: View {
         [brandColours] + BadgeDetailSwitch.all.map { ($0.title, $0.help) }
     }
 
-    /// A `Grid` rather than stacked rows so every title starts after the widest preview without a
-    /// measured column width. Brand colours comes first, with every sidebar badge mark previewed;
+    /// Brand colours comes first, with every sidebar badge mark previewed;
     /// the detail previews below follow the same setting.
     private var badgeGroup: some View {
-        SettingsGroup(title: "Sidebar badges",
-                      help: "Turn a detail off to show only its mark. Clicking it and its tooltip still work.") {
-            Grid(alignment: .leading, horizontalSpacing: Space.gap, verticalSpacing: Space.gap) {
+        FormCard(grouped: true) {
+            FormCardHeading("Sidebar badges", "Turn a detail off to show only its mark. Clicking it and its tooltip still work.")
+            SettingsLines(row: Size.row) {
                 badgeRow(title: Self.brandColours.title, help: Self.brandColours.help, isOn: badgeDetails.brandColours) {
                     HStack(spacing: Space.gap) {
                         ForEach([Palette.jira, Palette.gitlab, Palette.github, Palette.vscode], id: \.name) { brand in
@@ -105,7 +102,6 @@ struct InterfaceSettingsPane: View {
                     }
                 }
                 ForEach(BadgeDetailSwitch.all) { item in
-                    Hairline()
                     let on = badgeDetails[dynamicMember: item.detail]
                     badgeRow(title: item.title, help: item.help, isOn: on) {
                         Badge(on.wrappedValue ? item.label : nil, icon: .brand(item.brand),
@@ -122,10 +118,10 @@ struct InterfaceSettingsPane: View {
     /// takes one line, so every row stands as tall as the next: copy that outgrows it is cut at its
     /// end and read whole in its tooltip.
     private func badgeRow(title: String, help: String, isOn: Binding<Bool>, @ViewBuilder preview: () -> some View) -> some View {
-        GridRow(alignment: .top) {
-            preview()
-            VStack(alignment: .leading, spacing: Space.tight) {
-                Text(title).font(Typography.bodyEmphasis).foregroundStyle(Palette.text)
+        HStack(spacing: Space.block) {
+            preview().frame(width: Self.previews, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(Typography.bodyEmphasis).foregroundStyle(Palette.text).frame(minHeight: Size.slot)
                 HelpText(help).lineLimit(1).truncationMode(.tail).help(help)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

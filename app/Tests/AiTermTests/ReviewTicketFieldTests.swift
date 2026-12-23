@@ -58,6 +58,22 @@ import AiTermUI
         #expect(m.ticketLookupNote == nil)
     }
 
+    /// Other accounts saved while it looks: it looks with those, and what the ones before find is dropped.
+    @Test func aLookupStartsOverWithTheAccountsSavedMeanwhile() async {
+        let old = request(1, "JVS-5793: old", branch: "agent/old"), new = request(2, "JVS-5793: new", branch: "agent/new")
+        let entered = TestLatch(), release = TestLatch()
+        let m = model(requests: { _ in entered.signal(); await release.wait(); return .init(requests: [old], complete: true) })
+        m.pickTicket(ticket)
+        let before = m.kind.lookupTask
+        await entered.wait()
+        await m.reconnect(search: { _ in [] }, tickets: ReviewTicketLookup(search: { _ in [] }, requests: { _ in .init(requests: [new], complete: true) },
+                                                                           ticket: { _ in nil }, repository: "jarvis/jarvis", jiraConnected: true, jiraProjects: []))
+        await m.kind.lookupTask?.value
+        release.signal()
+        await before?.value
+        #expect(m.draft.mr == new && m.kind.lookupWork == nil)
+    }
+
     @Test func severalOpenTheListOnThemAndCountThem() async {
         let found = [request(552, "JVS-5747: retry", branch: "agent/JVS-5747-2"), request(549, "JVS-5747: first", branch: "agent/JVS-5747")]
         let m = model(requests: { _ in .init(requests: found, complete: true) })
@@ -79,7 +95,7 @@ import AiTermUI
         #expect(m.draft.title == "add the function switches")
     }
 
-    /// Past the page cap the sheet claims neither none nor only one.
+    /// Past the page cap the form claims neither none nor only one.
     @Test func anIncompleteAnswerPicksNothing() async {
         let one = request(12, "JVS-5744 the old one", branch: "JVS-5744")
         let m = model(requests: { _ in .init(requests: [one], complete: false) })

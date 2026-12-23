@@ -1,25 +1,8 @@
 #if DEBUG
-import SwiftUI
 import AiTermCore
-import AiTermUI
 
+/// The Operator tab's model as the Settings snapshots fill it.
 @MainActor enum SignalSettingsSnapshots {
-    static var all: [Snapshot] {
-        [
-            Snapshot("settings-operator-full.png", hostedOnly: true) {
-                OperatorSettingsPane(model: model(agent: .claude, off: false)).settingsForm().padding(Space.margin)
-                    .frame(width: Sheet.settingsWidth).background(Palette.surface)
-            },
-            Snapshot("settings-operator-oracle-off.png", hostedOnly: true) {
-                OperatorSettingsPane(model: model(agent: .claude, off: true)).settingsForm().padding(Space.margin)
-                    .frame(width: Sheet.settingsWidth).background(Palette.surface)
-            },
-            Snapshot("settings-operator-codex.png", hostedOnly: true) {
-                OperatorSettingsPane(model: model(agent: .codex, off: false)).settingsForm().padding(Space.margin)
-                    .frame(width: Sheet.settingsWidth).background(Palette.surface)
-            },
-        ]
-    }
     static func model(agent: AgentKind = .claude, off: Bool) -> OperatorSettingsModel {
         let profile: OperatorProfile
         if agent == .codex {

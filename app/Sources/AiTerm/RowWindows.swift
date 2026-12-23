@@ -63,6 +63,9 @@ final class RowWindows {
         pendingHooks.add(hook)
     }
 
+    /// Something else was asked for since the row was chosen: its window does not come forward once iTerm2 is synced.
+    func dropPending() { pendingOpen = nil }
+
     /// Quit: iTerm2 as it was is forgotten, so after a later start a chosen row waits for the next
     /// connected snapshot.
     func stop() {
