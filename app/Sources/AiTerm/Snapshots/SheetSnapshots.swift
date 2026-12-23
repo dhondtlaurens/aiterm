@@ -104,11 +104,7 @@ enum SheetSnapshots {
             },
             Snapshot("review-rebase.png") { refusedReview(WorktreeError.branchDiverged("feat-gift-card", local: 2, remote: 5)) },
             Snapshot("review-rebase-conflicted.png") { refusedReview(WorktreeError.rebaseConflicted("feat-gift-card", detail: nil)) },
-            Snapshot("terminal.png") {
-                NameSheet.newTerminal(project: Fixture().project, suggestedName: "shell 2", branch: "main", canCreate: true,
-                                      createTerminal: { _ in })
-            },
-        ] + nameSheets + archiveSheets + signalsSheets
+        ] + archiveSheets + signalsSheets
     }
 
     /// Appended after the existing regression set so its images keep their render order.
@@ -422,25 +418,6 @@ enum SheetSnapshots {
             CreationNotices(error: failure)
         }
         .padding(.horizontal, Space.margin).frame(width: Sheet.width).background(Palette.surface)
-    }
-
-    /// The other `NameSheet` flows, built as `SidebarSheet` builds them: Add divider, and the
-    /// renames of a divider, a task and a terminal, each with the sentence under its title.
-    private static var nameSheets: [Snapshot] {
-        [
-            Snapshot("name-new-divider.png") { NameSheet.newDivider(canSubmit: true, submit: { _ in }) },
-            Snapshot("name-rename-divider.png") {
-                NameSheet.rename(.divider(SidebarDivider(id: UUID(), name: "Clients")), canSubmit: true, submit: { _ in })
-            },
-            Snapshot("name-rename-task.png") {
-                NameSheet.rename(.task(Fixture().working), canSubmit: true, submit: { _ in })
-            },
-            Snapshot("name-rename-terminal.png") {
-                let terminal = TerminalItem(id: UUID(), projectId: Fixture().project.id, name: "shell", windowId: "w",
-                                            createdAt: Snapshots.clock.now)
-                return NameSheet.rename(.terminal(terminal), canSubmit: true, submit: { _ in })
-            },
-        ]
     }
 
     /// Backpack Mode in each of its states, on an inert controller set to draw it.

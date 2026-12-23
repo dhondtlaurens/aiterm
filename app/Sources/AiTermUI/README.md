@@ -117,7 +117,7 @@ The snapshot renderer is exempt; other narrowly documented exceptions remain exp
 ## Scaling
 
 Metrics values are ×1. `InterfaceScale` offers standard ×1, large ×1.15 and extra large ×1.3.
-Only the sidebar scales; `SidebarSheet` resets to standard because native controls retain Apple's
+Only the sidebar scales; the pane window stands at standard because native controls retain Apple's
 sizes. Settings' `InterfaceSize` maps to this UI environment.
 
 - `View.font(TypeStyle)` reads the environment and scales text without rounding.
@@ -148,7 +148,7 @@ keeps the shapes and removes rotation and the glow.
 Specify default, hover, pressed, disabled, focus and selected states together. If a target does not
 exist, omit its control rather than disabling it. Use native semantics and meaningful accessibility
 labels/actions; an icon-only count needs words. Plain Return belongs to the focused field/list (a
-one-field name sheet's field presses its primary); ⌘Return invokes a form's primary action and
+one-field form's field presses its primary); ⌘Return invokes a form's primary action and
 Escape closes an open popup first. Cancel stands at a footer's leading edge, the primary at its trailing one.
 [Keyboard rules](../../../docs/keyboard.md) cover the product wiring.
 
@@ -180,7 +180,7 @@ sidebar's full width; sheets and cards follow the system setting.
 | `FormCard`, `FormCards`, `FormCardHeading`, `HeadedField` | A form's rows on a raised card, single or `grouped`; several cards under each other; what a group is for, a title over a line and what else there is to say of it, over a rule, with the group’s switch at its right end; a field that wants the card's whole width under its own label, with its button at the end of the label's line. A card's bare ground passes a click to the form, which closes an open list. |
 | `FormRow`, `FormLabels` | The one labelled row of every form, on a `FormCard`: the label at the left, centred on the control’s first line, alone in its column; at the right the control with its explanation, and a button for the control beside it. In a narrow column (`formLabels`) the label goes above. |
 | `HelpText` | String or composed Text in surface-aware secondary or warning ink, in the form’s `helpStyle`; paragraph or inline sizing. |
-| `Input` | Native plain/secure text field in shared chrome; optional caret-at-end on focus, optional `onFocus` and command-key delegation, monospaced option. |
+| `Input` | Native plain/secure text field in shared chrome; optional caret-at-end on focus, optional keyboard as it appears, optional `onFocus` and command-key delegation, monospaced option. |
 | `SearchField` | Native single-line field that delegates navigation to an open popup first. |
 | `Select` | `fieldBox` chrome over a borderless native pop-up: AppKit keeps the menu, click and keyboard, the house draws the title and chevrons. Fills its column, or fits its widest title when left to itself. Optional per-value tooltip and selectable predicate, with disabled items retained in the menu; monospaced option. It does not dim itself: whoever disables it fades it. |
 | `SegmentedControl` | A choice among a few values: Sidebar size, reasoning, branch, and New Signal's source, query mode, event and Then. Neutral selected fill, house focus ring, selectable predicate, per-segment tooltip, labels inked for their ground. Not for tabs. |
@@ -215,12 +215,11 @@ explains ownership and the full reusable vocabulary.
 | `PaneStack`, `StackMark`, `StackGeometry` | One sheet per step, drawn from a position: the current one on top with a mark for what is picked; forward it leaves straight up, back it returns. |
 | `ListPane`, `PaneFacts`, `PaneSummary` | The same frame for a list; the card of what follows: found or listed rows under a heading, and what the current picks do in words. |
 | `FormPane`, `TabbedPane` | The same frame for a form without steps (Backpack Mode) and for one of several parts, a tab each on the header’s rule (Settings). |
-| `SheetLayout`, `SheetFooter` | The header, content and footer of the one-field sheets. |
 | `AgentPicker`, `AgentField` | The one way an agent, its model and its reasoning are chosen: tiles, a model list and segments, in the open or behind one field. |
 | `PromptField`, `FilledPrompt`, `EditableList`, `CheckRow`, `FieldList` | The one prompt editor, list you add to, checkbox, and list that opens from a field, drawn above the scrolling content. |
 | `DraftRowView` | An open form’s row in the task row’s grid: the form’s mark, its name or what was typed, and the step it is on. |
 | `NewTaskSheet`, `NewReviewSheet`, `SignalSheet` | Source/name/prompt/agent/finish in one order, omitting inapplicable steps. |
-| `ProjectSheet`, `NameSheet` | Add/Edit Project including Jira links, SSH connections and import; one-field terminal/divider/rename forms. |
+| `ProjectSheet`, `NamePane` | Add/Edit Project including Jira links, SSH connections and import; one-field terminal/divider/rename forms. |
 | `SignalTriggerStep`, `SignalMatchPreview`, `SignalNextRuns`, `SignalDoneStep` | A Start or Done trigger: its source, Describe it with its small Write button (its own spinner and "Writing…" while the Operator agent writes) beside the label, and its query, both in `Sheet.queryEditorHeight` mono editors; the match preview or the next runs; merge when ready and Then. |
 | `OperatorSettingsPane`, `OracleGroup` | Operator/Oracle role copy, an `AgentField` each, Oracle switch and standing instructions. |
 | `ListSheet`, `ListSheetRow`, `ListGroup`, `ListRowState` | The one list, on `ListPane`: search field keeping the keyboard, rows under optional `SidebarHeading` groups, empty and no-match lines, footer; ↑ ↓ highlight, ↩ opens the row's menu (first enabled item highlighted), ⌘⌫ Remove, ⎋ clears then closes, double-click the first command. Each group stands on a card, its rows `Size.row` high with a `Hairline` between them, the highlighted one filled with `controlActive` from edge to edge. A row is the leading mark, the title over one `Size.chip` line, what ends the title line (`CaptionedLine`: the title cuts first, the rest is cut past its share of the line): a caption in the secondary ink or a state, its glyph and its words (`ListRowStateLabel`, in full in its tooltip), and the menu behind `gearshape` drawn as `AddMenu`'s + (`RowMenuButton`, an AppKit menu of `RowCommandMenu` so ↩ can open it). |

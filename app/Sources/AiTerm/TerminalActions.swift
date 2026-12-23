@@ -13,13 +13,9 @@ final class TerminalActions {
     private let focus: RowFocus
     private let tiling: SidebarTiling
     private let daemon: @MainActor () -> (any DaemonCommands)?
-    /// Brings iTerm2 forward once a new terminal's window is frontmost in it: the daemon raises the
-    /// window inside iTerm2 but leaves the app behind AiTerm.
-    private let activateIterm: @MainActor () -> Void
 
     init(workspace: WorkspaceStore, work: WorkInFlight, notices: Notices, checkouts: CheckoutMonitor, focus: RowFocus,
-         tiling: SidebarTiling, daemon: @escaping @MainActor () -> (any DaemonCommands)?,
-         activateIterm: @escaping @MainActor () -> Void) {
+         tiling: SidebarTiling, daemon: @escaping @MainActor () -> (any DaemonCommands)?) {
         self.workspace = workspace
         self.work = work
         self.notices = notices
@@ -27,7 +23,6 @@ final class TerminalActions {
         self.focus = focus
         self.tiling = tiling
         self.daemon = daemon
-        self.activateIterm = activateIterm
     }
 
     /// A new terminal named `name`, or the next free name when it is empty, in a window of its own
@@ -39,8 +34,8 @@ final class TerminalActions {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? workspace.state.suggestedTerminalName(in: project.id) : trimmed
         let opening = work.begin(.openingTerminal, onProject: project.id)
-        // Selected like a new task, and — unlike one — brought forward: an empty shell is only
-        // useful once typed into. Neither if another row was chosen meanwhile.
+        // Opened behind, as a new task's window is, then selected and brought forward, its window first and iTerm2 after it:
+        // an empty shell is only useful once typed into. Neither if another row was chosen meanwhile.
         let generation = focus.generation
         return Task {
             defer { if let opening { work.end(opening) } }
@@ -51,14 +46,13 @@ final class TerminalActions {
                 guard try await openWindow(for: item, in: project, adding: true, with: daemon) != nil else { return }
                 checkouts.refresh()
                 guard generation == focus.generation else { return }
-                focus.browse(.terminal(item.id))
-                activateIterm()
+                await focus.select(.terminal(item.id))?.value
             } catch { notices.report(OperationIssue(title: "Couldn’t open the terminal.", error: error)) }
         }
     }
 
     /// A window for `terminal`, in its project's folder, tagged with the terminal's id, and bound to
-    /// its row: what a new terminal (`adding`, its row added with the window) and a chosen one without a
+    /// its row: what a new terminal (`adding`, its row added with the window, which opens behind) and a chosen one without a
     /// window (its row given the window) each open. A chosen row gone meanwhile cannot adopt the window, nor can
     /// a new one whose project went — the project's removal waits for it (`.openingTerminal`), and a
     /// row without its project would fail every save — so the window is closed then, not left
@@ -66,7 +60,8 @@ final class TerminalActions {
     func openWindow(for terminal: TerminalItem, in project: Project, adding: Bool,
                     with daemon: any DaemonCommands) async throws -> String? {
         let wid = try await daemon.createTerminalWindow(projectId: project.id.uuidString, terminalId: terminal.id.uuidString,
-                                                        cwd: project.path, title: terminal.name, frame: tiling.taskFrame())
+                                                        cwd: project.path, title: terminal.name, frame: tiling.taskFrame(),
+                                                        background: adding)
         let state = workspace.state
         if adding, state.project(id: project.id) != nil {
             var item = terminal

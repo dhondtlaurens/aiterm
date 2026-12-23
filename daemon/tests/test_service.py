@@ -466,6 +466,15 @@ async def test_a_task_window_can_open_in_the_background(stack):
     assert it.windows[wid]["frame"].w == 1104, "snapped beside the sidebar all the same"
 
 
+async def test_a_terminal_window_opens_in_the_background_only_when_asked(stack):
+    svc, it, files, r, w = stack
+    terminal = {"projectId": "p1", "terminalId": "T1", "cwd": "/repo", "frame": FRAME}
+    behind = (await call(r, w, "window.createTerminal", terminal | {"background": True}))["result"]["windowId"]
+    assert it.windows[behind]["background"] and not it.windows[behind]["active"]
+    front = (await call(r, w, "window.createTerminal", terminal | {"terminalId": "T2"}, id_=2))["result"]["windowId"]
+    assert not it.windows[front]["background"] and it.windows[front]["active"]
+
+
 async def test_a_task_window_comes_forward_unless_asked_not_to(stack):
     svc, it, files, r, w = stack
     wid = (await call(r, w, "window.createTask", {"taskId": "t1", "cwd": "/wt", "title": "x", "frame": FRAME}))["result"]["windowId"]

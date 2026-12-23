@@ -125,10 +125,7 @@ import Testing
         #expect(Self.keys(of: viewItem) == ["⌘", ","])
         #expect(viewItem.action == appItem.action)
         #expect(app.validateMenuItem(viewItem) == app.validateMenuItem(appItem))
-        #expect(app.validateMenuItem(viewItem), "on while nothing is up")
-        controller.sheets.presentNewDivider()
-        #expect(app.validateMenuItem(viewItem) == app.validateMenuItem(appItem))
-        #expect(!app.validateMenuItem(viewItem), "off while a sheet is up, as Settings… is")
+        #expect(app.validateMenuItem(viewItem))
         let first = try #require(menus.flatMap(\.items).first { $0.keyEquivalent == "," })
         #expect(first.title == "Settings…", "the app menu comes first, so it owns ⌘,")
     }
@@ -193,8 +190,6 @@ import Testing
         let item = try #require(view.items.first { $0.title == "Show Archive" })
         #expect(Self.keys(of: item) == ["⌘", "A"], "The local monitor preserves Select All during text editing")
         #expect(app.validateMenuItem(item))
-        controller.sheets.presentNewDivider()
-        #expect(!app.validateMenuItem(item), "not over a sheet")
     }
 
     /// View › Show Archive answers ⌘A: a plain ⌘ key, no other modifier, and no other menu item claims it.

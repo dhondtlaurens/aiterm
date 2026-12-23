@@ -208,7 +208,7 @@ card presenter.
 - [x] **4c. Current and older models.**
 - [x] **5a. Settings as a pane;** its window goes.
 - [x] **5b. Backpack Mode as a pane;** `FormWindow` goes.
-- [ ] **6a. New Terminal, Rename and Add Divider as panes;** the sheet slot, its layout and what the tiling and the pane window do for a sheet
+- [x] **6a. New Terminal, Rename and Add Divider as panes;** the sheet slot, its layout and what the tiling and the pane window do for a sheet
   (`sheetWillBegin`, `sheetDidEnd`, their notifications and tests) go; the rest of `SidebarTiling` stays.
 - [ ] **6b. Review Decisions as a pane;** its panel goes.
 - [ ] **7. Clean up:** what nothing uses any more, the README, the design-system page, `docs/desktop.png`. Then a full test run and a merge.

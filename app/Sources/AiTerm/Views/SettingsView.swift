@@ -88,7 +88,7 @@ struct SettingsView: View {
                 }
                 .environment(\.helpStyle, Typography.caption).padding(.leading, Space.tight)
             } primary: {
-                SheetPrimaryButton(title: "Save") { if model.save() { close?.done() } }
+                PrimaryButton(title: "Save") { if model.save() { close?.done() } }
             }
         }
         // ⌘1–⌘4, on hidden buttons: a view carries one shortcut, and the tab bar's tabs are

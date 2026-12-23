@@ -163,19 +163,6 @@ import Testing
         #expect(settings.tab == .integrations && settings.card == nil)
     }
 
-    /// ⌘, behind a sheet does nothing.
-    @Test func settingsDoesNotOpenBehindASheet() throws {
-        let (controller, dir) = try loadedController()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        controller.sheets.presentNewDivider()
-        #expect(!controller.canPresentSettings)
-
-        controller.presentSettings()
-
-        #expect(controller.sheet?.id == AppController.SheetKind.newDivider.id)
-        #expect(controller.panes.settings == nil && controller.sheets.preparingSheet == nil)
-    }
-
     /// The launch probe records the hook port in the supplied harness home.
     @Test func theLaunchProbeRecordsTheHookPort() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

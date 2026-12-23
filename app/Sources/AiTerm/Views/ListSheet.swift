@@ -300,6 +300,6 @@ struct ListPaneFooter<Leading: View, Primary: View>: View {
             primary()
         }
         .buttonStyle(.push(.secondary))
-        .sheetEscapeKey(closeList: closeList, cancel: { formClose?.leave() })
+        .formEscapeKey(closeList: closeList, cancel: { formClose?.leave() })
     }
 }

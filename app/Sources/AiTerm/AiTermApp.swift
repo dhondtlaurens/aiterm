@@ -90,12 +90,6 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         controller.focus.itermIsFrontmost = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ItermPreferences.bundleIdentifier }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { [weak tiling] _ in MainActor.assumeIsolated { tiling?.sidebarMoved() } }
         NotificationCenter.default.addObserver(forName: NSWindow.didEndLiveResizeNotification, object: window, queue: .main) { [weak tiling] _ in MainActor.assumeIsolated { tiling?.sidebarMoved() } }
-        NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: window, queue: .main) { [weak tiling, weak pane] _ in
-            MainActor.assumeIsolated { tiling?.sheetWillBegin(); pane?.sheetWillBegin() }
-        }
-        NotificationCenter.default.addObserver(forName: NSWindow.didEndSheetNotification, object: window, queue: .main) { [weak tiling, weak pane] _ in
-            MainActor.assumeIsolated { tiling?.sheetDidEnd(); pane?.sheetDidEnd() }
-        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak tiling] _ in MainActor.assumeIsolated { tiling?.sidebarMoved() } }
         // Closing the sidebar quits, as it always has: the drafts' pane window would otherwise keep the app open
         // with no sidebar to reach anything from.
@@ -303,7 +297,7 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
     @objc func openSettings() { controller.presentSettings() }
     @objc func newTask() { if let project = controller.targetProject { controller.panes.newTask(project: project) } }
     @objc func newReview() { if let project = controller.targetProject { controller.panes.newReview(project: project) } }
-    @objc func newTerminal() { if let project = controller.targetProject { controller.sheets.presentNewTerminal(project: project) } }
+    @objc func newTerminal() { if let project = controller.targetProject { controller.panes.newTerminal(project: project) } }
     @objc func newSignal() { controller.presentNewSignalInOpenSection() }
     /// File › Discard Draft (⌘W), called Close on a list.
     @objc func discardDraft() {
@@ -312,7 +306,7 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
     }
     @objc func addProject() { Task { await controller.projects.addProject() } }
     /// File › Add Divider… (⌘D): always between projects, whichever section is open.
-    @objc func addDivider() { controller.sheets.presentNewDivider() }
+    @objc func addDivider() { controller.panes.addDivider() }
     @objc func zoomIn() { changeInterfaceSize(to: controller.preferences.interfaceSize.bigger) }
     @objc func zoomOut() { changeInterfaceSize(to: controller.preferences.interfaceSize.smaller) }
     @objc func actualSize() { changeInterfaceSize(to: .standard) }
@@ -333,18 +327,16 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
 
 extension AiTermApp: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        // A sheet does not scale, and Settings with something unsaved puts the size back on Cancel: a zoom made meanwhile
-        // would be undone.
-        let zoomable = controller.sheet == nil && controller.panes.settings?.differs != true
+        // Settings with something unsaved puts the size back on Cancel: a zoom made meanwhile would be undone.
+        let zoomable = controller.panes.settings?.differs != true
         switch item.action {
         case #selector(checkForUpdates): return !updates.isBusy
-        case #selector(openSettings): return controller.canPresentSettings
         case #selector(newTask), #selector(newReview): return controller.canCreateTask
         case #selector(newTerminal): return controller.canCreateTerminal
         case #selector(newSignal): return controller.canPresentNewSignal
         case #selector(addProject), #selector(addDivider): return controller.canUseFileMenu
         case #selector(discardDraft):
-            // Backpack Mode, the Archive, the signals lists and Settings close; a draft, and what Settings has unsaved, is discarded.
+            // The Archive, the signals lists, Settings, Backpack Mode and the one-field forms close; a draft, and what Settings has unsaved, is discarded.
             let front = pane?.isKey == true ? pane?.front.flatMap(controller.panes.content) : nil
             if case .list(let list)? = front {
                 if case .settings(let settings) = list, settings.differs { item.title = "Discard Draft" } else { item.title = "Close" }

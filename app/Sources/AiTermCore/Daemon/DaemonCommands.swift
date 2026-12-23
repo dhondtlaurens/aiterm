@@ -25,7 +25,7 @@ public protocol DaemonCommands: Sendable {
     /// `background` opens it behind the person's work: an operator's worker windows do. Its window id, and why its agent
     /// command could not be typed, when the daemon could not type it: the window is there either way.
     func createTaskWindow(taskId: String, cwd: String, title: String, agentCommand: String?, frame: Frame, background: Bool) async throws -> Opening
-    func createTerminalWindow(projectId: String, terminalId: String, cwd: String, title: String, frame: Frame) async throws -> String
+    func createTerminalWindow(projectId: String, terminalId: String, cwd: String, title: String, frame: Frame, background: Bool) async throws -> String
     /// A tab in an existing window, carrying that window's task or project tag. `tabKey` tags it with that key, the
     /// Operator's extra worker tab's behind `worker:` (`WorkerTab.daemonKey`), and a repeat returns the tab already
     /// tagged so; `background` opens it behind the person's work.

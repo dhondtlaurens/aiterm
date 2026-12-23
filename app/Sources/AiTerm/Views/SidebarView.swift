@@ -209,7 +209,6 @@ struct SidebarView: View {
         // otherwise read `.sheet`, the default for everything away from the sidebar.
         .surface(.sidebar)
         .environment(\.signalCardPresenter, signalCards)
-        .background { SidebarSheetPresenter(controller: controller) }
         // A fixture root can already have pinned motion. Do not overwrite its captured pose.
         .environment(\.motionStill, motionStill ?? (reduceMotion ? .reduceMotion : nil))
     }
@@ -334,16 +333,6 @@ struct SidebarToast: View {
     }
 }
 
-/// Presents `controller.sheet`. Its own view, reading nothing else, so a change to the list does
-/// not rebuild the open sheet's root — nor a sheet opening or closing re-run the list's body.
-struct SidebarSheetPresenter: View {
-    @Bindable var controller: AppController
-
-    var body: some View {
-        Color.clear.sheet(item: $controller.sheet) { SidebarSheet(kind: $0, controller: controller) }
-    }
-}
-
 /// Actionable notices above the list: a failed save, a failed operation or a connection problem.
 struct SidebarBanners: View {
     let controller: AppController
@@ -430,34 +419,5 @@ struct SidebarBanner<Content: View>: View {
             .padding(.trailing, scale(trailing))
             .padding(.vertical, scale(vertical))
             .surface(.sidebar)
-    }
-}
-
-/// The sheet each `SheetKind` presents, wired to the controller that asked for it.
-struct SidebarSheet: View {
-    let kind: AppController.SheetKind
-    let controller: AppController
-
-    var body: some View {
-        // Sheets keep the standard scale: their switches and checkboxes are AppKit's own and do
-        // not grow, so a scaled sheet's fields would outgrow them.
-        Group {
-            switch kind {
-                case .newTerminal(let project, let name, let branch): NameSheet.newTerminal(project: project, suggestedName: name, branch: branch, canCreate: controller.canChangeWorkspace, createTerminal: { controller.terminals.newTerminal(project: project, name: $0) })
-                case .newDivider:
-                    NameSheet.newDivider(canSubmit: controller.canChangeWorkspace, submit: { controller.projects.addDivider(name: $0) })
-                case .rename(let target):
-                    NameSheet.rename(target, canSubmit: controller.canChangeWorkspace, submit: { name in
-                        switch target {
-                        case .divider(let divider): controller.projects.rename(divider: divider, to: name)
-                        case .task(let task): controller.projects.rename(task: task, to: name)
-                        case .terminal(let terminal): controller.projects.rename(terminal: terminal, to: name)
-                        }
-                    })
-            }
-        }
-        .interfaceScale(.standard)
-        // A sheet presented from the sidebar would otherwise inherit its `.sidebar` ground.
-        .surface(.sheet)
     }
 }

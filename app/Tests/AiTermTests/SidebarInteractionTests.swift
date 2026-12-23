@@ -303,13 +303,13 @@ struct SidebarInteractionTests {
         #expect(window.makeFirstResponder(list))
         window.sendEvent(try #require(keyDown("\r", code: 36, in: window)))
         #expect(await eventually(describing: "Return opens the project's main form") {
-            controller.sheet != nil || !controller.panes.drafts.isEmpty
+            controller.panes.name != nil || !controller.panes.drafts.isEmpty
         })
         if case .newTask(let model)? = controller.panes.drafts.first?.form {
             #expect(provider != .none)
             #expect(model.project.id == project.id)
             #expect(controller.focus.selection == .draft(model.id), "the new draft is chosen")
-        } else if case .newTerminal(let target, _, _)? = controller.sheet {
+        } else if case .newTerminal(let target, _)? = controller.panes.name?.question {
             #expect(provider == .none)
             #expect(target.id == project.id)
         } else {
@@ -335,7 +335,7 @@ struct SidebarInteractionTests {
         #expect(window.makeFirstResponder(list))
         window.sendEvent(try #require(keyDown("\r", code: 36, in: window)))
         #expect(await eventually(describing: "Return folds the heading") { controller.state.operatorFolded == [world.project.id] })
-        #expect(controller.sheet == nil)
+        #expect(controller.panes.lists.isEmpty && controller.panes.drafts.isEmpty)
         #expect(controller.state.project(id: world.project.id)?.collapsed == false)
         #expect(controller.focus.selection == .operatorProject(world.project.id))
     }
@@ -351,7 +351,7 @@ struct SidebarInteractionTests {
             controller.activateSelection()
         }
         await Task.yield()
-        #expect(controller.sheet == nil)
+        #expect(controller.panes.lists.isEmpty && controller.panes.drafts.isEmpty)
         #expect(controller.state.operatorFolded.isEmpty)
     }
 

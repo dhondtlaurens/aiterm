@@ -295,8 +295,8 @@ struct BackpackSheet: View {
             ListPaneFooter(closeList: { false }) {
                 if !model.isSafe { Button("Cancel") { close?.cancel() } }
             } primary: {
-                if model.isSafe { SheetPrimaryButton(title: "Done") { close?.done() } }
-                else if !model.isConnecting { SheetPrimaryButton(title: "Connect", enabled: model.canConnect) { model.connect() } }
+                if model.isSafe { PrimaryButton(title: "Done") { close?.done() } }
+                else if !model.isConnecting { PrimaryButton(title: "Connect", enabled: model.canConnect) { model.connect() } }
             }
         }
         .task { await model.search() }

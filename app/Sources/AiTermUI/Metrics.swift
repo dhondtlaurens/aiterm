@@ -275,21 +275,7 @@ public enum Typography {
 /// A sheet's footprint: its width, its preferred heights, and the height it actually gets on a
 /// short screen. Everything inside it measures in ``Space``, ``Radius`` and ``Size``.
 public enum Sheet {
-    /// `preferred`, or less on a screen too short for it: the main screen's visible height less
-    /// `screenMargin`, but never under `minimumHeight`. With no screen, `preferred`.
-    @MainActor public static func fittingHeight(_ preferred: CGFloat) -> CGFloat {
-        guard let visible = NSScreen.main?.visibleFrame.height else { return preferred }
-        return min(preferred, max(minimumHeight, visible - screenMargin))
-    }
-    /// The shortest a sheet is drawn however short the screen — its header, a field and its footer
-    /// — below which it scrolls rather than shrinks.
-    private static let minimumHeight: CGFloat = 320
-    /// What a sheet leaves free of the screen's visible height, so it never meets the menu bar or
-    /// the Dock.
-    private static let screenMargin: CGFloat = 100
     public static let width: CGFloat = 560
-    /// The sheets whose content runs past any one height and scrolls: New Signal and the
-    /// Archive; and the most a sheet that fits its content (`NameSheet`, Backpack Mode) grows to.
     public static let height: CGFloat = 560
     /// A signal trigger's description and query editors in New Signal: three lines each, short enough that the match preview
     /// stays on the sheet beneath it.

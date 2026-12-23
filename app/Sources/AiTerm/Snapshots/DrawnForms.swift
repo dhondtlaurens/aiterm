@@ -29,7 +29,22 @@ import AiTermUI
              drawn("settings-iterm-off", width) {
                  SettingsView(model: settings(.integrations, iterm: .waitingForIterm, mac: BackpackSetup(sleepRule: false, location: false, network: nil)))
              }] + SheetSnapshots.backpackStates.map { state in drawn("backpack\(state.name)", width) { BackpackSheet(model: state.model()) } }
+                + names.map { name in drawn(name.name, width) { NamePane(model: name.model()) } }
         }
+    }
+
+    /// The forms of one field.
+    private static var names: [(name: String, model: @MainActor @Sendable () -> NameModel)] {
+        let terminal = TerminalItem(id: UUID(), projectId: UUID(), name: "Dev server", windowId: nil, createdAt: Snapshots.clock.now)
+        var task = Fixture().working
+        task.title = "Add Apple Pay to the checkout flow"
+        let renamed = task
+        let divider = SidebarDivider(id: UUID(), name: "Work")
+        return [("terminal-new", { NameModel(.newTerminal(atlas, branch: "main"), name: "Dev server") { true } }),
+                ("terminal-rename", { NameModel(.rename(.terminal(terminal)), name: terminal.name) { true } }),
+                ("task-rename", { NameModel(.rename(.task(renamed)), name: renamed.title) { true } }),
+                ("divider-new", { NameModel(.newDivider) { true } }),
+                ("divider-rename", { NameModel(.rename(.divider(divider)), name: divider.name) { true } })]
     }
 
     private static func drawn(_ name: String, _ width: Int, @ViewBuilder form: @escaping @MainActor @Sendable () -> some View) -> Snapshot {

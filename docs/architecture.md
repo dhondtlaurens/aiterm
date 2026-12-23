@@ -54,8 +54,9 @@ and its waits as `AppTimings`, and `choose(_:)` owns what choosing a row does. O
 changes through `HookList`, whose hooks return removal tokens; a hook with one slot says so in its
 name. `PaneCoordinator` owns the drafts and the open lists, and `PaneWindow` the one window they stand in, with a
 hosting view kept per draft; each form's model answers `PaneForm`, and `RowFocus` decides which one is shown.
-`SheetCoordinator` owns the single sheet slot and cancels stale
+`SheetCoordinator` reads what Settings and New Terminal need before they open and cancels stale
 preparation: a draft that was still being prepared when anything else opened adds its row and takes no keyboard.
+`NameModel` is New Terminal, Add Divider or Rename: it only says what was confirmed, and `PaneCoordinator` carries it out once the pane has closed on the row it came from.
 `BackpackSheetModel` lives as long as Backpack Mode's pane is open, shown or not: it watches the lid and closes the pane once
 nothing is left to show. `SettingsModel` holds everything entered in Settings until Save; its `differs`
 is the one answer to whether anything is unsaved, for its row, its questions and the zoom. An account saved in Settings reaches the

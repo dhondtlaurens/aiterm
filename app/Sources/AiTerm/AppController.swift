@@ -25,15 +25,10 @@ final class AppController {
     var persistenceError: String? { workspace.persistenceError }
     var canChangeWorkspace: Bool { workspace.canChangeWorkspace }
 
-    /// The sheet slot, every way into it, and the creation sheets' models.
+    /// What a pane's form reads before it opens, and the creation forms' models.
     let sheets: SheetCoordinator
     /// The forms left open in the pane window beside the sidebar, each with a row of its own.
     let panes: PaneCoordinator
-    /// `sheets`', forwarded: the sidebar presents it, and the menus grey behind it.
-    var sheet: SheetKind? {
-        get { sheets.sheet }
-        set { sheets.sheet = newValue }
-    }
     /// The projects, dividers and names: every edit that is the workspace's alone, and the pull.
     let projects: ProjectActions
     /// Tasks and reviews created, and their windows opened.
@@ -193,7 +188,7 @@ final class AppController {
         projects = ProjectActions(workspace: workspace, work: work, notices: notices, prompter: prompter, checkouts: checkouts,
                                   agents: agents, git: git, workflow: workflow, jiraSettings: jiraSettings, tunnels: tunnels)
         terminals = TerminalActions(workspace: workspace, work: work, notices: notices, checkouts: checkouts, focus: focus,
-                                    tiling: tiling, daemon: daemon, activateIterm: activateIterm)
+                                    tiling: tiling, daemon: daemon)
         // The live sessions hear each helper event first: every other hook reads the tabs as that event left them.
         helper.onEvent { [weak live] in live?.handle($0) }
         // A window iTerm2 brought forward, by a click there or a notification, selects its row.
@@ -270,7 +265,7 @@ final class AppController {
                                   jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
                                   integrationSettings: ports.integrationSettings,
                                   launcher: launcher, defaults: preferences.defaults)
-        let panes = PaneCoordinator(sheets: sheets, projects: projects, focus: focus, workspace: workspace, prompter: prompter)
+        let panes = PaneCoordinator(sheets: sheets, projects: projects, terminals: terminals, focus: focus, workspace: workspace, prompter: prompter)
         self.panes = panes
         signalController.connectionsChanged = { [weak panes] in panes?.accountsChanged() }
         projects.drafts = { [weak panes] id in panes?.drafts(in: id).map { $0.model.typedName ?? $0.model.formName } ?? [] }
@@ -409,7 +404,7 @@ final class AppController {
         usageWriter.flush()
     }
 
-    /// ⌘B. Backpack Mode goes off at once; desk mode opens its form, unless a sheet is up. A form open already comes back,
+    /// ⌘B. Backpack Mode goes off at once; desk mode opens its form. A form open already comes back,
     /// also while it connects, so a connect can always be cancelled. Ignored while it turns off, or in the rejoin after
     /// the mode ended itself, which runs without `busy`.
     func toggleBackpack() {
@@ -450,9 +445,9 @@ final class AppController {
         setBadge(label)
     }
 
-    // Whether Focus View would change any project's collapsed state. A sheet keeps ⌘F for its search fields.
+    // Whether Focus View would change any project's collapsed state.
     var canShowFocusView: Bool { canApplyView(rows.viewLayout(focus: true)) }
-    /// Whether List View would open any project with rows. A sheet keeps the command disabled.
+    /// Whether List View would open any project with rows.
     var canShowListView: Bool { canApplyView(rows.viewLayout(focus: false)) }
 
     /// ⌘F: opens projects, in both sections, with a row needing attention, folds the rest in one save, then peeks
@@ -471,22 +466,20 @@ final class AppController {
     func showListView() { applyView(rows.viewLayout(focus: false)) }
 
     private func canApplyView(_ layout: ViewLayout) -> Bool {
-        canChangeWorkspace && sheet == nil && !layout.isEmpty
+        canChangeWorkspace && !layout.isEmpty
     }
 
     /// Whether the layout was stored. A locked workspace stores nothing; `canApplyView` asks it too,
     /// but only to grey the menus.
     @discardableResult
     private func applyView(_ layout: ViewLayout) -> Bool {
-        guard sheet == nil, !layout.isEmpty, canChangeWorkspace else { return false }
+        guard !layout.isEmpty, canChangeWorkspace else { return false }
         guard projects.setCollapsed(layout) else { return false }
         refreshRows()
         return true
     }
 
     // -- sheets ---------------------------------------------------------------------
-    /// `sheets`', forwarded: the menus grey behind an open sheet.
-    var canPresentSettings: Bool { sheets.canPresentSettings }
     var canPresentArchive: Bool { canUseFileMenu }
 
     /// Settings (⌘,), on the tab or at the agent's card asked for: open already, it comes back as it was left.
@@ -516,7 +509,7 @@ final class AppController {
     /// once that window has opened or the choosing gave up, or at once when nothing started.
     func restoreFromArchive(_ id: UUID) async {
         guard let archived = state.archived(id: id)?.task else { return }
-        let chosen = focus.generation, presented = sheets.presentations
+        let chosen = focus.generation, asked = sheets.asked
         let restored: TaskItem?
         do { restored = try await launcher.restore(id) }
         catch {
@@ -528,7 +521,7 @@ final class AppController {
         if workspace.persistenceError == nil { notices.showToast("\(restored.kindName) restored.", symbol: "tray.and.arrow.up") }
         // A person who went on to something else meanwhile, a row, a form, Settings or Backpack Mode, is left there, and
         // so is the list. Otherwise it goes now that there is a row to go to; a refusal leaves it and its search.
-        guard focus.generation == chosen, sheets.presentations == presented else { return }
+        guard focus.generation == chosen, sheets.asked == asked else { return }
         panes.close(.archive)
         await choose(.task(id))?.value
     }
@@ -579,9 +572,8 @@ final class AppController {
         }
     }
 
-    /// Whether the File menu's items can run at all: off behind a sheet, as the View items are, and
-    /// while the workspace can't change.
-    var canUseFileMenu: Bool { canChangeWorkspace && sheet == nil }
+    /// Whether the File menu's items can run at all: off while the workspace can't change.
+    var canUseFileMenu: Bool { canChangeWorkspace }
     /// New Terminal… needs a target project.
     var canCreateTerminal: Bool { canUseFileMenu && targetProject != nil }
     /// New Task… and New Review… need a target project with a provider, as the "+" menu has them.
@@ -603,7 +595,7 @@ final class AppController {
             } else if canCreateTask {
                 panes.newTask(project: project)
             } else if canCreateTerminal {
-                sheets.presentNewTerminal(project: project)
+                panes.newTerminal(project: project)
             }
             return nil
         }

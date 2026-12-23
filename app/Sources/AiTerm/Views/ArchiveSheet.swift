@@ -26,7 +26,7 @@ struct ArchiveSheet: View {
                 Button("Close") { formClose?.cancel() }
             } primary: {
                 // Nothing to restore: no Restore button.
-                if let title = archive.primaryTitle { SheetPrimaryButton(title: title, action: perform) }
+                if let title = archive.primaryTitle { PrimaryButton(title: title, action: perform) }
             }
         }
     }

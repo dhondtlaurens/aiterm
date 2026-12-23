@@ -83,7 +83,7 @@ struct OperatorDecisionPanel: View {
         }
         .frame(width: Sheet.width, height: Sheet.height).background(Palette.surface).surface(.sheet)
         .interfaceScale(.standard).preferredColorScheme(.dark)
-        .sheetEscapeKey(closeList: { false }, cancel: dismiss)
+        .formEscapeKey(closeList: { false }, cancel: dismiss)
         .onChange(of: decisions.showing) { _, showing in if !showing { close() } }
     }
     private func dismiss() { decisions.dismiss() }

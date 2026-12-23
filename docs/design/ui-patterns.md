@@ -145,7 +145,8 @@ click on its row, and its context menu is the row's. Wheel events over it are no
 A form with steps is a draft: a row in the sidebar and a pane beside it, where a task's window would stand
 (`PaneCoordinator`, `PaneWindow`). New Task, New Review, New/Edit Signal and Add/Edit Project are drafts. The Archive
 and the two signals lists are panes without a row, and so is Settings until something in it is not saved. Backpack Mode is
-one too; its ⌘W and Cancel are one thing. Only New Terminal, Rename and Add Divider are sheets.
+one too; its ⌘W and Cancel are one thing. New Terminal, Rename and Add Divider are one field on `NamePane`; they have no row and
+close without asking when another row is chosen.
 
 `SteppedPane` is the one frame of a form with steps, configured with its `Step`s: the header with the title, the steps on
 its rule and the stack, the step's cards, what follows from it on a card of its own, and `StepFooter`. It is exactly as high
@@ -161,10 +162,10 @@ made half way turns round from where it is. Reduce Motion goes straight to the e
 
 `StepNavigation` owns the moves and the keys: completed steps are ticked, clickable and answer their command-number
 keys, future steps cannot be jumped to, and Escape closes an open list, then hands the keyboard to the sidebar and keeps
-the draft. Cancel stands at the leading edge of every footer (`StepFooter`, `SheetFooter`), Back and the primary action,
+the draft. Cancel stands at the leading edge of every footer (`StepFooter`, `ListPaneFooter`), Back and the primary action,
 which answers ⌘Return, at the trailing one. A failure with a fix has the fix’s
 button beside Cancel (`FooterFix`), on the same line, and the primary that failed stays dim until it is done or the draft
-changes; Continue and Back keep working. Plain Return stays with a field or list, except in a one-field `NameSheet`,
+changes; Continue and Back keep working. Plain Return stays with a field or list, except in a one-field `NamePane`,
 where it presses the primary too.
 
 What the current picks lead to stands on the card that follows: `PaneSummary` in words, and `PaneFacts` for what is found or
@@ -194,7 +195,7 @@ listed. New Task and New Review share their notices, failure recovery, summary a
 | `SignalTriggerStep`, `SignalMatchPreview`, `SignalNextRuns` | A Start or Done trigger: Reads (Jira, GitLab, GitHub), Describe it with its Write button beside the label, the query; on Start what matches now, or a schedule’s next runs, on the card that follows. |
 | `SignalDoneStep` | The Done trigger (A query matches, or The Operator decides / You decide by kind), merge opt-in where offered, Then (Keep or Archive on a project signal), optional merged-branch deletion. |
 | `ProjectSheet` | Folder, Jira project links, SSH connections and optional worktree import; explicit Add/Save. Edit keeps the folder read-only. One Edit draft per project. |
-| `NameSheet` | One `FormRow`, and what it does on a card last where it says something. |
+| `NamePane` | One field, which has the keyboard as it opens, and what the action does on a card beside it where it says something. |
 
 Use `SegmentedControl` for two/three short alternatives, `Select` for a growing list,
 `CheckRow` for an independent boolean, `Input` for a short line and `PromptField` for prose, descriptions and queries.

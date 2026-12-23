@@ -52,14 +52,13 @@ import Testing
         #expect(model.projection.status == "1 of 2 archived tasks")
     }
 
-    @Test func theArchiveOpensOnlyWithNoSheetUpAndAWorkspaceThatCanChange() throws {
+    @Test func theArchiveOpensOnlyWithAWorkspaceThatCanChange() throws {
         let controller = AppController(preferences: .scratch())
+        #expect(!controller.canPresentArchive)
         try controller.workspace.load()
         #expect(controller.canPresentArchive)
         controller.presentArchive()
-        #expect(controller.sheet == nil && controller.focus.selection == .list(.archive), "in the pane window")
-        controller.sheets.presentNewDivider()
-        #expect(!controller.canPresentArchive, "not over a sheet")
+        #expect(controller.focus.selection == .list(.archive), "in the pane window")
     }
     @Test func movingReadsAndRanksOneConsistentArchive() {
         let a = entry("Alpha", at: 1), b = entry("Beta", at: 2)

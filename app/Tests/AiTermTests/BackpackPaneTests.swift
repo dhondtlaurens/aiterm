@@ -132,13 +132,4 @@ import AiTermUI
         #expect(opened.model.choices == [nil, "Phone", "Home"], "as the first scan saw it")
         await opened.end()
     }
-
-    /// Not behind a sheet, as Settings.
-    @Test func itDoesNotOpenBehindASheet() async throws {
-        let fixture = try await RaceFixture()
-        defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        fixture.controller.sheets.presentNewDivider()
-        fixture.controller.toggleBackpack()
-        #expect(fixture.controller.panes.backpack == nil)
-    }
 }

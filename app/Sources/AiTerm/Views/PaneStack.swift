@@ -20,6 +20,8 @@ enum StackSign: Shape {
     /// Settings' tabs, beside `agents`.
     case chat, plug, panels
     case backpack
+    /// A rule between projects.
+    case divider
 
     static let box: CGFloat = 24
 
@@ -58,6 +60,7 @@ enum StackSign: Shape {
             line((9, 2), (9, 8)); line((15, 2), (15, 8)); line((12, 17), (12, 22))
             line((6, 11), (6, 8), (18, 8), (18, 11))
             path.addArc(center: CGPoint(x: 12, y: 11), radius: 6, startAngle: .zero, endAngle: .degrees(180), clockwise: false)
+        case .divider: line((3, 12), (21, 12)); line((7, 6.5), (17, 6.5)); line((7, 17.5), (17, 17.5))
         case .backpack:
             path.move(to: CGPoint(x: 6, y: 10))
             path.addArc(center: CGPoint(x: 12, y: 10), radius: 6, startAngle: .degrees(180), endAngle: .zero, clockwise: false)

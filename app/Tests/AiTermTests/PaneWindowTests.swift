@@ -78,35 +78,6 @@ import AiTermUI
         #expect(try #require(order.firstIndex(of: settings)) < (try #require(order.firstIndex(of: window))))
     }
 
-    /// A sheet on the sidebar (the forms not yet drafts): the pane window steps out of its way, and the chosen draft
-    /// comes back once it has gone.
-    @Test func aSheetPutsThePaneAwayUntilItHasGone() async throws {
-        let fixture = try await RaceFixture()
-        defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        let controller = fixture.controller
-        let pane = paneWindow(controller)
-        defer { pane.window?.orderOut(nil) }
-        let draft = try await fixture.openDraft()
-        let window = try #require(pane.window)
-        // The draft as the arrows show it: in front, without the keyboard.
-        controller.focus.browse(.project(fixture.project.id))
-        controller.focus.peek(id: draft.id)
-        #expect(window.isVisible && !window.isKeyWindow)
-
-        pane.sheetWillBegin()
-        #expect(!window.isVisible)
-        #expect(controller.focus.selection == .draft(draft.id), "the draft stays chosen")
-        pane.sheetDidEnd()
-        #expect(window.isVisible && pane.front == draft.id)
-        #expect(!window.isKeyWindow, "a draft shown without the keyboard comes back without it")
-
-        // Put away while hidden already, it stays hidden: nothing to bring back.
-        controller.focus.browse(.project(fixture.project.id))
-        pane.sheetWillBegin()
-        pane.sheetDidEnd()
-        #expect(!window.isVisible)
-    }
-
     @Test func anotherRowOrdersThePaneOutAndTheDraftBringsItBack() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
@@ -127,9 +98,9 @@ import AiTermUI
         #expect(pane.front == draft.id)
     }
 
-    /// A list in the pane window: ⎋ clears its search first and then closes it, a sheet it opened gives it back, and
+    /// A list in the pane window: ⎋ clears its search first and then closes it, and
     /// ⌘W closes it, each time with the draft it was opened from shown again.
-    @Test func aListComesBackAfterItsSheetAndClosesOnEscapeAndOnCommandW() async throws {
+    @Test func aListClosesOnEscapeAndOnCommandW() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
@@ -140,11 +111,6 @@ import AiTermUI
         let window = try #require(pane.window)
         #expect(pane.front == PaneList.archive.id && window.title == "Archive")
         guard case .archive(let archive)? = controller.panes.lists[.archive]?.model else { Issue.record("no Archive"); return }
-
-        pane.sheetWillBegin()
-        #expect(!window.isVisible)
-        pane.sheetDidEnd()
-        #expect(window.isVisible && pane.front == PaneList.archive.id)
 
         archive.query = "login"
         let content = try #require(window.contentView)

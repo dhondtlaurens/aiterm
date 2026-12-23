@@ -58,9 +58,9 @@ struct InterfaceSizeTests {
         #expect(enabled(#selector(AiTermApp.actualSize)))
     }
 
-    /// A sheet does not scale, and a size picked in Settings and not saved is put back on Cancel: a zoom made meanwhile
+    /// A size picked in Settings and not saved is put back on Cancel: a zoom made meanwhile
     /// would be undone. An open Settings with nothing unsaved goes along with the zoom.
-    @Test func zoomItemsAreDisabledWhileASheetOrUnsavedSettingsIsOpen() async throws {
+    @Test func zoomItemsAreDisabledWhileUnsavedSettingsIsOpen() async throws {
         let app = AiTermApp(controller: try controller())
         app.controller.preferences.interfaceSize = .large
         func enabled() -> [Bool] {
@@ -68,9 +68,6 @@ struct InterfaceSizeTests {
                 app.validateMenuItem(NSMenuItem(title: "", action: $0, keyEquivalent: ""))
             }
         }
-        app.controller.sheet = .newDivider
-        #expect(enabled() == [false, false, false])
-        app.controller.sheet = nil
         let settings = SettingsModel.still(preferences: app.controller.preferences)
         app.controller.panes.openSettings { _ in settings }
         await app.controller.sheets.preparingSheet?.value

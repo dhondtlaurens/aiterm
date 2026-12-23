@@ -122,18 +122,27 @@ struct ListPane<Content: View, Footer: View>: View {
 }
 
 /// The frame of a pane that is one form without steps: the header with a line on what it is for, its cards in their
-/// scroll, and the footer.
-struct FormPane<Content: View, Footer: View>: View {
+/// scroll, what follows from them beside or under them, and the footer.
+struct FormPane<Content: View, Following: View, Footer: View>: View {
     let title: String
     /// What it is about, said after the title.
     var place: String? = nil
     var summary: String? = nil
     let mark: StackMark
+    var hasFollowing = true
     @ViewBuilder let content: () -> Content
+    @ViewBuilder let following: () -> Following
     @ViewBuilder let footer: () -> Footer
 
     var body: some View {
-        CardPane(title: title, place: place, summary: summary, marks: [mark], top: 1, part: 0, onGround: {}, rail: {}, content: content, footer: footer)
+        CardPane(title: title, place: place, summary: summary, marks: [mark], top: 1, part: 0, onGround: {}, hasFollowing: hasFollowing,
+                 rail: {}, content: content, following: following, footer: footer)
+    }
+}
+
+extension FormPane where Following == EmptyView {
+    init(title: String, summary: String? = nil, mark: StackMark, @ViewBuilder content: @escaping () -> Content, @ViewBuilder footer: @escaping () -> Footer) {
+        self.init(title: title, summary: summary, mark: mark, hasFollowing: false, content: content, following: {}, footer: footer)
     }
 }
 
@@ -153,12 +162,12 @@ struct TabbedPane<Tab: Hashable, Content: View, Footer: View>: View {
     var body: some View {
         CardPane(title: title, marks: tabs.map(mark), top: (tabs.firstIndex(of: selection) ?? 0) + 1, part: selection, onGround: onGround, rail: {
             TabBar(values: tabs, selection: $selection) { Text(name($0)) }
-        }, content: content, footer: footer)
+        }, content: content, following: {}, footer: footer)
     }
 }
 
 /// What `FormPane` and `TabbedPane` share.
-private struct CardPane<Part: Hashable, Rail: View, Content: View, Footer: View>: View {
+private struct CardPane<Part: Hashable, Rail: View, Content: View, Following: View, Footer: View>: View {
     let title: String
     var place: String? = nil
     var summary: String? = nil
@@ -167,22 +176,29 @@ private struct CardPane<Part: Hashable, Rail: View, Content: View, Footer: View>
     /// The part shown: another one's scroll starts at its top.
     let part: Part
     let onGround: () -> Void
+    var hasFollowing = false
     @ViewBuilder let rail: () -> Rail
     @ViewBuilder let content: () -> Content
+    @ViewBuilder let following: () -> Following
     @ViewBuilder let footer: () -> Footer
 
     var body: some View {
         PaneRoom { size in
-            let measures = PaneMeasures(size.width), main = measures.main(hasFollowing: false)
+            let measures = PaneMeasures(size.width), main = measures.main(hasFollowing: hasFollowing)
             PaneFrame(measures: measures) {
                 PaneHeader(title: title, place: place, summary: summary.map { Text($0) }, marks: marks, top: top, measures: measures, rail: rail)
                     .layoutValue(key: PanePartKey.self, value: .header)
-                PaneStep(measures: measures, beside: false, fills: false, onGround: onGround, content: content, under: {})
+                PaneStep(measures: measures, beside: hasFollowing && !measures.isNarrow, fills: false, onGround: onGround, content: content) {
+                    if hasFollowing, measures.isNarrow { PaneFollowing(content: following) }
+                }
                     .id(part)
                     .environment(\.formLabels, FormLabels(columnWidth: main))
                     .environment(\.formColumnWidth, main)
                     .environment(\.helpStyle, Typography.caption)
                     .layoutValue(key: PanePartKey.self, value: .step)
+                if hasFollowing, !measures.isNarrow {
+                    PaneScroll(axis: .vertical) { PaneFollowing(content: following) }.layoutValue(key: PanePartKey.self, value: .following)
+                }
                 VStack(spacing: 0) {
                     Hairline()
                     footer().padding(.horizontal, measures.edge).padding(.vertical, Space.block)

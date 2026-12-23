@@ -91,9 +91,9 @@ final class RecordingDaemon: DaemonCommands {
         return Opening(id: id, commandError: commandErrors["window.createTask"])
     }
 
-    func createTerminalWindow(projectId: String, terminalId: String, cwd: String, title: String, frame: Frame) async throws -> String {
+    func createTerminalWindow(projectId: String, terminalId: String, cwd: String, title: String, frame: Frame, background: Bool) async throws -> String {
         try await answer("window.createTerminal", ["projectId": projectId, "terminalId": terminalId, "cwd": cwd, "title": title,
-                                                   "frame": Self.frame(frame)], id: "terminal-window")
+                                                   "frame": Self.frame(frame), "background": background], id: "terminal-window")
     }
 
     func createTab(windowId: String, cwd: String, agentCommand: String?, tabKey: String?, background: Bool) async throws -> Opening {

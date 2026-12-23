@@ -23,7 +23,7 @@ struct SignalsSheet: View {
             ListPaneFooter(closeList: model.clearQuery) {
                 Button("New Signal…") { model.new() }.disabled(!model.canEdit)
             } primary: {
-                SheetPrimaryButton(title: "Done") { formClose?.done() }
+                PrimaryButton(title: "Done") { formClose?.done() }
             }
         }
     }

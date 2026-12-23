@@ -256,7 +256,7 @@ struct HeadingRow: View, Equatable {
                     if let current = controller.state.project(id: id) { controller.panes.newReview(project: current) }
                 },
                  RowCommand(title: "New Terminal…", enabled: enabled) {
-                    if let current = controller.state.project(id: id) { controller.sheets.presentNewTerminal(project: current) }
+                    if let current = controller.state.project(id: id) { controller.panes.newTerminal(project: current) }
                 }],
                 RowCommand.open(path: project.path),
                 [RowCommand(title: "Edit Project…", enabled: enabled) {
@@ -377,7 +377,7 @@ struct SectionHeading: View {
             return groups
         case .projects:
             return [[RowCommand(title: "Add Project…", enabled: controller.canChangeWorkspace) { Task { await controller.projects.addProject() } },
-                     RowCommand(title: "Add Divider…", enabled: controller.canChangeWorkspace) { controller.sheets.presentNewDivider() }],
+                     RowCommand(title: "Add Divider…", enabled: controller.canChangeWorkspace) { controller.panes.addDivider() }],
                     [RowCommand(title: "New Signal…", enabled: controller.canPresentNewSignal) { controller.presentNewSignal(kind: .project) }]]
         }
     }

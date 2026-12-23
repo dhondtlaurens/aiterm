@@ -24,8 +24,6 @@ final class PaneWindow: PanePresenting {
     private(set) var window: NSWindow?
     private var hosts: [UUID: NSView] = [:]
     private var focused: [UUID: WeakResponder] = [:]
-    /// Whether the pane window had the keyboard when a sheet put it away; `nil` while no sheet did.
-    private var keyBeforeSheet: Bool?
     /// The app's window with the keyboard; a test, never the active app, sets its own.
     var keyWindow: @MainActor () -> NSWindow? = { NSApp.keyWindow }
     /// The draft or list the window holds, shown or not.
@@ -84,22 +82,6 @@ final class PaneWindow: PanePresenting {
         window.orderOut(nil)
         // The keyboard goes back to the sidebar, not to whichever window AppKit would pick.
         if wasKey { controller.tiling.sidebarWindow?.makeKey() }
-    }
-
-    /// A sheet opening on the sidebar: the pane window steps out of its way, the draft still chosen, so no form is
-    /// worked on beside a modal one.
-    func sheetWillBegin() {
-        guard let window, window.isVisible else { return }
-        keyBeforeSheet = window.isKeyWindow
-        hide()
-    }
-
-    /// The sheet gone: the chosen draft or list, if one still is, comes back as it was, with the keyboard only if it had it
-    /// (a draft the arrows rest on is shown without it).
-    func sheetDidEnd() {
-        defer { keyBeforeSheet = nil }
-        guard let key = keyBeforeSheet, let id = controller.focus.selection?.pane else { return }
-        show(id, key: key)
     }
 
     /// ⎋ with no list open: the sidebar takes the keyboard, the form stays where it is.

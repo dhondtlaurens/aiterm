@@ -63,7 +63,7 @@ extension DividerRow {
                   enabled: controller.canChangeWorkspace,
                   rename: {
                       if let current = controller.state.items.first(where: { $0.id == divider.id })?.divider {
-                          controller.sheets.presentRename(divider: current)
+                          controller.panes.rename(divider: current)
                       }
                   },
                   move: { controller.projects.move(itemId: divider.id, $0) },
@@ -427,7 +427,7 @@ struct TaskRowView: View {
             }])
         }
         groups.append([RowCommand(title: "Rename…", enabled: enabled) {
-            if let current = controller.state.task(id: row.id) { controller.sheets.presentRename(task: current) }
+            if let current = controller.state.task(id: row.id) { controller.panes.rename(task: current) }
         }])
         var open = RowCommand.open(path: row.worktreePath)
         if let url = row.jiraUrl {
@@ -582,7 +582,7 @@ struct TerminalRowView: View {
         let enabled = controller.canChangeWorkspace
         return [
             [RowCommand(title: "Rename…", enabled: enabled) {
-                if let current = controller.state.terminal(id: row.id) { controller.sheets.presentRename(terminal: current) }
+                if let current = controller.state.terminal(id: row.id) { controller.panes.rename(terminal: current) }
             }],
             RowCommand.open(path: project.path),
             [RowCommand(title: "Remove Terminal", role: .destructive, enabled: enabled) {

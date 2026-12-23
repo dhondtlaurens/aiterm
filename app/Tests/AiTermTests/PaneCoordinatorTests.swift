@@ -76,37 +76,23 @@ extension RaceFixture {
         #expect(controller.focus.selection == .project(fixture.project.id))
     }
 
-    /// A sheet opened while the form was read (⌘N, then ⌘D): the sheet keeps the keyboard, and the draft's row waits.
-    @Test func aLatePreparationLeavesASheetOpenedMeanwhileTheKeyboard() async throws {
+    /// Add Divider asked for while the form was read (⌘N, then ⌘D) keeps the keyboard, also when it is closed again: it was
+    /// the last thing asked for, so the draft only waits in the sidebar.
+    @Test(arguments: [false, true]) func aLatePreparationTakesNothingFromAOneFieldForm(closedAgain: Bool) async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
         let pane = RecordingPane()
         controller.focus.pane = pane
         controller.panes.newTask(project: fixture.project)
-        controller.sheets.presentNewDivider()
+        controller.panes.addDivider()
+        let asked = try #require(controller.panes.lists.keys.first)
+        if closedAgain { controller.panes.close(asked) }
         for preparing in controller.panes.preparing { await preparing.value }
 
         #expect(controller.panes.drafts.count == 1)
-        #expect(controller.sheet?.id == AppController.SheetKind.newDivider.id)
-        #expect(pane.shown.isEmpty, "the pane window does not take the keyboard from the sheet")
-    }
-
-    /// The same with the sheet closed again before the form was ready: it was the last thing asked for, so the draft
-    /// still only waits in the sidebar.
-    @Test func aLatePreparationYieldsToASheetOpenedAndClosedMeanwhile() async throws {
-        let fixture = try await RaceFixture()
-        defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        let controller = fixture.controller
-        let pane = RecordingPane()
-        controller.focus.pane = pane
-        controller.panes.newTask(project: fixture.project)
-        controller.sheets.presentNewDivider()
-        controller.sheet = nil
-        for preparing in controller.panes.preparing { await preparing.value }
-
-        #expect(controller.panes.drafts.count == 1)
-        #expect(pane.shown.isEmpty)
+        #expect(pane.shown.allSatisfy { $0.id == asked.id })
+        #expect(controller.focus.selection == (closedAgain ? nil : .list(asked)))
     }
 
     /// Settings asked for while the form was read is what is being typed in, also when it is closed again.

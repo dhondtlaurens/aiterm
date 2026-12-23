@@ -93,7 +93,7 @@ struct FooterFix {
 }
 
 /// A stepped form's footer: its `notices` over one row of Cancel, a failure's `fix` beside it, then Back from step 2 and
-/// the primary: Continue, or the create label on the last step, where it stays dim until the fix is done. Cancel and Back are house secondary push buttons with no key; ⎋ is `sheetEscapeKey`'s.
+/// the primary: Continue, or the create label on the last step, where it stays dim until the fix is done. Cancel and Back are house secondary push buttons with no key; ⎋ is `formEscapeKey`'s.
 struct StepFooter<Notices: View>: View {
     let step: Int
     let count: Int
@@ -141,9 +141,9 @@ struct StepFooter<Notices: View>: View {
             }
             Spacer(minLength: Space.base)
             if step > 1 { Button("Back", action: back).disabled(creating) }
-            SheetPrimaryButton(title: step < count ? "Continue" : createLabel, enabled: canAdvance && !(step == count && fix != nil), action: advance)
+            PrimaryButton(title: step < count ? "Continue" : createLabel, enabled: canAdvance && !(step == count && fix != nil), action: advance)
         }
         .buttonStyle(.push(.secondary))
-        .sheetEscapeKey(closeList: closeList, cancel: escape)
+        .formEscapeKey(closeList: closeList, cancel: escape)
     }
 }

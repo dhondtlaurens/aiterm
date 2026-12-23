@@ -7,27 +7,18 @@ struct SettingsConnections: Sendable {
     var gitHub: GitHubConfig?
 }
 
-/// The sidebar's one sheet slot, and every way into it: what is presented, the preparation still
-/// on its way to the slot, and the models the New Task and New Review sheets are opened with.
+/// What a pane's form reads before it opens, off the main actor, and the models the creation forms are opened with
+/// (`PaneCoordinator` keeps them).
 ///
-/// New Task, New Review, Settings — and New Terminal before the checkout monitor's first pass —
-/// read something off the main actor before they open, and the menu stays enabled meanwhile. Two
-/// rules keep a late preparation from replacing what the person opened since: every presentation
-/// cancels the preparation still pending, and a preparation that finishes fills the slot only if it
-/// is still empty.
+/// New Task, New Review, Settings — and New Terminal before the checkout monitor's first pass — read something first, and
+/// the menu stays enabled meanwhile. Whatever is asked for next cancels the preparation still pending.
 @MainActor
-@Observable
 final class SheetCoordinator {
-    typealias SheetKind = AppController.SheetKind
-
-    var sheet: SheetKind? {
-        didSet { if sheet != nil, sheet?.id != oldValue?.id { presentations += 1 } }
-    }
-    /// How many sheets have filled the slot, and how often Settings was asked for: a draft read meanwhile, also when that
-    /// one is closed again, does not take the keyboard when it is ready (`PaneCoordinator.newTask`).
-    @ObservationIgnored private(set) var presentations = 0
-    /// The preparation on its way to the slot, if any; tests await it.
-    @ObservationIgnored private(set) var preparingSheet: Task<Void, Never>?
+    /// How often a form that reads first was asked for: a draft read meanwhile does not take the keyboard when it is ready
+    /// (`PaneCoordinator.newTask`).
+    private(set) var asked = 0
+    /// The preparation on its way to a form, if any; tests await it.
+    private(set) var preparingSheet: Task<Void, Never>?
 
     private let projects: ProjectActions
     private let workspace: WorkspaceStore
@@ -78,76 +69,36 @@ final class SheetCoordinator {
         preparingSheet = nil
     }
 
-    /// Puts `kind` in the sheet slot straight away, and ends any preparation still on its way to
-    /// the slot: what the person opened since is the sheet they are typing into. The preparations
-    /// check the slot is empty as they finish too, for a sheet put there by other means.
-    private func present(_ kind: SheetKind) {
-        cancelPreparation()
-        sheet = kind
-    }
-
-    // -- sheets that open at once -------------------------------------------------------
-    func presentNewDivider() {
-        guard canChangeWorkspace else { return }
-        present(.newDivider)
-    }
-
-    func presentRename(divider: SidebarDivider) {
-        guard canChangeWorkspace else { return }
-        present(.rename(.divider(divider)))
-    }
-
-    func presentRename(task: TaskItem) {
-        guard canChangeWorkspace else { return }
-        present(.rename(.task(task)))
-    }
-
-    func presentRename(terminal: TerminalItem) {
-        guard canChangeWorkspace, let current = state.terminal(id: terminal.id) else { return }
-        present(.rename(.terminal(current)))
-    }
-
     // -- what reads something first -----------------------------------------------------
-    /// Off behind a sheet, as the zoom and view items are.
-    var canPresentSettings: Bool { sheet == nil }
-
     /// Hands `open` the saved connections Settings opens on, unless something else was asked for meanwhile. They are read off
     /// the main actor: the Keychain and UserDefaults, which can take a moment, and a Keychain that asks for access longer still.
     func prepareSettings(_ open: @escaping @MainActor (SettingsConnections) -> Void) {
         preparingSheet?.cancel()
-        presentations += 1
+        asked += 1
         let integrations = integrationSettings, gitHub = gitHubSettings
         preparingSheet = Task {
             let saved = await BackgroundWork.run { SettingsConnections(integrations: integrations(), gitHub: gitHub()) }
-            guard !Task.isCancelled, canPresentSettings else { return }
+            guard !Task.isCancelled else { return }
             open(saved)
         }
     }
 
-    /// The New Terminal sheet, prefilled with the next free name. It asks for nothing else: the
-    /// terminal opens in the project folder and starts no agent. The branch the destination line
-    /// names is the project checkout's, as the checkout monitor read it on its last pass — the
-    /// branch the terminal's row and tab titles will show — so the sheet opens at once, with a branch
-    /// as old as that pass: one checked out since shows on the row once the next pass reads it, not
-    /// on a sheet already open. Before the monitor's first pass git is asked, off the main actor; the
-    /// branch is read here rather than in the sheet, for the same reason `TaskDraft` is (see
-    /// `SheetKind`): SwiftUI re-creates a sheet's root view on every state change of the presenting
-    /// view.
-    func presentNewTerminal(project: Project) {
+    /// Hands `open` the name and the branch New Terminal opens on: the next free name, and the project checkout's branch as
+    /// the checkout monitor read it on its last pass — the one the terminal's row and tab titles will show. So the form opens
+    /// at once, with a branch as old as that pass. Before the monitor's first pass git is asked, off the main actor.
+    func prepareNewTerminal(project: Project, _ open: @escaping @MainActor (_ name: String, _ branch: String) -> Void) {
         guard canChangeWorkspace, state.project(id: project.id) != nil else { return }
-        if let branch = checkouts.projectBranch[project.id] {
-            present(.newTerminal(project, name: state.suggestedTerminalName(in: project.id), branch: branch))
-            return
-        }
+        if let branch = checkouts.projectBranch[project.id] { return open(state.suggestedTerminalName(in: project.id), branch) }
         preparingSheet?.cancel()
+        asked += 1
         let git = self.git
         preparingSheet = Task {
             // A detached HEAD (128) names no branch, and the line then names none.
             let branch = await Log.git.attempt("Reading the branch of \(project.path)") {
                 try await BackgroundWork.run { try git.ask(["symbolic-ref", "--short", "HEAD"], in: project.path, none: [128]) }
             } ?? nil
-            guard !Task.isCancelled, canChangeWorkspace, sheet == nil, state.project(id: project.id) != nil else { return }
-            sheet = .newTerminal(project, name: state.suggestedTerminalName(in: project.id), branch: branch ?? "")
+            guard !Task.isCancelled, canChangeWorkspace, state.project(id: project.id) != nil else { return }
+            open(state.suggestedTerminalName(in: project.id), branch ?? "")
         }
     }
 

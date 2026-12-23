@@ -456,47 +456,29 @@ import Testing
         #expect(server.requests("interface.setMatchItermBackground").map { $0.params["interfaceScale"] as? Double } == [1.15, 1])
     }
 
-    /// New Terminal and Settings each read something off the main actor before they open. A sheet the person opens in that gap — the menu is still enabled — is the one they are
-    /// typing into: the late one is dropped, not put over it. New Task and New Review are drafts beside the sidebar,
-    /// which never take a sheet's place (`PaneCoordinatorTests`).
-    enum SlowSheet: CaseIterable { case newTerminal, settings }
+    /// New Terminal and Settings each read something off the main actor before they open. A form asked for in that gap is the
+    /// one being typed into: the late one is dropped, not put over it.
+    enum SlowForm: CaseIterable { case newTerminal, settings }
 
-    @Test(arguments: SlowSheet.allCases) func aSheetOpenedWhileAnotherPreparesIsNotReplacedByIt(_ slow: SlowSheet) async throws {
+    @Test(arguments: SlowForm.allCases) func aFormOpenedWhileAnotherPreparesIsNotReplacedByIt(_ slow: SlowForm) async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
         switch slow {
-        case .newTerminal: controller.sheets.presentNewTerminal(project: fixture.project)
+        case .newTerminal: controller.panes.newTerminal(project: fixture.project)
         case .settings: controller.presentSettings()
         }
         let preparing = try #require(controller.sheets.preparingSheet)
 
-        controller.sheets.presentNewDivider()
+        controller.panes.addDivider()
         await preparing.value
 
-        #expect(controller.sheet?.id == "divider-new", "⌘N then ⌘D leaves the divider sheet up")
+        #expect(controller.panes.name?.question == .newDivider)
         #expect(controller.panes.settings == nil)
     }
 
-    /// The same for a sheet the controller did not open itself: whatever fills the slot first keeps it.
-    @Test(arguments: SlowSheet.allCases) func aPreparedSheetNeverReplacesOneAlreadyUp(_ slow: SlowSheet) async throws {
-        let fixture = try await RaceFixture()
-        defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        let controller = fixture.controller
-        switch slow {
-        case .newTerminal: controller.sheets.presentNewTerminal(project: fixture.project)
-        case .settings: controller.presentSettings()
-        }
-        let preparing = try #require(controller.sheets.preparingSheet)
-
-        controller.sheet = .newDivider
-        await preparing.value
-
-        #expect(controller.sheet?.id == "divider-new" && controller.panes.settings == nil)
-    }
-
-    /// Opening another sheet by any route cancels the preparation, so nothing is left to finish.
-    @Test func everySheetPresenterCancelsAPendingPreparation() async throws {
+    /// Opening another form by any route cancels the preparation, so nothing is left to finish.
+    @Test func everyOneFieldFormCancelsAPendingPreparation() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
@@ -506,22 +488,24 @@ import Testing
         // With the project's branch read, New Terminal opens at once too.
         await controller.checkouts.refresh().value
         try #require(controller.checkouts.projectBranch[fixture.project.id] != nil)
+        let work = SidebarDivider(id: UUID(), name: "D")
+        controller.workspace.mutate { $0.items.append(.divider(work)) }
         let presenters: [(String, () -> Void)] = [
-            ("divider", { controller.sheets.presentNewDivider() }),
-            ("new terminal", { controller.sheets.presentNewTerminal(project: fixture.project) }),
-            ("rename divider", { controller.sheets.presentRename(divider: SidebarDivider(id: UUID(), name: "D")) }),
-            ("rename task", { controller.sheets.presentRename(task: task) }),
-            ("rename terminal", { controller.sheets.presentRename(terminal: terminal) }),
+            ("divider", { controller.panes.addDivider() }),
+            ("new terminal", { controller.panes.newTerminal(project: fixture.project) }),
+            ("rename divider", { controller.panes.rename(divider: work) }),
+            ("rename task", { controller.panes.rename(task: task) }),
+            ("rename terminal", { controller.panes.rename(terminal: terminal) }),
         ]
         for (name, present) in presenters {
-            controller.sheet = nil
+            controller.focus.browse(nil)
             controller.presentSettings()
             let preparing = try #require(controller.sheets.preparingSheet)
             present()
             await preparing.value
             #expect(preparing.isCancelled, "\(name) cancels the preparation")
             #expect(controller.panes.settings == nil, "Settings does not open over \(name)")
-            #expect(controller.sheet != nil, "\(name) opened its own sheet")
+            #expect(controller.panes.name != nil, "\(name) opened its own form")
         }
     }
 
@@ -542,19 +526,20 @@ import Testing
         try controller.workspace.load()
         controller.workspace.mutate { $0.items = [.project(project)] }
 
-        controller.sheets.presentNewTerminal(project: project)
+        controller.panes.newTerminal(project: project)
         await (try #require(controller.sheets.preparingSheet)).value
-        guard case .newTerminal(_, let name, let branch)? = controller.sheet else { Issue.record("expected New Terminal"); return }
+        guard case .newTerminal(_, let branch)? = controller.panes.name?.question else { Issue.record("expected New Terminal"); return }
         #expect(branch == "main", "git's answer, before the monitor has one")
-        #expect(name == TerminalItem.defaultName)
+        #expect(controller.panes.name?.name == TerminalItem.defaultName)
 
-        controller.sheet = nil
+        controller.focus.browse(.project(project.id))
+        let read = controller.sheets.preparingSheet
         await controller.checkouts.refresh().value
-        controller.sheets.presentNewTerminal(project: project)
-        #expect(controller.sheets.preparingSheet == nil)
-        guard case .newTerminal(_, let name, let branch)? = controller.sheet else { Issue.record("expected New Terminal at once"); return }
+        controller.panes.newTerminal(project: project)
+        #expect(controller.sheets.preparingSheet == nil || controller.sheets.preparingSheet == read)
+        guard case .newTerminal(_, let branch)? = controller.panes.name?.question else { Issue.record("expected New Terminal at once"); return }
         #expect(branch == "feat/seen")
-        #expect(name == TerminalItem.defaultName)
+        #expect(controller.panes.name?.name == TerminalItem.defaultName)
     }
 
     /// The row can go while its window opens. The window is then closed, not left behind unowned.

@@ -1,10 +1,14 @@
 import Foundation
 
-/// What the pane window shows that is no draft: the Archive, a section's signals, Settings, Backpack Mode. There is one of each. It is
+/// What the pane window shows that is no draft: the Archive, a section's signals, Settings, Backpack Mode, a form of one
+/// field. There is one of each, but for the last, which starts afresh every time (`isKept`). It is
 /// selected as a row is, but has no row in the sidebar: a menu item, or a heading's signals icon, brings it back.
 /// Settings alone has a row while something in it is not saved, under this same id.
 enum PaneList: Hashable {
-    case archive, signals(SidebarSection), settings, backpack
+    case archive, signals(SidebarSection), settings, backpack, name(UUID)
+
+    /// Whether it stays open while another row is shown.
+    var isKept: Bool { if case .name = self { false } else { true } }
 
     /// Its place among the rows' ids and the pane window's forms.
     var id: UUID {
@@ -14,6 +18,7 @@ enum PaneList: Hashable {
         case .signals(.projects): Self.projectSignalsID
         case .settings: Self.settingsID
         case .backpack: Self.backpackID
+        case .name(let id): id
         }
     }
 

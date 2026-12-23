@@ -9,7 +9,8 @@ import AiTermCore
 ///
 /// The Archive, the two sections' signals, Settings and Backpack Mode stand in the same window, one of each, without a row: such a list
 /// is selected as a draft is, and stays open, as it was left, until it is closed. Settings has a row while something in it
-/// is not saved, and asks before that is lost.
+/// is not saved, and asks before that is lost. New Terminal, Add Divider and Rename stand there too, and are not kept:
+/// another row chosen, they are gone.
 ///
 /// A form reads something off the main actor before it opens (`SheetCoordinator.prepareNewTask`). A preparation that
 /// finishes adds its draft, but takes the selection only if nothing was chosen since it began: the person may have
@@ -50,6 +51,12 @@ final class PaneCoordinator {
             case signals(SignalsSheetModel)
             case settings(SettingsModel)
             case backpack(BackpackSheetModel)
+            case name(NameModel)
+
+            /// Closed to open a terminal's window.
+            @MainActor var opensWindow: Bool {
+                if case .name(let model) = self, model.confirmed != nil, case .newTerminal = model.question { true } else { false }
+            }
         }
         let model: Model
         fileprivate(set) var before: RowSelection?
@@ -67,6 +74,7 @@ final class PaneCoordinator {
             case .list(.signals(let model)): model.title
             case .list(.settings): "Settings"
             case .list(.backpack): BackpackSheetPresentation.title
+            case .list(.name(let model)): model.title
             }
         }
     }
@@ -87,19 +95,29 @@ final class PaneCoordinator {
     private let focus: RowFocus
     private let workspace: WorkspaceStore
     private let projects: ProjectActions
+    private let terminals: TerminalActions
     private let prompter: any Prompter
     @ObservationIgnored private let changeHooks = HookList<Void>()
     @ObservationIgnored private let closeHooks = HookList<UUID>()
     @ObservationIgnored private var workspaceHook: WorkspaceStore.Hook?
 
-    init(sheets: SheetCoordinator, projects: ProjectActions, focus: RowFocus, workspace: WorkspaceStore, prompter: any Prompter) {
+    init(sheets: SheetCoordinator, projects: ProjectActions, terminals: TerminalActions, focus: RowFocus, workspace: WorkspaceStore, prompter: any Prompter) {
         self.sheets = sheets
         self.projects = projects
+        self.terminals = terminals
         self.focus = focus
         self.workspace = workspace
         self.prompter = prompter
-        // A draft whose project or record went goes with it, in the same change.
+        // A form whose project or record went goes with it, in the same change.
         workspaceHook = workspace.onChange { [weak self] in self?.dropOrphans() }
+        // What is not kept goes as another row is chosen.
+        focus.onSelectionChanged { [weak self] row in
+            guard let self else { return }
+            for (list, open) in lists where !list.isKept && row != .list(list) {
+                lists[list] = nil
+                ended(list, open)
+            }
+        }
         focus.paneRow = { [weak self] id in
             guard let self else { return nil }
             return draft(id) != nil ? .draft(id) : lists.keys.first { $0.id == id }.map { .list($0) }
@@ -188,7 +206,7 @@ final class PaneCoordinator {
     /// Add Project on the folder at `path`, or on one chosen first, once it is read. Asked again meanwhile, only the later
     /// one opens. A folder that cannot be added is said instead.
     func addProject(path: String? = nil) async {
-        guard sheets.sheet == nil, workspace.canChangeWorkspace else { return }
+        guard workspace.canChangeWorkspace else { return }
         if let adding { preparations.removeValue(forKey: adding)?.cancel() }
         let key = prepare { [projects, workspace] in
             var picked = path
@@ -222,19 +240,18 @@ final class PaneCoordinator {
     }
 
     /// Adds the draft `form` reads its way to: selected and given the keyboard once it is ready, unless something else
-    /// was chosen, or a sheet opened, while it was read. Then its row waits in the sidebar.
+    /// was chosen, or asked for, while it was read. Then its row waits in the sidebar.
     @discardableResult
     private func prepare(_ form: @escaping @MainActor () async -> Draft.Form?) -> UUID? {
         guard workspace.canChangeWorkspace else { return nil }
-        // What the person asked for last is the form they will type into: a sheet still being prepared is dropped, as
-        // opening another sheet drops it.
+        // What the person asked for last is the form they will type into: another still being prepared is dropped.
         sheets.cancelPreparation()
-        let key = UUID(), chosen = focus.generation, sheetsBefore = sheets.presentations
+        let key = UUID(), chosen = focus.generation, askedBefore = sheets.asked
         preparations[key] = Task { [weak self] in
             guard let self else { return }
             defer { preparations[key] = nil }
             guard let form = await form(), !Task.isCancelled, workspace.canChangeWorkspace else { return }
-            open(Draft(form: form), select: focus.generation == chosen && sheets.presentations == sheetsBefore)
+            open(Draft(form: form), select: focus.generation == chosen && sheets.asked == askedBefore)
         }
         return key
     }
@@ -248,11 +265,12 @@ final class PaneCoordinator {
 
     // -- lists ------------------------------------------------------------------------
     /// Opens `list` on `model`, or brings it back as it was left while it is still open. Closing it goes back to the row
-    /// selected now; from another list, to the row that one would have gone back to.
+    /// selected now; from another list, to the row that one would have gone back to. What is not kept goes back to a list
+    /// that is, which is still open.
     func open(_ list: PaneList, _ model: () -> OpenList.Model) {
         sheets.cancelPreparation()
         var before = focus.selection
-        if case .list(let front)? = before { before = lists[front]?.before }
+        while case .list(let front)? = before, list.isKept || !front.isKept { before = lists[front]?.before }
         lists[list] = OpenList(model: lists[list]?.model ?? model(), before: before)
         focus.select(.list(list))
     }
@@ -262,14 +280,24 @@ final class PaneCoordinator {
     /// and a connect under way in Backpack Mode is cancelled.
     func close(_ list: PaneList) {
         guard let open = lists.removeValue(forKey: list) else { return }
+        if focus.selection == .list(list) {
+            let before = open.before.flatMap { focus.row(id: $0.id) }
+            // A new terminal's window is on its way: another one raised meanwhile would come over it.
+            if open.model.opensWindow, before?.pane == nil { focus.browse(before) } else { focus.peek(before, force: true) }
+        }
+        ended(list, open)
+    }
+
+    /// `list` is gone, and another row selected if it was: what it was doing ends, and the name it was confirmed with is
+    /// carried out.
+    private func ended(_ list: PaneList, _ open: OpenList) {
+        closeHooks(list.id)
         switch open.model {
-        case .settings(let model): model.stop()
+        case .settings(let model): model.stop(); changeHooks(())
         case .backpack(let model): model.close()
+        case .name(let model): if let name = model.confirmed { carryOut(model.question, name: name) }
         case .archive, .signals: break
         }
-        if focus.selection == .list(list) { focus.peek(open.before.flatMap { focus.row(id: $0.id) }, force: true) }
-        closeHooks(list.id)
-        if list == .settings { changeHooks(()) }
     }
 
     /// Whether `list` may close: Settings asks first while something in it is not saved.
@@ -287,9 +315,8 @@ final class PaneCoordinator {
     }
 
     /// Settings, at `tab` or `agent`'s card when asked: brought back as it was left while it is open, else opened on the
-    /// saved connections once they are read. Not over a sheet, and not once something else was chosen meanwhile.
+    /// saved connections once they are read. Not once something else was chosen meanwhile.
     func openSettings(tab: SettingsTab? = nil, agent: AgentKind? = nil, _ make: @escaping (SettingsConnections) -> SettingsModel) {
-        guard sheets.sheet == nil else { return }
         if let settings {
             settings.ask(tab: tab, card: agent)
             return open(.settings) { .settings(settings) }
@@ -318,14 +345,56 @@ final class PaneCoordinator {
         if case .backpack(let model)? = lists[.backpack]?.model { model } else { nil }
     }
 
-    /// Backpack Mode's form: brought back while it is open, a connect under way included, else opened. Not over a sheet. It
+    /// Backpack Mode's form: brought back while it is open, a connect under way included, else opened. It
     /// closes on its own once there is nothing left to show, also behind another row, which then stays in front.
     func openBackpack(_ controller: BackpackController) {
-        guard sheets.sheet == nil else { return }
         if let backpack { return open(.backpack) { .backpack(backpack) } }
         let model = BackpackSheetModel(backpack: controller)
         open(.backpack) { .backpack(model) }
         model.watch { [weak self] in self?.close(.backpack) }
+    }
+
+    // -- one field ----------------------------------------------------------------------
+    /// New Terminal in `project`, on the next free name. It opens in the project folder and starts no agent. One that waited
+    /// for git does not open once something else was chosen meanwhile.
+    func newTerminal(project: Project) {
+        let chosen = focus.generation
+        sheets.prepareNewTerminal(project: project) { [weak self] name, branch in
+            guard let self, focus.generation == chosen else { return }
+            ask(.newTerminal(project, branch: branch), name: name)
+        }
+    }
+
+    /// Add Divider, between projects.
+    func addDivider() { ask(.newDivider) }
+
+    func rename(divider: SidebarDivider) { ask(.rename(.divider(divider)), name: divider.name) }
+    func rename(task: TaskItem) { ask(.rename(.task(task)), name: task.title) }
+    func rename(terminal: TerminalItem) {
+        guard let current = workspace.state.terminal(id: terminal.id) else { return }
+        ask(.rename(.terminal(current)), name: current.name)
+    }
+
+    /// The one-field form open now, if one is.
+    var name: NameModel? {
+        for case .name(let model) in lists.values.map(\.model) { return model }
+        return nil
+    }
+
+    private func ask(_ question: NameModel.Question, name: String = "") {
+        guard workspace.canChangeWorkspace else { return }
+        let model = NameModel(question, name: name) { [workspace] in workspace.canChangeWorkspace }
+        open(.name(UUID())) { .name(model) }
+    }
+
+    private func carryOut(_ question: NameModel.Question, name: String) {
+        switch question {
+        case .newTerminal(let project, _): terminals.newTerminal(project: project, name: name)
+        case .newDivider: projects.addDivider(name: name)
+        case .rename(.divider(let divider)): projects.rename(divider: divider, to: name)
+        case .rename(.task(let task)): projects.rename(task: task, to: name)
+        case .rename(.terminal(let terminal)): projects.rename(terminal: terminal, to: name)
+        }
     }
 
     #if DEBUG
@@ -370,5 +439,6 @@ final class PaneCoordinator {
     private func dropOrphans() {
         let state = workspace.state
         for draft in drafts where draft.model.isOrphaned(in: state) { close(draft.id) }
+        for (list, open) in lists { if case .name(let model) = open.model, model.isOrphaned(in: state) { close(list) } }
     }
 }
