@@ -73,11 +73,22 @@ struct StepNavigation {
         closeLists(); step = target
     }
 
+    /// The failure's fix and the create it stopped, from whichever step: once every step has what that create needs, since
+    /// the fix changes the repository.
+    var canFix: Bool { !creating() && steps.allSatisfy(\.canAdvance) }
+
+    func run(_ fix: FooterFix) {
+        guard canFix else { return }
+        closeLists()
+        Task { if await fix.run() { formClose?.done() } }
+    }
+
     /// The primary button's action, and ⌘↩'s: its `enabled` gates both, so the keycaps never
     /// advertise a key that does nothing. The create is awaited past the key's event before the form closes.
     func advance() {
         guard !creating() else { return }
-        if step < steps.count { closeLists(); step += 1; return }
+        closeLists()
+        if step < steps.count { step += 1; return }
         Task {
             guard await create() else { return }
             formClose?.done()
@@ -108,14 +119,16 @@ struct StepFooter<Notices: View>: View {
     let back: () -> Void
     let advance: () -> Void
     let fix: FooterFix?
+    let canFix: Bool
+    let runFix: (FooterFix) -> Void
     let notices: Notices
-    @Environment(\.formClose) private var formClose
 
-    init(step: Int, count: Int, createLabel: String, creating: Bool, canAdvance: Bool, whyNot: String? = nil, fix: FooterFix? = nil, closeList: @escaping () -> Bool,
+    init(step: Int, count: Int, createLabel: String, creating: Bool, canAdvance: Bool, whyNot: String? = nil, fix: FooterFix? = nil,
+         canFix: Bool = true, runFix: @escaping (FooterFix) -> Void = { _ in }, closeList: @escaping () -> Bool,
          cancel: @escaping () -> Void, escape: (() -> Void)? = nil, back: @escaping () -> Void, advance: @escaping () -> Void,
          @ViewBuilder notices: () -> Notices) {
         self.step = step; self.count = count; self.createLabel = createLabel; self.creating = creating
-        self.canAdvance = canAdvance; self.whyNot = whyNot; self.fix = fix; self.closeList = closeList
+        self.canAdvance = canAdvance; self.whyNot = whyNot; self.fix = fix; self.canFix = canFix; self.runFix = runFix; self.closeList = closeList
         self.cancel = cancel; self.escape = escape ?? cancel; self.back = back; self.advance = advance
         self.notices = notices()
     }
@@ -137,7 +150,7 @@ struct StepFooter<Notices: View>: View {
         HStack(spacing: Space.base) {
             Button("Cancel", action: cancel).disabled(creating)
             if let fix {
-                Button(fix.title) { Task { if await fix.run() { formClose?.done() } } }.help(fix.help).disabled(creating)
+                Button(fix.title) { runFix(fix) }.help(fix.help).disabled(!canFix)
             }
             Spacer(minLength: Space.base)
             if step > 1 { Button("Back", action: back).disabled(creating) }

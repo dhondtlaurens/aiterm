@@ -246,14 +246,15 @@ final class PaneCoordinator {
     @discardableResult
     private func prepare(_ form: @escaping @MainActor () async -> Draft.Form?) -> UUID? {
         guard workspace.canChangeWorkspace else { return nil }
-        // What the person asked for last is the form they will type into: another still being prepared is dropped.
+        // What the person asked for last is the form they will type into: Settings or New Terminal still being read is
+        // dropped, another draft only waits in the sidebar.
         forms.cancelPreparation()
-        let key = UUID(), chosen = focus.generation, asked = forms.asked
+        let key = UUID(), chosen = focus.choices, asked = forms.asked
         preparations[key] = Task { [weak self] in
             guard let self else { return }
             defer { preparations[key] = nil }
             guard let form = await form(), !Task.isCancelled, workspace.canChangeWorkspace else { return }
-            open(Draft(form: form), select: focus.generation == chosen && forms.asked == asked)
+            open(Draft(form: form), select: focus.choices == chosen && forms.asked == asked)
         }
         return key
     }
@@ -325,9 +326,9 @@ final class PaneCoordinator {
             settings.ask(tab: tab, card: agent)
             return open(.settings) { .settings(settings) }
         }
-        let chosen = focus.generation
+        let chosen = focus.choices
         forms.prepareSettings { [weak self] connections in
-            guard let self, focus.generation == chosen else { return }
+            guard let self, focus.choices == chosen else { return }
             let model = make(connections)
             open(.settings) { .settings(model) }
             followSettings(model)
@@ -374,9 +375,9 @@ final class PaneCoordinator {
     /// New Terminal in `project`, on the next free name. It opens in the project folder and starts no agent. One that waited
     /// for git does not open once something else was chosen meanwhile.
     func newTerminal(project: Project) {
-        let chosen = focus.generation
+        let chosen = focus.choices
         forms.prepareNewTerminal(project: project) { [weak self] name, branch in
-            guard let self, focus.generation == chosen else { return }
+            guard let self, focus.choices == chosen else { return }
             ask(.newTerminal(project, branch: branch), name: name)
         }
     }

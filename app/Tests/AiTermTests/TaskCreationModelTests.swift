@@ -349,8 +349,10 @@ struct TaskCreationModelTests {
 
     /// A recovery's help says what it does and that the create runs again, in either form.
     @Test func aRecoverysHelpNamesNoOneSheet() {
-        #expect(CreationFailure.Recovery.switchProjectFolder(off: "fix/x", to: "main", folder: "atlas").help == "Switches the project’s folder to main, then tries again.")
+        #expect(CreationFailure.Recovery.switchProjectFolder(off: "fix/x", to: "main", folder: "atlas").help == "Switches the project’s folder, atlas, to main, then tries again.")
         #expect(CreationFailure.Recovery.switchProjectFolder(off: "fix/x", to: "main", folder: "atlas").title == "Switch atlas to main")
+        #expect(CreationFailure.Recovery.switchProjectFolder(off: "fix/x", to: "main", folder: "customer-preferences-service").title
+            == "Switch customer-…-service to main", "one line with Cancel, Back and the primary in the narrowest pane")
         #expect(CreationFailure.Recovery.rebase("fix/x").help == "Rebases your fix/x onto origin’s, then tries again.")
     }
 

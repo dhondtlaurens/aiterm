@@ -39,7 +39,7 @@ final class TerminalActions {
         let opening = work.begin(.openingTerminal, onProject: project.id)
         // Opened behind, as a new task's window is, then selected and brought forward, its window first and iTerm2 after it:
         // an empty shell is only useful once typed into. Neither if another row was chosen, or a form asked for, meanwhile.
-        let generation = focus.generation, asked = formsAsked()
+        let chosen = focus.choices, asked = formsAsked()
         return Task {
             defer { if let opening { work.end(opening) } }
             guard workspace.canChangeWorkspace else { return }
@@ -48,7 +48,7 @@ final class TerminalActions {
             do {
                 guard try await openWindow(for: item, in: project, adding: true, with: daemon) != nil else { return }
                 checkouts.refresh()
-                guard generation == focus.generation, asked == formsAsked() else { return }
+                guard chosen == focus.choices, asked == formsAsked() else { return }
                 await focus.select(.terminal(item.id))?.value
             } catch { notices.report(OperationIssue(title: "Couldn’t open the terminal.", error: error)) }
         }

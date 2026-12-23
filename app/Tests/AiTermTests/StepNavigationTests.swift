@@ -159,6 +159,25 @@ import Testing
         await eventually(describing: "the form to close") { h.closes.done == 1 }
     }
 
+    /// The fix changes the repository, so it waits, as the create it stopped does, for what every step needs; and it closes
+    /// an open list, whose rows could still change what is being created.
+    @Test func aFixWaitsForEveryStepAndClosesTheList() async throws {
+        let h = Harness(step: 2)
+        defer { h.close() }
+        h.sheet.fixable = true
+        h.sheet.canAdvance = false
+        h.sheet.open = [0, 1, 0]
+        h.settle()
+        try h.press("Create Empty Commit")
+        await h.pause()
+        #expect(h.sheet.fixes == 0 && h.sheet.open == [0, 1, 0])
+        h.sheet.canAdvance = true
+        h.settle()
+        try h.press("Create Empty Commit")
+        await eventually { h.sheet.fixes == 1 }
+        #expect(h.sheet.open == [0, 0, 0])
+    }
+
     @Test func aBackgroundClickClosesTheCurrentStepsList() throws {
         let h = Harness(step: 2)
         defer { h.close() }

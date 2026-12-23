@@ -20,15 +20,21 @@ struct CreationFailure: Equatable {
 
         var title: String {
             switch self {
-            case .switchProjectFolder(_, let target, let name): "Switch \(name) to \(target)"
+            case .switchProjectFolder(_, let target, let name): "Switch \(Self.short(name)) to \(Self.short(target))"
             case .rebase: "Rebase onto Origin"
             case .initializeRepository: "Create Empty Commit"
             }
         }
 
+        /// A name with its middle left out past what the footer's one line has room for in the narrowest pane.
+        private static func short(_ name: String) -> String {
+            let most = 18
+            return name.count > most ? "\(name.prefix(most / 2))…\(name.suffix(most / 2 - 1))" : name
+        }
+
         var help: String {
             switch self {
-            case .switchProjectFolder(_, let target, _): "Switches the project’s folder to \(target), then tries again."
+            case .switchProjectFolder(_, let target, let name): "Switches the project’s folder, \(name), to \(target), then tries again."
             case .rebase(let branch): "Rebases your \(branch) onto origin’s, then tries again."
             case .initializeRepository(let branch): "Creates an empty first commit on \(branch), then retries task creation. Your staged and unstaged files stay uncommitted in the project folder."
             }

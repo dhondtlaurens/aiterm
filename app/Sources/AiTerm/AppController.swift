@@ -509,7 +509,7 @@ final class AppController {
     /// once that window has opened or the choosing gave up, or at once when nothing started.
     func restoreFromArchive(_ id: UUID) async {
         guard let archived = state.archived(id: id)?.task else { return }
-        let chosen = focus.generation, asked = forms.asked
+        let chosen = focus.choices, asked = forms.asked
         let restored: TaskItem?
         do { restored = try await launcher.restore(id) }
         catch {
@@ -521,7 +521,7 @@ final class AppController {
         if workspace.persistenceError == nil { notices.showToast("\(restored.kindName) restored.", symbol: "tray.and.arrow.up") }
         // A person who went on to something else meanwhile, a row, a form, Settings or Backpack Mode, is left there, and
         // so is the list. Otherwise it goes now that there is a row to go to; a refusal leaves it and its search.
-        guard focus.generation == chosen, forms.asked == asked else { return }
+        guard focus.choices == chosen, forms.asked == asked else { return }
         panes.close(.archive)
         await choose(.task(id))?.value
     }

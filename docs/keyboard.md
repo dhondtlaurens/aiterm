@@ -52,7 +52,7 @@ A row hidden by a fold hands the selection to its heading; a row that disappears
 
 | Keys | Action |
 | --- | --- |
-| ↑ / ↓ | Select visible project headers and rows, skipping dividers and removing rows. Peek at a row's window without taking the keyboard. Folded children are skipped. ↓ on the Operator's last row selects the first project, opening PROJECTS and folding OPERATOR; ↑ on the first project selects the Operator's last row, the other way round. |
+| ↑ / ↓ | Select visible project headers and rows, skipping dividers and removing rows. Peek at a row's window without taking the keyboard. Folded children are skipped. ↓ on the Operator's last row selects the first project, opening PROJECTS and folding OPERATOR; ↑ on the first project selects the Operator's last row, the other way round. Settings with something unsaved stands between the two, and reaching it folds nothing. |
 | Return | Open the selected row's window for typing, or fold/open its header. A closed worker resumes its conversation; the Operator row opens the one chat. An empty project heading opens New Task, or New Terminal for a plain folder. A project heading in the Operator's section folds there alone. |
 | → / ← | → opens the selected row on its work, as a click on its status mark does; → and ← then move among Now, History and Timeline. With a terminal open, which has no tabs, → opens the selected row instead. |
 | Escape | Close the open row. |

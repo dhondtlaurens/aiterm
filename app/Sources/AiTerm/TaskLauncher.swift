@@ -193,7 +193,7 @@ final class TaskLauncher {
     /// The row a draft's create made, or opened its agent in, takes the selection, if the draft still has it.
     private func takeSelection(from form: UUID, to row: RowSelection) -> Bool {
         guard focus.selection == .draft(form) else { return false }
-        focus.browse(row)
+        focus.onItsOwn { focus.browse(row) }
         return true
     }
 

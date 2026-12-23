@@ -82,7 +82,8 @@ struct SteppedPane<Content: View, Following: View, Notices: View>: View {
             VStack(spacing: 0) {
                 Hairline()
                 StepFooter(step: step, count: steps.count, createLabel: createLabel, creating: creating(),
-                           canAdvance: current.canAdvance && !creating(), whyNot: current.whyNot, fix: fix, closeList: current.closeList,
+                           canAdvance: current.canAdvance && !creating(), whyNot: current.whyNot,
+                           fix: fix, canFix: moves.canFix, runFix: moves.run, closeList: current.closeList,
                            cancel: moves.cancel, escape: moves.escape, back: moves.back, advance: moves.advance) { notices }
                     .padding(.horizontal, measures.edge)
             }

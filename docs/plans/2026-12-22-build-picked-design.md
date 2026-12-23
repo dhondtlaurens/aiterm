@@ -73,7 +73,8 @@ Measured on macOS 27.2 on a Retina display, app and drawing side by side:
   `TaskTimeline` in Core are not touched). The row's VoiceOver keeps saying the work; the mark becomes a button with
   "Show activity" and "Close activity".
 - What the presenter works out for the open card moves with it, into one resolver the row uses: a stale question dropped
-  when iTerm2 or the checkout is gone, nothing while the row is being removed, and the task's timeline read for the open row alone.
+  when iTerm2 or the checkout is gone, nothing while the row is being removed, and the open row's timeline. A closed row's mark reads it only while the task has nothing going on now, to know whether it opens;
+  VoiceOver's history reads it for every task, as today.
   Without that timeline a card has no tabs. An idle task with only a history still opens, on History.
 - The signal card still floats on hover over the signals disc, so the presenter stays, for that card alone.
 

@@ -46,7 +46,6 @@ import AiTermUI
     }
 
     // MARK: current and older models
-
     private static func model(_ id: String, older: Bool = false) -> AgentModel {
         AgentModel(id: id, label: id, detail: nil, efforts: [], defaultEffort: nil, isOlder: older)
     }

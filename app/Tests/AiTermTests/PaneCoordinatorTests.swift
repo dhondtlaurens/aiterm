@@ -370,6 +370,30 @@ extension RaceFixture {
         #expect(server.requests("window.activate").first?.params["windowId"] as? String == task.windowId)
     }
 
+    /// Settings asked for while the task's window opens still comes, over the task the create selects on its own.
+    @Test func aCreateLeavesSettingsAskedForMeanwhileToCome() async throws {
+        let fixture = try await RaceFixture()
+        let server = RecordingDaemon(holding: "window.createTask")
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        controller.helper.setDaemonClient(server)
+        let model = try await fixture.openDraft()
+        let create = Task { try await controller.launcher.createTask(draft: fixture.draft("Work"), project: fixture.project, form: model.id) }
+        try await server.received("window.createTask")
+        let choices = controller.focus.choices
+        server.release()
+        try await create.value
+        #expect(controller.focus.selection == .task(try #require(controller.state.tasks.first).id))
+        #expect(controller.focus.choices == choices, "the app moved it, not the person")
+
+        let next = try await fixture.openDraft()
+        let again = Task { try await controller.launcher.createTask(draft: fixture.draft("More"), project: fixture.project, form: next.id) }
+        controller.presentSettings()
+        try await again.value
+        await eventually(describing: "Settings") { controller.panes.settings != nil }
+        #expect(controller.focus.selection == .list(.settings))
+    }
+
     /// The person moved on while the window opened: it stays behind, and nothing is selected for them.
     @Test func aCreateThatFinishesWhileThePersonIsElsewhereTakesNothing() async throws {
         let fixture = try await RaceFixture()

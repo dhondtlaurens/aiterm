@@ -189,7 +189,7 @@ sidebar's full width; a form, a list and the prompt editor beside the sidebar us
 | `PushButtonStyle` | The house push button, `.push(.primary)` (accent, declares `.surface(.accent)`) or `.push(.secondary)` (`button` ground, `border` edge); field-shaped, pressed/disabled/focus per its matrix; a native `Button` underneath. Under `.controlSize(.small)` it is `Size.menuRow` tall with a `caption` label, for an action beside a field's label. |
 | `SidebarHeading` | Sentence-case section heading: `Typography.section` in `Palette.muted`, words as given; `quiet`, a name on a rule, `Typography.help` in `Palette.tertiary`. |
 | `SymbolMark` | SF Symbol on the standard paper/ink disc. |
-| `Hairline` | Shared unscaled border/separator, `Hairline.thickness` (1 pt), soft (`border`) or `.firm` (`borderStrong`, a stepper's connectors); use instead of a bare Divider. |
+| `Hairline` | Shared unscaled border/separator, `Hairline.thickness` (1 pt), in the soft `border`; use instead of a bare Divider. |
 
 Foundations are `Palette`/`Brand`, Metrics (`Motion.settle` is `SidebarToast`'s ease-out; `Motion.march` and
 `Motion.pulse` time the Operator's status line),

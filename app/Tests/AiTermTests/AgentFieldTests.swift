@@ -88,6 +88,26 @@ import AiTermUI
         #expect(shown.height >= 4 * Size.control)
     }
 
+    /// Older models unfolded in a window with no room for all of them stay unfolded, though the picker is drawn anew to
+    /// scroll them, and the keyboard is still in the list.
+    @Test func olderModelsStayUnfoldedWhereTheyHaveToScroll() throws {
+        let models = (1...15).map { AgentModel(id: "m\($0)", label: "Model \($0)", detail: nil, efforts: ["low", "high"], defaultEffort: "high", isOlder: $0 > 4) }
+        var picked: String?
+        let picker = AgentPicker(agents: AgentKind.allCases, agent: .claude, models: models, model: "m4", reasoning: .constant("high"),
+                                 selectAgent: { _ in }, selectModel: { picked = $0.id })
+        let form = VStack { AgentField(picker: picker, isOpen: .constant(true)); Spacer() }.padding(Space.margin).fieldListHost()
+        let host = testHost(form, size: CGSize(width: 700, height: 480)), window = testWindow(hosting: host, styleMask: [])
+        defer { window.orderOut(nil) }
+        settle(host)
+        func button(_ label: String) -> NSObject? { nodes(host) { AccessibilityTree.label(of: $0) == label && AccessibilityTree.role(of: $0) == "AXButton" }.first }
+        #expect(button("Model 15") == nil)
+        AccessibilityTree.with { AccessibilityTree.press(button("11 older models") ?? NSObject()) }
+        settle(host, for: 0.2)
+        #expect(button("Model 15") != nil && button("11 older models") != nil)
+        press(125, NSDownArrowFunctionKey, window, host)
+        #expect(picked == "m5", "↓ from the last current one")
+    }
+
     /// A long catalogue opening above its field shrinks, and still stands on the field it opened from.
     @Test func aShrunkListOpeningAboveStandsOnItsField() throws {
         let models = (1...30).map { AgentModel(id: "m\($0)", label: "Model \($0)", detail: nil, efforts: ["low", "high"], defaultEffort: "high") }
@@ -156,7 +176,7 @@ import AiTermUI
                 AgentPicker(agents: [], agent: .claude,
                             models: (1...30).map { AgentModel(id: "m\($0)", label: "Model \($0)", detail: nil, efforts: [], defaultEffort: nil) },
                             model: choice.model, reasoning: .constant(nil), selectAgent: { _ in }, selectModel: { choice.model = $0.id })
-                    .modelRow(takesFocus: true)
+                    .modelRow(takesFocus: true, older: .constant(OlderModels()))
             }
         }
     }
