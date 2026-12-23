@@ -238,6 +238,8 @@ final class CreationModel<Kind: CreationKind> {
     @ObservationIgnored private var catalogueGeneration = 0
     @ObservationIgnored private var skillGeneration = 0
     @ObservationIgnored private var resetModel = false
+    /// Read with the memo below, so the form draws again once the folders are to be read again.
+    private var foldersRead = 0
     /// Written while a body reads `worktreeSlug`, so it must not count as a change to the model.
     @ObservationIgnored private var unusedSlugMemo: (slug: String, unused: String)?
 
@@ -292,10 +294,17 @@ final class CreationModel<Kind: CreationKind> {
     /// render stats the worktree directory only after the branch changed.
     func unusedSlug(_ slug: String) -> String {
         guard !slug.isEmpty else { return "" }
+        _ = foldersRead
         if let memo = unusedSlugMemo, memo.slug == slug { return memo.unused }
         let unused = BranchNaming.unused(slug, in: project.path, reserved: context.reservedSlugs)
         unusedSlugMemo = (slug, unused)
         return unused
+    }
+
+    /// Another draft closed, which can have made the folder this one names: it is looked for again.
+    func readFoldersAgain() {
+        unusedSlugMemo = nil
+        foldersRead += 1
     }
 
     var selectedModelIsCurrent: Bool {

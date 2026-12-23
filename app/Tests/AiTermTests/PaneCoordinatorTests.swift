@@ -556,6 +556,37 @@ extension RaceFixture {
         #expect(!controller.work.isRunning(.creatingTask, onProject: fixture.project.id))
     }
 
+    /// Every open form has the new accounts at once, however slow the search of the one before it.
+    @Test func aSlowSearchKeepsNoOtherFormOnTheOldAccounts() async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let panes = fixture.controller.panes
+        let prepared = ProjectPreparation(project: fixture.project)
+        let entered = TestLatch(), release = TestLatch()
+        let slow = ProjectSheetModel(preparation: prepared, editing: true, git: .hermetic(), canChange: { true }, inspect: { _ in prepared },
+                                     chooseFolder: { nil }, loadProjects: { entered.signal(); await release.wait(); return [] }, commit: { _, _ in })
+        panes.open(PaneCoordinator.Draft(form: .project(slow)), select: false)
+        let model = try await fixture.openDraft()
+        await model.reconnect(search: { _ in [] }, jiraConnected: true)
+        panes.accountsChanged()
+        await entered.wait()
+        await eventually(describing: "the second form's accounts") { !model.kind.jiraConnected }
+        release.signal()
+        await panes.reconnecting?.value
+    }
+
+    /// Two drafts that want one folder: once the first has made it, the second names the next.
+    @Test func aDraftNamesAnotherFolderOnceItsOwnIsTaken() async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let first = try await fixture.openDraft(), second = try await fixture.openDraft()
+        second.draft.setFullBranch("fix/login")
+        #expect(second.worktreeSlug == "login")
+        try FileManager.default.createDirectory(atPath: "\(fixture.project.path)/\(Worktree.directoryName)/login", withIntermediateDirectories: true)
+        fixture.controller.panes.close(first.id)
+        #expect(second.worktreeSlug == "login-2")
+    }
+
     /// Another account saved in Settings beside an open form: the search goes on with it, for what is typed.
     @Test func anOpenFormSearchesWithTheAccountsSavedBesideIt() async throws {
         let fixture = try await RaceFixture()

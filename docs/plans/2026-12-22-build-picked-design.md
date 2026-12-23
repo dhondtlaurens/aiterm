@@ -134,7 +134,7 @@ Measured on macOS 27.2 on a Retina display, app and drawing side by side:
   failed stays dim until it is done; Continue and Back on the steps before it keep working; an Add button stands under its list, in the fields' column; a label never carries a button under it, in either column
   arrangement: Write stands beside its editor's heading and, with Settings in 5a, Use Saved Key beside its input, after which `FormRow`'s accessory under a label goes, with its
   test in `FormRowTests` and its README entry; every empty state is one component with
-  a title and a line.
+  a title and a line, or its line alone in a row's open pane; the sidebar's first run keeps its own words and button.
 
 ## Files
 

@@ -503,8 +503,7 @@
      uppercased, never tracked. quiet: Typography.help in Palette.tertiary, a divider's name. */
   .ai-heading { font: 600 11px/1 var(--font); color: var(--muted); }
   .ai-heading.quiet { font-weight: 400; color: var(--tertiary); }
-  /* Hairline: a 1 pt rectangle, soft (Palette.border) or .firm (Palette.borderStrong). A stroke, so
-     it does not scale. */
+  /* Hairline: a 1 pt rectangle in Palette.border. A stroke, so it does not scale. */
   .ai-hairline { height: 1px; background: var(--border); }
   
   /* TabBar: Pane.rail high, each tab its label in Typography.body, centred, over a Size.tabIndicator underline at the
@@ -1488,11 +1487,13 @@
         <div class="step"><div class="label m">chevron <span style="color: var(--muted)">10 pt</span></div>
           <div class="draw"><div class="box" style="width: 10px; height: 10px"></div><span class="purpose">The column a project row's disclosure chevron sits in, leading its provider mark. Its own name, not <code>trailingGlyph</code>'s: that one feeds the trailing column's inset arithmetic, and a change there must not move this glyph.</span></div></div>
         <div class="step"><div class="label m">pickerRowLogo <span style="color: var(--muted)">11 pt</span></div>
-          <div class="draw"><div class="box" style="width: 11px; height: 11px"></div><span class="purpose">A vendor mark in a picker's result row — smaller than <code>pickerLogo</code>, to sit inside a <code>menuRow</code>.</span></div></div>
+          <div class="draw"><div class="box" style="width: 11px; height: 11px"></div><span class="purpose">A vendor mark in a picker's result row, small enough to sit inside a <code>menuRow</code>.</span></div></div>
         <div class="step"><div class="label m">inlineMark <span style="color: var(--muted)">12 pt</span></div>
           <div class="draw"><div class="dot" style="width: 12px; height: 12px"></div><span class="purpose">A mark that leads a line of text and stands no taller than it: the <code>Notice</code>'s amber exclamation mark beside its <code>Typography.label</code> title, and a signal's state in its list.</span></div></div>
-        <div class="step"><div class="label m">pickerLogo <span style="color: var(--muted)">13 pt</span></div>
-          <div class="draw"><div class="box" style="width: 13px; height: 13px"></div><span class="purpose">A vendor mark beside a picked item in a picker's field: the ticket, the merge request, the Jira project.</span></div></div>
+        <div class="step"><div class="label m">editorLine <span style="color: var(--muted)">16 pt</span></div>
+          <div class="draw"><div class="box" style="width: 52px; height: 16px"></div><span class="purpose">A line of an editor of a few lines, in <code>Typography.promptMono</code>.</span></div></div>
+        <div class="step"><div class="label m">promptLine <span style="color: var(--muted)">20 pt</span></div>
+          <div class="draw"><div class="box" style="width: 52px; height: 20px"></div><span class="purpose">A line of the prompt that fills its step, in <code>Typography.promptMono</code>.</span></div></div>
         <div class="step"><div class="label m">chip <span style="color: var(--muted)">16 pt</span></div>
           <div class="draw"><div class="box" style="width: 52px; height: 16px"></div><span class="purpose">Every chip: the Jira key, the VS Code badge, <code>+n</code>, a status count.</span></div></div>
         <div class="step"><div class="label m">vendorMark <span style="color: var(--muted)">16 pt</span></div>
@@ -1645,6 +1646,7 @@
         <div class="step"><div class="label">pick <span>190 pt</span></div><div class="draw"><span class="purpose">The most room what was picked in a step takes after its name.</span></div></div>
         <div class="step"><div class="label">label <span>168 pt</span></div><div class="draw"><span class="purpose">A form row's label column.</span></div></div>
         <div class="step"><div class="label">labelsBeside <span>640 pt</span></div><div class="draw"><span class="purpose">The least form column with room for a label beside its control; in a narrower one it goes above.</span></div></div>
+        <div class="step"><div class="label">line <span>640 pt</span></div><div class="draw"><span class="purpose">The most a line of running text runs across.</span></div></div>
         <div class="step"><div class="label">fourTiles <span>800 pt</span></div><div class="draw"><span class="purpose">The least form column with room for four agent tiles in a line; in a narrower one they stand two by two.</span></div></div>
         <div class="step"><div class="label">stack <span>132 pt</span></div><div class="draw"><span class="purpose">The stack's width in the header.</span></div></div>
         <div class="step"><div class="label">stackSmall <span>92 pt</span></div><div class="draw"><span class="purpose">The same beside many steps in a narrow window.</span></div></div>
@@ -2393,9 +2395,8 @@
         <!-- Hairline ------------------------------------------------------------------ -->
         <article class="card">
           <header><h3>Hairline</h3><span class="file">AiTermUI/Hairline.swift</span></header>
-          <p class="what">The one 1 pt rule. By default the soft <code>Palette.border</code>, the same
-            stroke as a card's edge; <code>.firm</code> draws the firm <code>Palette.borderStrong</code> a field is outlined in, for a short
-            rule that has to hold on its own; nothing draws it today. A rectangle rather than SwiftUI's <code>Divider</code>, so it stays horizontal
+          <p class="what">The one 1 pt rule, in the soft <code>Palette.border</code>, the same
+            stroke as a card's edge. A rectangle rather than SwiftUI's <code>Divider</code>, so it stays horizontal
             inside an <code>HStack</code>, where <code>Divider</code> turns vertical.  A stroke, so it does not scale.</p>
           <div class="stage on-sidebar">
             <div class="demo"><span class="cap">DividerRow · the name leads, one rule fills the rest</span>

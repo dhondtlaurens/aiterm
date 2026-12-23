@@ -219,6 +219,20 @@ import AiTermUI
         #expect(opened.focus.selection == .list(.settings) && opened.raised.isEmpty && activations == 0)
     }
 
+    /// Nor does a row that waits for iTerm2, once iTerm2 is back.
+    @Test func aRowThatWaitsForItermStaysBehindSettings() async throws {
+        var activations = 0
+        let opened = try await open(activateIterm: { activations += 1 }); defer { opened.end() }
+        let task = try await opened.fixture.addTask(windowId: "work")
+        opened.controller.helper.handle(.itermDisconnected)
+        opened.controller.choose(.task(task.id))
+        opened.controller.presentSettings()
+        opened.controller.helper.handle(.snapshot(ControllerSnapshots.empty))
+        await eventually(describing: "Settings") { opened.panes.settings != nil }
+        await Task.yield()
+        #expect(opened.focus.selection == .list(.settings) && activations == 0)
+    }
+
     /// One asked from an edited draft that fails to open leaves that draft in front, and says why.
     @Test func aFailedNewTerminalFromADraftLeavesTheDraftInFront() async throws {
         let opened = try await open(); defer { opened.end() }

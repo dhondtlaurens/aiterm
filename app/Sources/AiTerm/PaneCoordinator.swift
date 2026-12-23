@@ -135,17 +135,19 @@ final class PaneCoordinator {
     func accountsChanged() {
         reconnecting?.cancel()
         reconnecting = Task { [weak self] in
-            for draft in self?.drafts ?? [] {
-                guard !Task.isCancelled else { return }
-                // Discarded while the one before it was read.
-                guard self?.draft(draft.id) != nil else { continue }
-                switch draft.form {
-                case .newTask(let model): await self?.forms.reconnect(model)
-                case .newReview(let model): await self?.forms.reconnect(model)
-                case .project(let model): await model.loadProjects()
-                case .signal: break
+            guard let self else { return }
+            // All at once: a slow search in one leaves no other on the accounts from before.
+            let reads = drafts.map { draft in
+                Task { [forms] in
+                    switch draft.form {
+                    case .newTask(let model): await forms.reconnect(model)
+                    case .newReview(let model): await forms.reconnect(model)
+                    case .project(let model): await model.loadProjects()
+                    case .signal: break
+                    }
                 }
             }
+            await withTaskCancellationHandler { for read in reads { await read.value } } onCancel: { reads.forEach { $0.cancel() } }
         }
     }
 
@@ -261,7 +263,7 @@ final class PaneCoordinator {
         return key
     }
 
-    private func open(_ draft: Draft, select: Bool) {
+    func open(_ draft: Draft, select: Bool) {
         guard !draft.model.isOrphaned(in: workspace.state) else { return }
         drafts.append(draft)
         changeHooks(())
@@ -450,6 +452,14 @@ final class PaneCoordinator {
         guard let index = drafts.firstIndex(where: { $0.id == id }) else { return }
         let draft = drafts.remove(at: index)
         draft.model.stop()
+        // What it made can have taken the folder another draft names.
+        for other in drafts {
+            switch other.form {
+            case .newTask(let model): model.readFoldersAgain()
+            case .newReview(let model): model.readFoldersAgain()
+            case .project, .signal: break
+            }
+        }
         let shown = focus.selection == .draft(id), hadKey = focus.pane?.isKey ?? true
         focus.draftClosed(id)
         closeHooks(id)

@@ -87,6 +87,9 @@ final class ReviewCreation: CreationKind {
     @ObservationIgnored fileprivate var openingTicketSearchDone = false
     /// The lookup in flight, if any: a newer pick cancels it, and a test awaits it.
     @ObservationIgnored var lookupTask: Task<Void, Never>?
+    /// What that lookup does with the accounts it is given, while it runs: started over once they change.
+    @ObservationIgnored var lookupWork: (@MainActor (ReviewTicketLookup) async throws -> Void)?
+    func cancelLookup() { lookupTask?.cancel(); lookupWork = nil }
 
     init(codeHost: CodeHost, findOwner: @escaping (String, [Worktree]) -> TaskItem?,
          fix: @escaping @MainActor (CreationFailure.Recovery) async throws -> Void, tickets: ReviewTicketLookup = .none) {
@@ -101,7 +104,7 @@ final class ReviewCreation: CreationKind {
     var isSearching: Bool { !ticketSearch.query.isEmpty }
     func stop() {
         ticketSearch.cancel()
-        lookupTask?.cancel()
+        cancelLookup()
     }
 
     func draftChanged(from old: ReviewDraft, in model: ReviewCreationModel) {
@@ -156,6 +159,7 @@ extension CreationModel where Kind == ReviewCreation {
         kind.tickets = tickets
         kind.ticketSearch.lookup = { try await tickets.search($0) }
         kind.ticketSearch.cancel()
+        if let work = kind.lookupWork { startLookup(work) }
         async let requests: Void = reconnect(search: search)
         await searchTickets(text: ticketQuery)
         await requests
@@ -213,7 +217,7 @@ extension CreationModel where Kind == ReviewCreation {
     func clearPick() {
         kind.pickRefusal = nil
         kind.ticketLookupNote = nil
-        kind.lookupTask?.cancel()
+        kind.cancelLookup()
         draft.apply(mr: nil)
     }
 
@@ -257,8 +261,7 @@ extension CreationModel where Kind == ReviewCreation {
         kind.ticketLookupNote = nil
         draft.apply(ticket: ticket)
         guard draft.mr == nil || draft.mrFoundFrom != nil else { return }
-        let lookup = kind.tickets
-        startLookup { [weak self] in
+        startLookup { [weak self] lookup in
             let found = try await lookup.requests(ticket)
             guard let self, !Task.isCancelled, self.draft.ticket == ticket else { return }
             self.apply(found, for: ticket)
@@ -266,7 +269,7 @@ extension CreationModel where Kind == ReviewCreation {
     }
 
     func clearTicket() {
-        kind.lookupTask?.cancel()
+        kind.cancelLookup()
         kind.ticketLookupNote = nil
         draft.apply(ticket: nil)
     }
@@ -296,8 +299,7 @@ extension CreationModel where Kind == ReviewCreation {
     /// The merge request's ticket, read off it, unless one was picked by hand.
     private func lookUpTicket(of mr: MergeRequest) {
         guard draft.ticket == nil || draft.ticketFoundFrom != nil else { return }
-        let lookup = kind.tickets
-        startLookup { [weak self] in
+        startLookup { [weak self] lookup in
             let ticket = try await lookup.ticket(mr)
             guard let self, !Task.isCancelled, self.draft.mr == mr, let ticket else { return }
             self.draft.found(ticket: ticket, from: mr.reference)
@@ -306,10 +308,13 @@ extension CreationModel where Kind == ReviewCreation {
 
     /// One lookup at a time: a newer pick cancels the one before. A lookup that fails says nothing
     /// worse than not filling the field, which stays the person's to pick.
-    private func startLookup(_ work: @escaping @MainActor () async throws -> Void) {
-        kind.lookupTask?.cancel()
-        kind.lookupTask = Task { @MainActor in
-            await Log.network.attempt("Looking up the review’s ticket or merge request", level: .info) { try await work() }
+    private func startLookup(_ work: @escaping @MainActor (ReviewTicketLookup) async throws -> Void) {
+        kind.cancelLookup()
+        let lookup = kind.tickets
+        kind.lookupWork = work
+        kind.lookupTask = Task { @MainActor [kind] in
+            await Log.network.attempt("Looking up the review’s ticket or merge request", level: .info) { try await work(lookup) }
+            if !Task.isCancelled { kind.lookupWork = nil }
         }
     }
 }

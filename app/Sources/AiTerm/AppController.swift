@@ -191,7 +191,6 @@ final class AppController {
                                   jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
                                   integrationSettings: ports.integrationSettings,
                                   launcher: launcher, defaults: preferences.defaults)
-        forms.onAsked = { [focus] in focus.formAsked() }
         terminals = TerminalActions(workspace: workspace, work: work, notices: notices, checkouts: checkouts, focus: focus,
                                     tiling: tiling, daemon: daemon, formsAsked: { [forms] in forms.asked })
         // The live sessions hear each helper event first: every other hook reads the tabs as that event left them.
@@ -326,6 +325,8 @@ final class AppController {
         focus.onSelectionChanged { [weak signalController] selection in
             if case .task(let id)? = selection { signalController?.projectSignals.rowChosen(id) }
         }
+        // A form asked for keeps the keyboard: neither a window on its way to the front nor one that waits for iTerm2 takes it.
+        forms.onAsked = { [focus, weak windows] in focus.formAsked(); windows?.dropPending() }
         // A row chosen while iTerm2 was away is chosen again once it is synced, if it is still selected.
         windows.onPendingOpen { [weak self] row in
             guard let self else { return }
