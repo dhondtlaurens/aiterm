@@ -162,7 +162,9 @@ made half way turns round from where it is. Reduce Motion goes straight to the e
 `StepNavigation` owns the moves and the keys: completed steps are ticked, clickable and answer their command-number
 keys, future steps cannot be jumped to, and Escape closes an open list, then hands the keyboard to the sidebar and keeps
 the draft. Cancel stands at the leading edge of every footer (`StepFooter`, `SheetFooter`), Back and the primary action,
-which answers ⌘Return, at the trailing one. Plain Return stays with a field or list, except in a one-field `NameSheet`,
+which answers ⌘Return, at the trailing one. A failure with a fix has the fix’s
+button beside Cancel (`FooterFix`), on the same line, and the primary that failed stays dim until it is done or the draft
+changes; Continue and Back keep working. Plain Return stays with a field or list, except in a one-field `NameSheet`,
 where it presses the primary too.
 
 What the current picks lead to stands on the card that follows: `PaneSummary` in words, and `PaneFacts` for what is found or
@@ -178,8 +180,9 @@ listed. New Task and New Review share their notices, failure recovery, summary a
 | A labelled row | `FormRow` on a card: the label beside its control, or above it in a column under `Pane.labelsBeside`; the explanation under the control, as wide as the control, 12 pt in a form. Never an explanation in the label's column. |
 | An agent, its model and its reasoning | `AgentPicker`: tiles, a model list and segments. In the open on an Agent step, behind `AgentField` everywhere else (a signal's agents, Settings' agent, Operator and Oracle cards). What a choice means and which agents are offered stay with the caller. |
 | A prompt, description, query or instructions | `PromptField` over `PromptEditor`; `FilledPrompt` when it is the one field of its step. |
-| A list you add to | `EditableList`: one Add button, one × per line (a signal's agents, a project's SSH connections). |
+| A list you add to | `EditableList`: one × per line, and one Add button under the list, where the next one comes (a signal's agents, a project's SSH connections). |
 | A field of the card's whole width | `HeadedField`: the label over it, its button at the end of the label's line. |
+| Nothing to show | `EmptyState`: a title that says what isn’t there over a line that says what to do or where it looked; `onCard()` in a pane. |
 | A checkbox | `CheckRow`: its words, an optional explanation and tooltip. Settings keeps its switches. |
 | A list that opens from a field | `FieldList`, drawn by the frame above its scrolling content so nothing cuts it off. |
 

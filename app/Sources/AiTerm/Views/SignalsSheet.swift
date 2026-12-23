@@ -14,13 +14,11 @@ struct SignalsSheet: View {
         let rows = model.visibleRows
         ListSheet(title: model.title, status: model.status, mark: .sign(.signal), placeholder: "Search name, query or prompt", query: Bindable(model).query,
                   groups: rows.isEmpty ? [] : [ListGroup(heading: nil, items: rows)], hasItems: !model.rows.isEmpty,
-                  noMatch: { "No signal matches “\($0)”." }, highlighted: model.highlighted?.id,
+                  noMatch: { "No signal matches “\($0)”." }, searched: "Search looks in the name, query and prompt.",
+                  empty: EmptyState(title: model.empty.title, model.empty.line), highlighted: model.highlighted?.id,
                   highlight: model.highlight, activate: { if model.canEdit { model.edit($0) } }, command: command,
                   commands: commands) { row in
             SignalsSheetRow(row: row, commands: commands(for: row))
-        } empty: {
-            Text(model.emptyText).font(Typography.body).foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
         } footer: {
             ListPaneFooter(closeList: model.clearQuery) {
                 Button("New Signal…") { model.new() }.disabled(!model.canEdit)

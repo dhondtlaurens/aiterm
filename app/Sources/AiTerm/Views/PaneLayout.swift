@@ -35,6 +35,7 @@ struct SteppedPane<Content: View, Following: View, Notices: View>: View {
     @Binding var step: Int
     let createLabel: String
     let creating: () -> Bool
+    let fix: FooterFix?
     let create: () async -> Bool
     let content: Content
     let following: Following
@@ -42,10 +43,10 @@ struct SteppedPane<Content: View, Following: View, Notices: View>: View {
     @Environment(\.formClose) private var formClose
 
     init(title: String, place: String? = nil, summary: Text? = nil, steps: [Step], step: Binding<Int>, createLabel: String,
-         creating: @autoclosure @escaping () -> Bool, create: @escaping () async -> Bool,
+         creating: @autoclosure @escaping () -> Bool, fix: FooterFix? = nil, create: @escaping () async -> Bool,
          @ViewBuilder content: () -> Content, @ViewBuilder following: () -> Following, @ViewBuilder notices: () -> Notices) {
         self.title = title; self.place = place; self.summary = summary; self.steps = steps; self._step = step
-        self.createLabel = createLabel; self.creating = creating; self.create = create
+        self.createLabel = createLabel; self.creating = creating; self.fix = fix; self.create = create
         self.content = content(); self.following = following(); self.notices = notices()
     }
 
@@ -77,9 +78,9 @@ struct SteppedPane<Content: View, Following: View, Notices: View>: View {
             VStack(spacing: 0) {
                 Hairline()
                 StepFooter(step: step, count: steps.count, createLabel: createLabel, creating: creating(),
-                           canAdvance: current.canAdvance && !creating(), whyNot: current.whyNot, closeList: current.closeList,
+                           canAdvance: current.canAdvance && !creating(), whyNot: current.whyNot, fix: fix, closeList: current.closeList,
                            cancel: moves.cancel, escape: moves.escape, back: moves.back, advance: moves.advance) { notices }
-                    .padding(.horizontal, measures.edge).padding(.vertical, Space.block)
+                    .padding(.horizontal, measures.edge)
             }
             .layoutValue(key: PanePartKey.self, value: .footer)
         }

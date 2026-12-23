@@ -94,7 +94,7 @@ struct ProjectSheet: View {
     private func connection(_ draft: Binding<ConnectionDraft>) -> some View {
         let choices = model.hostChoices(for: draft.wrappedValue)
         return VStack(alignment: .leading, spacing: Space.snug) {
-            HStack(spacing: Space.gap) {
+            HStack(spacing: Space.base) {
                 Input(placeholder: "Name", text: draft.name).frame(width: Sheet.connectionNameWidth)
                 Select(values: choices.isEmpty ? [""] : choices, selection: draft.host,
                        label: { $0.isEmpty ? "No hosts in ~/.ssh/config" : $0 }, monospaced: true)
@@ -104,7 +104,7 @@ struct ProjectSheet: View {
             }
             if draft.wrappedValue.auth == .password {
                 Input(placeholder: draft.wrappedValue.hasSavedPassword ? "Saved in the Keychain" : "Password", text: draft.password, secure: true)
-                    .padding(.leading, Sheet.connectionNameWidth + Space.gap)
+                    .padding(.leading, Sheet.connectionNameWidth + Space.base)
             }
         }
     }

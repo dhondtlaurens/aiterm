@@ -12,13 +12,12 @@ struct NewTaskSheet: View {
     init(model: TaskCreationModel) { self.model = model }
     var body: some View {
         SteppedPane(title: "New task", place: model.project.name, steps: steps, step: $model.step,
-                    createLabel: model.createLabel, creating: model.creating, create: model.create) {
+                    createLabel: model.createLabel, creating: model.creating, fix: model.fix, create: model.create) {
             content
         } following: {
             PaneSummary { CreationSummary(model: model, destination: model.destination) }
         } notices: {
-            CreationNotices(error: model.error,
-                            creating: model.creating, recoverAndCreate: model.recoverAndCreate)
+            CreationNotices(error: model.error)
         }
         .creationLoads(model)
         .task { await model.loadCheckouts() }

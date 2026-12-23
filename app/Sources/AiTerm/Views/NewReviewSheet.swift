@@ -12,7 +12,7 @@ struct NewReviewSheet: View {
     init(model: ReviewCreationModel) { self.model = model }
     var body: some View {
         SteppedPane(title: ReviewCreation.formName, place: model.project.name, steps: steps, step: $model.step,
-                    createLabel: Self.createLabel(owner: model.owningTask), creating: model.creating, create: model.create) {
+                    createLabel: Self.createLabel(owner: model.owningTask), creating: model.creating, fix: model.fix, create: model.create) {
             content
         } following: {
             PaneSummary {
@@ -20,8 +20,7 @@ struct NewReviewSheet: View {
                                                                             slug: model.worktreeSlug, branch: model.draft.branch))
             }
         } notices: {
-            CreationNotices(error: model.error,
-                            creating: model.creating, recoverAndCreate: model.recoverAndCreate)
+            CreationNotices(error: model.error)
         }
         .creationLoads(model)
         .task { await model.loadCheckouts() }

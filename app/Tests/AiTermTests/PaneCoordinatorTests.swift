@@ -494,7 +494,7 @@ extension RaceFixture {
         let git = fixture.git, repo = fixture.repo.path
         try await BackgroundWork.run { try git.run(["switch", "-q", "-c", "elsewhere"], in: repo) }
 
-        try await controller.launcher.recover(.switchProjectFolder(off: "elsewhere", to: "main"), in: fixture.project)
+        try await controller.launcher.recover(.switchProjectFolder(off: "elsewhere", to: "main", folder: "atlas"), in: fixture.project)
         #expect(controller.work.isRunning(.creatingTask, onProject: fixture.project.id), "held for the create")
         await controller.projects.confirmRemove(project: fixture.project)
         #expect(controller.state.project(id: fixture.project.id) != nil, "its removal is refused meanwhile")
@@ -514,7 +514,7 @@ extension RaceFixture {
         let git = fixture.git, repo = fixture.repo.path
         try await BackgroundWork.run { try git.run(["switch", "-q", "-c", "elsewhere"], in: repo) }
         await #expect(throws: (any Error).self) {
-            try await controller.launcher.recover(.switchProjectFolder(off: "elsewhere", to: "nowhere"), in: fixture.project)
+            try await controller.launcher.recover(.switchProjectFolder(off: "elsewhere", to: "nowhere", folder: "atlas"), in: fixture.project)
         }
         #expect(!controller.work.isRunning(.creatingTask, onProject: fixture.project.id))
     }

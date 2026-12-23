@@ -55,6 +55,20 @@ import Testing
         #expect(submitted.count == 2 && submitted.last?.agent == .claude && submitted.last?.model == submitted.first?.model)
     }
 
+    /// The fix is for the branch it failed on: another one gives the create back, and the prompt alone does not.
+    @Test func anotherBranchTakesTheFixAway() async {
+        let model = TaskCreationModel(project: .make(name: "Repo", path: "/tmp/repo", addedAt: Date()),
+                                      draft: TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil),
+                                      context: .scratch(), searchIssues: { _ in [] },
+                                      createTask: { _ in throw UnbornBranchError(branch: "main") }, recover: { _ in })
+        await model.loadAgentCatalogue()
+        #expect(await model.create() == false && model.fix?.title == "Create Empty Commit")
+        model.promptText = "Something to do"
+        #expect(model.fix != nil)
+        model.draft.baseBranch = "develop"
+        #expect(model.fix == nil && model.error == nil)
+    }
+
     @Test func anIdentityFailureKeepsTheDraftAndOffersAnExplicitRetry() async throws {
         let environment = HermeticGit.environment.filter { !$0.key.hasPrefix("GIT_AUTHOR_") && !$0.key.hasPrefix("GIT_COMMITTER_") }
         let git = GitRunner(environment: environment, ignoringInherited: { $0.hasPrefix("GIT_") })

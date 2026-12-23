@@ -8,9 +8,9 @@ import AiTermUI
 ///
 /// The view owns how a list behaves, the model what it holds: ↑ ↓ move the model's highlight, ↩ opens the highlighted
 /// row's menu below its gear with the first enabled item highlighted, ⌘⌫ asks the highlighted row's Remove question, ⎋ clears a search and then closes, a click highlights a row and a double-click
-/// runs its first command. The footer's primary answers ⌘↩. Nothing archived or listed yet is the `empty` content; a
-/// search that matches nothing says so with the query.
-struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View where Item.ID == UUID {
+/// runs its first command. The footer's primary answers ⌘↩. Nothing archived or listed yet is the `empty` state; a
+/// search that matches nothing says so with the query, and where it looked.
+struct ListSheet<Item: Identifiable, Row: View, Footer: View>: View where Item.ID == UUID {
     typealias Group = ListGroup<Item>
 
     let title: String
@@ -22,8 +22,10 @@ struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View
     let groups: [Group]
     /// Whether the list holds anything before the search: false shows `empty`.
     let hasItems: Bool
-    /// The line a search with no match shows, the query trimmed in it.
+    /// What a search with no match says, the query trimmed in it, and where the search looks.
     let noMatch: (String) -> String
+    let searched: String
+    let empty: EmptyState
     let highlighted: UUID?
     let highlight: (UUID) -> Void
     /// A double-click: the row's first command.
@@ -32,7 +34,6 @@ struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View
     let command: (Selector) -> Bool
     let commands: (Item) -> [[RowCommand]]
     @ViewBuilder let row: (Item) -> Row
-    @ViewBuilder let empty: () -> Empty
     @ViewBuilder let footer: () -> Footer
     @State private var focused = true
     @State private var hovered: UUID?
@@ -50,10 +51,9 @@ struct ListSheet<Item: Identifiable, Row: View, Empty: View, Footer: View>: View
                 }
                 .fieldChrome(focused: focused)
                 if !hasItems {
-                    empty()
+                    empty.onCard()
                 } else if items.isEmpty {
-                    Text(noMatch(query.trimmingCharacters(in: .whitespaces))).font(Typography.body).foregroundStyle(Palette.text)
-                        .fixedSize(horizontal: false, vertical: true)
+                    EmptyState(title: noMatch(query.trimmingCharacters(in: .whitespaces)), searched).onCard()
                 } else {
                     rows
                 }

@@ -18,7 +18,7 @@ struct CheckRow: View {
                 .frame(minHeight: Size.control)
                 .help(tooltip ?? "")
             // Close under its words: the row's own height already leaves room there.
-            if let help { HelpText(help).padding(.leading, Space.section).padding(.top, -Space.snug).padding(.bottom, Space.snug).environment(\.helpStyle, Typography.caption) }
+            if let help { HelpText(help).padding(.leading, Space.section + Space.hairline).padding(.top, -Space.snug).padding(.bottom, Space.snug).environment(\.helpStyle, Typography.caption) }
         }
     }
 }

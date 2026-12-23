@@ -17,6 +17,11 @@ public struct EmptyState: View {
     public init(_ line: String) { title = nil; self.line = line }
     public init(title: String, _ line: String) { self.title = title; self.line = line }
 
+    /// On a card of its own, where it stands for the cards of a whole pane.
+    public func onCard() -> some View {
+        padding(.horizontal, Space.block + Hairline.thickness).padding(.vertical, Space.section).raisedCard()
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: scale(Space.tight)) {
             if let title { Text(title).font(Typography.bodyEmphasis).foregroundStyle(Palette.text) }

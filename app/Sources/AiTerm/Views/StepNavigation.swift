@@ -85,9 +85,15 @@ struct StepNavigation {
     }
 }
 
-/// A stepped form's footer: its `notices` — with any action a notice offers drawn under it — over one
-/// row of Cancel, then Back from step 2 and the primary: Continue, or the create label on the last
-/// step. Cancel and Back are house secondary push buttons with no key; ⎋ is `sheetEscapeKey`'s.
+/// What puts a failed create right: a button beside Cancel, which runs the fix and the create it stopped, and closes the
+/// form when that create went through. It has no key, since it changes the repository.
+struct FooterFix {
+    let title: String, help: String
+    let run: () async -> Bool
+}
+
+/// A stepped form's footer: its `notices` over one row of Cancel, a failure's `fix` beside it, then Back from step 2 and
+/// the primary: Continue, or the create label on the last step, where it stays dim until the fix is done. Cancel and Back are house secondary push buttons with no key; ⎋ is `sheetEscapeKey`'s.
 struct StepFooter<Notices: View>: View {
     let step: Int
     let count: Int
@@ -101,29 +107,43 @@ struct StepFooter<Notices: View>: View {
     let escape: () -> Void
     let back: () -> Void
     let advance: () -> Void
+    let fix: FooterFix?
     let notices: Notices
+    @Environment(\.formClose) private var formClose
 
-    init(step: Int, count: Int, createLabel: String, creating: Bool, canAdvance: Bool, whyNot: String? = nil, closeList: @escaping () -> Bool,
+    init(step: Int, count: Int, createLabel: String, creating: Bool, canAdvance: Bool, whyNot: String? = nil, fix: FooterFix? = nil, closeList: @escaping () -> Bool,
          cancel: @escaping () -> Void, escape: (() -> Void)? = nil, back: @escaping () -> Void, advance: @escaping () -> Void,
          @ViewBuilder notices: () -> Notices) {
         self.step = step; self.count = count; self.createLabel = createLabel; self.creating = creating
-        self.canAdvance = canAdvance; self.whyNot = whyNot; self.closeList = closeList
+        self.canAdvance = canAdvance; self.whyNot = whyNot; self.fix = fix; self.closeList = closeList
         self.cancel = cancel; self.escape = escape ?? cancel; self.back = back; self.advance = advance
         self.notices = notices()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.gap) {
+        Group(subviews: Group {
             if !canAdvance, !creating, let whyNot { HelpText(whyNot, tone: .warning).environment(\.helpStyle, Typography.caption) }
             notices
-            HStack(spacing: Space.base) {
-                Button("Cancel", action: cancel).disabled(creating)
-                Spacer(minLength: Space.base)
-                if step > 1 { Button("Back", action: back).disabled(creating) }
-                SheetPrimaryButton(title: step < count ? "Continue" : createLabel, enabled: canAdvance, action: advance)
+        }) { said in
+            VStack(alignment: .leading, spacing: Space.gap) {
+                said
+                actions
             }
-            .buttonStyle(.push(.secondary))
-            .sheetEscapeKey(closeList: closeList, cancel: escape)
+            .padding(.top, said.isEmpty ? Space.block : Space.gap).padding(.bottom, Space.block)
         }
+    }
+
+    private var actions: some View {
+        HStack(spacing: Space.base) {
+            Button("Cancel", action: cancel).disabled(creating)
+            if let fix {
+                Button(fix.title) { Task { if await fix.run() { formClose?.done() } } }.help(fix.help).disabled(creating)
+            }
+            Spacer(minLength: Space.base)
+            if step > 1 { Button("Back", action: back).disabled(creating) }
+            SheetPrimaryButton(title: step < count ? "Continue" : createLabel, enabled: canAdvance && !(step == count && fix != nil), action: advance)
+        }
+        .buttonStyle(.push(.secondary))
+        .sheetEscapeKey(closeList: closeList, cancel: escape)
     }
 }

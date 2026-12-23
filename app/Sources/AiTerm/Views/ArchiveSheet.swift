@@ -17,14 +17,10 @@ struct ArchiveSheet: View {
         let calendar = clock?.calendar ?? .current
         ListSheet(title: "Archive", status: archive.total > 0 ? archive.status : nil, mark: .sign(.archive), placeholder: "Search title, ticket, !MR, branch, project", query: Bindable(model).query,
                   groups: model.groups(calendar: calendar, locale: calendar.locale ?? .current), hasItems: archive.total > 0,
-                  noMatch: { "No archived task matches “\($0)”." }, highlighted: archive.highlighted?.id,
+                  noMatch: { "No archived task matches “\($0)”." }, searched: "Search looks in the title, ticket, merge request, branch and project.",
+                  empty: EmptyState(title: "Nothing on the archive yet.", "Archive a task from its menu to put its worktree away and keep its conversations."), highlighted: archive.highlighted?.id,
                   highlight: model.highlight, activate: { _ in perform() }, command: command, commands: commands) { entry in
             ArchiveRow(entry: entry, commands: commands(entry))
-        } empty: {
-            VStack(alignment: .leading, spacing: Space.base) {
-                Text("Nothing on the archive yet.").font(Typography.body).foregroundStyle(Palette.text)
-                HelpText("Archive a task from its menu to put its worktree away and keep its conversations.")
-            }
         } footer: {
             ListPaneFooter(closeList: model.clearQuery) {
                 Button("Close") { formClose?.cancel() }

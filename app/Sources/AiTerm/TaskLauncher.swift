@@ -113,7 +113,7 @@ final class TaskLauncher {
         let creating = try beginCreating("Task", in: project)
         do {
             switch recovery {
-            case .switchProjectFolder(let branch, let target): try await workflow.switchProjectFolder(of: project, off: branch, to: target)
+            case .switchProjectFolder(let branch, let target, _): try await workflow.switchProjectFolder(of: project, off: branch, to: target)
             case .rebase(let branch): _ = try await workflow.rebaseOntoOrigin(branch, in: project)
             case .initializeRepository(let branch):
                 guard canChangeWorkspace else { throw ActionUnavailable("Save or recover the workspace before initializing a repository.") }

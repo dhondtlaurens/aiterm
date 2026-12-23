@@ -10,8 +10,9 @@ struct CreationFailure: Equatable {
     /// not a closure, as `OperationIssue.Action` is: the app maps it to its call, and a failure
     /// stays `Equatable`.
     enum Recovery: Equatable {
-        /// The project's own folder switched off the branch a review or task checks out, onto `to`, its default.
-        case switchProjectFolder(off: String, to: String)
+        /// The project's own folder, named `folder`, switched off the branch a review or task checks out, onto `to`, its
+        /// default.
+        case switchProjectFolder(off: String, to: String, folder: String)
         /// The diverged branch a review or task checks out, rebased onto origin's.
         case rebase(String)
         /// Explicit consent to an empty first commit on the task's unborn base.
@@ -19,15 +20,15 @@ struct CreationFailure: Equatable {
 
         var title: String {
             switch self {
-            case .switchProjectFolder(_, let target): "Switch to \(target)"
-            case .rebase: "Rebase"
-            case .initializeRepository: "Create Empty Commit and Retry"
+            case .switchProjectFolder(_, let target, let name): "Switch \(name) to \(target)"
+            case .rebase: "Rebase onto Origin"
+            case .initializeRepository: "Create Empty Commit"
             }
         }
 
         var help: String {
             switch self {
-            case .switchProjectFolder(_, let target): "Switches the project’s folder to \(target), then tries again."
+            case .switchProjectFolder(_, let target, _): "Switches the project’s folder to \(target), then tries again."
             case .rebase(let branch): "Rebases your \(branch) onto origin’s, then tries again."
             case .initializeRepository(let branch): "Creates an empty first commit on \(branch), then retries task creation. Your staged and unstaged files stay uncommitted in the project folder."
             }
@@ -53,8 +54,8 @@ struct CreationFailure: Equatable {
             detail = gitError.map { "git \($0.args.joined(separator: " ")) failed:\n\($0.stderr)" }
         }
         switch error as? WorktreeError {
-        case .branchInProjectFolder(let branch, _, let target, hasChanges: false)?:
-            recovery = .switchProjectFolder(off: branch, to: target)
+        case .branchInProjectFolder(let branch, let path, let target, hasChanges: false)?:
+            recovery = .switchProjectFolder(off: branch, to: target, folder: folder(path))
         case .branchDiverged(let branch, _, _)?:
             recovery = .rebase(branch)
         default:
@@ -66,10 +67,32 @@ struct CreationFailure: Equatable {
                 recovery = nil
             }
         }
-        let offer = if case .rebase = recovery { " " + OperationIssue.rebaseOffer } else { "" }
-        reason = OperationIssue.reason(of: error) + offer
+        reason = Self.words(for: error) ?? OperationIssue.reason(of: error)
+    }
+
+    /// A refusal as the form says it, short enough for one line over the buttons: the fix, when there is one, is a
+    /// button there, so the words say what is wrong and what stays as it is. Nil for any other error.
+    private static func words(for error: Error) -> String? {
+        if let unborn = error as? UnbornBranchError {
+            return "“\(unborn.branch)” has no commits yet, so a task can’t start from it. Your files stay uncommitted."
+        }
+        switch error as? WorktreeError {
+        case .branchInProjectFolder(let branch, let path, _, hasChanges: false)?:
+            return "“\(branch)” is checked out in \(folder(path)) itself, so it can’t get its own worktree."
+        case .branchInProjectFolder(let branch, let path, _, hasChanges: true)?:
+            return "“\(branch)” has uncommitted changes in \(folder(path)). Commit or stash them, then try again."
+        case .branchDiverged(let branch, let local, let remote)?:
+            let apart = if let local, let remote { ": \(local) \(local == 1 ? "commit" : "commits") here, \(remote) there" } else { "" }
+            return "“\(branch)” and origin have diverged\(apart). A rebase pushes nothing."
+        case .rebaseConflicted(let branch, _)?:
+            return "The rebase hit a conflict and changed nothing. Rebase “\(branch)” by hand, then try again."
+        default: return nil
+        }
     }
 }
+
+/// A checkout as the form names it: by its folder.
+private func folder(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent }
 
 /// What one kind of creation sheet brings to `CreationModel`: what it searches and builds, and what
 /// it adds around the draft. `TaskCreation` searches Jira tickets and `ReviewCreation` merge
@@ -230,6 +253,8 @@ final class CreationModel<Kind: CreationKind> {
             changed.promptText = ""
             guard changed != fields else { return }
             fields = changed
+            // Its fix was for the draft as it was: with another branch the create is worth trying as it stands.
+            if error?.recovery != nil { show(nil) }
             kind.draftChanged(from: old, in: self)
         }
     }

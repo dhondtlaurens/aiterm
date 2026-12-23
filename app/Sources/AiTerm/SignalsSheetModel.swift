@@ -65,11 +65,11 @@ final class SignalsSheetModel: Identifiable {
     /// "Operator signals" or "Project signals".
     var title: String { section == .operator ? "Operator signals" : "Project signals" }
 
-    /// What the sheet says while the section has no signal.
-    var emptyText: String {
+    /// What the list says while the section has no signal.
+    var empty: (title: String, line: String) {
         section == .operator
-            ? "No Operator signal yet. New Signal… hands the items it finds to the Operator."
-            : "No project signal yet. New Signal… starts a task in its project for each item it finds."
+            ? ("No Operator signal yet.", "New Signal… hands the items it finds to the Operator.")
+            : ("No project signal yet.", "New Signal… starts a task in its project for each item it finds.")
     }
 
     /// How many there are, or how many of them the search finds; nil with none.

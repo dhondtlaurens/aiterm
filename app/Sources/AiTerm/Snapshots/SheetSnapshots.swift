@@ -417,10 +417,11 @@ enum SheetSnapshots {
     /// The last of three steps' footer showing `failure`, as wide as a sheet.
     private static func footer(_ failure: CreationFailure, createLabel: String = "Create Review") -> some View {
         StepFooter(step: 3, count: 3, createLabel: createLabel, creating: false, canAdvance: true,
-                           closeList: { false }, cancel: {}, back: {}, advance: {}) {
-            CreationNotices(error: failure, creating: false, recoverAndCreate: { false })
+                   fix: failure.recovery.map { FooterFix(title: $0.title, help: $0.help) { false } },
+                   closeList: { false }, cancel: {}, back: {}, advance: {}) {
+            CreationNotices(error: failure)
         }
-        .padding(Space.margin).frame(width: Sheet.width).background(Palette.surface)
+        .padding(.horizontal, Space.margin).frame(width: Sheet.width).background(Palette.surface)
     }
 
     /// The other `NameSheet` flows, built as `SidebarSheet` builds them: Add divider, and the

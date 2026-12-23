@@ -1,8 +1,8 @@
 import SwiftUI
 import AiTermUI
 
-/// A form's list of things added one at a time: one Add button beside the label, and a line for each with its own ×.
-/// `notes` stand under the lines, as wide as they are.
+/// A form's list of things added one at a time: a line for each with its own ×, and under them, where the next one comes,
+/// one Add button. `notes` stand under that, as wide as the lines.
 struct EditableList<Item: Identifiable, Line: View, Notes: View>: View {
     let label: String
     let addLabel: String
@@ -16,8 +16,6 @@ struct EditableList<Item: Identifiable, Line: View, Notes: View>: View {
 
     var body: some View {
         FormRow(label) {
-            if let add { Button(addLabel, action: add).buttonStyle(.push(.secondary)).controlSize(.small) }
-        } content: {
             if !items.isEmpty {
                 VStack(alignment: .leading, spacing: Space.base) {
                     ForEach(items) { item in
@@ -32,6 +30,12 @@ struct EditableList<Item: Identifiable, Line: View, Notes: View>: View {
                         }
                     }
                 }
+            }
+            if let add {
+                Button(action: add) {
+                    HStack(spacing: Space.snug) { Icon(.symbol("plus"), size: Size.trailingGlyph); Text(addLabel) }
+                }
+                .buttonStyle(.push(.secondary)).controlSize(.small).padding(.vertical, Space.hairline)
             }
             notes()
         }

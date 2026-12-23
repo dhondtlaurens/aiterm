@@ -300,9 +300,9 @@ public enum Sheet {
     public static let windowHeight: CGFloat = 720
     /// An SSH connection's name field in Edit Project: room for `dev`, `acc`, `prd` and a little more, as the
     /// heading's chip says it; the host takes the rest of the row.
-    public static let connectionNameWidth: CGFloat = 72
+    public static let connectionNameWidth: CGFloat = 96
     /// How that connection signs in, after its host: the host takes the room left.
-    public static let connectionAuthWidth: CGFloat = 124
+    public static let connectionAuthWidth: CGFloat = 128
     /// The narrowest a pane is laid out: a sheet's width and a gutter either side. In a narrower frame the pane keeps
     /// this width and scrolls sideways.
     public static let paneWidth: CGFloat = width + Space.margin * 2

@@ -160,13 +160,18 @@ import Foundation
 
     @Test func rebaseRefusalsKeepTheirSentenceAndDivergenceOffersRecovery() {
         let conflict = CreationFailure(WorktreeError.rebaseConflicted("feat/work", detail: "CONFLICT x"))
-        #expect(conflict.reason == "Rebasing “feat/work” onto origin’s hit a conflict, so it was left as it was. Rebase it by hand.")
+        #expect(conflict.reason == "The rebase hit a conflict and changed nothing. Rebase “feat/work” by hand, then try again.")
         #expect(conflict.recovery == nil)
         #expect(conflict.detail == "CONFLICT x")
         let diverged = CreationFailure(WorktreeError.branchDiverged("feat/work", local: 2, remote: 5))
-        #expect(diverged.reason == "Your local “feat/work” has 2 commits that aren’t on origin, and origin has 5 commits it doesn’t. " + OperationIssue.rebaseOffer)
+        #expect(diverged.reason == "“feat/work” and origin have diverged: 2 commits here, 5 there. A rebase pushes nothing.")
         #expect(diverged.recovery == .rebase("feat/work"))
-        #expect(diverged.recovery?.title == "Rebase")
+        #expect(diverged.recovery?.title == "Rebase onto Origin")
+        #expect(CreationFailure(WorktreeError.branchDiverged("feat/work", local: nil, remote: 5)).reason == "“feat/work” and origin have diverged. A rebase pushes nothing.")
+        let folder = CreationFailure(WorktreeError.branchInProjectFolder("feat/work", at: "/code/atlas", switchTo: "main", hasChanges: false))
+        #expect(folder.reason == "“feat/work” is checked out in atlas itself, so it can’t get its own worktree." && folder.recovery?.title == "Switch atlas to main")
+        let changes = CreationFailure(WorktreeError.branchInProjectFolder("feat/work", at: "/code/atlas", switchTo: "main", hasChanges: true))
+        #expect(changes.reason == "“feat/work” has uncommitted changes in atlas. Commit or stash them, then try again." && changes.recovery == nil)
     }
 
     /// Where a review will open is decided by its branch, and the sheet has to know before

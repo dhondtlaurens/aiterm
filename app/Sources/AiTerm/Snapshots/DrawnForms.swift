@@ -16,13 +16,25 @@ import AiTermUI
              drawn("sig-5", width) { SignalSheet(model: signal()).seeded(step: SignalModel.doneStep) },
              drawn("project-edit", width) { ProjectSheet(model: editedProject()) },
              drawn("signals", width) { SignalsSheet(model: signals()) },
-             drawn("archive", width) { ArchiveSheet(model: archive()) }]
+             drawn("archive", width) { ArchiveSheet(model: archive()) },
+             drawn("archive-none", width) { ArchiveSheet(model: archive(query: "payments")) },
+             drawn("archive-empty", width) { ArchiveSheet(model: ArchiveSnapshots.model(entries: [], query: "")) },
+             drawn("task-unborn", width) { Refused(model: task(refusal: UnbornBranchError(branch: "main"))) }]
         }
     }
 
     private static func drawn(_ name: String, _ width: Int, @ViewBuilder form: @escaping @MainActor @Sendable () -> some View) -> Snapshot {
         Snapshot("drawn-\(name)-\(width).png", hostedOnly: true) {
             form().interfaceScale(.standard).surface(.sheet).frame(width: CGFloat(width), height: 860)
+        }
+    }
+
+    /// New Task after its create was refused.
+    private struct Refused: View {
+        let model: TaskCreationModel
+        var body: some View {
+            NewTaskSheet(model: model).seeded(step: TaskCreation.promptStep)
+                .task { await model.loadAgentCatalogue(); _ = await model.create() }
         }
     }
 
@@ -39,7 +51,7 @@ import AiTermUI
          AgentModel(id: "haiku", label: "Haiku 5.5", detail: "Fastest for quick answers", efforts: [], defaultEffort: nil)]
     }
 
-    private static func task() -> TaskCreationModel {
+    private static func task(refusal: UnbornBranchError? = nil) -> TaskCreationModel {
         let title = "Keep the scroll position when a project folds"
         let ticket = JiraTicket(key: "ATL-214", summary: title, description: "The list jumps.", issueType: "Bug", status: "To Do", url: "u")
         var draft = TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "opus", reasoning: "high")
@@ -52,7 +64,7 @@ import AiTermUI
             """
         let model = TaskCreationModel(project: atlas, draft: draft,
                                       context: CreationContext(home: Fixture.home, catalogue: models, defaults: Fixture.defaults, git: Fixture.git),
-                                      searchIssues: { _ in [ticket] }, createTask: { _ in })
+                                      searchIssues: { _ in [ticket] }, createTask: { _ in if let refusal { throw refusal } })
         model.worktreeIncludes = [".env"]
         return model
     }
@@ -92,7 +104,7 @@ import AiTermUI
         return SignalsSheetModel(section: .operator, rows: { rows })
     }
 
-    private static func archive() -> ArchiveSheetModel {
+    private static func archive(query: String = "") -> ArchiveSheetModel {
         let now = ArchiveSnapshots.now, day: TimeInterval = 86_400
         func row(_ title: String, _ agent: AgentKind, _ key: String, _ request: Int, _ branch: String, _ project: String, ago: TimeInterval) -> ArchiveSearch.Entry {
             let task = TaskItem(id: UUID(), projectId: UUID(), title: title, branch: branch, worktreePath: "/w", baseBranch: "main",
@@ -110,7 +122,7 @@ import AiTermUI
             row("Group archived tasks by date", .codex, "ATL-196", 402, "feat/atl-196-archive-groups", "atlas", ago: 7 * day),
             row("Drop the unused export route", .claude, "BCN-79", 87, "chore/bcn-79-drop-export", "beacon", ago: 7 * day + 60),
             row("Say which tab a reviewer is in", .claude, "ATL-190", 396, "feat/atl-190-reviewer-tab", "atlas", ago: 7 * day + 120),
-        ], query: "")
+        ], query: query)
     }
 }
 #endif

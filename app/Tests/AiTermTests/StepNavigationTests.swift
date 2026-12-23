@@ -135,6 +135,30 @@ import Testing
         #expect(h.sheet.creates == 1)
     }
 
+    /// A failure with a fix: the fix beside Cancel, the primary dim until it is done, and Back still working.
+    @Test func aFixStandsBesideCancelAndHoldsTheCreate() async throws {
+        let h = Harness(step: 3)
+        defer { h.close() }
+        h.sheet.fixable = true
+        h.settle()
+        #expect(h.buttons().contains("Create Empty Commit"))
+        h.key("\r", code: 36, [.command])
+        await h.pause()
+        #expect(h.sheet.creates == 0, "the primary waits for the fix")
+        try h.press("Back")
+        #expect(h.sheet.step == 2)
+        h.key("\r", code: 36, [.command])
+        h.settle()
+        #expect(h.sheet.step == 3, "Continue works on the steps before it")
+        h.sheet.fixSucceeds = false
+        try h.press("Create Empty Commit")
+        await eventually { h.sheet.fixes == 1 }
+        #expect(h.closes.done == 0)
+        h.sheet.fixSucceeds = true
+        try h.press("Create Empty Commit")
+        await eventually(describing: "the form to close") { h.closes.done == 1 }
+    }
+
     @Test func aBackgroundClickClosesTheCurrentStepsList() throws {
         let h = Harness(step: 2)
         defer { h.close() }
@@ -158,6 +182,10 @@ import Testing
     var creating = false
     var createSucceeds = false
     var creates = 0
+    var fixable = false
+    var fixSucceeds = false
+    var fixes = 0
+    var fix: FooterFix? { fixable ? FooterFix(title: "Create Empty Commit", help: "") { self.fixes += 1; return self.fixSucceeds } : nil }
     /// How many lists each step has open.
     var open = [0, 0, 0]
 
@@ -181,7 +209,7 @@ private struct FakeSheetView: View {
                         Step(name: "Step \(number)", canAdvance: sheet.canAdvance, whyNot: sheet.whyNot, closeList: { sheet.closeList(number) },
                              hasFollowing: number == 3)
                     },
-                    step: $sheet.step, createLabel: "Make It", creating: sheet.creating, create: sheet.create) {
+                    step: $sheet.step, createLabel: "Make It", creating: sheet.creating, fix: sheet.fix, create: sheet.create) {
             FormCard { Text("Content of step \(sheet.step)") }
         } following: {
             Text("What it makes")
