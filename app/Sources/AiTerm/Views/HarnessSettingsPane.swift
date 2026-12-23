@@ -72,13 +72,12 @@ struct HarnessSettingsPane: View {
     /// The CLI versions this build was checked with, for each card's muted line.
     var verified = CompatVerified(lines: [:])
     var openPicker = Binding<SettingsPicker?>.constant(nil)
-    /// The card Settings was opened at (`SheetCoordinator.presentSettings(tab:agent:)`), scrolled to once
-    /// its probe has drawn it, through the window's scroll view.
-    var focus: AgentKind?
-    var scroll: ScrollViewProxy?
+    /// The card Settings was asked for at, scrolled to once its probe has drawn it, and then nil.
+    var card = Binding<AgentKind?>.constant(nil)
+    @Environment(\.formScroll) private var scroll
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.block) {
+        FormCards {
             ForEach(HarnessCardPresentation.agents, id: \.self) { agent in
                 if let snapshot = model.snapshots[agent] {
                     card(HarnessCardPresentation.snapshot(snapshot, messaging: messaging.readiness(of: agent),
@@ -88,10 +87,11 @@ struct HarnessSettingsPane: View {
                         .accessibilityIdentifier("harness-card-\(agent.rawValue)")
                 }
             }
-            HelpText("Install and Run check take effect immediately; Cancel does not undo them.")
         }
-        .onChange(of: focus.flatMap { model.snapshots[$0] == nil ? nil : $0 }, initial: true) { _, drawn in
-            if let drawn { scroll?.scrollTo(drawn, anchor: .top) }
+        .onChange(of: card.wrappedValue.flatMap { model.snapshots[$0] == nil ? nil : $0 }, initial: true) { _, drawn in
+            guard let drawn else { return }
+            scroll?.scrollTo(drawn, anchor: .top)
+            card.wrappedValue = nil
         }
     }
 
@@ -105,13 +105,13 @@ struct HarnessSettingsPane: View {
         } actions: {
             actions(snapshot)
         } content: {
-            if snapshot.health != .unavailable,
-               let line = verified.sentence(for: snapshot.agent, installed: messaging.versions[snapshot.agent]) {
-                HelpText(line)
-                    .accessibilityIdentifier("verified-\(snapshot.agent.rawValue)")
-            }
-            if let path = agents.configPaths[snapshot.agent] {
-                HelpText("Configuration: \(path)")
+            let checked = snapshot.health == .unavailable ? nil : verified.sentence(for: snapshot.agent, installed: messaging.versions[snapshot.agent])
+            let path = agents.configPaths[snapshot.agent]
+            if checked != nil || path != nil {
+                VStack(alignment: .leading, spacing: Space.tight) {
+                    if let checked { HelpText(checked).accessibilityIdentifier("verified-\(snapshot.agent.rawValue)") }
+                    if let path { HelpText("Configuration: \(path)") }
+                }
             }
             if !messaging.isRunning(snapshot.agent), let failure = messaging.failure(of: snapshot.agent) {
                 CheckFailureDetails(failure: failure)
@@ -210,6 +210,6 @@ struct CheckChip: View {
 
     var body: some View {
         Badge(label, icon: .symbol(passed ? "checkmark" : "exclamationmark"),
-              help: help, iconTint: passed ? Palette.green : Palette.amber)
+              help: help, iconTint: passed ? Palette.green : Palette.amber, style: .recessed)
     }
 }

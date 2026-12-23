@@ -26,6 +26,7 @@ struct PaneView: View {
             }
         case .list(.archive(let model)): ArchiveSheet(model: model)
         case .list(.signals(let model)): SignalsSheet(model: model)
+        case .list(.settings(let model)): SettingsView(model: model)
         }
     }
 }

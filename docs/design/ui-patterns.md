@@ -144,7 +144,7 @@ click on its row, and its context menu is the row's. Wheel events over it are no
 
 A form with steps is a draft: a row in the sidebar and a pane beside it, where a task's window would stand
 (`PaneCoordinator`, `PaneWindow`). New Task, New Review, New/Edit Signal and Add/Edit Project are drafts. The Archive
-and the two signals lists are panes without a row. Settings and Backpack Mode are windows of their own (`FormWindow`),
+and the two signals lists are panes without a row, and so is Settings until something in it is not saved. Backpack Mode is a window of its own (`FormWindow`),
 where the close button, ⌘W and Cancel are one thing. Only New Terminal, Rename and Add Divider are sheets.
 
 `SteppedPane` is the one frame of a form with steps, configured with its `Step`s: the header with the title, the steps on
@@ -218,8 +218,9 @@ Finder paths and TextKit 1 caret geometry.
 
 `OperatorSettingsPane` composes Operator, `OracleGroup` and Steer the Operator. Role/help copy
 explains behavior; only the Oracle's disabled fields fade, with their values kept. Instructions use
-`PromptField`. `TabBar`/`TabShortcuts` own Settings' command-number navigation. `SettingsGroup`,
-`SettingsSwitch`, `SettingsTone` and native controls remain the shared settings vocabulary.
+`PromptField`. Settings stands in a `TabbedPane`: `TabBar` on the header's rule, `TabShortcuts` for its command numbers, one stack sheet per
+tab. Its cards are `FormCard`s under a `FormCardHeading`, `SettingsCard` for what connects or tests something, and
+`SettingsLines` for switches and keys to read. `SettingsSwitch`, `SettingsTone` and native controls remain the shared settings vocabulary.
 
 `ListSheet` is the one list pane, on `ListPane`: the header with its title and count, a search field that keeps the keyboard, rows under optional group
 headings (`SidebarHeading`), the empty and no-match lines, and the footer; ↑ ↓ move the highlight, ↩ opens the

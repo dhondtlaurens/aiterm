@@ -102,8 +102,10 @@ forward and keeps the form as you left it; choosing the form's row brings it bac
 you create or save, press Cancel or ⌘W, or when the project or signal it is for is removed. Forms
 are not saved: they are gone after AiTerm quits.
 
-The Archive and the signals lists stand in the same place, without a row. Settings and Backpack Mode
-are windows of their own, so you can keep one open beside a form or a task.
+The Archive, the signals lists and Settings stand in the same place, without a row, and stay as you left
+them until you close them. While something in Settings is not saved it has a row, over your projects,
+and closing it asks first. Backpack Mode is a window of its own, so you can keep it open beside a form or
+a task.
 
 ### You add a project and import its worktrees
 

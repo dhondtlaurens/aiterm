@@ -51,7 +51,7 @@ struct MacSettingsCard: View {
             }
         } content: {
             let steps = MacCardPresentation.steps(setup)
-            if steps.isEmpty { HelpText(MacCardPresentation.summary) } else { NumberedSteps(steps) }
+            if steps.isEmpty { SettingsCardLine(MacCardPresentation.summary) } else { NumberedSteps(steps) }
         }
     }
 

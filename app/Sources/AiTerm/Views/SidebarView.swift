@@ -119,6 +119,8 @@ struct SidebarView: View {
     /// what the list draws under the Operator's, and the snapshots stack.
     @ViewBuilder static func projectRows(in rows: SidebarProjection, controller: AppController) -> some View {
         SectionHeading(controller: controller, kind: .projects).standing(rows.projectsDistance).selectionDisabled()
+        // Seen also while the projects are folded: what is unsaved never waits out of sight.
+        ForEach(rows.unsavedSettings) { row in SettingsRowView(row: row, controller: controller).standing(.within).tag(row.id) }
         if !rows.operatorOpen {
             ForEach(rows.projectDrafts) { row in DraftRowView(row: row, project: nil, controller: controller).standing(.within).tag(row.id) }
             if !rows.hasProjects { SidebarEmptyState(controller: controller).standing(.within).selectionDisabled() }
@@ -215,7 +217,12 @@ struct SidebarView: View {
     /// Written by the list's own arrow keys, so a change peeks at the row's window. A click then
     /// commits through the row's tap.
     private var selection: Binding<UUID?> {
-        Binding(get: { controller.focus.selection?.id }, set: { controller.focus.peek(id: $0) })
+        Binding(get: { controller.focus.selection?.id }, set: { id in
+            // Settings' row goes as the last edit is put back, and the list then says that nothing is selected. Settings is
+            // still what is shown.
+            if id == nil, case .list? = controller.focus.selection { return }
+            controller.focus.peek(id: id)
+        })
     }
 }
 
@@ -284,7 +291,7 @@ struct SelectedRowSidebarFooter: View {
                       mac: MacModePresentation.line(mode: MacMode(state: backpack.state, transition: backpack.transition),
                                                     hotspot: backpack.network, wifi: backpack.currentNetwork,
                                                     until: backpack.state.until),
-                      openMacSettings: { controller.sheets.presentSettings(tab: .integrations) },
+                      openMacSettings: { controller.presentSettings(tab: .integrations) },
                       openResets: openResets, resetsRowChanged: resetsRowChanged)
     }
 }
@@ -357,7 +364,7 @@ struct SidebarBanners: View {
 
         if let banner = controller.helper.connectionBanner {
             SidebarConnectionBanner(banner: banner, openIterm: controller.openIterm, openSettings: {
-                controller.sheets.presentSettings(tab: SettingsTab.opening(
+                controller.presentSettings(tab: SettingsTab.opening(
                     iterm: controller.helper.itermConnection, serviceTestFailed: false))
             })
         }

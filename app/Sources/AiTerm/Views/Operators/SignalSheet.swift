@@ -120,7 +120,7 @@ struct SignalSheet: View {
         }
     }
 
-    private var intro: FormCardHeading {
+    private var intro: some View {
         model.isProject
             ? FormCardHeading("A project signal starts tasks for you", "It starts on an item a query finds in Jira, GitLab or GitHub, or on a schedule, and its agent takes your prompt in the item’s project. It is done when a query matches, or when you decide.")
             : FormCardHeading("A signal starts tasks for you", "It starts on an item a query finds in Jira, GitLab or GitHub, or on a schedule. It is done when a query matches, or when the Operator decides.")

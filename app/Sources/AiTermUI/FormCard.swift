@@ -46,24 +46,47 @@ public struct FormCards<Content: View>: View {
     }
 }
 
-/// What a group is for, at the top of its card: a title over a line, and a rule under both.
-public struct FormCardHeading: View {
+/// What a group is for, at the top of its card: a title over a line, what else there is to say of it, and a rule under
+/// all of it. An `accessory`, the switch for the whole group, stands at the right end of the title and its line.
+public struct FormCardHeading<Accessory: View, More: View>: View {
     let title: String
     let line: String
-    /// The most a line runs across: past it, it is hard to follow.
-    private static let lineWidth: CGFloat = 640
+    let accessory: Accessory
+    let more: More
 
-    public init(_ title: String, _ line: String) { self.title = title; self.line = line }
+    public init(_ title: String, _ line: String, @ViewBuilder accessory: () -> Accessory, @ViewBuilder more: () -> More) {
+        self.title = title; self.line = line; self.accessory = accessory(); self.more = more()
+    }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(Typography.card).foregroundStyle(Palette.text).frame(minHeight: Size.slot).accessibilityAddTraits(.isHeader)
-            Text(line).font(Typography.caption).foregroundStyle(Palette.muted).lineSpacing(Space.hairline).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: Self.lineWidth, alignment: .leading)
-                .padding(.top, Space.hairline).padding(.bottom, Space.gap)
-            Hairline()
+        VStack(alignment: .leading, spacing: Space.base) {
+            HStack(spacing: Space.block) {
+                VStack(alignment: .leading, spacing: Space.hairline) {
+                    Text(title).font(Typography.card).foregroundStyle(Palette.text).frame(minHeight: Size.slot).accessibilityAddTraits(.isHeader)
+                    HelpText(line).frame(maxWidth: HeadingLine.most, alignment: .leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                accessory
+            }
+            Group { more }.frame(maxWidth: HeadingLine.most, alignment: .leading)
         }
+        .environment(\.helpStyle, Typography.caption)
+        .padding(.bottom, Space.gap + Hairline.thickness)
+        .overlay(alignment: .bottom) { Hairline() }
     }
+}
+
+private enum HeadingLine {
+    /// The most a line runs across: past it, it is hard to follow.
+    static let most: CGFloat = 640
+}
+
+public extension FormCardHeading where Accessory == EmptyView, More == EmptyView {
+    init(_ title: String, _ line: String) { self.init(title, line, accessory: { EmptyView() }, more: { EmptyView() }) }
+}
+
+public extension FormCardHeading where Accessory == EmptyView {
+    init(_ title: String, _ line: String, @ViewBuilder more: () -> More) { self.init(title, line, accessory: { EmptyView() }, more: more) }
 }
 
 /// A field under its own heading, for one that wants the card's whole width: the label at the left, a button for it at

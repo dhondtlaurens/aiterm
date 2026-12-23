@@ -90,7 +90,7 @@ final class AgentIntegrations {
     /// Whether an agent's settings in a home run a shim at a path: the adapter's answer, which
     /// a test that orders two reads replaces.
     private let statusLineIsInstalled: @Sendable (_ agent: AgentKind, _ home: URL, _ shimPath: String, _ config: HarnessConfig) -> Bool
-    @ObservationIgnored private var retainedHarnessSettings: HarnessSettingsModel?
+    @ObservationIgnored private(set) var retainedHarnessSettings: HarnessSettingsModel?
 
     init(harnessHome: URL, bundledResourcesURL: URL?, locateAgents: @escaping @Sendable () -> Set<AgentKind>?,
          rememberedModels: @escaping @MainActor () -> [AgentKind: String],

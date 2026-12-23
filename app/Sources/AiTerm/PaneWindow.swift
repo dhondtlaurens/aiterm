@@ -3,7 +3,7 @@ import SwiftUI
 import AiTermUI
 import AiTermCore
 
-/// The one window the drafts and the lists stand in, where a task's terminal would stand beside the sidebar (`SidebarTiling.paneFrame`).
+/// The one window the drafts, the lists and Settings stand in, where a task's terminal would stand beside the sidebar (`SidebarTiling.paneFrame`).
 /// Made on first use and never released: choosing another row orders it out, and the next draft chosen brings it back.
 /// A list stands in it as a draft does.
 ///
@@ -14,7 +14,8 @@ import AiTermCore
 /// edits through the window's shared field editor, so the field it edits for is what is noted, not the editor.
 ///
 /// It has no close button: the drafts' rows are how a form is left, ⎋ hands the keyboard back to the sidebar, and
-/// File › Discard Draft (⌘W) discards the form in front, or closes the list.
+/// File › Discard Draft (⌘W) discards the form in front, or closes the list. Settings is a list while it says what is
+/// saved, and is left as a draft is while it does not.
 @MainActor
 final class PaneWindow: PanePresenting {
     private let controller: AppController
@@ -69,7 +70,7 @@ final class PaneWindow: PanePresenting {
             window.makeKeyAndOrderFront(nil)
             restoreFocus(of: id, in: window)
         } else if let form = keyWindow(), form !== window, form !== controller.tiling.sidebarWindow {
-            // Settings or Backpack Mode is being typed in: beside it, never over it.
+            // Backpack Mode is being typed in: beside it, never over it.
             window.order(.below, relativeTo: form.windowNumber)
         } else {
             window.orderFront(nil)
@@ -117,7 +118,7 @@ final class PaneWindow: PanePresenting {
     /// ⌘W: the draft in front is discarded, after asking when something was typed; the list in front closes.
     func closeFront() {
         guard let front else { return }
-        if case .list(let list)? = controller.focus.paneRow(front) { close(list) } else { Task { await controller.panes.discard(front) } }
+        if case .list(let list)? = controller.focus.paneRow(front) { ask(toClose: list) } else { Task { await controller.panes.discard(front) } }
     }
 
     /// The keyboard goes back to the sidebar before the row the list was opened from is shown, as an arrow key shows it.
@@ -126,13 +127,21 @@ final class PaneWindow: PanePresenting {
         controller.panes.close(list)
     }
 
+    /// Closes `list` once it may: Settings with something unsaved is asked about first.
+    private func ask(toClose list: PaneList) {
+        guard list == .settings else { return close(list) }
+        Task { if await controller.panes.mayClose(list) { close(list) } }
+    }
+
     private func host(for id: UUID, _ content: PaneCoordinator.Content) -> NSView {
         if let host = hosts[id] { return host }
         let panes = controller.panes, close: FormClose
         if case .list(let list)? = controller.focus.paneRow(id) {
             // A turn later: the key or click that asked is still being handled in the view that goes.
             let end: @MainActor () -> Void = { [weak self] in Task { self?.close(list) } }
-            close = FormClose(cancel: end, done: end, leave: end)
+            // Asked as the key is pressed: Settings can have been clean when this was made.
+            close = FormClose(cancel: { [weak self] in Task { self?.ask(toClose: list) } }, done: end,
+                              leave: { [weak self] in if list == .settings, panes.settings?.differs == true { self?.leave() } else { end() } })
         } else {
             close = FormClose(cancel: { Task { await panes.discard(id) } }, done: { panes.close(id) }, leave: { [weak self] in self?.leave() })
         }

@@ -17,6 +17,8 @@ enum StackSign: Shape {
     case signal, clock, agents
     /// A project and the archive.
     case folder, archive
+    /// Settings' tabs, beside `agents`.
+    case chat, plug, panels
 
     static let box: CGFloat = 24
 
@@ -49,6 +51,14 @@ enum StackSign: Shape {
             line((3, 17), (3, 6.5), (4.5, 5), (9, 5), (11.5, 7.5), (19.5, 7.5), (21, 9), (21, 18), (19.5, 19.5), (4.5, 19.5), (3, 18), (3, 17))
         case .archive:
             line((2, 4), (22, 4), (22, 9), (2, 9), (2, 4)); line((4, 9), (4, 20), (20, 20), (20, 9)); line((10, 13), (14, 13))
+        case .chat:
+            line((4, 5), (20, 5), (20, 16), (11, 16), (7, 20), (7, 16), (4, 16)); path.closeSubpath()
+        case .plug:
+            line((9, 2), (9, 8)); line((15, 2), (15, 8)); line((12, 17), (12, 22))
+            line((6, 11), (6, 8), (18, 8), (18, 11))
+            path.addArc(center: CGPoint(x: 12, y: 11), radius: 6, startAngle: .zero, endAngle: .degrees(180), clockwise: false)
+        case .panels:
+            line((3, 5), (21, 5), (21, 19), (3, 19)); path.closeSubpath(); line((9, 5), (9, 19))
         }
         return path.applying(CGAffineTransform(scaleX: rect.width / Self.box, y: rect.height / Self.box))
             .offsetBy(dx: rect.minX, dy: rect.minY)

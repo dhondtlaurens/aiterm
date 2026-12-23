@@ -9,14 +9,14 @@ Archive or a signals list, and cancels Settings, Backpack Mode and the one-field
 
 | Keys | Action | Notes |
 | --- | --- | --- |
-| ⌘, | Settings… | Also View › Show Settings. Opens Integrations when setup needs attention, Agents otherwise. In a window of its own; asked for again, it comes forward. Disabled while a sheet is up. |
+| ⌘, | Settings… | Also View › Show Settings. Opens Integrations when setup needs attention, Agents otherwise. Beside the sidebar; asked for again, it comes back as you left it. Disabled while a sheet is up. |
 | ⌘P | Add Project… | Asks for the folder, then opens a draft after the last project for its Jira links, SSH connections and worktree import, which shows the folder as a line with Choose… to pick another. |
 | ⌘D | Add Divider… | One name field. Adds between projects, whichever section is open. |
 | ⌘N | New Task… | Uses the selected project or the selected row's project. |
 | ⌘R | New Review… | The same target project. |
 | ⌘T | New Terminal… | Opens a shell in the target project, including a plain folder. |
 | ⌘S | New Signal… | Makes the open section's kind: a project signal with Projects open, an Operator signal with OPERATOR open. Also each heading's + and signals list; no selected project needed. |
-| ⌘+ / ⌘− / ⌘0 | Zoom In / Zoom Out / Actual Size | Sidebar only. ⌘= aliases ⌘+. Off while a sheet or Settings is open. Forms keep native scale. |
+| ⌘+ / ⌘− / ⌘0 | Zoom In / Zoom Out / Actual Size | Sidebar only. ⌘= aliases ⌘+. Off while a sheet is open or Settings has something unsaved. Forms keep native scale. |
 | ⌘F | Focus View | Opens the projects with attention rows, in both sections, and peeks at the first. The Operator's chat questions count; ordinary unseen done rows still count. |
 | ⌘L | List View | Opens every project, in both sections; they remain visible together. |
 | ⌘A | Show Archive | Outside a text field. During text editing it stays Select All. |

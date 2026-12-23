@@ -320,12 +320,11 @@ import Testing
         controller.presentArchive()
         let restoring = Task { await controller.restoreFromArchive(task.id) }
         await git.reached.wait()
-        controller.sheets.presentSettings()
-        await controller.sheets.preparingSheet?.value
+        try await fixture.openSettings()
         git.open()
         await restoring.value
         #expect(controller.state.tasks.map(\.id) == [task.id])
-        #expect(controller.focus.selection == .list(.archive))
+        #expect(controller.focus.selection == .list(.settings))
     }
 
     @Test func aRestoreGitRefusesSaysWhyAndLeavesTheRowArchived() async throws {

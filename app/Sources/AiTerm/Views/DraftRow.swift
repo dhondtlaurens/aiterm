@@ -40,6 +40,31 @@ struct DraftRowView: View {
     }
 }
 
+/// Settings while something in it is not saved, over the projects: a draft's row, which goes as soon as nothing is.
+struct SettingsRowView: View {
+    static let step = "Unsaved changes"
+    let row: DraftRow
+    let controller: AppController
+
+    var body: some View {
+        let activate = { controller.choose(.list(.settings)) }
+        SelectableRow(id: row.id, selected: controller.focus.isSelected(row.id), activate: { _ = activate() }) {
+            DraftRowLabel(name: row.form, form: row.form, step: Self.step)
+        }
+        .accessibilityLabel(DraftRowView.accessibilityLabel(form: row.form, project: nil))
+        .accessibilityValue(Self.step)
+        .accessibilityHint(Text("Brings Settings back as you left it."))
+        .modifier(RowCommandActions(groups: commands))
+        .modifier(RowCommandContextMenu(groups: commands))
+    }
+
+    private var commands: [[RowCommand]] {
+        [[RowCommand(title: "Discard Draft", role: .destructive) {
+            Task { if await controller.panes.mayClose(.settings) { controller.panes.close(.settings) } }
+        }]]
+    }
+}
+
 /// What the row shows, read on the ground `SelectableRow` declares: a typed name in the ink of every row's title, the
 /// form's own muted and lifted with the row's selection, and the chip and the step under it.
 private struct DraftRowLabel: View {

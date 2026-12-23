@@ -38,7 +38,7 @@ final class OperatorSettingsModel {
     @ObservationIgnored private var skillsByAgent: [AgentKind: [AgentCompletion]] = [:]
     @ObservationIgnored private var agentDefaults: [AgentKind: ModelPreference] = [:]
     /// The profile as loaded, so ordinary Save writes only a change.
-    @ObservationIgnored private var original: OperatorProfile?
+    private var original: OperatorProfile?
     @ObservationIgnored private let read: @Sendable () -> Loaded
     @ObservationIgnored private let write: @MainActor (OperatorProfile) -> Void
     /// The agent CLIs this machine has, read live (`AgentIntegrations.availableAgents`), so the
@@ -90,6 +90,9 @@ final class OperatorSettingsModel {
     var profile: OperatorProfile {
         OperatorProfile(agent: agent, model: model, reasoning: reasoning, oracle: oracle, instructions: instructions)
     }
+
+    /// Whether anything picked or typed here is not what was loaded. What Save fills in by itself is no difference.
+    var differs: Bool { isLoaded && original != profile }
 
     /// Reads the profile, the catalogues and the skills off the main actor, as Settings opens.
     func load() async {

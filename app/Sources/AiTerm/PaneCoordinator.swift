@@ -7,8 +7,9 @@ import AiTermCore
 /// choosing any other row orders the pane window out, the drafts kept. Drafts live for the session only: nothing of
 /// them is saved, so the workspace's format does not change.
 ///
-/// The Archive and the two sections' signals stand in the same window, one of each, without a row: a list is selected
-/// as a draft is, and stays open, with its search and highlight, until it is closed.
+/// The Archive, the two sections' signals and Settings stand in the same window, one of each, without a row: such a list
+/// is selected as a draft is, and stays open, as it was left, until it is closed. Settings has a row while something in it
+/// is not saved, and asks before that is lost.
 ///
 /// A form reads something off the main actor before it opens (`SheetCoordinator.prepareNewTask`). A preparation that
 /// finishes adds its draft, but takes the selection only if nothing was chosen since it began: the person may have
@@ -47,6 +48,7 @@ final class PaneCoordinator {
         enum Model {
             case archive(ArchiveSheetModel)
             case signals(SignalsSheetModel)
+            case settings(SettingsModel)
         }
         let model: Model
         fileprivate(set) var before: RowSelection?
@@ -62,6 +64,7 @@ final class PaneCoordinator {
             case .draft(let draft): draft.model.title
             case .list(.archive): "Archive"
             case .list(.signals(let model)): model.title
+            case .list(.settings): "Settings"
             }
         }
     }
@@ -144,9 +147,11 @@ final class PaneCoordinator {
     /// The project's drafts, as its section draws them under its tasks.
     func drafts(in project: UUID) -> [Draft] { drafts.filter { $0.model.projectId == project } }
 
-    /// The drafts as the sidebar's projection places them.
+    /// The drafts as the sidebar's projection places them, and Settings while something in it is not saved.
     var rows: [DraftPlace: [DraftRow]] {
-        Dictionary(grouping: drafts, by: \.model.place).mapValues { $0.map { DraftRow(id: $0.id, form: $0.model.formName) } }
+        var rows = Dictionary(grouping: drafts, by: \.model.place).mapValues { $0.map { DraftRow(id: $0.id, form: $0.model.formName) } }
+        if settings?.differs == true { rows[.settings] = [DraftRow(id: PaneList.settings.id, form: "Settings")] }
+        return rows
     }
 
     /// Ends every preparation still on its way, as the app stops.
@@ -251,11 +256,56 @@ final class PaneCoordinator {
     }
 
     /// ⎋ with no search, Done and ⌘W: the list goes, and the row selected before it is selected again as an arrow key
-    /// selects it, its window or draft shown and nothing marked seen.
+    /// selects it, its window or draft shown and nothing marked seen. What Settings has unsaved goes with it.
     func close(_ list: PaneList) {
         guard let open = lists.removeValue(forKey: list) else { return }
+        if case .settings(let model) = open.model { model.stop() }
         if focus.selection == .list(list) { focus.peek(open.before.flatMap { focus.row(id: $0.id) }, force: true) }
         closeHooks(list.id)
+        if list == .settings { changeHooks(()) }
+    }
+
+    /// Whether `list` may close: Settings asks first while something in it is not saved.
+    func mayClose(_ list: PaneList) async -> Bool {
+        guard list == .settings, let open = settings, open.differs else { return true }
+        let answer = await prompter.ask(AlertPrompt(message: "Discard your changes to Settings?", detail: "What you changed and did not save is lost.",
+                                                    buttons: ["Discard", "Keep Editing"], escape: 1))
+        return answer.button == 0 && settings === open
+    }
+
+    // -- Settings -----------------------------------------------------------------------
+    /// Settings while it is open, shown or not.
+    var settings: SettingsModel? {
+        if case .settings(let model)? = lists[.settings]?.model { model } else { nil }
+    }
+
+    /// Settings, at `tab` or `agent`'s card when asked: brought back as it was left while it is open, else opened on the
+    /// saved connections once they are read. Not over a sheet, and not once something else was chosen meanwhile.
+    func openSettings(tab: SettingsTab? = nil, agent: AgentKind? = nil, _ make: @escaping (SettingsConnections) -> SettingsModel) {
+        guard sheets.sheet == nil else { return }
+        if let settings {
+            settings.ask(tab: tab, card: agent)
+            return open(.settings) { .settings(settings) }
+        }
+        let chosen = focus.generation
+        sheets.prepareSettings { [weak self] connections in
+            guard let self, focus.generation == chosen else { return }
+            let model = make(connections)
+            open(.settings) { .settings(model) }
+            followSettings(model)
+        }
+    }
+
+    /// The sidebar's row for unsaved Settings comes and goes with `differs`, whether Settings is shown or not.
+    private func followSettings(_ model: SettingsModel) {
+        withObservationTracking { _ = model.differs } onChange: { [weak self, weak model] in
+            // A turn later: this is heard before the value is written.
+            Task { @MainActor in
+                guard let self, let model, self.settings === model else { return }
+                self.changeHooks(())
+                self.followSettings(model)
+            }
+        }
     }
 
     #if DEBUG

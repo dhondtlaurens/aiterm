@@ -232,6 +232,9 @@ final class BackpackController {
     }
 
     func refreshSetup() async {
+        #if DEBUG
+        if isStill { return }
+        #endif
         guard !busy else { return }
         await refreshSetupWhileBusy()
     }
@@ -358,6 +361,8 @@ final class BackpackController {
     }
 
     #if DEBUG
+    /// A snapshot's: it keeps the setup it was given.
+    @ObservationIgnored private var isStill = false
     /// Snapshots draw a state without turning anything on.
     func preview(state: BackpackState, setup: BackpackSetup, transition: BackpackTransition? = nil,
                  phase: ConnectPhase? = nil, busy: Bool = false) {
@@ -366,6 +371,7 @@ final class BackpackController {
         self.setup = setup
         self.transition = transition
         self.phase = phase
+        isStill = true
         if case .on(let status) = state { power = status.power }
     }
     #endif

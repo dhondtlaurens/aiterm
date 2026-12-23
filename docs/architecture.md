@@ -54,9 +54,10 @@ and its waits as `AppTimings`, and `choose(_:)` owns what choosing a row does. O
 changes through `HookList`, whose hooks return removal tokens; a hook with one slot says so in its
 name. `PaneCoordinator` owns the drafts and the open lists, and `PaneWindow` the one window they stand in, with a
 hosting view kept per draft; each form's model answers `PaneForm`, and `RowFocus` decides which one is shown.
-`SheetCoordinator` owns the single sheet slot, whether Settings and Backpack Mode are open, and cancels stale
+`SheetCoordinator` owns the single sheet slot, whether Backpack Mode is open, and cancels stale
 preparation: a draft that was still being prepared when anything else opened adds its row and takes no keyboard.
-`SettingsWindow` and `BackpackWindow` show those two in a `FormWindow`. An account saved in Settings reaches the
+`BackpackWindow` shows it in a `FormWindow`. `SettingsModel` holds everything entered in Settings until Save; its `differs`
+is the one answer to whether anything is unsaved, for its row, its questions and the zoom. An account saved in Settings reaches the
 open forms' searches through `PaneCoordinator.accountsChanged`. Settings and the signal form share one
 `HarnessSettingsModel`, which keeps what is picked apart from what is saved: signals read only the saved defaults.
 Creation models share `CreationModel` and `AgentPicker`, and the stepped forms one `SteppedPane` frame configured with

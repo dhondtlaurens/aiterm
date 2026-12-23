@@ -486,6 +486,17 @@ final class AppController {
     var canPresentSettings: Bool { sheets.canPresentSettings }
     var canPresentArchive: Bool { canUseFileMenu }
 
+    /// Settings (⌘,), on the tab or at the agent's card asked for: open already, it comes back as it was left.
+    func presentSettings(tab: SettingsTab? = nil, agent: AgentKind? = nil) {
+        panes.openSettings(tab: tab, agent: agent) { [self] saved in
+            SettingsModel(jiraConfig: saved.integrations.jira.config, gitLabConfig: saved.integrations.gitLab.config, gitHubConfig: saved.gitHub,
+                          preparedIntegrations: saved.integrations, harnessModel: agents.harnessSettingsModel(), agents: agents, messaging: messaging,
+                          itermConnection: { [helper] in helper.itermConnection }, checkIterm: helper.checkIterm, preferences: preferences,
+                          setMatchItermBackground: { [helper] in helper.setMatchItermBackground($0) },
+                          setInterfaceSize: { [tiling] in tiling.setInterfaceSize($0) }, tab: tab, card: agent, prompter: prompter, backpack: backpack)
+        }
+    }
+
     /// The Archive in the pane window, reading the current archived tasks and reviews whenever it draws.
     func presentArchive() {
         guard canPresentArchive else { return }
@@ -542,7 +553,7 @@ final class AppController {
             guard let signal = state.signal(id: id) else { return }
             presentSignals(signal.isProject ? .projects : .operator)
         case .openSettings:
-            sheets.presentSettings(tab: .integrations)
+            presentSettings(tab: .integrations)
         case .openOperatorChat:
             reveal(.operatorChat)
             _ = choose(.operatorChat)

@@ -294,9 +294,7 @@ public enum Sheet {
     /// A signal trigger's description and query editors in New Signal: three lines each, short enough that the match preview
     /// stays on the sheet beneath it.
     public static let queryEditorHeight: CGFloat = 52
-    /// Settings' window: wide enough for a label beside its field inside a card.
-    public static let settingsWidth: CGFloat = 760
-    /// The height of Settings' window, and the most Backpack Mode's takes.
+    /// The most Backpack Mode's window is high.
     public static let windowHeight: CGFloat = 720
     /// An SSH connection's name field in Edit Project: room for `dev`, `acc`, `prd` and a little more, as the
     /// heading's chip says it; the host takes the rest of the row.
@@ -323,6 +321,8 @@ public enum Pane {
     /// with a line that wraps.
     public static let header: CGFloat = 124
     public static let headerLong: CGFloat = 140
+    /// The line of steps or tabs on the header's rule.
+    public static let rail: CGFloat = 36
     /// What follows from the step: matches, next runs, what will happen.
     public static let beside: CGFloat = 276
     /// The most of its height it takes under a prompt.

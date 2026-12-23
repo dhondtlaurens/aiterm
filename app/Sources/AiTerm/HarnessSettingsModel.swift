@@ -121,7 +121,7 @@ final class HarnessSettingsModel {
               snapshot.models.contains(model) else { return }
         var preference = preferences[agent] ?? ModelPreference(model: model.id, reasoning: nil)
         preference.select(model)
-        picks[agent] = preference
+        pick(preference, for: agent)
         snapshots[agent] = applyingSelection(preference, to: snapshot)
     }
 
@@ -130,7 +130,13 @@ final class HarnessSettingsModel {
               var preference = preferences[agent], let model = snapshot.models.first(where: { $0.id == preference.model }),
               model.efforts.contains(reasoning) else { return }
         preference.reasoning = reasoning
-        picks[agent] = preference
+        pick(preference, for: agent)
+    }
+
+    /// The saved default picked again is no pick. The one shown while none is saved is: Save then pins it.
+    private func pick(_ preference: ModelPreference, for agent: AgentKind) {
+        let isSaved = ModelSettings.load(for: agent, defaults: defaults) != nil
+        picks[agent] = isSaved && preference == saved[agent] ? nil : preference
     }
 
     /// Settings' Cancel.

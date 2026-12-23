@@ -85,33 +85,33 @@ enum KeyBindings {
 }
 
 /// The Interface tab's "Keyboard shortcuts" section: every key, read-only for now, under one line of
-/// help. Each group is a `SettingsGroup`, as "Sidebar badges" is above it, with rows split by a
-/// `Hairline` and the keys in `Kbd`'s caps, inked for the sheet they sit on, at the trailing edge.
+/// help. Each group is a card, as "Sidebar badges" is above it, with rows split by a
+/// `Hairline` and the keys in `Kbd`'s caps, inked for the card they lie on, at the trailing edge.
 struct KeyboardSettingsPane: View {
+    /// A line of one key to read.
+    private static let line: CGFloat = 36
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.block) {
-            VStack(alignment: .leading, spacing: Space.tight) {
-                Text("Keyboard shortcuts").font(Typography.bodyEmphasis).foregroundStyle(Palette.text)
-                    .accessibilityAddTraits(.isHeader)
-                HelpText("Shortcuts can’t be changed yet.")
-            }
+        SettingsSection("Keyboard shortcuts", line: "Shortcuts can’t be changed yet.", follows: true) {
             ForEach(KeyBindings.all) { group($0) }
         }
     }
 
     private func group(_ group: KeyBindingGroup) -> some View {
-        SettingsGroup(title: group.title, help: group.help) {
-            ForEach(Array(group.bindings.enumerated()), id: \.element.id) { index, binding in
-                if index > 0 { Hairline() }
-                HStack(spacing: Space.gap) {
-                    Text(binding.action).font(Typography.body).foregroundStyle(Palette.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Kbd(binding.keys)
+        FormCard(grouped: true) {
+            FormCardHeading(group.title, group.help)
+            SettingsLines(row: Self.line) {
+                ForEach(group.bindings) { binding in
+                    HStack(spacing: Space.block) {
+                        Text(binding.action).font(Typography.body).foregroundStyle(Palette.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Kbd(binding.keys)
+                    }
+                    // The caps are hidden from VoiceOver, so the row reads its keys out in words.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(binding.action)
+                    .accessibilityValue(binding.spokenKeys)
                 }
-                // The caps are hidden from VoiceOver, so the row reads its keys out in words.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(binding.action)
-                .accessibilityValue(binding.spokenKeys)
             }
         }
     }

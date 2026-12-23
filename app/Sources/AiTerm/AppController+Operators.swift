@@ -23,7 +23,7 @@ extension AppController {
     }
 
     func presentAgentSettings(for agent: AgentKind) {
-        sheets.presentSettings(tab: .agents, agent: agent)
+        presentSettings(agent: agent)
     }
 
     @discardableResult

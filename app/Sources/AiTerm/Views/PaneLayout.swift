@@ -61,9 +61,11 @@ struct SteppedPane<Content: View, Following: View, Notices: View>: View {
         // Under the fields it scrolls with them, unless the step's one field takes the height.
         let flows = current.hasFollowing && measures.isNarrow && !current.fills
         return PaneFrame(measures: measures) {
-            PaneHeader(title: title, place: place, summary: summary ?? PaneSteps.summary(steps, at: step).map { Text($0) }, steps: steps, step: step,
-                       marks: steps.map(\.mark), measures: measures, onSelect: moves.navigate)
-                .layoutValue(key: PanePartKey.self, value: .header)
+            PaneHeader(title: title, place: place, summary: summary ?? PaneSteps.summary(steps, at: step).map { Text($0) },
+                       isLong: steps.count > PaneSteps.named, marks: steps.map(\.mark), top: step, measures: measures) {
+                if steps.count > 1 { PaneSteps(steps: steps, step: step, isNarrow: measures.isNarrow, onSelect: moves.navigate) }
+            }
+            .layoutValue(key: PanePartKey.self, value: .header)
             PaneStep(measures: measures, beside: current.hasFollowing && !measures.isNarrow, fills: current.fills, onGround: moves.closeLists) {
                 content
             } under: {
@@ -103,8 +105,7 @@ struct ListPane<Content: View, Footer: View>: View {
         PaneRoom { size in
             let measures = PaneMeasures(size.width)
             PaneFrame(measures: measures) {
-                PaneHeader(title: title, place: nil, summary: status.map { Text($0) }, steps: [], step: 1, marks: [mark],
-                           measures: measures, onSelect: { _ in })
+                PaneHeader(title: title, summary: status.map { Text($0) }, marks: [mark], measures: measures) {}
                     .layoutValue(key: PanePartKey.self, value: .header)
                 content()
                     .padding(.horizontal, measures.edge).padding(.top, Space.margin)
@@ -116,6 +117,45 @@ struct ListPane<Content: View, Footer: View>: View {
                 }
                 .layoutValue(key: PanePartKey.self, value: .footer)
             }
+        }
+    }
+}
+
+/// The frame of a pane of several parts that are one form, a tab each: the tabs on the header's rule with a sheet of the
+/// stack for each, the part's cards in their scroll, which every part opens at its top, and the footer.
+struct TabbedPane<Tab: Hashable, Content: View, Footer: View>: View {
+    let title: String
+    let tabs: [Tab]
+    let name: (Tab) -> String
+    let mark: (Tab) -> StackMark
+    @Binding var selection: Tab
+    /// A click on the pane's ground, which closes an open list.
+    let onGround: () -> Void
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let footer: () -> Footer
+
+    var body: some View {
+        PaneRoom { size in
+            let measures = PaneMeasures(size.width), main = measures.main(hasFollowing: false)
+            PaneFrame(measures: measures) {
+                PaneHeader(title: title, marks: tabs.map(mark), top: (tabs.firstIndex(of: selection) ?? 0) + 1, measures: measures) {
+                    TabBar(values: tabs, selection: $selection) { Text(name($0)) }
+                }
+                .layoutValue(key: PanePartKey.self, value: .header)
+                PaneStep(measures: measures, beside: false, fills: false, onGround: onGround, content: content, under: {})
+                    .id(selection)
+                    .environment(\.formLabels, FormLabels(columnWidth: main))
+                    .environment(\.formColumnWidth, main)
+                    .environment(\.helpStyle, Typography.caption)
+                    .layoutValue(key: PanePartKey.self, value: .step)
+                VStack(spacing: 0) {
+                    Hairline()
+                    footer().padding(.horizontal, measures.edge).padding(.vertical, Space.block)
+                }
+                .layoutValue(key: PanePartKey.self, value: .footer)
+            }
+            .background { PaneGround(onClick: onGround) }
+            .fieldListHost()
         }
     }
 }
@@ -277,20 +317,20 @@ private struct PaneFollowing<Content: View>: View {
     }
 }
 
-/// The dark header of every pane: its title, a line on what it is for, its steps on the rule under it, and the stack at
-/// the right.
-private struct PaneHeader: View {
+/// The dark header of every pane: its title, a line on what it is for, what stands on the rule under it (`rail`: its
+/// steps or its tabs), and the stack at the right.
+private struct PaneHeader<Rail: View>: View {
     let title: String
-    let place: String?
-    let summary: Text?
-    /// None in a pane that lists, which has no steps to go through.
-    let steps: [Step]
-    let step: Int
+    var place: String? = nil
+    var summary: Text? = nil
+    /// With so many steps that what was picked in them has a line of its own.
+    var isLong = false
     let marks: [StackMark]
+    /// The sheet on top of the stack, from 1.
+    var top = 1
     let measures: PaneMeasures
-    let onSelect: (Int) -> Void
+    @ViewBuilder let rail: () -> Rail
 
-    private var isLong: Bool { steps.count > PaneSteps.named }
     /// Beside many steps in a narrow window there is less room for it.
     private var stack: CGFloat { isLong && measures.isNarrow ? Pane.stackSmall : Pane.stack }
     private var clear: CGFloat { Pane.stack + Space.block }
@@ -299,16 +339,13 @@ private struct PaneHeader: View {
         VStack(alignment: .leading, spacing: 0) {
             heading.padding(.trailing, clear)
             Spacer(minLength: isLong ? Space.inset : Space.block)
-            if steps.count > 1 {
-                PaneSteps(steps: steps, step: step, isNarrow: measures.isNarrow, onSelect: onSelect)
-                    .padding(.trailing, isLong && measures.isNarrow ? 0 : clear)
-            }
+            rail().padding(.trailing, isLong && measures.isNarrow ? 0 : clear)
         }
         .padding(.horizontal, measures.edge).padding(.top, Pane.gutter)
         .frame(maxWidth: .infinity, minHeight: isLong ? Pane.headerLong : Pane.header, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
         .overlay(alignment: .trailing) {
-            PaneStack(step: step, marks: marks).allowsHitTesting(false).frame(width: stack, height: stack * PaneStack.canvas.height / PaneStack.canvas.width)
+            PaneStack(step: top, marks: marks).allowsHitTesting(false).frame(width: stack, height: stack * PaneStack.canvas.height / PaneStack.canvas.width)
                 .padding(.trailing, measures.isNarrow ? Pane.stackInset : measures.edge)
         }
         // The current step's line lies over the rule. None of the ground takes a click, which closes the step's list.
@@ -357,9 +394,6 @@ struct PaneSteps: View {
     let onSelect: (Int) -> Void
     /// With more steps than this what was picked is said in the header's own line, not beside each.
     static let named = 3
-    /// A step's room on the rule.
-    private static let height: CGFloat = 36
-
     /// What was picked in the steps before `step`, in one line, for a form of many steps.
     static func summary(_ steps: [Step], at step: Int) -> String? {
         guard steps.count > named else { return nil }
@@ -412,7 +446,7 @@ struct PaneSteps: View {
                 }
             }
         }
-        .frame(height: Self.height)
+        .frame(height: Pane.rail)
         .overlay(alignment: .bottom) { if current { Palette.text.frame(height: Size.tabIndicator) } }
     }
 }

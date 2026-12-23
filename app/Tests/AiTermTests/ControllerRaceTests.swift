@@ -467,7 +467,7 @@ import Testing
         let controller = fixture.controller
         switch slow {
         case .newTerminal: controller.sheets.presentNewTerminal(project: fixture.project)
-        case .settings: controller.sheets.presentSettings()
+        case .settings: controller.presentSettings()
         }
         let preparing = try #require(controller.sheets.preparingSheet)
 
@@ -475,7 +475,7 @@ import Testing
         await preparing.value
 
         #expect(controller.sheet?.id == "divider-new", "⌘N then ⌘D leaves the divider sheet up")
-        #expect(controller.sheets.settings == nil)
+        #expect(controller.panes.settings == nil)
     }
 
     /// The same for a sheet the controller did not open itself: whatever fills the slot first keeps it.
@@ -485,14 +485,14 @@ import Testing
         let controller = fixture.controller
         switch slow {
         case .newTerminal: controller.sheets.presentNewTerminal(project: fixture.project)
-        case .settings: controller.sheets.presentSettings()
+        case .settings: controller.presentSettings()
         }
         let preparing = try #require(controller.sheets.preparingSheet)
 
         controller.sheet = .newDivider
         await preparing.value
 
-        #expect(controller.sheet?.id == "divider-new" && controller.sheets.settings == nil)
+        #expect(controller.sheet?.id == "divider-new" && controller.panes.settings == nil)
     }
 
     /// Opening another sheet by any route cancels the preparation, so nothing is left to finish.
@@ -515,12 +515,12 @@ import Testing
         ]
         for (name, present) in presenters {
             controller.sheet = nil
-            controller.sheets.presentSettings()
+            controller.presentSettings()
             let preparing = try #require(controller.sheets.preparingSheet)
             present()
             await preparing.value
             #expect(preparing.isCancelled, "\(name) cancels the preparation")
-            #expect(controller.sheets.settings == nil, "Settings does not open over \(name)")
+            #expect(controller.panes.settings == nil, "Settings does not open over \(name)")
             #expect(controller.sheet != nil, "\(name) opened its own sheet")
         }
     }

@@ -9,6 +9,8 @@ enum DraftPlace: Hashable {
     case section(SidebarSection)
     /// After the last project: one being added.
     case newProject
+    /// Over the projects, also while they are folded: Settings with something unsaved.
+    case settings
 }
 
 /// What the panes know of a form left open beside the sidebar, whichever it is: what its row, its window and the question

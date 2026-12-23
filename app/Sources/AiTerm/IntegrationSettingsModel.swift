@@ -185,6 +185,8 @@ final class ServiceConnection<Fields: ServiceFields> {
 
     /// Untouched unusable cards can stay inert while another card is saved.
     var hasEdits: Bool { fields != initialFields }
+    /// Whether the card says anything else than what is saved: an edit, complete or not, or a Disconnect not saved yet.
+    var differs: Bool { hasEdits || (disconnecting && !fields.hasInput) }
     var status: SettingsStatus {
         if let openingNotice, !hasEdits, test == nil, !disconnecting {
             return SettingsStatus(.attention, openingNotice)
@@ -375,6 +377,9 @@ final class IntegrationSettingsModel {
             self.record.gitHubFailed = outcome.failed
         }
     }
+
+    /// Whether any card says something else than what is saved.
+    var differs: Bool { jira.differs || gitLab.differs || gitHub.differs }
 
     private static func notice(_ state: IntegrationCredentialState) -> String? {
         switch state {

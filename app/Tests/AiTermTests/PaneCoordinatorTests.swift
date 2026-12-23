@@ -109,44 +109,40 @@ extension RaceFixture {
         #expect(pane.shown.isEmpty)
     }
 
-    /// Settings is a window of its own, and opening it counts as a sheet's opening does, also when it is closed again.
+    /// Settings asked for while the form was read is what is being typed in, also when it is closed again.
     @Test(arguments: [false, true]) func aLatePreparationTakesNothingFromSettings(closedAgain: Bool) async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
-        let pane = RecordingPane()
-        controller.focus.pane = pane
-        controller.sheets.presentSettings()
         // Asked for after Settings, a draft would drop it; asked for before, it finds Settings open.
-        await controller.sheets.preparingSheet?.value
-        controller.sheets.settingsClosed()
-        controller.panes.newTask(project: fixture.project)
-        controller.sheets.presentSettings()
-        await controller.sheets.preparingSheet?.value
-        let opened = controller.sheets.settings != nil
-        if closedAgain { controller.sheets.settingsClosed() }
-        for preparing in controller.panes.preparing { await preparing.value }
-
-        #expect(opened && controller.panes.drafts.count == 1)
-        #expect(pane.shown.isEmpty)
-    }
-
-    /// Open already, Settings and Backpack Mode come forward: that too keeps the keyboard from a draft read meanwhile.
-    @Test(arguments: [false, true]) func aLatePreparationTakesNothingFromAWindowBroughtForward(backpack: Bool) async throws {
-        let fixture = try await RaceFixture()
-        defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        let controller = fixture.controller
+        try await fixture.openSettings()
+        controller.panes.close(.settings)
         let pane = RecordingPane()
         controller.focus.pane = pane
-        func ask() { if backpack { controller.sheets.presentBackpack(controller.backpack) } else { controller.sheets.presentSettings() } }
-        ask()
-        await controller.sheets.preparingSheet?.value
         controller.panes.newTask(project: fixture.project)
-        ask()
+        try await fixture.openSettings()
+        if closedAgain { controller.panes.close(.settings) }
         for preparing in controller.panes.preparing { await preparing.value }
 
         #expect(controller.panes.drafts.count == 1)
-        #expect(pane.shown.isEmpty)
+        #expect(pane.shown.allSatisfy { $0.id == PaneList.settings.id })
+        #expect(controller.focus.selection == (closedAgain ? nil : .list(.settings)))
+    }
+
+    /// Open already, Settings and Backpack Mode come forward: that too keeps the keyboard from a draft read meanwhile.
+    @Test(arguments: [false, true]) func aLatePreparationTakesNothingFromAFormBroughtForward(backpack: Bool) async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        if backpack { controller.sheets.presentBackpack(controller.backpack) } else { try await fixture.openSettings() }
+        let pane = RecordingPane()
+        controller.focus.pane = pane
+        controller.panes.newTask(project: fixture.project)
+        if backpack { controller.sheets.presentBackpack(controller.backpack) } else { controller.presentSettings() }
+        for preparing in controller.panes.preparing { await preparing.value }
+
+        #expect(controller.panes.drafts.count == 1)
+        #expect(pane.shown.allSatisfy { $0.id == PaneList.settings.id })
     }
 
     /// ⌘, then ⌘N: the draft asked for last is the form typed into, and Settings, still being read, is dropped.
@@ -154,13 +150,13 @@ extension RaceFixture {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
-        controller.sheets.presentSettings()
+        controller.presentSettings()
         let preparing = try #require(controller.sheets.preparingSheet)
         let draft = try await fixture.openDraft()
         await preparing.value
 
         #expect(preparing.isCancelled)
-        #expect(controller.sheets.settings == nil)
+        #expect(controller.panes.settings == nil)
         #expect(controller.focus.selection == .draft(draft.id))
     }
 

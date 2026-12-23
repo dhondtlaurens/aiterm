@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import AiTermUI
 
-/// A form in a window of its own, beside the sidebar and the pane instead of over them: Settings and Backpack Mode. The
+/// A form in a window of its own, beside the sidebar and the pane instead of over them: Backpack Mode. The
 /// window is as large as the form asks to be and keeps its top edge as the form grows or shrinks.
 ///
 /// Its close button, ⌘W and the form's own Cancel are one thing: `cancel` runs and the window goes. Save and Done close

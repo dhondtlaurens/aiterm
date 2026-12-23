@@ -60,9 +60,7 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     /// Where the drafts stand, beside the sidebar: made with the sidebar, its window on first use.
     private(set) var pane: PaneWindow?
-    /// Settings, its window made as it opens.
-    private(set) var settings: SettingsWindow?
-    /// Backpack Mode, likewise.
+    /// Backpack Mode, its window made as it opens.
     private(set) var backpack: BackpackWindow?
     private lazy var archiveShortcut = ArchiveShortcut { [weak self] in self?.showArchive() }
 
@@ -90,7 +88,6 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         tiling.sidebarWindow = window
         let pane = PaneWindow(controller: controller)
         self.pane = pane
-        settings = SettingsWindow(controller: controller)
         backpack = BackpackWindow(controller: controller)
         controller.focus.pane = pane
         controller.focus.itermIsFrontmost = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ItermPreferences.bundleIdentifier }
@@ -135,10 +132,10 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         archiveShortcut.stop()
-        // Quitting saves nothing of an open Settings: the size picked in it goes back, as Cancel puts it.
+        // Quitting saves nothing of an open Settings, shown or not: the size picked in it goes back, as Cancel puts it.
         // That can change the sidebar's own frame, after the quit's last save.
-        if settings?.form.isOpen == true {
-            settings?.form.close()
+        if let settings = built?.panes.settings {
+            settings.stop()
             built?.workspace.flush()
         }
         built?.shutdown()
@@ -253,7 +250,7 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         fileMenu.addItem(withTitle: "Discard Draft", action: #selector(discardDraft), keyEquivalent: "w")
         fileItem.submenu = fileMenu
         // The standard Edit menu: without it the app has no Cut/Copy/Paste/Undo key equivalents,
-        // so the text fields in the New Task and Settings sheets could not be edited normally.
+        // so the text fields in the forms could not be edited normally.
         let editItem = NSMenuItem(); main.addItem(editItem)
         let editMenu = NSMenu(title: "Edit")
         editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -306,13 +303,13 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         NSApp.helpMenu = helpMenu
     }
 
-    @objc func openSettings() { controller.sheets.presentSettings() }
+    @objc func openSettings() { controller.presentSettings() }
     @objc func newTask() { if let project = controller.targetProject { controller.panes.newTask(project: project) } }
     @objc func newReview() { if let project = controller.targetProject { controller.panes.newReview(project: project) } }
     @objc func newTerminal() { if let project = controller.targetProject { controller.sheets.presentNewTerminal(project: project) } }
     @objc func newSignal() { controller.presentNewSignalInOpenSection() }
     /// The form in a window of its own that has the keyboard, if one has.
-    private var formWindow: FormWindow? { [settings?.form, backpack?.form].compactMap { $0 }.first(where: \.isKey) }
+    private var formWindow: FormWindow? { backpack.flatMap { $0.form.isKey ? $0.form : nil } }
     /// File › Discard Draft (⌘W), called Close on a list and on a form's own window.
     @objc func discardDraft() {
         if let formWindow { return formWindow.close() }
@@ -342,9 +339,9 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
 
 extension AiTermApp: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        // A sheet does not scale, and Settings writes the size itself, on Cancel the one it opened on: a zoom made
-        // meanwhile would be undone.
-        let zoomable = controller.sheet == nil && controller.sheets.settings == nil
+        // A sheet does not scale, and Settings with something unsaved puts the size back on Cancel: a zoom made meanwhile
+        // would be undone.
+        let zoomable = controller.sheet == nil && controller.panes.settings?.differs != true
         switch item.action {
         case #selector(checkForUpdates): return !updates.isBusy
         case #selector(openSettings): return controller.canPresentSettings
@@ -353,10 +350,12 @@ extension AiTermApp: NSMenuItemValidation {
         case #selector(newSignal): return controller.canPresentNewSignal
         case #selector(addProject), #selector(addDivider): return controller.canUseFileMenu
         case #selector(discardDraft):
-            // Settings, Backpack Mode, the Archive and the signals lists close; a draft is discarded.
+            // Backpack Mode, the Archive, the signals lists and Settings close; a draft, and what Settings has unsaved, is discarded.
             if formWindow != nil { item.title = "Close"; return true }
             let front = pane?.isKey == true ? pane?.front.flatMap(controller.panes.content) : nil
-            if case .list? = front { item.title = "Close" } else { item.title = "Discard Draft" }
+            if case .list(let list)? = front {
+                if case .settings(let settings) = list, settings.differs { item.title = "Discard Draft" } else { item.title = "Close" }
+            } else { item.title = "Discard Draft" }
             return switch front { case .draft(let draft): !draft.model.creating; case .list: true; case nil: false }
         case #selector(zoomIn): return zoomable && controller.preferences.interfaceSize.bigger != nil
         case #selector(zoomOut): return zoomable && controller.preferences.interfaceSize.smaller != nil

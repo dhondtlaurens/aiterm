@@ -1,6 +1,12 @@
 import Foundation
 import AiTermCore
 
+/// The saved credentials Settings opens on.
+struct SettingsConnections: Sendable {
+    var integrations: IntegrationSettingsState = .empty
+    var gitHub: GitHubConfig?
+}
+
 /// The sidebar's one sheet slot, and every way into it: what is presented, the preparation still
 /// on its way to the slot, and the models the New Task and New Review sheets are opened with.
 ///
@@ -17,16 +23,12 @@ final class SheetCoordinator {
     var sheet: SheetKind? {
         didSet { if sheet != nil, sheet?.id != oldValue?.id { presentations += 1 } }
     }
-    /// What Settings is open on, in its own window (`SettingsWindow`); nil while it is closed.
-    private(set) var settings: SettingsOpening?
-    /// Shows `settings`: just opened, or asked for again.
-    @ObservationIgnored var showSettings: (@MainActor (SettingsOpening) -> Void)?
     /// Backpack Mode's form, in its own window (`BackpackWindow`); nil while it is closed.
     private(set) var backpack: BackpackSheetModel?
     @ObservationIgnored var showBackpack: (@MainActor (BackpackSheetModel) -> Void)?
-    /// How many sheets have filled the slot, and how often Settings or Backpack Mode was opened or brought forward: a
-    /// draft read meanwhile, also when that one is closed again, does not take the keyboard when it is ready
-    /// (`PaneCoordinator.newTask`).
+    /// How many sheets have filled the slot, how often Backpack Mode was opened or brought forward and how often Settings
+    /// was asked for: a draft read meanwhile, also when that one is closed again, does not take the keyboard when it is
+    /// ready (`PaneCoordinator.newTask`).
     @ObservationIgnored private(set) var presentations = 0
     /// The preparation on its way to the slot, if any; tests await it.
     @ObservationIgnored private(set) var preparingSheet: Task<Void, Never>?
@@ -123,36 +125,21 @@ final class SheetCoordinator {
     func backpackClosed() { backpack = nil }
 
     // -- what reads something first -----------------------------------------------------
-    /// Settings opens on the saved connections, read off the main actor: the Keychain and
-    /// UserDefaults, which can take a moment, and a Keychain that asks for access longer still.
     /// Off behind a sheet, as the zoom and view items are.
     var canPresentSettings: Bool { sheet == nil }
 
-    /// Opened once its connections are read, unless a sheet came up meanwhile; open already, it comes forward.
-    /// `tab` is the tab it opens on, nil its own choice. `agent` opens Agents, scrolled to that agent's card.
-    func presentSettings(tab: SettingsTab? = nil, agent: AgentKind? = nil) {
-        guard canPresentSettings else { return }
-        if let settings {
-            cancelPreparation()
-            presentations += 1
-            settings.ask(tab: tab, agent: agent)
-            showSettings?(settings)
-            return
-        }
+    /// Hands `open` the saved connections Settings opens on, unless something else was asked for meanwhile. They are read off
+    /// the main actor: the Keychain and UserDefaults, which can take a moment, and a Keychain that asks for access longer still.
+    func prepareSettings(_ open: @escaping @MainActor (SettingsConnections) -> Void) {
         preparingSheet?.cancel()
+        presentations += 1
         let integrations = integrationSettings, gitHub = gitHubSettings
         preparingSheet = Task {
-            let saved = await BackgroundWork.run { (integrations: integrations(), gitHub: gitHub()) }
+            let saved = await BackgroundWork.run { SettingsConnections(integrations: integrations(), gitHub: gitHub()) }
             guard !Task.isCancelled, canPresentSettings else { return }
-            let opening = SettingsOpening(integrations: saved.integrations, gitHub: saved.gitHub, tab: tab, agent: agent)
-            settings = opening
-            presentations += 1
-            showSettings?(opening)
+            open(saved)
         }
     }
-
-    /// Its window went, by Save, Cancel or its close button.
-    func settingsClosed() { settings = nil }
 
     /// The New Terminal sheet, prefilled with the next free name. It asks for nothing else: the
     /// terminal opens in the project folder and starts no agent. The branch the destination line

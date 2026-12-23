@@ -20,7 +20,15 @@ import AiTermUI
              drawn("archive-none", width) { ArchiveSheet(model: archive(query: "payments")) },
              drawn("archive-empty", width) { ArchiveSheet(model: ArchiveSnapshots.model(entries: [], query: "")) },
              drawn("agent", width) { NewTaskSheet(model: task()).seeded(step: TaskCreation.agentStep) },
-             drawn("task-unborn", width) { Refused(model: task(refusal: UnbornBranchError(branch: "main"))) }]
+             drawn("task-unborn", width) { Refused(model: task(refusal: UnbornBranchError(branch: "main"))) },
+             drawn("settings-operator", width) { SettingsView(model: settings(.operator)) },
+             drawn("settings-agents", width) { SettingsView(model: settings(.agents)) },
+             drawn("settings-integrations", width) { SettingsView(model: settings(.integrations)) },
+             drawn("settings-interface", width) { SettingsView(model: settings(.interface)) },
+             drawn("settings-saved-key", width) { SettingsView(model: settings(.integrations, savedKeys: true)) },
+             drawn("settings-iterm-off", width) {
+                 SettingsView(model: settings(.integrations, iterm: .waitingForIterm, mac: BackpackSetup(sleepRule: false, location: false, network: nil)))
+             }]
         }
     }
 
@@ -106,6 +114,45 @@ import AiTermUI
                     row(.schedule, "Weekly dependency bumps", "Every Monday at 9am", state: .schedule("Next run: 28 Dec 2026 09:00")),
                     row(.gitHub, "Stale pull requests", "is:pr is:open updated:<2026-02-01", mono: true, state: .switchedOff, off: true)]
         return SignalsSheetModel(section: .operator, rows: { rows })
+    }
+
+    private static func settings(_ tab: SettingsTab, savedKeys: Bool = false, iterm: ItermConnection = .connected(version: "3.7.2"),
+                                 mac: BackpackSetup = BackpackSetup(sleepRule: true, location: true, network: nil)) -> SettingsModel {
+        func ready(_ agent: AgentKind, _ model: String, _ effort: String) -> HarnessSnapshot {
+            .reduce(agent: agent, cliAvailable: true, integrationState: .current,
+                    models: [AgentModel(id: model, label: model, detail: nil, efforts: ["low", "medium", "high"], defaultEffort: effort)],
+                    checks: [HarnessCheck(.cli, passed: true, explanation: nil), HarnessCheck(.integration, passed: true, explanation: nil)])
+        }
+        let checked = ["claude": "2.1.301", "codex": "0.161.0", "agy": "1.4.0", "pi": "1.4.0"].map { agent, version in
+            #""\#(agent)": {"version": "\#(version)", "pasteSafe": true, "submitSafe": true, "scenarios": {}}"#
+        }.joined(separator: ", ")
+        let profile = OperatorSettingsModel.Loaded(
+            profile: OperatorProfile(agent: .claude, model: "opus", reasoning: "high",
+                                     oracle: OracleSetting(isOn: true, agent: .codex, model: "gpt-6-astra", reasoning: "high"),
+                                     instructions: "Keep merge requests small."),
+            models: [.claude: models(.claude), .codex: [AgentModel(id: "gpt-6-astra", label: "gpt-6-astra", detail: nil, efforts: ["low", "medium", "high"], defaultEffort: "high")]],
+            agentDefaults: [:], skills: [])
+        let chat = OperatorSettingsModel(installed: { [.claude, .codex] }, load: { profile }, save: { _ in })
+        chat.received(profile)
+        let backpack = BackpackController.inert()
+        backpack.preview(state: .off, setup: mac)
+        let legacy = savedKeys ? SettingsSnapshots.legacyKeys : .empty
+        return SettingsModel(
+            jiraConfig: nil, gitLabConfig: nil,
+            harnessModel: .preview(snapshots: [.claude: ready(.claude, "Opus 5.6", "high"), .codex: ready(.codex, "gpt-6-astra", "medium"),
+                                               .agy: ready(.agy, "Gemini 4 Neon", "medium"), .pi: ready(.pi, "openai-codex / gpt-5.6", "medium")]),
+            agents: .inert(configPaths: [.claude: "~/.config/claude"]),
+            messaging: .preview(file: DeliveryCheckFile(data: Data(#"{\#(checked), "iterm": {"version": "3.7.2", "keystrokesPassThrough": true, "backgroundWindow": true, "scenarios": {}}}"#.utf8)),
+                                versions: [.claude: "2.1.301", .codex: "0.161.0", .agy: "1.4.0", .pi: "1.4.0"]),
+            verified: CompatVerified(lines: [.claude: "2.1", .codex: "0.161"]),
+            itermConnection: { iterm }, checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: iterm == .connected(version: "3.7.2")) },
+            preferences: Fixture.preferences, setMatchItermBackground: { _ in }, setInterfaceSize: { _ in }, tab: tab, backpack: backpack,
+            operatorSettings: chat,
+            integrations: IntegrationSettingsModel(
+                jira: savedKeys ? nil : JiraConfig(siteURL: site, email: "you@example.com", token: "0123456789abcdef"),
+                gitLab: savedKeys ? nil : GitLabConfig(hostURL: URL(string: "https://gitlab.com")!, token: "0123456789abcdef"),
+                defaults: Fixture.defaults, prepared: legacy,
+                testJira: { _ in "Sam" }, testGitLab: { _ in "sam" }))
     }
 
     private static func archive(query: String = "") -> ArchiveSheetModel {

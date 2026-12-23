@@ -114,10 +114,10 @@ import Testing
                                        jiraSettings: { onMain.withLock { $0.append(Thread.isMainThread) }; return jira },
                                        gitLabSettings: { onMain.withLock { $0.append(Thread.isMainThread) }; return nil },
                                        gitHubSettings: { nil })
-        controller.sheets.presentSettings()
-        await eventually { controller.sheets.settings != nil }
-        let saved = try #require(controller.sheets.settings?.integrations)
-        #expect(saved.jira.config == jira && saved.gitLab.config == nil)
+        controller.presentSettings()
+        await eventually { controller.panes.settings != nil }
+        let saved = try #require(controller.panes.settings?.integrations)
+        #expect(saved.jira.fields == JiraFields(jira) && saved.gitLab.fields == GitLabFields(nil))
         #expect(onMain.withLock { $0 } == [false, false])
     }
 
@@ -130,9 +130,10 @@ import Testing
             gitLabSettings: { Issue.record("Settings must use its prepared-state port"); return nil },
             integrationSettings: { calls.withLock { $0.append(Thread.isMainThread) }; return prepared })
         defer { controller.shutdown() }
-        controller.sheets.presentSettings()
+        controller.presentSettings()
         await controller.sheets.preparingSheet?.value
-        #expect(controller.sheets.settings?.integrations == prepared)
+        #expect(controller.panes.settings?.integrations.jira.fields.site == "https://jira-b.invalid")
+        #expect(controller.panes.settings?.integrations.jira.canDisconnect == true)
         #expect(calls.withLock { $0 } == [false])
     }
 
@@ -151,20 +152,15 @@ import Testing
     @Test func settingsOpensAtAnAgentsCard() async throws {
         let (controller, dir) = try loadedController()
         defer { try? FileManager.default.removeItem(at: dir) }
-        controller.sheets.presentSettings(tab: .integrations, agent: .codex)
-        await eventually { controller.sheets.settings != nil }
-        let opening = try #require(controller.sheets.settings)
-        #expect(opening.tab == .agents && opening.agent == .codex)
-        let view = SettingsView(jiraConfig: nil, gitLabConfig: nil, harnessModel: .preview(),
-                                itermConnection: { .waitingForIterm }, checkIterm: { ItermEnvironment(installed: true, pythonAPIEnabled: true) },
-                                preferences: .scratch(), setMatchItermBackground: { _ in }, setInterfaceSize: { _ in },
-                                opening: opening)
-        #expect(view.tab == .agents, "on Agents, though iTerm2 would open it on Integrations")
+        controller.presentSettings(tab: .integrations, agent: .codex)
+        await eventually { controller.panes.settings != nil }
+        let settings = try #require(controller.panes.settings)
+        #expect(settings.tab == .agents && settings.card == .codex, "on Agents, though iTerm2 would open it on Integrations")
 
         // Asked for again while it is open, it goes where it is asked to: nothing is read a second time.
-        controller.sheets.presentSettings(tab: .integrations)
-        #expect(controller.sheets.settings === opening && controller.sheets.preparingSheet?.isCancelled != true)
-        #expect(opening.tab == .integrations && opening.agent == nil && opening.asks == 2)
+        controller.presentSettings(tab: .integrations)
+        #expect(controller.panes.settings === settings && controller.sheets.preparingSheet?.isCancelled != true)
+        #expect(settings.tab == .integrations && settings.card == nil)
     }
 
     /// ⌘, behind a sheet does nothing.
@@ -174,10 +170,10 @@ import Testing
         controller.sheets.presentNewDivider()
         #expect(!controller.canPresentSettings)
 
-        controller.sheets.presentSettings()
+        controller.presentSettings()
 
         #expect(controller.sheet?.id == AppController.SheetKind.newDivider.id)
-        #expect(controller.sheets.settings == nil && controller.sheets.preparingSheet == nil)
+        #expect(controller.panes.settings == nil && controller.sheets.preparingSheet == nil)
     }
 
     /// The launch probe records the hook port in the supplied harness home.

@@ -92,7 +92,7 @@ struct ItermSettingsCard: View {
             IntegrationMark(service: .iterm, size: Size.control)
         } content: {
             if card.steps.isEmpty {
-                HelpText(ItermCardPresentation.summary)
+                SettingsCardLine(ItermCardPresentation.summary)
             } else {
                 NumberedSteps(card.steps)
             }
