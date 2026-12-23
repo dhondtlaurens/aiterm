@@ -23,12 +23,8 @@ final class SheetCoordinator {
     var sheet: SheetKind? {
         didSet { if sheet != nil, sheet?.id != oldValue?.id { presentations += 1 } }
     }
-    /// Backpack Mode's form, in its own window (`BackpackWindow`); nil while it is closed.
-    private(set) var backpack: BackpackSheetModel?
-    @ObservationIgnored var showBackpack: (@MainActor (BackpackSheetModel) -> Void)?
-    /// How many sheets have filled the slot, how often Backpack Mode was opened or brought forward and how often Settings
-    /// was asked for: a draft read meanwhile, also when that one is closed again, does not take the keyboard when it is
-    /// ready (`PaneCoordinator.newTask`).
+    /// How many sheets have filled the slot, and how often Settings was asked for: a draft read meanwhile, also when that
+    /// one is closed again, does not take the keyboard when it is ready (`PaneCoordinator.newTask`).
     @ObservationIgnored private(set) var presentations = 0
     /// The preparation on its way to the slot, if any; tests await it.
     @ObservationIgnored private(set) var preparingSheet: Task<Void, Never>?
@@ -110,19 +106,6 @@ final class SheetCoordinator {
         guard canChangeWorkspace, let current = state.terminal(id: terminal.id) else { return }
         present(.rename(.terminal(current)))
     }
-
-    /// Backpack Mode's form, its model built once here; open already, it comes forward. Not behind a sheet, as Settings.
-    func presentBackpack(_ backpack: BackpackController) {
-        guard sheet == nil else { return }
-        cancelPreparation()
-        presentations += 1
-        let model = self.backpack ?? BackpackSheetModel(backpack: backpack)
-        self.backpack = model
-        showBackpack?(model)
-    }
-
-    /// Its window went, whichever way.
-    func backpackClosed() { backpack = nil }
 
     // -- what reads something first -----------------------------------------------------
     /// Off behind a sheet, as the zoom and view items are.

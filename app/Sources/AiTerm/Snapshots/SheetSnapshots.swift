@@ -108,7 +108,7 @@ enum SheetSnapshots {
                 NameSheet.newTerminal(project: Fixture().project, suggestedName: "shell 2", branch: "main", canCreate: true,
                                       createTerminal: { _ in })
             },
-        ] + nameSheets + backpackSheets + archiveSheets + signalsSheets
+        ] + nameSheets + archiveSheets + signalsSheets
     }
 
     /// Appended after the existing regression set so its images keep their render order.
@@ -443,40 +443,37 @@ enum SheetSnapshots {
         ]
     }
 
-    /// Backpack Mode's sheet in each of its states, on an inert controller set to draw it: its
-    /// `.task` — the load, the scans and the lid — does not run in an offscreen render.
-    private static var backpackSheets: [Snapshot] {
+    /// Backpack Mode in each of its states, on an inert controller set to draw it.
+    static var backpackStates: [(name: String, model: @MainActor @Sendable () -> BackpackSheetModel)] {
         let ready = BackpackSetup(sleepRule: true, location: true, network: hotspot)
-        let safe = BackpackState.on(BackpackStatus(network: hotspot, joined: true, power: PowerReading(level: 64, onBattery: true)))
         return [
-            backpackSheet("hotspot", setup: ready, chosen: hotspot),
-            backpackSheet("looking", setup: ready, chosen: nil),
-            backpackSheet("allow", setup: BackpackSetup(sleepRule: false, location: false, network: hotspot), chosen: hotspot),
-            backpackSheet("connecting", setup: ready, chosen: hotspot, started: true, phase: .keepingAwake, busy: true),
-            backpackSheet("not-found", setup: ready, chosen: hotspot, started: true, phase: .notInRange, busy: true),
-            backpackSheet("failed", setup: ready, chosen: hotspot, started: true, phase: .failed(.joinFailed(network: hotspot))),
-            backpackSheet("safe", setup: ready, chosen: hotspot, started: true, phase: .safe, state: safe),
-            backpackSheet("safe-with-work", setup: ready, chosen: hotspot, started: true, phase: .safe,
-                          state: .on(BackpackStatus(network: hotspot, joined: true,
-                                                   power: PowerReading(level: 64, onBattery: true), until: .agentsStop))),
+            ("", { backpack(setup: ready) }),
+            ("-looking", { backpack(setup: ready, chosen: nil) }),
+            ("-allow", { backpack(setup: BackpackSetup(sleepRule: false, location: false, network: hotspot)) }),
+            ("-connecting", { backpack(setup: ready, started: true, phase: .keepingAwake, busy: true) }),
+            ("-missing", { backpack(setup: ready, started: true, phase: .notInRange, busy: true) }),
+            ("-failed", { backpack(setup: ready, started: true, phase: .failed(.joinFailed(network: hotspot))) }),
+            ("-on", { backpack(setup: ready, started: true, phase: .safe, state: safe(.turnedOff)) }),
+            ("-on-work", { backpack(setup: ready, started: true, phase: .safe, state: safe(.agentsStop)) }),
         ]
     }
 
-    private static let hotspot = "Laurens’s iPhone"
+    private static let hotspot = "Sam’s iPhone"
 
-    /// `backpack-sheet-<name>.png`: the hotspot chosen as a scan would choose it, and Connect pressed
-    /// when `started`.
-    private static func backpackSheet(_ name: String, setup: BackpackSetup, chosen: String?, started: Bool = false,
-                                      phase: ConnectPhase? = nil, busy: Bool = false, state: BackpackState = .off) -> Snapshot {
-        Snapshot("backpack-sheet-\(name).png") {
-            let backpack = BackpackController.inert()
-            backpack.network = hotspot
-            backpack.preview(state: state, setup: setup, phase: phase, busy: busy)
-            let model = BackpackSheetModel(backpack: backpack)
-            model.choose(chosen)
-            if started { model.previewStarted() }
-            return BackpackSheet(model: model)
-        }
+    private static func safe(_ until: BackpackUntil) -> BackpackState {
+        .on(BackpackStatus(network: hotspot, joined: true, power: PowerReading(level: 64, onBattery: true), until: until))
+    }
+
+    /// The hotspot chosen as a scan would choose it, and Connect pressed when `started`.
+    private static func backpack(setup: BackpackSetup, chosen: String? = hotspot, started: Bool = false,
+                                 phase: ConnectPhase? = nil, busy: Bool = false, state: BackpackState = .off) -> BackpackSheetModel {
+        let backpack = BackpackController.inert()
+        backpack.network = hotspot
+        backpack.preview(state: state, setup: setup, phase: phase, busy: busy)
+        let model = BackpackSheetModel(backpack: backpack)
+        if let chosen { model.choose(chosen); model.password = "0123456789" }
+        if started { model.previewStarted() }
+        return model
     }
 }
 

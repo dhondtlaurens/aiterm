@@ -31,13 +31,11 @@ enum SheetHeight: Equatable {
 /// and `Space.block` from its rule, except when its last line is a `TabBar` (`headerEndsInTabs`): then the
 /// tabs stand on the rule and the selected one's underline covers it.
 ///
-/// It frames a form in a window of its own too (`FormWindow`), which has its own `width` and, under its close button,
-/// more room over the title (`titleTop`). The lists its fields open are drawn over all of it (`fieldListHost`).
+/// The lists its fields open are drawn over all of it (`fieldListHost`).
 struct SheetLayout<Header: View, Content: View, Footer: View>: View {
     let title: String
     let width: CGFloat
     let height: SheetHeight
-    let titleTop: CGFloat
     /// The header ends in a `TabBar`, whose selected underline lies on the header's rule.
     let headerEndsInTabs: Bool
     #if DEBUG
@@ -49,14 +47,13 @@ struct SheetLayout<Header: View, Content: View, Footer: View>: View {
     let content: Content
     let footer: Footer
 
-    init(title: String, width: CGFloat = Sheet.width, height: SheetHeight, titleTop: CGFloat = Space.section, headerEndsInTabs: Bool = false,
+    init(title: String, width: CGFloat = Sheet.width, height: SheetHeight, headerEndsInTabs: Bool = false,
          @ViewBuilder header: () -> Header,
          @ViewBuilder content: () -> Content,
          @ViewBuilder footer: () -> Footer) {
         self.title = title
         self.width = width
         self.height = height
-        self.titleTop = titleTop
         self.headerEndsInTabs = headerEndsInTabs
         self.header = header()
         self.content = content()
@@ -104,7 +101,7 @@ struct SheetLayout<Header: View, Content: View, Footer: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             header
         }
-        .padding(.horizontal, Space.margin).padding(.top, titleTop)
+        .padding(.horizontal, Space.margin).padding(.top, Space.section)
         .padding(.bottom, headerEndsInTabs ? 0 : Space.block)
         .frame(maxWidth: .infinity, alignment: .leading)
         // Behind the header, so a tab's underline is drawn over it.

@@ -207,7 +207,7 @@ card presenter.
 - [x] **4b. The rules from the drawing round** in those forms: fix button, Add buttons, empty states.
 - [x] **4c. Current and older models.**
 - [x] **5a. Settings as a pane;** its window goes.
-- [ ] **5b. Backpack Mode as a pane;** `FormWindow` goes.
+- [x] **5b. Backpack Mode as a pane;** `FormWindow` goes.
 - [ ] **6a. New Terminal, Rename and Add Divider as panes;** the sheet slot, its layout and what the tiling and the pane window do for a sheet
   (`sheetWillBegin`, `sheetDidEnd`, their notifications and tests) go; the rest of `SidebarTiling` stays.
 - [ ] **6b. Review Decisions as a pane;** its panel goes.

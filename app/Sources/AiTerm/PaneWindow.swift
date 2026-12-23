@@ -70,7 +70,7 @@ final class PaneWindow: PanePresenting {
             window.makeKeyAndOrderFront(nil)
             restoreFocus(of: id, in: window)
         } else if let form = keyWindow(), form !== window, form !== controller.tiling.sidebarWindow {
-            // Backpack Mode is being typed in: beside it, never over it.
+            // Another window of the app is being typed in: beside it, never over it.
             window.order(.below, relativeTo: form.windowNumber)
         } else {
             window.orderFront(nil)

@@ -608,7 +608,7 @@ import Testing
         try controller.workspace.load()
         controller.backpack.network = "Phone"
         controller.toggleBackpack()
-        guard let model = controller.sheets.backpack else { Issue.record("not opened"); return }
+        guard let model = controller.panes.backpack else { Issue.record("not opened"); return }
         await model.load()
         #expect(model.until == .turnedOff)
         model.until = .agentsStop
@@ -670,7 +670,7 @@ import Testing
         #expect(!backpack.isOn)
     }
 
-    /// The desk click opens the form once; ⌘B while it connects neither replaces it, nor
+    /// ⌘B opens the form once; while it connects it neither replaces it, nor
     /// opens another once it is gone, nor turns anything off. The hotspot is out
     /// of range, so the connect keeps retrying and `busy` holds until the Cancel.
     @Test func toggleWhileConnectingDoesNothing() async {
@@ -682,14 +682,16 @@ import Testing
         let controller = AppController(store: StateStore(url: url), preferences: .scratch(), backpackPorts: fake.ports)
         let backpack = controller.backpack
         controller.toggleBackpack()
-        guard let model = controller.sheets.backpack else { Issue.record("not opened"); return }
+        guard let model = controller.panes.backpack else { Issue.record("not opened"); return }
         let connecting = Task { await backpack.connect(network: "Phone", password: nil) }
         await eventually(describing: "the connect to start") { backpack.busy }
         controller.toggleBackpack()
-        #expect(controller.sheets.backpack === model)
-        controller.sheets.backpackClosed()
+        #expect(controller.panes.backpack === model)
+        // Gone as the lid takes it: the attempt under way goes on.
+        model.end()
+        controller.panes.close(.backpack)
         controller.toggleBackpack()
-        #expect(controller.sheets.backpack == nil, "it does not open while it connects")
+        #expect(controller.panes.backpack == nil, "it does not open while it connects")
         #expect(backpack.busy && !backpack.isOn)
         await backpack.cancelConnect()
         await connecting.value
@@ -707,9 +709,9 @@ import Testing
         controller.backpack.preview(state: .off, setup: setup, transition: .turningOff)
         #expect(!controller.backpack.busy)
         controller.toggleBackpack()
-        #expect(controller.sheets.backpack == nil, "it does not open while it switches")
+        #expect(controller.panes.backpack == nil, "it does not open while it switches")
         controller.backpack.preview(state: .off, setup: setup, transition: nil)
         controller.toggleBackpack()
-        #expect(controller.sheets.backpack != nil, "it opens once it has switched")
+        #expect(controller.panes.backpack != nil, "it opens once it has switched")
     }
 }

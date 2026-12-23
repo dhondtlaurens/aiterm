@@ -121,6 +121,22 @@ struct ListPane<Content: View, Footer: View>: View {
     }
 }
 
+/// The frame of a pane that is one form without steps: the header with a line on what it is for, its cards in their
+/// scroll, and the footer.
+struct FormPane<Content: View, Footer: View>: View {
+    let title: String
+    /// What it is about, said after the title.
+    var place: String? = nil
+    var summary: String? = nil
+    let mark: StackMark
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let footer: () -> Footer
+
+    var body: some View {
+        CardPane(title: title, place: place, summary: summary, marks: [mark], top: 1, part: 0, onGround: {}, rail: {}, content: content, footer: footer)
+    }
+}
+
 /// The frame of a pane of several parts that are one form, a tab each: the tabs on the header's rule with a sheet of the
 /// stack for each, the part's cards in their scroll, which every part opens at its top, and the footer.
 struct TabbedPane<Tab: Hashable, Content: View, Footer: View>: View {
@@ -135,15 +151,34 @@ struct TabbedPane<Tab: Hashable, Content: View, Footer: View>: View {
     @ViewBuilder let footer: () -> Footer
 
     var body: some View {
+        CardPane(title: title, marks: tabs.map(mark), top: (tabs.firstIndex(of: selection) ?? 0) + 1, part: selection, onGround: onGround, rail: {
+            TabBar(values: tabs, selection: $selection) { Text(name($0)) }
+        }, content: content, footer: footer)
+    }
+}
+
+/// What `FormPane` and `TabbedPane` share.
+private struct CardPane<Part: Hashable, Rail: View, Content: View, Footer: View>: View {
+    let title: String
+    var place: String? = nil
+    var summary: String? = nil
+    let marks: [StackMark]
+    let top: Int
+    /// The part shown: another one's scroll starts at its top.
+    let part: Part
+    let onGround: () -> Void
+    @ViewBuilder let rail: () -> Rail
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let footer: () -> Footer
+
+    var body: some View {
         PaneRoom { size in
             let measures = PaneMeasures(size.width), main = measures.main(hasFollowing: false)
             PaneFrame(measures: measures) {
-                PaneHeader(title: title, marks: tabs.map(mark), top: (tabs.firstIndex(of: selection) ?? 0) + 1, measures: measures) {
-                    TabBar(values: tabs, selection: $selection) { Text(name($0)) }
-                }
-                .layoutValue(key: PanePartKey.self, value: .header)
+                PaneHeader(title: title, place: place, summary: summary.map { Text($0) }, marks: marks, top: top, measures: measures, rail: rail)
+                    .layoutValue(key: PanePartKey.self, value: .header)
                 PaneStep(measures: measures, beside: false, fills: false, onGround: onGround, content: content, under: {})
-                    .id(selection)
+                    .id(part)
                     .environment(\.formLabels, FormLabels(columnWidth: main))
                     .environment(\.formColumnWidth, main)
                     .environment(\.helpStyle, Typography.caption)

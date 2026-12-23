@@ -16,14 +16,18 @@ extension EnvironmentValues {
 /// | --- | --- | --- |
 /// | `FormCard { … }`, a form of single rows | `Space.block` | `Palette.text` |
 /// | `FormCard(grouped: true) { … }`, rows that say one thing together, under a `FormCardHeading` or on their own | `Space.gap` | `Palette.muted` |
+/// | `FormCard(waits: true) { … }`, something the form waits for you to do first | either | its edge is amber (`raisedCard`) |
 ///
 /// The card's edge takes its own `Hairline` of room, so what stands on it is `Space.block` clear of the edge itself.
 /// Several cards stand in `FormCards`.
 public struct FormCard<Content: View>: View {
     let grouped: Bool
+    let waits: Bool
     let content: Content
 
-    public init(grouped: Bool = false, @ViewBuilder content: () -> Content) { self.grouped = grouped; self.content = content() }
+    public init(grouped: Bool = false, waits: Bool = false, @ViewBuilder content: () -> Content) {
+        self.grouped = grouped; self.waits = waits; self.content = content()
+    }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: grouped ? Space.gap : Space.block) { content }
@@ -31,7 +35,7 @@ public struct FormCard<Content: View>: View {
             // A group opens with a small label, whose line already leaves room over it.
             .padding(.top, grouped ? Space.block : Space.block + Hairline.thickness)
             .padding([.horizontal, .bottom], Space.block + Hairline.thickness)
-            .raisedCard(clickThrough: true)
+            .raisedCard(waits: waits, clickThrough: true)
             .environment(\.formGrouped, grouped)
     }
 }

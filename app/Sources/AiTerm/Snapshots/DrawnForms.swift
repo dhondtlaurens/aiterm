@@ -28,7 +28,7 @@ import AiTermUI
              drawn("settings-saved-key", width) { SettingsView(model: settings(.integrations, savedKeys: true)) },
              drawn("settings-iterm-off", width) {
                  SettingsView(model: settings(.integrations, iterm: .waitingForIterm, mac: BackpackSetup(sleepRule: false, location: false, network: nil)))
-             }]
+             }] + SheetSnapshots.backpackStates.map { state in drawn("backpack\(state.name)", width) { BackpackSheet(model: state.model()) } }
         }
     }
 

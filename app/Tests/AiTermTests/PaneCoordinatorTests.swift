@@ -134,15 +134,15 @@ extension RaceFixture {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
-        if backpack { controller.sheets.presentBackpack(controller.backpack) } else { try await fixture.openSettings() }
+        if backpack { controller.panes.openBackpack(controller.backpack) } else { try await fixture.openSettings() }
         let pane = RecordingPane()
         controller.focus.pane = pane
         controller.panes.newTask(project: fixture.project)
-        if backpack { controller.sheets.presentBackpack(controller.backpack) } else { controller.presentSettings() }
+        if backpack { controller.panes.openBackpack(controller.backpack) } else { controller.presentSettings() }
         for preparing in controller.panes.preparing { await preparing.value }
 
         #expect(controller.panes.drafts.count == 1)
-        #expect(pane.shown.allSatisfy { $0.id == PaneList.settings.id })
+        #expect(pane.shown.allSatisfy { $0.id == (backpack ? PaneList.backpack : .settings).id })
     }
 
     /// ⌘, then ⌘N: the draft asked for last is the form typed into, and Settings, still being read, is dropped.

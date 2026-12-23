@@ -70,8 +70,7 @@ segmented track, search or push button is `Size.control` high at `Radius.control
 and the footer all stand; in a window with no room for it, `Space.margin` from either side. The header is `header` (124)
 high, `headerLong` (140) for a form of more than three steps, and grows only for a line that wraps. From `columns` (961) what
 follows from the step stands beside its cards, `beside` (276) wide; below that under them. A label's column is `label` (168)
-wide, and a form column under `labelsBeside` (640) puts its labels above. Backpack Mode's window
-is `Sheet.width` wide and at most `Sheet.windowHeight` (720) high.
+wide, and a form column under `labelsBeside` (640) puts its labels above.
 
 What a form asks stands on cards (`FormCard`), `Space.margin` under the header and `Space.block` apart, and space parts what
 is on one: `Space.block` between single rows, `Space.gap` in a group that says one thing together, whose labels recede to
@@ -215,7 +214,8 @@ explains ownership and the full reusable vocabulary.
 | `SteppedPane`, `Step`, `StepNavigation`, `StepFooter`, `PaneFrame`, `PaneMeasures` | The one frame of a form with steps: header with the steps on its rule, the step’s cards, what follows and footer, on one column, exactly as high as its window; completed-step navigation, validation, a failure’s fix beside Cancel (`FooterFix`), actions and keys. |
 | `PaneStack`, `StackMark`, `StackGeometry` | One sheet per step, drawn from a position: the current one on top with a mark for what is picked; forward it leaves straight up, back it returns. |
 | `ListPane`, `PaneFacts`, `PaneSummary` | The same frame for a list; the card of what follows: found or listed rows under a heading, and what the current picks do in words. |
-| `FormWindow`, `SheetLayout`, `SheetFooter` | Backpack Mode’s own window, and the header, content and footer it and the one-field sheets share. |
+| `FormPane`, `TabbedPane` | The same frame for a form without steps (Backpack Mode) and for one of several parts, a tab each on the header’s rule (Settings). |
+| `SheetLayout`, `SheetFooter` | The header, content and footer of the one-field sheets. |
 | `AgentPicker`, `AgentField` | The one way an agent, its model and its reasoning are chosen: tiles, a model list and segments, in the open or behind one field. |
 | `PromptField`, `FilledPrompt`, `EditableList`, `CheckRow`, `FieldList` | The one prompt editor, list you add to, checkbox, and list that opens from a field, drawn above the scrolling content. |
 | `DraftRowView` | An open form’s row in the task row’s grid: the form’s mark, its name or what was typed, and the step it is on. |

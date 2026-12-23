@@ -294,8 +294,6 @@ public enum Sheet {
     /// A signal trigger's description and query editors in New Signal: three lines each, short enough that the match preview
     /// stays on the sheet beneath it.
     public static let queryEditorHeight: CGFloat = 52
-    /// The most Backpack Mode's window is high.
-    public static let windowHeight: CGFloat = 720
     /// An SSH connection's name field in Edit Project: room for `dev`, `acc`, `prd` and a little more, as the
     /// heading's chip says it; the host takes the rest of the row.
     public static let connectionNameWidth: CGFloat = 96

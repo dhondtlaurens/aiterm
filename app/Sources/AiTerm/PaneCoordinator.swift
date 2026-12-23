@@ -7,7 +7,7 @@ import AiTermCore
 /// choosing any other row orders the pane window out, the drafts kept. Drafts live for the session only: nothing of
 /// them is saved, so the workspace's format does not change.
 ///
-/// The Archive, the two sections' signals and Settings stand in the same window, one of each, without a row: such a list
+/// The Archive, the two sections' signals, Settings and Backpack Mode stand in the same window, one of each, without a row: such a list
 /// is selected as a draft is, and stays open, as it was left, until it is closed. Settings has a row while something in it
 /// is not saved, and asks before that is lost.
 ///
@@ -49,6 +49,7 @@ final class PaneCoordinator {
             case archive(ArchiveSheetModel)
             case signals(SignalsSheetModel)
             case settings(SettingsModel)
+            case backpack(BackpackSheetModel)
         }
         let model: Model
         fileprivate(set) var before: RowSelection?
@@ -65,6 +66,7 @@ final class PaneCoordinator {
             case .list(.archive): "Archive"
             case .list(.signals(let model)): model.title
             case .list(.settings): "Settings"
+            case .list(.backpack): BackpackSheetPresentation.title
             }
         }
     }
@@ -256,10 +258,15 @@ final class PaneCoordinator {
     }
 
     /// ⎋ with no search, Done and ⌘W: the list goes, and the row selected before it is selected again as an arrow key
-    /// selects it, its window or draft shown and nothing marked seen. What Settings has unsaved goes with it.
+    /// selects it, its window or draft shown and nothing marked seen. What Settings has unsaved goes with it,
+    /// and a connect under way in Backpack Mode is cancelled.
     func close(_ list: PaneList) {
         guard let open = lists.removeValue(forKey: list) else { return }
-        if case .settings(let model) = open.model { model.stop() }
+        switch open.model {
+        case .settings(let model): model.stop()
+        case .backpack(let model): model.close()
+        case .archive, .signals: break
+        }
         if focus.selection == .list(list) { focus.peek(open.before.flatMap { focus.row(id: $0.id) }, force: true) }
         closeHooks(list.id)
         if list == .settings { changeHooks(()) }
@@ -298,14 +305,27 @@ final class PaneCoordinator {
 
     /// The sidebar's row for unsaved Settings comes and goes with `differs`, whether Settings is shown or not.
     private func followSettings(_ model: SettingsModel) {
-        withObservationTracking { _ = model.differs } onChange: { [weak self, weak model] in
-            // A turn later: this is heard before the value is written.
-            Task { @MainActor in
-                guard let self, let model, self.settings === model else { return }
-                self.changeHooks(())
-                self.followSettings(model)
-            }
+        follow({ [weak model] in _ = model?.differs }) { [weak self, weak model] in
+            guard let self, let model, settings === model else { return false }
+            changeHooks(())
+            return true
         }
+    }
+
+    // -- Backpack Mode ------------------------------------------------------------------
+    /// Backpack Mode's form while it is open, shown or not.
+    var backpack: BackpackSheetModel? {
+        if case .backpack(let model)? = lists[.backpack]?.model { model } else { nil }
+    }
+
+    /// Backpack Mode's form: brought back while it is open, a connect under way included, else opened. Not over a sheet. It
+    /// closes on its own once there is nothing left to show, also behind another row, which then stays in front.
+    func openBackpack(_ controller: BackpackController) {
+        guard sheets.sheet == nil else { return }
+        if let backpack { return open(.backpack) { .backpack(backpack) } }
+        let model = BackpackSheetModel(backpack: controller)
+        open(.backpack) { .backpack(model) }
+        model.watch { [weak self] in self?.close(.backpack) }
     }
 
     #if DEBUG

@@ -56,13 +56,11 @@ enum BackpackSheetPresentation {
         }
     }
 
-    /// The permission ask, while one is missing: a `Notice` whose title is what the Mac
-    /// card's status says is missing, and whose description is its steps, then where else to find them.
-    /// Allow… is its one link. Nil once both are granted.
-    static func permissionNotice(_ setup: BackpackSetup) -> (title: String, description: String)? {
+    /// The permission ask, while one is missing: what the Mac card's status says is missing, over its steps. Nil once both
+    /// are granted.
+    static func permissionAsk(_ setup: BackpackSetup) -> (title: String, steps: [String])? {
         let steps = MacCardPresentation.steps(setup)
-        guard !steps.isEmpty else { return nil }
-        return (MacCardPresentation.status(setup).text, (steps + [MacCardPresentation.alsoInSettings]).joined(separator: " "))
+        return steps.isEmpty ? nil : (MacCardPresentation.status(setup).text, steps)
     }
 
     /// Once safe the result is the Mac card's anatomy (proposal 1A · 2A, 27 Oct 2026): this its title, and
@@ -101,13 +99,14 @@ enum BackpackSheetPresentation {
     }
 }
 
-/// The form's state, built once as `AppController.toggleBackpack()` opens it (`SheetCoordinator.presentBackpack`).
+/// The form's state, built once as `AppController.toggleBackpack()` opens it (`PaneCoordinator.openBackpack`) and kept
+/// until its pane closes, shown or behind another row: a connect goes on there, and the lid is watched.
 @MainActor
 @Observable
 final class BackpackSheetModel: Identifiable {
     let id = UUID()
     let backpack: BackpackController
-    /// Connect was pressed: from then on the checks show, and the sheet closes once the mode is off
+    /// Connect was pressed: from then on the checks show, and the pane closes once the mode is off
     /// and idle under it (`isOver`).
     private(set) var started = false
     /// The chosen hotspot; set through `choose(_:)`, which fills or empties the password with it.
@@ -135,17 +134,33 @@ final class BackpackSheetModel: Identifiable {
     private(set) var inRange: [String] = []
     /// From Connect until the connect it started returns: covers the turn before it sets `busy`.
     private var connecting = false
+    @ObservationIgnored private var hasLoaded = false
+    @ObservationIgnored private var lidWatch: Task<Void, Never>?
+    /// It is closing on its own, with nothing left to cancel.
+    @ObservationIgnored private var ended = false
 
     init(backpack: BackpackController) {
         self.backpack = backpack
     }
 
     /// Setup, the saved password and one scan — off the main actor where they block. The remembered
-    /// hotspot is chosen if the scan sees it.
+    /// hotspot is chosen if the scan sees it. Once: coming back from behind another row reads nothing again.
     func load() async {
+        guard !hasLoaded else { return }
+        hasLoaded = true
         await backpack.refreshSetup()
         saved = await backpack.savedPassword()
         await refreshNetworks()
+    }
+
+    /// Loads, then scans again every few seconds for as long as the pane is shown: the iPhone shows its hotspot only while
+    /// its Personal Hotspot screen is open. Not during a connect, where a scan would get in the join's way.
+    func search() async {
+        await load()
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: BackpackSheetPresentation.rescan) } catch { return }
+            if !isConnecting, !isSafe { await refreshNetworks() }
+        }
     }
 
     /// Scans again. The remembered hotspot is chosen when it first shows up and nothing else is
@@ -201,8 +216,8 @@ final class BackpackSheetModel: Identifiable {
     }
 
     #if DEBUG
-    /// Snapshots draw the sheet after Connect without connecting.
-    func previewStarted() { started = true }
+    /// Snapshots draw the form after Connect without connecting.
+    func previewStarted() { started = true; hasLoaded = true }
     #endif
 
     @discardableResult
@@ -211,7 +226,42 @@ final class BackpackSheetModel: Identifiable {
         return Task { await backpack.cancelConnect() }
     }
 
-    /// The lid closed: the sheet goes. With no connect running — before Connect, or after a failure
+    // -- while its pane is open ----------------------------------------------------------
+    /// Calls `end` once there is nothing left to show: the lid closed, or the mode was turned off or ended, which would leave
+    /// “Joining…” with nothing running. Shown or not: neither waits for the form to be drawn.
+    func watch(end: @escaping @MainActor () -> Void) {
+        let end: @MainActor () -> Void = { [weak self] in
+            guard let self, !ended else { return }
+            self.end()
+            end()
+        }
+        lidWatch = Task { [weak self, backpack] in
+            for await _ in backpack.lidCloses() {
+                self?.lidClosed()
+                end()
+                return
+            }
+        }
+        follow({ [weak self] in _ = self?.isOver }) { [weak self] in
+            guard let self, !ended else { return false }
+            if isOver { end() }
+            return !ended
+        }
+    }
+
+    /// It closes on its own: nothing is left to cancel.
+    func end() { ended = true }
+
+    /// Its pane closed: a Cancel, which stops a connect's retries. Once it is safe to close the lid there is nothing left to
+    /// cancel, and closing leaves the mode on, as Done does.
+    func close() {
+        lidWatch?.cancel()
+        guard !ended else { return }
+        ended = true
+        if !isSafe { cancel() }
+    }
+
+    /// The lid closed: the pane goes. With no connect running — before Connect, or after a failure
     /// — that is a Cancel, returned, which puts back a Wi-Fi a failed join dropped. During a connect
     /// the attempt under way finishes on its own, but a hotspot not in range is no longer waited for.
     @discardableResult
@@ -222,49 +272,34 @@ final class BackpackSheetModel: Identifiable {
     }
 }
 
-/// Backpack Mode's form in its own window (`BackpackWindow`), opened by every turn-on, in the order it is used. A `Notice`
-/// asking for the Mac's permissions while one is missing, then the Hotspot and Password — the
+/// Backpack Mode's form in the pane window, opened by every turn-on, in the order it is used. A card asking for the Mac's
+/// permissions while one is missing, then the Hotspot and Password — the
 /// remembered one filled in — and Turns off, then the iPhone's steps as the hotspot's help,
 /// receding once one is chosen. Connect
-/// (⌘↩) runs in place with its checks under the fields, and ends on "Backpack Mode on. Safe to close the lid.", the Mac
+/// (⌘↩) runs in place with its checks under the cards, and ends on "Backpack Mode on. Safe to close the lid.", the Mac
 /// card's anatomy, with Done; a failure leaves the fields live and Connect retries. Closing the lid
 /// closes it: with nothing running that is a cancel; during a connect the attempt under way keeps
 /// going, but no retry follows it, and the System heading's Backpack Mode status shows how it ends
 /// (`BackpackSheetModel.lidClosed()`).
 struct BackpackSheet: View {
     let model: BackpackSheetModel
-    /// How its window closes; none in a drawing.
+    /// How its pane closes; none in a drawing.
     @Environment(\.formClose) private var close
 
     var body: some View {
-        // As tall as what it shows, never past `Sheet.windowHeight`: the ask, the checks and the safe card each
-        // change the content's height, and the window follows it.
-        SheetLayout(title: BackpackSheetPresentation.title, height: .fitting(upTo: Sheet.windowHeight), titleTop: Pane.gutter) {
-            SheetSubtitle(BackpackSheetPresentation.subtitle)
-        } content: {
-            Group { if model.isSafe { safe } else { form } }.environment(\.helpStyle, Typography.caption)
+        FormPane(title: BackpackSheetPresentation.title, summary: BackpackSheetPresentation.subtitle, mark: .sign(.backpack)) {
+            if model.isSafe { safe } else { form }
         } footer: {
-            footer
-        }
-        .task {
-            await model.load()
-            // Again every few seconds: the iPhone shows its hotspot only while its Personal Hotspot
-            // screen is open. Not during a connect, where a scan would get in the join's way.
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: BackpackSheetPresentation.rescan) } catch { return }
-                if !model.isConnecting, !model.isSafe { await model.refreshNetworks() }
+            // Cancel and Connect; Cancel alone while a connect runs; Done alone once it is safe, which closes the pane and
+            // leaves the mode on.
+            ListPaneFooter(closeList: { false }) {
+                if !model.isSafe { Button("Cancel") { close?.cancel() } }
+            } primary: {
+                if model.isSafe { SheetPrimaryButton(title: "Done") { close?.done() } }
+                else if !model.isConnecting { SheetPrimaryButton(title: "Connect", enabled: model.canConnect) { model.connect() } }
             }
         }
-        // Turned off or ended under the sheet: it would show "Joining…" with nothing running.
-        .onChange(of: model.isOver) { _, over in if over { close?.done() } }
-        .task {
-            for await _ in model.backpack.lidCloses() {
-                // It cancels what there is to cancel itself.
-                model.lidClosed()
-                close?.done()
-                return
-            }
-        }
+        .task { await model.search() }
     }
 
     /// The fields while it connects: disabled, so faded, their labels and help left as they are. A
@@ -272,13 +307,9 @@ struct BackpackSheet: View {
     private var fieldFade: Double { model.isConnecting ? Opacity.disabled : 1 }
 
     private var form: some View {
-        VStack(alignment: .leading, spacing: Space.section) {
-            if let ask = BackpackSheetPresentation.permissionNotice(model.backpack.setup) {
-                Notice(title: ask.title, description: ask.description) {
-                    Button("Allow…") { Task { await model.backpack.setUp() } }.disabled(model.backpack.busy)
-                }
-            }
-            FormCard {
+        FormCards {
+            if let ask = BackpackSheetPresentation.permissionAsk(model.backpack.setup) { permissions(ask.title, steps: ask.steps) }
+            FormCard(grouped: true) {
                 FormRow("Hotspot") {
                     Select(values: model.choices, selection: Binding(get: { model.network }, set: { model.choose($0) }),
                            label: { $0 ?? "None" })
@@ -302,11 +333,33 @@ struct BackpackSheet: View {
                         .disabled(model.isConnecting).opacity(fieldFade)
                     HelpText(BackpackSheetPresentation.untilHelp)
                 }
+            }
+            FormCard(grouped: true) {
                 FormRow(BackpackSheetPresentation.onTheIPhone) {
-                    NumberedSteps(BackpackSheetPresentation.phoneSteps, receded: model.phoneStepsRecede)
+                    NumberedSteps(BackpackSheetPresentation.phoneSteps, receded: model.phoneStepsRecede).padding(.vertical, Space.tight)
                 }
             }
             if model.started, model.isConnecting || model.backpack.phase != nil { checks }
+        }
+    }
+
+    /// What this Mac has to allow first: what is missing, how, and Allow…, which asks for all of it.
+    private func permissions(_ title: String, steps: [String]) -> some View {
+        FormCard(grouped: true, waits: true) {
+            VStack(alignment: .leading, spacing: Space.snug) {
+                HStack(spacing: Space.base) {
+                    Icon(.symbol(Notice<EmptyView>.symbol), size: Size.inlineMark, tint: Palette.amber).accessibilityHidden(true)
+                    Text(title).font(Typography.card).foregroundStyle(Palette.text)
+                }
+                .frame(minHeight: Size.slot).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                NumberedSteps(steps)
+            }
+            .padding(.bottom, Space.tight)
+            Hairline()
+            HStack(spacing: Space.gap) {
+                Button("Allow…") { Task { await model.backpack.setUp() } }.buttonStyle(.push(.secondary)).controlSize(.small).disabled(model.backpack.busy)
+                HelpText(MacCardPresentation.alsoInSettings)
+            }
         }
     }
 
@@ -320,25 +373,14 @@ struct BackpackSheet: View {
     }
 
     private var checks: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        FormCard(grouped: true) {
             ForEach(BackpackSheetPresentation.checks(phase: model.backpack.phase, hotspot: model.network ?? ""), id: \.text) { check in
-                HStack(spacing: Space.snug) {
-                    StatusMark(status: check.mark, size: Size.statusMark).frame(width: Size.slot)
-                    Text(check.text).font(Typography.caption)
+                HStack(spacing: Space.inset) {
+                    StatusMark(status: check.mark, size: Size.statusMark)
+                    Text(check.text).font(Typography.body)
                         .foregroundStyle(check.warns ? Palette.amber : (check.mark == .idle ? Palette.muted : Palette.text))
                 }
-                .frame(height: Size.menuRow)
             }
         }
-    }
-
-    /// Cancel and Connect; Cancel alone while a connect runs; Done alone once it is safe, which
-    /// closes the sheet and leaves the mode on.
-    private var footer: some View {
-        SheetFooter(secondary: model.isSafe ? nil : "Cancel",
-                    primary: model.isSafe ? "Done" : (model.isConnecting ? nil : "Connect"),
-                    canSubmit: model.isSafe || model.canConnect,
-                    cancel: { close?.cancel() },
-                    submit: { if model.isSafe { close?.done() } else { model.connect() } })
     }
 }

@@ -409,16 +409,19 @@ final class AppController {
         usageWriter.flush()
     }
 
-    /// The Mac's rows' click and ⌘B. Backpack Mode goes off at once; desk mode opens the sheet, unless
-    /// another one is up. Ignored while it switches — a connect or turn-off, or the rejoin after the
-    /// mode ended itself, which runs without `busy`.
+    /// ⌘B. Backpack Mode goes off at once; desk mode opens its form, unless a sheet is up. A form open already comes back,
+    /// also while it connects, so a connect can always be cancelled. Ignored while it turns off, or in the rejoin after
+    /// the mode ended itself, which runs without `busy`.
     func toggleBackpack() {
+        if panes.backpack != nil, backpack.transition == .turningOn || (backpack.transition == nil && !backpack.isOn) {
+            return panes.openBackpack(backpack)
+        }
         guard !backpack.busy, backpack.transition == nil else { return }
         if backpack.isOn {
             let backpack = self.backpack
             Task { await backpack.turnOff() }
         } else {
-            sheets.presentBackpack(backpack)
+            panes.openBackpack(backpack)
         }
     }
 

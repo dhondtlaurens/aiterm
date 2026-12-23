@@ -19,6 +19,7 @@ enum StackSign: Shape {
     case folder, archive
     /// Settings' tabs, beside `agents`.
     case chat, plug, panels
+    case backpack
 
     static let box: CGFloat = 24
 
@@ -57,6 +58,13 @@ enum StackSign: Shape {
             line((9, 2), (9, 8)); line((15, 2), (15, 8)); line((12, 17), (12, 22))
             line((6, 11), (6, 8), (18, 8), (18, 11))
             path.addArc(center: CGPoint(x: 12, y: 11), radius: 6, startAngle: .zero, endAngle: .degrees(180), clockwise: false)
+        case .backpack:
+            path.move(to: CGPoint(x: 6, y: 10))
+            path.addArc(center: CGPoint(x: 12, y: 10), radius: 6, startAngle: .degrees(180), endAngle: .zero, clockwise: false)
+            path.addLine(to: CGPoint(x: 18, y: 19)); path.addQuadCurve(to: CGPoint(x: 16, y: 21), control: CGPoint(x: 18, y: 21))
+            path.addLine(to: CGPoint(x: 8, y: 21)); path.addQuadCurve(to: CGPoint(x: 6, y: 19), control: CGPoint(x: 6, y: 21))
+            path.closeSubpath()
+            line((9.5, 4.5), (9.5, 2.5), (14.5, 2.5), (14.5, 4.5)); line((9, 21), (9, 15), (15, 15), (15, 21)); line((9.5, 10.5), (14.5, 10.5))
         case .panels:
             line((3, 5), (21, 5), (21, 19), (3, 19)); path.closeSubpath(); line((9, 5), (9, 19))
         }

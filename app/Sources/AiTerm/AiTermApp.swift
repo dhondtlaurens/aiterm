@@ -60,8 +60,6 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     /// Where the drafts stand, beside the sidebar: made with the sidebar, its window on first use.
     private(set) var pane: PaneWindow?
-    /// Backpack Mode, its window made as it opens.
-    private(set) var backpack: BackpackWindow?
     private lazy var archiveShortcut = ArchiveShortcut { [weak self] in self?.showArchive() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -88,7 +86,6 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         tiling.sidebarWindow = window
         let pane = PaneWindow(controller: controller)
         self.pane = pane
-        backpack = BackpackWindow(controller: controller)
         controller.focus.pane = pane
         controller.focus.itermIsFrontmost = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ItermPreferences.bundleIdentifier }
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { [weak tiling] _ in MainActor.assumeIsolated { tiling?.sidebarMoved() } }
@@ -308,11 +305,8 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
     @objc func newReview() { if let project = controller.targetProject { controller.panes.newReview(project: project) } }
     @objc func newTerminal() { if let project = controller.targetProject { controller.sheets.presentNewTerminal(project: project) } }
     @objc func newSignal() { controller.presentNewSignalInOpenSection() }
-    /// The form in a window of its own that has the keyboard, if one has.
-    private var formWindow: FormWindow? { backpack.flatMap { $0.form.isKey ? $0.form : nil } }
-    /// File › Discard Draft (⌘W), called Close on a list and on a form's own window.
+    /// File › Discard Draft (⌘W), called Close on a list.
     @objc func discardDraft() {
-        if let formWindow { return formWindow.close() }
         guard let pane, pane.isKey else { return }
         pane.closeFront()
     }
@@ -351,7 +345,6 @@ extension AiTermApp: NSMenuItemValidation {
         case #selector(addProject), #selector(addDivider): return controller.canUseFileMenu
         case #selector(discardDraft):
             // Backpack Mode, the Archive, the signals lists and Settings close; a draft, and what Settings has unsaved, is discarded.
-            if formWindow != nil { item.title = "Close"; return true }
             let front = pane?.isKey == true ? pane?.front.flatMap(controller.panes.content) : nil
             if case .list(let list)? = front {
                 if case .settings(let settings) = list, settings.differs { item.title = "Discard Draft" } else { item.title = "Close" }

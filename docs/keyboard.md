@@ -21,7 +21,7 @@ Archive or a signals list, and cancels Settings, Backpack Mode and the one-field
 | ⌘L | List View | Opens every project, in both sections; they remain visible together. |
 | ⌘A | Show Archive | Outside a text field. During text editing it stays Select All. |
 | ⇧⌘D | Review Decisions… | Opens the native Operator decision panel while any decision is waiting or declined. |
-| ⌘B | Backpack Mode | Opens setup in a window of its own at the desk, turns it off while on. |
+| ⌘B | Backpack Mode | Opens setup beside the sidebar at the desk, and brings it back while it connects. Turns it off while on. |
 | ⌘Q | Quit | Flushes state and stops the helper; agents keep running in iTerm2. |
 | ⌘Z / ⇧⌘Z | Undo / Redo | Standard Edit menu, alongside Cut, Copy, Paste, Delete and Select All. |
 | ⌘H / ⌥⌘H | Hide AiTerm / Hide Others | Native application menu. |
