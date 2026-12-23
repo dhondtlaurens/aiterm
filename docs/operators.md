@@ -77,7 +77,7 @@ worker in the background counts as working), and how many unfinished tasks it ho
 row's title counts. A task waiting on its merge request is unfinished, so it counts, and the Operator's
 row stays while one waits. A question with no task draws the amber mark alone, and so does a finished
 task you continue: amber while its worker asks, the spinner while it runs. With no work and nothing
-asking or running, there is no Operator chip. A green chip counts the finished tasks still listed in
+asking or running, there is no Operator chip. The finished chip counts the finished tasks still listed in
 the Operator's section, whose Done trigger fired and whose closeout is through, even once the
 Operator's row has gone. Click a chip to open the section at the row it stands for. Creating an
 Operator signal opens the Operator's section, and a notification or Focus View opens whichever

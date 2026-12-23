@@ -248,12 +248,12 @@ final class PaneCoordinator {
         guard workspace.canChangeWorkspace else { return nil }
         // What the person asked for last is the form they will type into: another still being prepared is dropped.
         forms.cancelPreparation()
-        let key = UUID(), chosen = focus.generation, askedBefore = forms.asked
+        let key = UUID(), chosen = focus.generation, asked = forms.asked
         preparations[key] = Task { [weak self] in
             guard let self else { return }
             defer { preparations[key] = nil }
             guard let form = await form(), !Task.isCancelled, workspace.canChangeWorkspace else { return }
-            open(Draft(form: form), select: focus.generation == chosen && forms.asked == askedBefore)
+            open(Draft(form: form), select: focus.generation == chosen && forms.asked == asked)
         }
         return key
     }

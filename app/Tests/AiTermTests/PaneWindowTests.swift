@@ -111,6 +111,30 @@ import AiTermUI
         #expect(controller.panes.lists.isEmpty && pane.front == draft.id)
     }
 
+    /// A pane that closes on its own, answered or done, over the draft it was opened from: the draft is shown again and the
+    /// sidebar has the keyboard, not a window with no field in it.
+    @Test func aPaneThatClosesItselfGivesTheSidebarTheKeyboard() async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller
+        // Panels that take the keyboard without the app being the active one, which a test is not.
+        func panel(_ width: CGFloat) -> NSPanel {
+            testPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 760), styleMask: [.titled, .nonactivatingPanel])
+        }
+        let sidebar = panel(300)
+        controller.tiling.sidebarWindow = sidebar
+        sidebar.orderFront(nil)
+        let pane = PaneWindow(controller: controller) { panel(800) }
+        controller.focus.pane = pane
+        defer { pane.window?.orderOut(nil); sidebar.orderOut(nil) }
+        let draft = try await fixture.openDraft()
+        controller.presentArchive()
+        #expect(pane.isKey && pane.front == PaneList.archive.id)
+        controller.panes.close(.archive)
+        #expect(pane.front == draft.id && pane.window?.isVisible == true)
+        #expect(!pane.isKey && sidebar.isKeyWindow)
+    }
+
     @Test func aClosedDraftLeavesTheWindow() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }

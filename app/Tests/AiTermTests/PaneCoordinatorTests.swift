@@ -131,6 +131,21 @@ extension RaceFixture {
         #expect(pane.shown.allSatisfy { $0.id == (backpack ? PaneList.backpack : .settings).id })
     }
 
+    /// ⌘N, then ⌘R before either is read: the one asked for last is typed into, whichever is ready first.
+    @Test(arguments: [false, true]) func theDraftAskedForLastIsChosen(reviewLast: Bool) async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let panes = fixture.controller.panes, project = fixture.project
+        if reviewLast { panes.newTask(project: project); panes.newReview(project: project) }
+        else { panes.newReview(project: project); panes.newTask(project: project) }
+        for preparing in panes.preparing { await preparing.value }
+
+        #expect(panes.drafts.count == 2)
+        let chosen = try #require(panes.drafts.first { fixture.controller.focus.selection == .draft($0.id) })
+        let isReview = if case .newReview = chosen.form { true } else { false }
+        #expect(isReview == reviewLast)
+    }
+
     /// ⌘, then ⌘N: the draft asked for last is the form typed into, and Settings, still being read, is dropped.
     @Test func aNewDraftDropsASheetStillBeingPrepared() async throws {
         let fixture = try await RaceFixture()

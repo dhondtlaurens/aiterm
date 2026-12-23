@@ -51,7 +51,7 @@ public enum Palette {
     /// Cards and groups on a form: `groupChrome`'s default fill for Settings cards and form cards.
     public static let surfaceRaised = hex(0x26272C)
     /// The fill of anything that hangs over content: a dropdown, a `ChipsPicker`'s results, the
-    /// completion popup, the background-work card and the toast (`menuChrome`). Lighter than a card,
+    /// completion popup, the signal card and the toast (`menuChrome`). Lighter than a card,
     /// so a popup over a card still stands off it.
     public static let menu = hex(0x2A2C31)
     /// A secondary button's fill: lighter than every ground it stands on, where a field is darker.
@@ -184,7 +184,7 @@ public enum Palette {
     public static let openai = Brand("openai", 0x000000, path: Logos.openaiPath, fallbackSymbol: "hexagon")
 
     // -- selection and washes, over a ground ----------------------------------------------
-    /// A selected row's ground (`RowPill`): a neutral white wash over the sidebar or the form, not
+    /// A selected row's ground (`RowPill`): a neutral white wash over the sidebar, not
     /// the accent. On it the title lifts to white and every mark keeps its own colour
     /// (`Surface.selected`).
     public static let selected = Color.white.opacity(0.09)

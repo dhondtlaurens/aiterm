@@ -51,7 +51,7 @@ public enum Radius {
     public static let chip: CGFloat = 5
     /// Fields, buttons, segmented tracks and sidebar rows.
     public static let control: CGFloat = 7
-    /// Cards, the boxed groups in Settings and a form's closing block.
+    /// Cards and the boxed groups in Settings.
     public static let group: CGFloat = 10
     /// Menus, dropdowns, the completion popup.
     public static let panel: CGFloat = 12
@@ -124,11 +124,7 @@ public enum Size {
     /// request's check, orange while threads remain open and green once all are resolved. Over the badge's 10 pt
     /// icon, overhanging it by `Space.hairline`; large enough for the check to read.
     public static let cornerBadge: CGFloat = 8
-    /// A vendor mark beside a picked item in a picker's field: the ticket, the merge request, the
-    /// Jira project.
-    public static let pickerLogo: CGFloat = 13
-    /// A vendor mark in a picker's result row — smaller than ``pickerLogo``, to sit inside a
-    /// ``menuRow``.
+    /// A vendor mark in a picker's result row, small enough to sit inside a ``menuRow``.
     public static let pickerRowLogo: CGFloat = 11
     /// The bar under a `TabBar`'s selected tab, drawn over the form header's rule: twice a
     /// hairline, so it reads as the selection rather than as a second rule. A stroke, so it does
@@ -299,6 +295,8 @@ public enum Pane {
     public static let followingHeight: CGFloat = 220
     /// The most room what was picked in a step takes after its name.
     public static let pick: CGFloat = 190
+    /// The most a line of running text runs across: past it, it is hard to follow.
+    public static let line: CGFloat = 640
     /// A form row's label column.
     public static let label: CGFloat = 168
     /// The least form column that has room for a label beside its control; in a narrower one it goes above.

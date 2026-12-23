@@ -174,6 +174,18 @@ import Foundation
         #expect(changes.reason == "“feat/work” has uncommitted changes in atlas. Commit or stash them, then try again." && changes.recovery == nil)
     }
 
+    /// The fix is for the branch: what else goes to the agent does not take it away.
+    @Test func aFixStaysUntilTheBranchChanges() async {
+        let m = model(create: { _ in throw WorktreeError.branchDiverged("feat-gift-card", local: 1, remote: 2) })
+        m.draft.apply(mr: mr)
+        await m.loadAgentCatalogue()
+        #expect(await m.create() == false && m.fix != nil)
+        m.draft.appendRequest.toggle()
+        #expect(m.fix != nil)
+        m.draft.setBranch("feat-someone-else")
+        #expect(m.fix == nil && m.error == nil)
+    }
+
     /// Where a review will open is decided by its branch, and the form has to know before
     /// anything is created: a branch that is a task's opens in that task, not a worktree of its own.
     @Test func testTheOwningTaskFollowsTheBranch() {

@@ -64,9 +64,12 @@ enum KeyBindings {
         KeyBindingGroup(title: "Sidebar", help: "While the list has the keyboard.", bindings: [
             KeyBinding(action: "Peek at a row’s window", keys: ["↑", "↓"]),
             KeyBinding(action: "Go to the row’s window, fold or open a project or signal, or open an empty project’s menu", keys: ["↩"]),
+            KeyBinding(action: "Open the row on its work, then its next tab", keys: ["→"]),
+            KeyBinding(action: "The open row’s previous tab", keys: ["←"]),
+            KeyBinding(action: "Close the open row", keys: ["⎋"]),
             KeyBinding(action: "Remove the task, review or terminal", keys: ["⌘", "⌫"]),
         ]),
-        KeyBindingGroup(title: "Forms", help: "New Task, New Review, New Signal, Add Project and their edits beside the sidebar, the Archive, Settings, Backpack Mode, New Terminal, Rename and Add Divider.", bindings: [
+        KeyBindingGroup(title: "Forms", help: "New Task, New Review, New Signal, Add Project and their edits beside the sidebar, the Archive, Settings, Backpack Mode, Review Decisions, New Terminal, Rename and Add Divider.", bindings: [
             KeyBinding(action: "Go to a completed creation step", keys: ["⌘", "1–4"]),
             KeyBinding(action: "Continue, create or save", keys: ["⌘", "↩"]),
             KeyBinding(action: "Close the list; then back to the sidebar from a draft, or cancel", keys: ["⎋"]),

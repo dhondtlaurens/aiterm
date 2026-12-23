@@ -3,7 +3,7 @@ import AiTermUI
 
 /// Every “needs your attention or your answer” in the app, drawn one way: the
 /// sidebar’s banner about a failed operation or a connection problem, a failed create in a form's
-/// footer, and the Backpack Mode form's permission ask.
+/// footer, and Backpack Mode's permission ask.
 ///
 /// An amber `exclamationmark.circle.fill` at `Size.inlineMark`, `Space.snug` before the title in
 /// `Typography.label` and `Palette.text`, on one row; the description under it in `Typography.help` and

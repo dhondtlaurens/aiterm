@@ -17,9 +17,6 @@ struct CreationPromptStep<Kind: CreationKind, Extras: View>: View {
         FilledPrompt(label: "Prompt (optional)") {
             PromptField(text: $model.promptText, agent: model.draft.agent, completions: model.completions)
         } extras: { extras() }
-        // A create takes the prompt as it was submitted, from this last step: it takes no typing until the answer, so
-        // nothing typed meanwhile is lost, a draft left and come back to while its create runs included.
-        .disabled(model.creating)
         .task(id: owner?.worktreePath) { await model.loadSkills(existingWorktree: owner?.worktreePath) }
     }
 }

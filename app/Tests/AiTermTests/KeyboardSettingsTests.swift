@@ -250,6 +250,7 @@ import Testing
         let items = try #require(NSApplication.shared.mainMenu).items.compactMap(\.submenu).flatMap(\.items)
         #expect(items.filter { $0.keyEquivalent.lowercased() == "i" }.isEmpty)
         let sidebar = try #require(KeyBindings.all.first { $0.title == "Sidebar" })
+        #expect(sidebar.bindings.contains { $0.keys == ["→"] } && sidebar.bindings.contains { $0.keys == ["⎋"] })
         #expect(sidebar.bindings.contains { $0.action.contains("signal") }, "↩ names what it does on a signal header")
     }
 }

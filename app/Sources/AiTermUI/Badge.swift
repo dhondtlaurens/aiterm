@@ -37,11 +37,10 @@ import SwiftUI
 /// a form card, a picker.
 ///
 /// What this is *not*: a status count. `StatusCountChip` varies its tint, its ink and both its
-/// fill and stroke opacity by status — a deliberate three-dimensional progression keyed to
-/// urgency (muted/0.14/0.30 idle and working, amber/0.16/0.38 needs-input, accent/0.17/0.42 done),
-/// not a single colour a caller could hand in. Carrying that into `Badge` would either need two
-/// more parameters `Badge`'s only other shape has no use for, or flatten three real opacity pairs
-/// into one and silently change two of the three statuses' pixels. Neither is acceptable, so
+/// fill and stroke by status — a progression keyed to urgency (no box idle and working, an amber
+/// one for needs-input, a blue one for done), not a single colour a caller could hand in. Carrying that into `Badge` would either need two
+/// more parameters `Badge`'s only other shape has no use for, or flatten three real looks
+/// into one. Neither is acceptable, so
 /// `StatusCountChip` stays its own component: a status chip that happens to be chip-shaped, not a
 /// `Badge`.
 public struct Badge: View {

@@ -67,7 +67,9 @@ struct SteppedPane<Content: View, Following: View, Notices: View>: View {
             }
             .layoutValue(key: PanePartKey.self, value: .header)
             PaneStep(measures: measures, beside: current.hasFollowing && !measures.isNarrow, fills: current.fills, onGround: moves.closeLists) {
-                content
+                // What is being created is what was approved: no step takes a change until the answer, so none is lost
+                // when the form closes on it, a draft left and come back to meanwhile included.
+                content.disabled(creating())
             } under: {
                 if flows { PaneFollowing { following } }
             }
@@ -382,6 +384,9 @@ private struct PaneHeader<Rail: View>: View {
     let measures: PaneMeasures
     @ViewBuilder let rail: () -> Rail
 
+    /// The most lines the summary takes: a prompt's first line can be a page long, and the header never scrolls.
+    private static var summaryLines: Int { 3 }
+
     /// Beside many steps in a narrow window there is less room for it.
     private var stack: CGFloat { isLong && measures.isNarrow ? Pane.stackSmall : Pane.stack }
     private var clear: CGFloat { Pane.stack + Space.block }
@@ -414,7 +419,10 @@ private struct PaneHeader<Rail: View>: View {
             }
             .font(Typography.title).lineLimit(1).truncationMode(.middle).frame(minHeight: Pane.titleLine).help(full)
             .accessibilityAddTraits(.isHeader)
-            if let summary { summary.font(Typography.caption).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true).frame(minHeight: Size.chip) }
+            if let summary {
+                summary.font(Typography.caption).foregroundStyle(Palette.muted).lineLimit(PaneHeader<Rail>.summaryLines).fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: Size.chip).help(summary)
+            }
         }
     }
 }

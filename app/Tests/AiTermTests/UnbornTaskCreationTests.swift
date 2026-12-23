@@ -38,7 +38,7 @@ import Testing
         #expect(try fixture.controller.savedWorkspace().tasks.map(\.id) == [task.id])
     }
 
-    /// The fix runs from any step, and the form can be changed while it does: what was approved is what is created.
+    /// What was approved is what is created, whatever changes the draft while its fix runs.
     @Test func aFixCreatesTheDraftItWasPressedOn() async {
         var submitted: [TaskDraft] = [], change: () -> Void = {}
         let model = TaskCreationModel(project: .make(name: "Repo", path: "/tmp/repo", addedAt: Date()),
@@ -55,7 +55,7 @@ import Testing
         #expect(submitted.count == 2 && submitted.last?.agent == .claude && submitted.last?.model == submitted.first?.model)
     }
 
-    /// The fix is for the branch it failed on: another one gives the create back, and the prompt alone does not.
+    /// The fix is for the branch it failed on: another one gives the create back, and the prompt or another agent does not.
     @Test func anotherBranchTakesTheFixAway() async {
         let model = TaskCreationModel(project: .make(name: "Repo", path: "/tmp/repo", addedAt: Date()),
                                       draft: TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil),
@@ -64,7 +64,8 @@ import Testing
         await model.loadAgentCatalogue()
         #expect(await model.create() == false && model.fix?.title == "Create Empty Commit")
         model.promptText = "Something to do"
-        #expect(model.fix != nil)
+        model.selectAgent(.codex)
+        #expect(model.draft.agent == .codex && model.fix != nil, "the branch is still the one that failed")
         model.draft.baseBranch = "develop"
         #expect(model.fix == nil && model.error == nil)
     }

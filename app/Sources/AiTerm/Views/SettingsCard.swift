@@ -155,9 +155,7 @@ struct IntegrationMark: View {
 struct SettingsCardLine: View {
     let text: String
     init(_ text: String) { self.text = text }
-    /// The most it runs across, as a card's heading.
-    private static let most: CGFloat = 640
-    var body: some View { HelpText(text).frame(maxWidth: Self.most, alignment: .leading).padding(.vertical, -Space.snug) }
+    var body: some View { HelpText(text).frame(maxWidth: Pane.line, alignment: .leading).padding(.vertical, -Space.snug) }
 }
 
 /// Numbered steps below a card's rule: a `Typography.help.tabular` number in

@@ -111,6 +111,12 @@ extension RaceFixture {
         #expect(model.tab == .integrations && model.refusal != nil)
         model.integrations.jira.fields.email = ""
         #expect(!model.differs)
+        // An address typed and taken out whole, the “https://” it began with included.
+        model.integrations.jira.fields.site = ""
+        model.integrations.gitLab.fields.host = "https://gitlab.example.com"
+        #expect(model.differs)
+        model.integrations.gitLab.fields.host = ""
+        #expect(!model.differs)
     }
 
     @Test func aDisconnectCountsUntilTheSetupIsTypedBack() {

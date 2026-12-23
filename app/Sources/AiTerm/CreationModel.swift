@@ -253,8 +253,6 @@ final class CreationModel<Kind: CreationKind> {
             changed.promptText = ""
             guard changed != fields else { return }
             fields = changed
-            // Its fix was for the draft as it was: with another branch the create is worth trying as it stands.
-            if error?.recovery != nil { show(nil) }
             kind.draftChanged(from: old, in: self)
         }
     }
@@ -463,7 +461,7 @@ final class CreationModel<Kind: CreationKind> {
 
     private func create(after recovery: CreationFailure.Recovery?) async -> Bool {
         guard !creating, canChangeWorkspace(), agentIsReady else { return false }
-        // What was approved: a fix can take a while, and the steps before the last can be changed meanwhile.
+        // What was approved, whatever becomes of the draft while the fix runs.
         let draft = self.draft
         creating = true; show(nil)
         defer { creating = false }

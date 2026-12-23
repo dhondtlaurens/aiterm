@@ -86,7 +86,7 @@ struct SignalCard: Equatable {
 
 /// The signal card: one `Size.chip` line per signal that ran the task, oldest first, its name cut at the end and its time
 /// never, the earlier ones muted; a `Hairline`; then the work going on now beside the row's mark, in the secondary ink,
-/// cut at the end with its whole sentence as help. In the background-work card's chrome. A long chain keeps its latest
+/// cut at the end with its whole sentence as help. In `FloatingCardChrome`. A long chain keeps its latest
 /// signals when the viewport is short.
 struct SignalCardView: View {
     let card: SignalCard

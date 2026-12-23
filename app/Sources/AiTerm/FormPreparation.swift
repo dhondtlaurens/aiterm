@@ -14,8 +14,8 @@ struct SettingsConnections: Sendable {
 /// the menu stays enabled meanwhile. Whatever is asked for next cancels the preparation still pending.
 @MainActor
 final class FormPreparation {
-    /// How often a form that reads first was asked for: a draft read meanwhile does not take the keyboard when it is ready
-    /// (`PaneCoordinator.newTask`).
+    /// How often a form was asked for, one that reads first the moment it is: what was asked for before it, a draft still being
+    /// read, a new terminal, a restore, does not take the keyboard from it.
     private(set) var asked = 0
     /// The preparation on its way to a form, if any; tests await it.
     private(set) var preparing: Task<Void, Never>?
@@ -63,8 +63,9 @@ final class FormPreparation {
     private var canChangeWorkspace: Bool { workspace.canChangeWorkspace }
     private var state: AppState { workspace.state }
 
-    /// Ends the preparation still pending, as the app shuts down.
+    /// Ends the preparation still pending: something else was asked for, or the app shuts down.
     func cancelPreparation() {
+        asked += 1
         preparing?.cancel()
         preparing = nil
     }
@@ -73,8 +74,7 @@ final class FormPreparation {
     /// Hands `open` the saved connections Settings opens on, unless something else was asked for meanwhile. They are read off
     /// the main actor: the Keychain and UserDefaults, which can take a moment, and a Keychain that asks for access longer still.
     func prepareSettings(_ open: @escaping @MainActor (SettingsConnections) -> Void) {
-        preparing?.cancel()
-        asked += 1
+        cancelPreparation()
         let integrations = integrationSettings, gitHub = gitHubSettings
         preparing = Task {
             let saved = await BackgroundWork.run { SettingsConnections(integrations: integrations(), gitHub: gitHub()) }
@@ -89,8 +89,7 @@ final class FormPreparation {
     func prepareNewTerminal(project: Project, _ open: @escaping @MainActor (_ name: String, _ branch: String) -> Void) {
         guard canChangeWorkspace, state.project(id: project.id) != nil else { return }
         if let branch = checkouts.projectBranch[project.id] { return open(state.suggestedTerminalName(in: project.id), branch) }
-        preparing?.cancel()
-        asked += 1
+        cancelPreparation()
         let git = self.git
         preparing = Task {
             // A detached HEAD (128) names no branch, and the line then names none.

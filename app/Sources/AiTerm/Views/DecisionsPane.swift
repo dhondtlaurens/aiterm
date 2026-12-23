@@ -81,8 +81,6 @@ private struct DecisionAction: View {
 
     /// The dot of `status`.
     private static let dot: CGFloat = 8
-    /// The most a sentence runs across.
-    private static let line: CGFloat = 640
     /// What a line of code, and of body text, lacks of the 18 pt they are set on.
     private static let codeLeading: CGFloat = 3, bodyLeading: CGFloat = 2
 
@@ -109,7 +107,7 @@ private struct DecisionAction: View {
                             .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.control))
                     } else {
                         Text(verbatim: display.text).font(Typography.body).lineSpacing(Self.bodyLeading)
-                            .frame(maxWidth: Self.line, alignment: .leading).padding(.vertical, Self.bodyLeading / 2)
+                            .frame(maxWidth: Pane.line, alignment: .leading).padding(.vertical, Self.bodyLeading / 2)
                     }
                 }
                 .foregroundStyle(Palette.text)

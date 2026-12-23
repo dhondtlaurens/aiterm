@@ -57,6 +57,9 @@ final class PaneWindow: PanePresenting {
         // Where the keyboard is in the form in front, whichever draft comes: the same one chosen again restores it.
         noteFocus()
         if front != id {
+            // Shown without the keyboard, as the row a pane closed back to: the one going takes its field with it, and a
+            // window that stays key would keep the keys from both the form and the sidebar.
+            if !key, window.isKeyWindow { controller.tiling.sidebarWindow?.makeKey() }
             window.contentView = host(for: id, content)
             front = id
         }

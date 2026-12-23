@@ -184,7 +184,8 @@ final class ServiceConnection<Fields: ServiceFields> {
     }
 
     /// Untouched unusable cards can stay inert while another card is saved.
-    var hasEdits: Bool { fields != initialFields }
+    /// An empty card stays one with its address typed and taken out again, the `https://` it began with included.
+    var hasEdits: Bool { fields != initialFields && (fields.hasInput || initialFields.hasInput) }
     /// Whether the card says anything else than what is saved: an edit, complete or not, or a Disconnect not saved yet.
     var differs: Bool { hasEdits || (disconnecting && !fields.hasInput) }
     var status: SettingsStatus {

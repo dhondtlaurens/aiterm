@@ -2,8 +2,9 @@
 
 ⌘Return presses a form's primary button. Plain Return belongs to the focused field or list; in
 Rename, Add Divider and New Terminal it presses the primary button. Escape closes an open list
-first. Then it hands the keyboard back to the sidebar from a draft, which stays open, closes the
-Archive or a signals list, and cancels Settings, Backpack Mode, New Terminal, Rename and Add Divider. In Review Decisions both are Not Now.
+first. Then it hands the keyboard back to the sidebar from a draft, or from Settings with something unsaved, which stay
+open, closes the Archive, a signals list or Settings with nothing unsaved, and cancels Backpack Mode, New Terminal, Rename and
+Add Divider. In Review Decisions both are Not Now.
 
 ## Application
 
@@ -39,9 +40,10 @@ and a project heading have no menu. Take Over is on the menu of a task still und
 
 `KeyBindings.all` feeds Settings › Interface; `KeyboardSettingsTests` compares it to the actual
 menu titles, keys and modifiers. A Help menu provides macOS's native menu search; there is no
-Window menu or ⌘M binding. ⌘W is File › Discard Draft while a draft has the keyboard: it discards that draft, asking
-first when something was typed. It is File › Close while the Archive, a signals list, Settings,
-Backpack Mode, Review Decisions, New Terminal, Rename or Add Divider has it; on all but the first two that is Cancel. Otherwise it is off.
+Window menu or ⌘M binding. ⌘W is File › Discard Draft while a draft has the keyboard, asking first when something was
+typed, and while Settings has it with something unsaved, always asking. It is File › Close while the Archive, a signals list,
+Settings with nothing unsaved, Backpack Mode, Review Decisions, New Terminal, Rename or Add Divider has it; on the last five
+that is Cancel. Otherwise it is off.
 
 ## Sidebar
 
@@ -52,7 +54,7 @@ A row hidden by a fold hands the selection to its heading; a row that disappears
 | --- | --- |
 | ↑ / ↓ | Select visible project headers and rows, skipping dividers and removing rows. Peek at a row's window without taking the keyboard. Folded children are skipped. ↓ on the Operator's last row selects the first project, opening PROJECTS and folding OPERATOR; ↑ on the first project selects the Operator's last row, the other way round. |
 | Return | Open the selected row's window for typing, or fold/open its header. A closed worker resumes its conversation; the Operator row opens the one chat. An empty project heading opens New Task, or New Terminal for a plain folder. A project heading in the Operator's section folds there alone. |
-| → / ← | → opens the selected row on its work, as a click on its status mark does; → and ← then move among Now, History and Timeline. |
+| → / ← | → opens the selected row on its work, as a click on its status mark does; → and ← then move among Now, History and Timeline. With a terminal open, which has no tabs, → opens the selected row instead. |
 | Escape | Close the open row. |
 | ⌘Delete | The selected task/review/terminal's Remove action. Task/review removal asks all its questions before anything closes. Nothing on a header. |
 

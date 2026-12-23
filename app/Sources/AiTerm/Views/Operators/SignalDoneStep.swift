@@ -30,7 +30,7 @@ struct SignalDoneStep: View {
     }
 }
 
-/// What a signal will do, end to end, in one paragraph: New Signal's closing block on its Done when step.
+/// What a signal will do, end to end, in one paragraph: what follows New Signal's Done when step.
 struct SignalDoneSummary: View {
     let model: SignalModel
     var body: some View {

@@ -13,9 +13,11 @@ final class TerminalActions {
     private let focus: RowFocus
     private let tiling: SidebarTiling
     private let daemon: @MainActor () -> (any DaemonCommands)?
+    /// How often a form was asked for (`FormPreparation.asked`).
+    private let formsAsked: @MainActor () -> Int
 
     init(workspace: WorkspaceStore, work: WorkInFlight, notices: Notices, checkouts: CheckoutMonitor, focus: RowFocus,
-         tiling: SidebarTiling, daemon: @escaping @MainActor () -> (any DaemonCommands)?) {
+         tiling: SidebarTiling, daemon: @escaping @MainActor () -> (any DaemonCommands)?, formsAsked: @escaping @MainActor () -> Int) {
         self.workspace = workspace
         self.work = work
         self.notices = notices
@@ -23,6 +25,7 @@ final class TerminalActions {
         self.focus = focus
         self.tiling = tiling
         self.daemon = daemon
+        self.formsAsked = formsAsked
     }
 
     /// A new terminal named `name`, or the next free name when it is empty, in a window of its own
@@ -35,8 +38,8 @@ final class TerminalActions {
         let name = trimmed.isEmpty ? workspace.state.suggestedTerminalName(in: project.id) : trimmed
         let opening = work.begin(.openingTerminal, onProject: project.id)
         // Opened behind, as a new task's window is, then selected and brought forward, its window first and iTerm2 after it:
-        // an empty shell is only useful once typed into. Neither if another row was chosen meanwhile.
-        let generation = focus.generation
+        // an empty shell is only useful once typed into. Neither if another row was chosen, or a form asked for, meanwhile.
+        let generation = focus.generation, asked = formsAsked()
         return Task {
             defer { if let opening { work.end(opening) } }
             guard workspace.canChangeWorkspace else { return }
@@ -45,7 +48,7 @@ final class TerminalActions {
             do {
                 guard try await openWindow(for: item, in: project, adding: true, with: daemon) != nil else { return }
                 checkouts.refresh()
-                guard generation == focus.generation else { return }
+                guard generation == focus.generation, asked == formsAsked() else { return }
                 await focus.select(.terminal(item.id))?.value
             } catch { notices.report(OperationIssue(title: "Couldn’t open the terminal.", error: error)) }
         }

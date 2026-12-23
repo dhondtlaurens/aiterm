@@ -187,8 +187,12 @@ final class AppController {
         self.tunnels = tunnels
         projects = ProjectActions(workspace: workspace, work: work, notices: notices, prompter: prompter, checkouts: checkouts,
                                   agents: agents, git: git, workflow: workflow, jiraSettings: jiraSettings, tunnels: tunnels)
+        forms = FormPreparation(projects: projects, workspace: workspace, checkouts: checkouts, agents: agents, git: git, harnessHome: harnessHome,
+                                  jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
+                                  integrationSettings: ports.integrationSettings,
+                                  launcher: launcher, defaults: preferences.defaults)
         terminals = TerminalActions(workspace: workspace, work: work, notices: notices, checkouts: checkouts, focus: focus,
-                                    tiling: tiling, daemon: daemon)
+                                    tiling: tiling, daemon: daemon, formsAsked: { [forms] in forms.asked })
         // The live sessions hear each helper event first: every other hook reads the tabs as that event left them.
         helper.onEvent { [weak live] in live?.handle($0) }
         // A window iTerm2 brought forward, by a click there or a notification, selects its row.
@@ -261,10 +265,6 @@ final class AppController {
         helper.onAttach { [weak helper, weak workspace] in
             if let workspace { helper?.sendWorktrees(workspace.state.taskWorktrees) }
         }
-        forms = FormPreparation(projects: projects, workspace: workspace, checkouts: checkouts, agents: agents, git: git, harnessHome: harnessHome,
-                                  jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
-                                  integrationSettings: ports.integrationSettings,
-                                  launcher: launcher, defaults: preferences.defaults)
         let panes = PaneCoordinator(forms: forms, projects: projects, terminals: terminals, focus: focus, workspace: workspace, prompter: prompter)
         self.panes = panes
         signalController.connectionsChanged = { [weak panes] in panes?.accountsChanged() }

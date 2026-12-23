@@ -53,7 +53,7 @@ count in the +'s ink, `Palette.amber` while a source fails or an item is skipped
 opens that section's signals list. `SignalOperatorRow` is the active workload’s chat row,
 waiting count, errors and window recovery. `HeadingRow` draws project headings in either section;
 its `HeadingValue` contains only the heading's drawn facts, folded counts (finished tasks apart, in the
-green chip) and tooltip. Folded, OPERATOR draws the Operator's own chip (`OperatorChip`: its most urgent state as a
+finished chip) and tooltip. Folded, OPERATOR draws the Operator's own chip (`OperatorChip`: its most urgent state as a
 `TaskRowMark`, needs you, paused, working, waiting, idle, and its workload's count) and the finished chip; PROJECTS
 its per-status counts. Each chip opens the section at the row it stands for (`ChipTarget`).
 `SignalSidebar` groups existing task rows; Take Over returns the same row to its project.
@@ -76,7 +76,7 @@ The status mark always reflects current work. The title counts the workload (“
 
 The Operator shows what it runs with one status line down the status column (`StatusLineSegment`), from its own
 mark through the mark of each task it runs, in `Palette.statusLine`, ending at the last. Each row draws its own
-piece behind its trailing slot, reaching half the list's gap to its row's edge, so neighbours meet without either
+piece behind its trailing slot, reaching up through its row's distance (`RowDistance`) and down to its row's edge, so neighbours meet without either
 drawing into the other; it stops `Space.base` from a mark's centre (3 pt clear of the ring). A divider and an open
 project heading are passed through, a finished task's mark is passed around, and a folded project's heading takes a
 `Size.statusStop` stop in the line's ink. An exchange dots its stretch, from the Operator's mark to its task's (or

@@ -97,6 +97,18 @@ import AiTermUI
             #expect(picks.model == "old2")
             press("2 older models")
             #expect(labels().contains("old2") && !labels().contains("old1"))
+            // Its keyboard: up from the older one to the last recent, and down past the hidden one.
+            window.makeKeyAndOrderFront(nil)
+            @MainActor func arrow(_ code: UInt16, _ key: Int) {
+                settle(host)
+                window.sendEvent(keyDown(String(UnicodeScalar(key)!), code: code, modifiers: [.numericPad, .function], in: window)!)
+                settle(host)
+            }
+            window.selectNextKeyView(nil)
+            arrow(126, NSUpArrowFunctionKey)
+            #expect(picks.model == "b")
+            arrow(125, NSDownArrowFunctionKey)
+            #expect(picks.model == "b", "folded and not the choice, the older ones are passed")
         }
     }
 }

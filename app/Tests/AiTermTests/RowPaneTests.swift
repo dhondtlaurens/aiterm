@@ -330,6 +330,20 @@ import AiTermUI
         #expect(!world.controller.stepActivity(1) && world.activity.open == nil)
     }
 
+    /// An open terminal has no tabs, so → goes on to the row selected beside it; ← does nothing.
+    @Test func theKeyboardGoesOnFromAnOpenTerminal() throws {
+        let world = try World(jobs: [Self.job])
+        defer { world.close() }
+        world.show()
+        world.activity.show(.terminal(world.terminal.id), on: .now)
+        world.controller.focus.browse(world.source)
+        #expect(!world.controller.stepActivity(-1) && world.activity.open == .terminal(world.terminal.id))
+        #expect(world.controller.stepActivity(1) && world.activity.open == world.source)
+        world.activity.show(.terminal(world.terminal.id), on: .now)
+        world.controller.focus.browse(.terminal(world.terminal.id))
+        #expect(!world.controller.stepActivity(1))
+    }
+
     /// A click gives the tabs the keyboard: ← and → move among them and choose no row, ↑ and ↓ move through the sidebar as
     /// before, Escape closes the row.
     @Test func theArrowsMoveAmongTheTabs() throws {

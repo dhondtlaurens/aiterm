@@ -75,6 +75,20 @@ import AiTermUI
         #expect(height(5, step: 1) == Pane.headerLong && height(5, step: 5) == Pane.headerLong)
         #expect(height(1, step: 1, summary: Text("On what it is for.")) == Pane.header)
         #expect(height(3, step: 1, summary: Text(String(repeating: "On what it is for. ", count: 20)), width: 608) > Pane.header)
+        let page = Text(String(repeating: "On what it is for. ", count: 200))
+        #expect(height(5, step: 5, summary: page, width: 608) < Pane.headerLong + 2 * Size.chip, "it never pushes the fields out")
+    }
+
+    /// What is being created is what was approved: no step takes a change until the answer.
+    @Test(arguments: [false, true]) func aCreateHoldsEveryStep(creating: Bool) {
+        let steps = (1...3).map { Step(name: "Step \($0)", canAdvance: true) }
+        let pane = SteppedPane(title: "New", steps: steps, step: .constant(1), createLabel: "Create", creating: creating, create: { false }) {
+            Input(placeholder: "Name", text: .constant("Fix"))
+        } following: { EmptyView() } notices: { EmptyView() }
+        let host = testHost(pane, size: CGSize(width: 1080, height: 760)), window = testWindow(hosting: host, styleMask: [])
+        defer { window.orderOut(nil) }
+        settle(host) { host.firstDescendant(NSTextField.self) != nil }
+        #expect(host.firstDescendant(NSTextField.self)?.isEnabled == !creating)
     }
 
     /// What was picked in many steps is one line, in their order, and not of the steps still to come.

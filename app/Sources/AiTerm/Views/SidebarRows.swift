@@ -195,16 +195,16 @@ struct RowHeaderKey: PreferenceKey {
 
 /// A row's status mark as the button that opens the row on its work and closes it, over the mark's own slot. Nothing for
 /// a row with nothing to show: only a task at rest has to ask its history for that, and does so here, so a history that
-/// moved redraws no row.
+/// moved redraws no row. Which tab it opens on is worked out by the click.
 private struct RowMarkButton: View {
     let work: RowWork
     @Environment(\.interfaceScale) private var scale
     @State private var hovered = false
 
     var body: some View {
-        if let offered = work.shown ?? RowWork.resolved(work.card, source: work.source, controller: work.controller) {
+        if work.shown != nil || work.card.hasNow || work.history != nil {
             let open = work.shown != nil, slot = SidebarRowLayout.trailingSlot(scale), words = open ? "Close activity" : "Show activity"
-            Button { work.controller.activity.toggle(work.source, on: offered.firstTab) } label: {
+            Button { if let offered = work.shown ?? work.history { work.controller.activity.toggle(work.source, on: offered.firstTab) } } label: {
                 RoundedRectangle(cornerRadius: scale(Radius.chip)).fill(hovered ? Palette.badgeHovered : .clear)
                     .frame(width: slot, height: slot)
                     .overlay(alignment: .leading) {
@@ -234,10 +234,8 @@ struct RowHelp: ViewModifier {
 }
 
 /// The pill a selectable sidebar row is drawn in — a task's, a terminal's, the Operator's, a project's
-/// header, and the Archive's rows, which read as the sidebar's: the neutral selection
-/// (`Palette.selected`, edged inside in `Palette.selectedEdge`), else the hover wash, behind the row's own
-/// padding. It declares the ground everything inside reads — `ground` at rest, the sidebar's unless the
-/// pill sits on a form; selected, `.selected` on the sidebar and `.selectedOnCard` on a form. A `washed`
+/// header: the neutral selection (`Palette.selected`, edged inside in `Palette.selectedEdge`), else the hover
+/// wash, behind the row's own padding. It declares the ground everything inside reads (`surface`). A `washed`
 /// row, the Operator's, wears `Palette.operatorRow` at rest and `Palette.badgeHovered` hovered, in the
 /// hover wash's place; selection replaces either, as it does the hover.
 struct RowPill: ViewModifier {

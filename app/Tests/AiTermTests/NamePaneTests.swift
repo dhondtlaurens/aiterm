@@ -193,6 +193,19 @@ import AiTermUI
         #expect(opened.focus.selection == .task(task.id) && opened.raised.isEmpty && activations == 0)
     }
 
+    /// So does Settings asked for meanwhile, though it is still being read when the terminal is there.
+    @Test func aSlowNewTerminalLeavesSettingsAskedForMeanwhileInFront() async throws {
+        var activations = 0
+        let opened = try await open(holding: "window.createTerminal", activateIterm: { activations += 1 }); defer { opened.end() }
+        try create(opened)
+        try await opened.server.received("window.createTerminal")
+        opened.controller.presentSettings()
+        opened.server.release()
+        await eventually(describing: "both") { opened.controller.state.terminals.count == 1 && opened.panes.settings != nil }
+        await Task.yield()
+        #expect(opened.focus.selection == .list(.settings) && activations == 0)
+    }
+
     /// One asked from an edited draft that fails to open leaves that draft in front, and says why.
     @Test func aFailedNewTerminalFromADraftLeavesTheDraftInFront() async throws {
         let opened = try await open(); defer { opened.end() }

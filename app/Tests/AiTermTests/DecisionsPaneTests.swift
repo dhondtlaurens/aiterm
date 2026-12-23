@@ -118,7 +118,15 @@ import AiTermUI
         let command = (1...80).map { "inspect --part \($0)" }.joined(separator: "\n")
         let pending = try opened.decisions.check(shell(opened, command: command))
         let content = try opened.review()
-        #expect(content.descendants(NSScrollView.self).contains { ($0.documentView?.bounds.height ?? 0) > $0.contentView.bounds.height })
+        let scroll = try #require(content.descendants(NSScrollView.self).first { ($0.documentView?.bounds.height ?? 0) > $0.contentView.bounds.height })
+        // Every line is drawn, and the last one can be scrolled to: it ends the card the scroll ends on.
+        func value(_ node: NSObject) -> String? { AccessibilityTree.value(.value, getter: "accessibilityValue", of: node) as? String }
+        AccessibilityTree.with {
+            let shown = AccessibilityTree.elements(content).first { value($0)?.contains("inspect --part 1") == true }
+            #expect(shown.flatMap(value) == command)
+            #expect((shown.flatMap { AccessibilityTree.frame(of: $0) }?.height ?? 0) > 80 * 12, "not cut")
+        }
+        #expect((scroll.documentView?.bounds.height ?? 0) > 80 * 12)
         #expect(opened.decisions.presentation(for: pending.decision.id)?.decision.details.first?.text == command)
         try press("\r", 36, in: try #require(opened.pane.window))
         await eventually(describing: "Not Now, still in reach") { !opened.isOpen }

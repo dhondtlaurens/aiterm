@@ -67,22 +67,17 @@ public struct FormCardHeading<Accessory: View, More: View>: View {
             HStack(spacing: Space.block) {
                 VStack(alignment: .leading, spacing: Space.hairline) {
                     Text(title).font(Typography.card).foregroundStyle(Palette.text).frame(minHeight: Size.slot).accessibilityAddTraits(.isHeader)
-                    HelpText(line).frame(maxWidth: HeadingLine.most, alignment: .leading)
+                    HelpText(line).frame(maxWidth: Pane.line, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 accessory
             }
-            Group { more }.frame(maxWidth: HeadingLine.most, alignment: .leading)
+            Group { more }.frame(maxWidth: Pane.line, alignment: .leading)
         }
         .environment(\.helpStyle, Typography.caption)
         .padding(.bottom, Space.gap + Hairline.thickness)
         .overlay(alignment: .bottom) { Hairline() }
     }
-}
-
-private enum HeadingLine {
-    /// The most a line runs across: past it, it is hard to follow.
-    static let most: CGFloat = 640
 }
 
 public extension FormCardHeading where Accessory == EmptyView, More == EmptyView {
