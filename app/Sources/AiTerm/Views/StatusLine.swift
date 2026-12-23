@@ -19,8 +19,8 @@ import AiTermCore
 /// `ImageRenderer` cannot draw a layer.
 struct StatusLineSegment: View {
     let piece: StatusLinePiece
-    /// How much further the segment reaches above its row's drawn box than under it.
-    var lead: CGFloat = 0
+    /// The mark's centre, down the segment; without one it is the middle.
+    var centre: CGFloat? = nil
     @Environment(\.interfaceScale) private var scale
     @Environment(\.motionStill) private var motionStill
 
@@ -58,7 +58,7 @@ struct StatusLineSegment: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let centre = (proxy.size.height + lead) / 2
+            let centre = centre ?? proxy.size.height / 2
             let strokes = Self.strokes(piece, height: proxy.size.height, centre: centre, scale: scale)
             ZStack {
                 if motionStill == .snapshot {
@@ -69,7 +69,7 @@ struct StatusLineSegment: View {
                 }
                 if case .stop(let ink) = piece.node {
                     Circle().fill(Self.color(ink)).frame(width: scale(Size.statusStop), height: scale(Size.statusStop))
-                        .offset(y: lead / 2)
+                        .offset(y: centre - proxy.size.height / 2)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -290,7 +290,7 @@ enum DashMarch {
 struct StatusLineCell: View {
     let id: UUID
     let rows: SidebarProjection
-    var lead: CGFloat = 0
+    var centre: CGFloat? = nil
     #if DEBUG
     @Environment(\.rowBodyCounter) private var bodyCounter
     #endif
@@ -299,13 +299,21 @@ struct StatusLineCell: View {
         #if DEBUG
         let _ = bodyCounter?.countLine(id)
         #endif
-        if let piece = rows.statusLine[id] { StatusLineSegment(piece: piece, lead: lead) }
+        if let piece = rows.statusLine[id] { StatusLineSegment(piece: piece, centre: centre) }
     }
 }
 
+/// Where a row's status mark stands. The row's height does not say: an open row is taller, a distance above it is no
+/// part of it.
+struct RowMarkKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
 /// A row's piece of the status line behind its trailing slot (`trailing` in from the view's trailing edge), reaching
-/// up through the row's distance to the one before it and down its half of the gap under it, to its row's edges: over the pill's fill, under the row's content. Nothing
-/// without `rows`.
+/// up through the row's distance to the one before it and down its half of the gap under it, to its row's edges: over the
+/// row's ground, under its content, aimed at its mark. A row with no mark of its own (a heading) is met in its middle.
+/// Nothing without `rows`.
 struct StatusLineOverlay: ViewModifier {
     let id: UUID
     let rows: SidebarProjection?
@@ -314,15 +322,19 @@ struct StatusLineOverlay: ViewModifier {
     @Environment(\.rowDistance) private var distance
 
     func body(content: Content) -> some View {
-        content.background(alignment: .trailing) {
+        content.backgroundPreferenceValue(RowMarkKey.self, alignment: .trailing) { mark in
             if let rows {
                 let above = distance.above(scale), below = RowDistance.below(scale)
-                StatusLineCell(id: id, rows: rows, lead: above - below)
-                    .frame(width: SidebarRowLayout.trailingSlot(scale))
-                    .padding(.top, -above).padding(.bottom, -below)
-                    .padding(.trailing, trailing)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                GeometryReader { proxy in
+                    let middle = mark.map { proxy[$0].midY } ?? proxy.size.height / 2
+                    StatusLineCell(id: id, rows: rows, centre: above + middle)
+                        .frame(width: proxy.size.width, height: above + proxy.size.height + below)
+                        .offset(y: -above)
+                }
+                .frame(width: SidebarRowLayout.trailingSlot(scale))
+                .padding(.trailing, trailing)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
     }

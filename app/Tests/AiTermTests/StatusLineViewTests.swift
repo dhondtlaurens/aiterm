@@ -79,8 +79,7 @@ struct StatusLineViewTests {
     }
 
     /// The History rail marches the stretch to running work down with the Operator's line, and holds it still under
-    /// Reduce Motion: the card's own panel does not inherit the sidebar's `motionStill`, so the rail reads it, and the
-    /// system setting, itself.
+    /// Reduce Motion, which the rail reads itself, with the sidebar's `motionStill`.
     @Test func theHistoryRailMarchesOnlyWhileMotionIsAllowed() throws {
         let strokes = [TaskHistoryStroke(points: [CGPoint(x: 8, y: 0), CGPoint(x: 8, y: 30)], ink: .acting),
                        TaskHistoryStroke(points: [CGPoint(x: 8, y: 30), CGPoint(x: 8, y: 50)], ink: .rest)]
@@ -99,7 +98,7 @@ struct StatusLineViewTests {
             #expect(moving.shapes[0].animation(forKey: DashMarch.key) == nil)
         } else {
             let march = try #require(moving.shapes[0].animation(forKey: DashMarch.key) as? CABasicAnimation)
-            #expect((march.toValue as? CGFloat) == (march.fromValue as? CGFloat).map { $0 - (Space.hairline + Space.tight) })
+            #expect((march.toValue as? CGFloat) == (march.fromValue as? CGFloat).map { $0 - 2 * Space.hairline }, "one dash of its own pattern")
         }
         #expect(try rail(.reduceMotion).shapes.allSatisfy { $0.animation(forKey: DashMarch.key) == nil })
     }

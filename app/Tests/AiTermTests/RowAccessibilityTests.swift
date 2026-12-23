@@ -89,7 +89,7 @@ import Testing
         task.status = .needsInput
         task.waitReason = WaitReason(agent: .codex, text: "[Allow] access?")
         func value() -> String {
-            let card = BackgroundCardPresenter.eligible(task.backgroundCard, source: .task(task.id), controller: c)
+            let card = RowActivity.eligible(task.backgroundCard, source: .task(task.id), controller: c)
             return TaskRowAccessibility(row: task, missing: false, card: card, detail: "Check scope").value
         }
         #expect(value() == "Needs input. Check scope")

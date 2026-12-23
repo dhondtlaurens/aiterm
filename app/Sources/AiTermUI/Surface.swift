@@ -29,7 +29,11 @@ public enum Surface: Equatable, Sendable {
     case accent
     /// A sheet or any other surface away from the sidebar. The default.
     case sheet
-    /// A popover's ground (`menuChrome`): the background-work card. Inked as `sheet`; only the ground beneath, and so
+    /// The dark header a pane or an open sidebar row wears: `Palette.sidebarFooter`. Inked as `sheet`.
+    case header
+    /// A card lying on a surface (`raisedCard`). Inked as `sheet`.
+    case raised
+    /// A popover's ground (`menuChrome`): the signal card. Inked as `sheet`; only the ground beneath, and so
     /// `occludingBackground`, differs.
     case menu
 
@@ -59,6 +63,8 @@ public enum Surface: Equatable, Sendable {
         case .selectedOnSheet: Palette.selectedOnSheetSolid
         case .accent: Palette.accent
         case .sheet: Palette.surface
+        case .header: Palette.sidebarFooter
+        case .raised: Palette.surfaceRaised
         case .menu: Palette.menu
         }
     }

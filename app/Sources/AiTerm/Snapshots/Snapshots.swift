@@ -94,7 +94,9 @@ enum Snapshots {
                 try? capture.run()
                 capture.waitUntilExit()
                 if capture.terminationStatus == 0 { window.orderOut(nil); return }
-                print("WindowServer capture unavailable for \(url.lastPathComponent); using view capture")
+                // Never a view capture in its place: a comparison would then pass on another renderer's picture.
+                print("error: no WindowServer capture of \(url.lastPathComponent); give the terminal Screen Recording in System Settings")
+                exit(1)
             }
             if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                 host.cacheDisplay(in: host.bounds, to: bitmap)

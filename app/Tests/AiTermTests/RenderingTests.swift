@@ -23,7 +23,7 @@ import Testing
         process.executableURL = Self.app
         process.arguments = arguments
         process.environment = ProcessInfo.processInfo.environment.merging(
-            ["AITERM_SNAPSHOT_DIR": directory.path, "AITERM_SNAPSHOT_ONLY": "sidebar.png"]) { $1 }
+            ["AITERM_SNAPSHOT_DIR": directory.path, "AITERM_SNAPSHOT_ONLY": "sidebar.png", "AITERM_SNAPSHOT_HOSTED": "1"]) { $1 }
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()
@@ -41,7 +41,9 @@ import Testing
     }
 
     /// The person's own setting outranks the app's, so asking for macOS's thickest text shows what the app turned off.
-    @Test func textIsNotThickened() throws {
+    @Test(.disabled(if: CFPreferencesCopyAppValue("AppleFontSmoothing" as CFString, kCFPreferencesAnyApplication) != nil,
+                    "the thickness is set for the whole Mac, which the app leaves alone"))
+    func textIsNotThickened() throws {
         let app = try ink([]), thick = try ink(["-AppleFontSmoothing", "3"])
         #expect(app < thick * 0.92, "the app's ink \(app) against macOS's thickened \(thick)")
     }

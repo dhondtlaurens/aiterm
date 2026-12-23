@@ -47,7 +47,7 @@ struct UsageResetsCardView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    static let cornerRadius = BackgroundCardView.cornerRadius
+    static let cornerRadius = FloatingCardChrome.cornerRadius
 
     @ViewBuilder private var content: some View {
         if let summary {

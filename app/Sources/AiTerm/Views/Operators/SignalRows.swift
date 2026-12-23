@@ -36,7 +36,7 @@ struct SignalOperatorRow: View {
                 }.layoutPriority(1)
             } mark: {
                 TaskRowMarkView(mark: value.mark, size: SidebarRowLayout.trailingGlyph(scale), beckons: true)
-                    .frame(width: SidebarRowLayout.trailingSlot(scale))
+                    .markSlot()
             }
         }
         .modifier(RowCommandContextMenu(groups: Self.commands(value: value, controller: controller)))

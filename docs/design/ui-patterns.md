@@ -90,8 +90,7 @@ not the stacked snapshots, prove the seams (`StatusLineSeamTests`).
 
 A task a signal started wears the signals disc on its first avatar mark's corner (`AvatarGroupView`), a
 `SymbolMark` of the signals glyph at `Size.cornerBadge`, as a badge wears its corner check; the column keeps its
-width. Resting on the disc opens `SignalCardView` through the same presenter and hover delays as the work card,
-one card at a time, anchored after the avatar column: each signal that ran the task (earlier ones muted, a removed
+width. Resting on the disc opens `SignalCardView`, one card at a time, anchored after the avatar column: each signal that ran the task (earlier ones muted, a removed
 one marked so) with when, a rule, and the work going on now beside the row's own mark, so it reads as a state rather
 than another signal.
 
@@ -111,33 +110,31 @@ check on an approved request's badge while threads remain open, not a trailing t
 A finished task (`SignalTask.isFinished`) is past pausing; a done task with closeout outstanding is paused with the workload.
 
 `TaskRowMarkView`, `StatusMark`, `SettledMark`, `StatusCountChips`, `AvatarGroupView`, `VendorMark`, `BranchLabelView`
-and `QuietBadgeLine` share the status/agent/branch vocabulary. `BackgroundCardView` opens on the
-trailing mark for a waiting reason, background jobs or both. On an amber ring, a connected
-agent’s explanation has a **Needs input** heading and a line with its vendor mark. It can stand
+and `QuietBadgeLine` share the status/agent/branch vocabulary. A click on the
+trailing mark opens the row in place on its waiting reason, background jobs or both, and on its history. A connected
+agent’s explanation stands on an amber **Needs input** card with its vendor mark, over everything else. It can stand
 alone. The active asking agent wins, then tab order. Driven tasks use the asking worker a click
-would select. Helpers, missing checkouts and Operator-only questions supply no reason. The line
-truncates at the end. Help and the row’s VoiceOver value include the full bounded text verbatim.
+would select. Helpers, missing checkouts and Operator-only questions supply no reason. The question
+wraps in full. Help and the row’s VoiceOver value include it verbatim.
 The reason never contributes to the job count or replaces a job in the spoken list.
 
-The background section gives each line its mark `Space.inset` from its words, a
+Each line of work has its mark under the avatars and its words under the title: a
 description in the system face with its first letter raised, a raw command as “Shell” and the command in a quiet mono
 chip that cuts at its end. Display evidence does not
 change persisted state or Operator readiness. Amber means the person needs to act.
 
-The work card floats in a borderless nonactivating child panel owned by the sidebar. Its heading
-stays fixed above at most five single-line job rows, with the jobs scrolling beyond that. When
-a mixed card cannot fit both headings, the reason and one job, everything below **Needs input**
-scrolls together. The panel
-normally grows downward, fits inside the list viewport above the footer, and leaves row geometry
-unchanged. Native descriptions use the system face; raw shell-command fallbacks use monospace.
-The panel keeps hover tracking active while iTerm2 is key. Row and presenter share source
-eligibility, including no card during task teardown, and the open card observes current projected
-jobs and reason. A disconnect hides the reason and leaves any jobs in place. Empty/hidden/removed sources or scrolling the source mark
-out of the viewport close it; layout-induced clip movement repositions an eligible card. A click
-on the card invokes its source row’s activate action, and its context menu reuses that row’s
-commands. The card’s jobs still scroll without activating the source. The card captures wheel
-events within its bounds even when every job fits; move outside it to scroll the sidebar list.
-Unhandled wheel events are not forwarded to the underlying list across the panel boundary.
+One row stands open at a time (`RowActivity`), and nothing of it is saved. The mark again, Escape and the header scrolling
+out of the list close it; so do a removal, a folded project and work that ends with no history left to show. Opening,
+switching a tab and unfolding scroll the list just enough to show the row whole, and the list follows the row as it
+grows until the person scrolls (`OpenRowFollower`). A row never outgrows the list: what does not fit scrolls inside its
+pane, under the header and the question. The mark, the tabs and the folds are elements of their own beside the row's:
+using them neither selects the row nor brings iTerm2 forward, and a click anywhere else in the open row is a click on the
+row. A disconnect hides the reason and leaves any jobs in place.
+
+The signals disc's card floats in a borderless nonactivating child panel owned by the sidebar, which keeps hover tracking
+active while iTerm2 is key. It fits inside the list viewport above the footer and leaves row geometry unchanged.
+Scrolling its row out of the viewport closes it; layout-induced clip movement repositions it. A click on the card is a
+click on its row, and its context menu is the row's. Wheel events over it are not forwarded to the list.
 
 `ToastView` and `Notice` share message hierarchy.
 `SidebarFooterHost`/`SelectedRowSidebarFooter` scope telemetry to selection. `UsageRing`, `UsageLine`,

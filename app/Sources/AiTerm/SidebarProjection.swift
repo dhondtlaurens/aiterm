@@ -320,7 +320,7 @@ struct ViewLayout: Equatable {
         }
     }
 
-    /// Only the open card resolves its contents here; row bodies already have their projected facts.
+    /// What a drawn row says of its work.
     func backgroundCard(for row: RowSelection) -> BackgroundCard? {
         guard isDrawn(row) else { return nil }
         switch row {
@@ -332,7 +332,7 @@ struct ViewLayout: Equatable {
         }
     }
 
-    /// The signal card a task's disc opens, only while its row is drawn, as `backgroundCard(for:)` resolves the jobs.
+    /// The signal card a task's disc opens, only while its row is drawn.
     func signalCard(for row: RowSelection) -> SignalCard? {
         guard isDrawn(row), case .task(let id) = row else { return nil }
         return signalCards[id]

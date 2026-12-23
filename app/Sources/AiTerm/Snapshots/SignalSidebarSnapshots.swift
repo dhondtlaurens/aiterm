@@ -338,7 +338,7 @@ import AiTermUI
             ForEach(Array(poses.enumerated()), id: \.offset) { _, pose in
                 VStack(spacing: Space.base) {
                     TaskRowView(row: pose.row, controller: pose.controller)
-                        .environment(\.seededHover, SeededHover(signalCard: BackgroundCardHover(isOpen: true)))
+                        .environment(\.seededHover, SeededHover(signalCard: SignalCardHover(isOpen: true)))
                         .fixedSize(horizontal: false, vertical: true)
                         .zIndex(1)
                     TaskRowView(row: neighbour.row, controller: neighbour.controller)

@@ -88,23 +88,32 @@ extension DividerRow {
 /// pointer redraws that row rather than the whole sidebar. `washed` is the Operator's row: its wash at
 /// rest (`RowPill`). With `statusLine`, its piece of the Operator's status line runs down its trailing slot to the
 /// row's edges, over the pill.
-struct SelectableRow<Content: View>: View {
+///
+/// With `work`, its status mark is a button that opens the row on that work, in place: its header darkens, its tabs and
+/// cards follow under it. The mark, the tabs and what folds in the pane are controls of their own, beside the row's one
+/// element; a click anywhere else is the row's.
+struct SelectableRow<Content: View, Spoken: ViewModifier>: View {
     let id: UUID
     let selected: Bool
     var washed = false
     var statusLine: SidebarProjection? = nil
+    var work: RowWork? = nil
+    /// What VoiceOver and the tooltip say of the row, without its mark's button and its pane.
+    let spoken: Spoken
     let activate: () -> Void
     @ViewBuilder let content: () -> Content
     @Environment(\.interfaceScale) private var scale
     @State private var hovered: Bool = false
+    @State private var headerHeight: CGFloat = 0
+    @Environment(\.motionStill) private var motionStill
     #if DEBUG
     @Environment(\.seededHover) private var seededHover
     #endif
 
-    init(id: UUID, selected: Bool, washed: Bool = false, statusLine: SidebarProjection? = nil, activate: @escaping () -> Void,
-         @ViewBuilder content: @escaping () -> Content) {
-        self.id = id; self.selected = selected; self.washed = washed; self.statusLine = statusLine; self.activate = activate
-        self.content = content
+    init(id: UUID, selected: Bool, washed: Bool = false, statusLine: SidebarProjection? = nil, work: RowWork? = nil,
+         spoken: Spoken = EmptyModifier(), activate: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
+        self.id = id; self.selected = selected; self.washed = washed; self.statusLine = statusLine; self.work = work
+        self.spoken = spoken; self.activate = activate; self.content = content
     }
 
     /// The pointer's hover, or in a debug build a test's.
@@ -117,29 +126,100 @@ struct SelectableRow<Content: View>: View {
     }
 
     var body: some View {
+        let shown = work?.shown, indent = scale(Space.section)
+        // No taller than the list, but for a list too low to leave the pane its least room: that one scrolls the row.
+        let limit = shown == nil ? .infinity : max((work?.controller.activity.listHeight ?? .infinity) - 2 * scale(Space.gap),
+                                                   headerHeight + RowPaneDeck.leastHeight(scale))
+        HeightLimit(limit: limit) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    header(indent: shown == nil ? 0 : indent)
+                    if let shown, let work { RowPaneTabs(card: shown, activity: work.controller.activity) }
+                }
+                .surface(shown == nil ? RowPill.surface(selected: selected, hovered: drawsHover, washed: washed, ground: .sidebar) : .header)
+                .background(alignment: .bottom) { if shown != nil { Hairline() } }
+                .background { if let work, shown != nil, motionStill != .snapshot { OpenRowFollower(activity: work.controller.activity, asked: work.controller.activity.asked) } }
+                .anchorPreference(key: RowHeaderKey.self, value: .bounds) { $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+                if let shown, let work { RowPaneDeck(card: shown, activity: work.controller.activity, available: limit - headerHeight) }
+            }
+        }
+        .modifier(StatusLineOverlay(id: id, rows: statusLine, trailing: SidebarRowLayout.trailingInset(scale)))
+        .modifier(RowPill(selected: selected, hovered: drawsHover, washed: washed, open: shown != nil))
+        // The pill is inset from the project row, so the indent goes *outside* the background —
+        // painting it inside made the blue run all the way to the sidebar's edge. Selection is drawn
+        // here too, not by the list: AppKit's own row highlight covers the whole row rect, which is
+        // 26 pt wider on the leading edge and 8 pt taller than this pill. One painter, one rectangle.
+        // An open row takes the indent in: its cards need the width.
+        .padding(.leading, shown == nil ? indent : 0)
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+        .onTapGesture(perform: activate)
+        .allowsWindowActivationEvents()
+        // Its work ended, or it is on its way out: nothing is left to show, and it stays closed when there is again.
+        .onChange(of: work?.isOpen == true && shown == nil, initial: true) { _, emptied in
+            if emptied { work?.controller.activity.close() }
+        }
+    }
+
+    private func header(indent: CGFloat) -> some View {
         content()
             #if DEBUG
             .transformEnvironment(\.seededHover) { seed in
                 if let row = seed?.row, row != id { seed = nil }
             }
             #endif
-            .padding(.leading, scale(Space.base)).padding(.trailing, SidebarRowLayout.trailingInset(scale))
+            .padding(.leading, scale(Space.base) + indent).padding(.trailing, SidebarRowLayout.trailingInset(scale))
             .padding(.vertical, scale(Space.base))
             .frame(minHeight: scale(Size.row))
-            .modifier(StatusLineOverlay(id: id, rows: statusLine, trailing: SidebarRowLayout.trailingInset(scale)))
-            .modifier(RowPill(selected: selected, hovered: drawsHover, washed: washed))
-            // The pill is inset from the project row, so the indent goes *outside* the background —
-            // painting it inside made the blue run all the way to the sidebar's edge. Selection is drawn
-            // here too, not by the list: AppKit's own row highlight covers the whole row rect, which is
-            // 26 pt wider on the leading edge and 8 pt taller than this pill. One painter, one rectangle.
-            .padding(.leading, scale(Space.section))
             .contentShape(Rectangle())
-            .onHover { hovered = $0 }
-            .onTapGesture(perform: activate)
-            .allowsWindowActivationEvents()
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(selected ? [.isSelected] : [])
             .accessibilityAction { activate() }
+            .modifier(spoken)
+            .overlayPreferenceValue(RowMarkKey.self) { mark in
+                if let work, let mark {
+                    GeometryReader { proxy in
+                        RowMarkButton(work: work).position(x: proxy[mark].midX, y: proxy[mark].midY)
+                    }
+                }
+            }
+    }
+}
+
+/// The open row's header, its tabs included, where its dark ground ends.
+struct RowHeaderKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
+/// A row's status mark as the button that opens the row on its work and closes it, over the mark's own slot. Nothing for
+/// a row with nothing to show: only a task at rest has to ask its history for that, and does so here, so a history that
+/// moved redraws no row.
+private struct RowMarkButton: View {
+    let work: RowWork
+    @Environment(\.interfaceScale) private var scale
+    @State private var hovered = false
+
+    var body: some View {
+        if let offered = work.shown ?? RowWork.resolved(work.card, source: work.source, controller: work.controller) {
+            let open = work.shown != nil, slot = SidebarRowLayout.trailingSlot(scale), words = open ? "Close activity" : "Show activity"
+            Button { work.controller.activity.toggle(work.source, on: offered.firstTab) } label: {
+                RoundedRectangle(cornerRadius: scale(Radius.chip)).fill(hovered ? Palette.badgeHovered : .clear)
+                    .frame(width: slot, height: slot)
+                    .overlay(alignment: .leading) {
+                        if open {
+                            Image(systemName: "chevron.up").font(Typography.micro).foregroundStyle(hovered ? Palette.text : Palette.muted)
+                                .frame(width: scale(Space.snug)).offset(x: -scale(Space.base))
+                        }
+                    }
+                    .contentShape(Rectangle().inset(by: -scale(Space.tight)))
+            }
+            .buttonStyle(.plain)
+            .onHover { hovered = $0 }
+            .help(words)
+            .accessibilityLabel(words)
+        }
     }
 }
 
@@ -165,6 +245,8 @@ struct RowPill: ViewModifier {
     var hovered = false
     var washed = false
     var ground = Surface.sidebar
+    /// The row stands open on its work: a dark header over the pane's surface, edged firmly while it is selected.
+    var open = false
     @Environment(\.interfaceScale) private var scale
 
     /// The ground the row declares: `.selected` (or `.selectedOnSheet` on a sheet) selected, `.hover` (or
@@ -190,10 +272,22 @@ struct RowPill: ViewModifier {
             // (`StatusMark`, `TaskRowMarkView`) and a badge's colours branch only on `isOnAccent`, which no
             // row ground is: a selected row keeps every mark's colour.
             .surface(Self.surface(selected: selected, hovered: hovered, washed: washed, ground: ground))
-            .background {
-                let pill = RoundedRectangle(cornerRadius: scale(Radius.control))
-                pill.fill(Self.fill(selected: selected, hovered: hovered, washed: washed))
-                    .overlay { if selected { pill.strokeBorder(Palette.selectedEdge, lineWidth: 1) } }
+            .backgroundPreferenceValue(RowHeaderKey.self) { header in
+                if open {
+                    let shape = RoundedRectangle(cornerRadius: scale(Radius.panel))
+                    GeometryReader { proxy in
+                        VStack(spacing: 0) {
+                            Palette.sidebarFooter.frame(height: header.map { proxy[$0].height } ?? scale(Size.row))
+                            Palette.surface
+                        }
+                    }
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(selected ? Palette.borderStrong : Palette.border, lineWidth: Hairline.thickness) }
+                } else {
+                    let pill = RoundedRectangle(cornerRadius: scale(Radius.control))
+                    pill.fill(Self.fill(selected: selected, hovered: hovered, washed: washed))
+                        .overlay { if selected { pill.strokeBorder(Palette.selectedEdge, lineWidth: 1) } }
+                }
             }
     }
 }
@@ -219,15 +313,18 @@ struct RowTitle: View {
     var tabular = false
     /// Set a step heavier, as unread mail is: the row waits on you.
     var waits = false
+    /// The open row's: as heavy, and as many lines as it takes.
+    var open = false
     @Environment(\.surface) private var surface
 
-    init(_ text: String, dimmed: Bool = false, tabular: Bool = false, waits: Bool = false) {
-        self.text = text; self.dimmed = dimmed; self.tabular = tabular; self.waits = waits
+    init(_ text: String, dimmed: Bool = false, tabular: Bool = false, waits: Bool = false, open: Bool = false) {
+        self.text = text; self.dimmed = dimmed; self.tabular = tabular; self.waits = waits; self.open = open
     }
 
     var body: some View {
-        let style = waits ? Typography.bodyWaiting : Typography.body
-        return Text(text).font(tabular ? style.tabular : style).foregroundStyle(dimmed ? surface.secondaryInk : surface.ink).lineLimit(1)
+        let style = waits || open ? Typography.bodyWaiting : Typography.body
+        return Text(text).font(tabular ? style.tabular : style).foregroundStyle(dimmed ? surface.secondaryInk : surface.ink)
+            .lineLimit(open ? nil : 1).fixedSize(horizontal: false, vertical: open)
     }
 }
 
@@ -258,9 +355,10 @@ struct TaskRowView: View {
         let commands = commands(removing: removing)
         // Removing or archiving spins, whatever the row's own mark.
         let mark = removing ? TaskRowMark.status(.working) : row.mark
-        // The same work card is inspectable while the agent works or asks for input, including
-        // driven rows. A removal spinner offers no card.
-        let card = BackgroundCardPresenter.eligible(row.backgroundCard, source: .task(row.id), controller: controller)
+        // The same work is inspectable while the agent works or asks for input, including
+        // driven rows. A removal spinner offers none.
+        let card = RowActivity.eligible(row.backgroundCard, source: .task(row.id), controller: controller)
+        let work = RowWork(card, source: .task(row.id), controller: controller), open = work.shown != nil
         let voiceOver = TaskRowAccessibility(row: row, missing: missing, removing: removing, card: card,
                                              detail: caption.progress ?? caption.note?.text ?? row.operatorLine?.tooltip)
         // A task a signal started wears the disc, whose card the projection resolves only while it is open; a row on
@@ -270,10 +368,11 @@ struct TaskRowView: View {
         }
         // A row being removed is not activated: its window is closing, or gone.
         let activate: () -> Void = { if !removing { controller.choose(task: row.id) } }
-        SelectableRow(id: row.id, selected: selected, statusLine: controller.rows, activate: activate) {
-            SidebarRowContent(avatars: row.avatars, signalDisc: row.startedBySignal != nil) {
+        let spoken = TaskRowSpoken(words: voiceOver, history: controller.history, task: row.id, commands: commands)
+        SelectableRow(id: row.id, selected: selected, statusLine: controller.rows, work: work, spoken: spoken, activate: activate) {
+            SidebarRowContent(avatars: row.avatars, signalDisc: row.startedBySignal != nil, open: open, noted: caption.note != nil) {
                 VStack(alignment: .leading, spacing: scale(Space.tight)) {
-                    RowTitle(row.title, dimmed: removing, waits: !removing && row.mark.waitsOnYou)
+                    RowTitle(row.title, dimmed: removing, waits: !removing && row.mark.waitsOnYou, open: open)
                     if let progress = caption.progress {
                         // In the badge line's place and at its height, so the row keeps its own.
                         HelpText(progress, fixedVerticalSize: false).frame(height: scale(Size.chip))
@@ -287,40 +386,34 @@ struct TaskRowView: View {
                             ViewThatFits(in: .horizontal) {
                                 // "Absent, not disabled": no VS Code, no badge.
                                 ForEach(badges.fits(editor: ExternalApps.vscode != nil), id: \.self) { fit in
-                                    badgeLine(fit, of: badges, beforeBranch: !row.branch.name.isEmpty)
+                                    badgeLine(fit, of: badges, beforeBranch: !row.branch.name.isEmpty && !open)
                                 }
                             }
                             .layoutPriority(1)
-                            BranchLabelView(label: row.branch, showsHelp: false)
+                            if !open { BranchLabelView(label: row.branch, showsHelp: false) }
                         }
                     }
                     // Error captions follow the same rules under projects and signals.
                     if let note = caption.note {
                         HelpText(note.text, tone: note.warns ? .warning : .secondary, fixedVerticalSize: false).lineLimit(1)
                     }
+                    // The branch's name has the width to itself, a hair closer: its line belongs to the badges'.
+                    if open { BranchLabelView(label: row.branch, showsHelp: false).padding(.top, scale(Space.hairline) - scale(Space.tight)) }
                 }
             } mark: {
                 // The status mark's spinner: the row's agents went with its window. An ended driven task's is the
-                // check, a paused one's the pause sign. Known work opens the same card on hover. The agents of the
-                // task's helper tabs (a psg review's reviewers) stand `Space.tight` before it. Only the status
-                // mark's slot opens the card.
-                HStack(spacing: scale(Space.tight)) {
+                // check, a paused one's the pause sign. The agents of the task's helper tabs (a psg review's
+                // reviewers) stand `Space.tight` before it, further off beside an open row's chevron. Only the status
+                // mark's slot opens the row.
+                HStack(spacing: open ? scale(Space.inset) + scale(Space.base) : scale(Space.tight)) {
                     if !row.helperAvatars.marks.isEmpty {
                         AvatarGroupView(group: row.helperAvatars, markSize: Size.vendorMark, alignment: .trailing)
                     }
-                    TaskRowMarkView(mark: mark, size: SidebarRowLayout.trailingGlyph(scale), beckons: true)
-                        .opensBackgroundCard(slot: SidebarRowLayout.trailingSlot(scale))
+                    TaskRowMarkView(mark: mark, size: SidebarRowLayout.trailingGlyph(scale), beckons: true).markSlot()
                 }
             }
-            .backgroundCard(card, source: .task(row.id), activate: activate, commands: commands)
             .signalCard(signalCard, source: .task(row.id), activate: activate, commands: commands)
         }
-        .accessibilityLabel(voiceOver.label)
-        .accessibilityValue(voiceOver.value)
-        .modifier(TaskHistoryContent(history: controller.history, task: row.id))
-        .modifier(RowCommandActions(groups: commands))
-        .accessibilityHint(Text(voiceOver.hint))
-        .modifier(RowHelp(text: voiceOver.help))
         // The arrows step over it, as over a header: its window is closing, or gone.
         .selectionDisabled(removing)
         .modifier(RowCommandContextMenu(groups: commands))
@@ -385,6 +478,49 @@ struct TaskRowView: View {
 
 }
 
+/// What a task row's one element says and does for VoiceOver, its tooltip included.
+private struct TaskRowSpoken: ViewModifier {
+    let words: TaskRowAccessibility
+    let history: TaskHistory
+    let task: UUID
+    let commands: [[RowCommand]]
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityLabel(words.label)
+            .accessibilityValue(words.value)
+            .modifier(TaskHistoryContent(history: history, task: task))
+            .modifier(RowCommandActions(groups: commands))
+            .accessibilityHint(Text(words.hint))
+            .modifier(RowHelp(text: words.help))
+    }
+}
+
+/// A terminal row's.
+private struct TerminalRowSpoken: ViewModifier {
+    let name: String
+    let value: String
+    let commands: [[RowCommand]]
+
+    func body(content: Content) -> some View {
+        content.accessibilityLabel(name).accessibilityValue(value).modifier(RowCommandActions(groups: commands))
+    }
+}
+
+extension View {
+    /// A status mark in its slot of the trailing column, whose middle the row's button and the status line aim at.
+    func markSlot() -> some View { modifier(MarkSlot()) }
+}
+
+private struct MarkSlot: ViewModifier {
+    @Environment(\.interfaceScale) private var scale
+
+    func body(content: Content) -> some View {
+        let slot = SidebarRowLayout.trailingSlot(scale)
+        content.frame(width: slot, height: slot).anchorPreference(key: RowMarkKey.self, value: .bounds) { $0 }
+    }
+}
+
 extension QuietBadgeValue {
     /// A task row's ticket or merge-request link as its quiet badge: the vendor's mark, the link's words and corner,
     /// and a click that opens it.
@@ -417,12 +553,14 @@ struct TerminalRowView: View {
         #endif
         let selected = controller.focus.isSelected(row.id)
         let commands = commands()
-        let card = BackgroundCardPresenter.eligible(row.backgroundCard, source: .terminal(row.id), controller: controller)
+        let card = RowActivity.eligible(row.backgroundCard, source: .terminal(row.id), controller: controller)
+        let work = RowWork(card, source: .terminal(row.id), controller: controller), open = work.shown != nil
         let activate: () -> Void = { if let terminal { controller.choose(.terminal(terminal.id)) } }
-        SelectableRow(id: row.id, selected: selected, activate: activate) {
-            SidebarRowContent(avatars: row.avatars) {
+        let spoken = TerminalRowSpoken(name: row.name, value: card.accessibilityValue(status: row.status), commands: commands)
+        SelectableRow(id: row.id, selected: selected, work: work, spoken: spoken, activate: activate) {
+            SidebarRowContent(avatars: row.avatars, open: open) {
                 VStack(alignment: .leading, spacing: scale(Space.tight)) {
-                    RowTitle(row.name, waits: row.status == .needsInput || row.status == .done)
+                    RowTitle(row.name, waits: row.status == .needsInput || row.status == .done, open: open)
                     HStack(spacing: scale(Space.gap)) {
                         if ExternalApps.vscode != nil {
                             Badge(icon: .brand(Palette.vscode), help: "Open in VS Code", style: .quiet,
@@ -434,14 +572,9 @@ struct TerminalRowView: View {
                     }
                 }
             } mark: {
-                StatusMark(status: row.status, size: SidebarRowLayout.trailingGlyph(scale), beckons: true)
-                    .opensBackgroundCard(slot: SidebarRowLayout.trailingSlot(scale))
+                StatusMark(status: row.status, size: SidebarRowLayout.trailingGlyph(scale), beckons: true).markSlot()
             }
-            .backgroundCard(card, source: .terminal(row.id), activate: activate, commands: commands)
         }
-        .accessibilityLabel(row.name)
-        .accessibilityValue(card.accessibilityValue(status: row.status))
-        .modifier(RowCommandActions(groups: commands))
         .modifier(RowCommandContextMenu(groups: commands))
     }
 
@@ -484,14 +617,12 @@ extension EnvironmentValues {
     }
 }
 
-/// A debug fixture can paint a row's hover or a heading tunnel badge's by identity, or pass the real background-card or signal-card hover
-/// state to a directly hosted row. Seeding the pill alone never opens a card.
+/// A debug fixture can paint a row's hover or a heading tunnel badge's by identity, or pass the real signal-card hover
+/// state to a directly hosted row. Seeding the pill alone never opens a card. A row stands open through its controller's
+/// `RowActivity`.
 struct SeededHover {
     var row: UUID? = nil
-    var backgroundCard: BackgroundCardHover? = nil
-    var signalCard: BackgroundCardHover? = nil
-    /// The history that card shows, which the sidebar's presenter reads from `TaskHistory`.
-    var timeline: TaskTimeline? = nil
+    var signalCard: SignalCardHover? = nil
     /// The SSH connection whose heading badge is hovered, its hover chip up (`badgeHoverSeeded`).
     var tunnel: UUID? = nil
 }

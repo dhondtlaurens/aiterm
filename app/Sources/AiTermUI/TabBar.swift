@@ -22,7 +22,6 @@ public struct TabBar<Value: Hashable, Label: View>: View {
     @Binding var selection: Value
     let isSelectable: (Value) -> Bool
     @ViewBuilder var label: (Value) -> Label
-    @FocusState private var focused: Bool
     /// The focus is the keyboard's: ⇥ brought it, or ← → have used it since. A sheet hands its first
     /// focusable control the focus as it opens — the bar in Settings — and a ring
     /// there would greet every opening; a click focuses it too. Neither is the keyboard's.
@@ -42,7 +41,7 @@ public struct TabBar<Value: Hashable, Label: View>: View {
         HStack(alignment: .bottom, spacing: Space.section) {
             ForEach(values, id: \.self) { value in
                 let on = value == selection
-                TabBarTab(on: on, selectable: isSelectable(value), ringed: on && focused && keyboardFocus) {
+                TabBarTab(on: on, selectable: isSelectable(value), ringed: on && keyboardFocus) {
                     selection = value
                     keyboardFocus = false
                 } label: {
@@ -51,30 +50,8 @@ public struct TabBar<Value: Hashable, Label: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // A tab bar answers to ← and → as a segmented control does; reached by ⇥, it would otherwise do nothing.
-        .focusable()
-        .focused($focused)
-        // SwiftUI otherwise adds its own compositor-drawn halo as well as the house focus ring.
-        .focusEffectDisabled()
-        .onChange(of: focused) { _, now in keyboardFocus = now && Self.tabbedIn(NSApp.currentEvent) }
-        .onMoveCommand { direction in
-            keyboardFocus = true
-            switch direction {
-            case .left: step(-1)
-            case .right: step(1)
-            default: break
-            }
-        }
+        .tabKeys(values, selection: $selection, ringed: $keyboardFocus, isSelectable: isSelectable)
         .accessibilityElement(children: .contain)
-    }
-
-    private func step(_ delta: Int) {
-        if let next = SelectionStep.next(from: selection, by: delta, in: values, isSelectable: isSelectable) { selection = next }
-    }
-
-    /// Whether `event`, the one being handled as focus arrives, is ⇥ or ⇧⇥: focus the keyboard moved.
-    static func tabbedIn(_ event: NSEvent?) -> Bool {
-        event?.type == .keyDown && event?.keyCode == 48
     }
 }
 

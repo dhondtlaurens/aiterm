@@ -106,8 +106,11 @@ struct TimelineChart {
         }
     }
 
+    /// How many of the spans under one bar its tooltip names before it counts the rest.
+    static let namedSpans = 12
+
     @MainActor func help(_ bar: TaskLanes.Bar) -> String {
-        var lines = bar.spans.prefix(BackgroundCardView.maximumRows).map {
+        var lines = bar.spans.prefix(Self.namedSpans).map {
             BackgroundCard.sentence($0.text) + " · " + range($0.at, $0.endedAt)
         }
         if bar.spans.count > lines.count { lines.append("\(bar.spans.count - lines.count) more") }
@@ -138,7 +141,7 @@ private extension TaskLanes.Lane {
     }
 }
 
-/// The drawing and the native pointer tracker share the same top-left origin, inside the scroll view.
+/// The drawing and the native pointer tracker share the same top-left origin.
 struct TimelinePlot {
     struct Row {
         let lane: TaskLanes.Lane
@@ -161,24 +164,23 @@ struct TimelinePlot {
     let leading: CGFloat
     /// The width the bars share, right of the names.
     let width: CGFloat
-    private let pitch: CGFloat
     /// The lanes' height, without the axis.
     let height: CGFloat
-    private let rowHeight: CGFloat
+    /// A lane, the axis and the line under it are each this tall.
+    let rowHeight: CGFloat
     private let markHeight: CGFloat
     private let projection: TaskLanes.Projection
 
     init(chart: TimelineChart, width: CGFloat, scale: InterfaceScale) {
         let lanes = chart.lanes.lanes
-        let font = Typography.help.scaled(by: scale).nsFont
+        let font = Typography.label.scaled(by: scale).nsFont
         let label = lanes.map { ($0.label as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-        let inset = ceil(label) + scale(Space.base)
+        let inset = ceil(label) + scale(Space.gap)
         leading = inset
         self.width = max(0, width - inset)
-        rowHeight = scale(Size.chip)
+        rowHeight = scale(Size.control)
         markHeight = scale(Size.trailingGlyph)
-        pitch = rowHeight + scale(Space.tight)
-        let h = CGFloat(lanes.count) * pitch - scale(Space.tight)
+        let h = CGFloat(lanes.count) * rowHeight
         height = h
         let projection = TaskLanes.Projection(chart.axis, width: max(0, width - inset), squeezed: scale(Space.gap))
         self.projection = projection
@@ -191,11 +193,14 @@ struct TimelinePlot {
         }
     }
 
+    /// What you did stands taller than what ran.
+    func height(of lane: TaskLanes.Lane, _ mark: CGFloat) -> CGFloat { lane == .input ? mark * Space.block / Size.trailingGlyph : mark }
+
     func hit(at point: CGPoint) -> TimelineChart.Hit? {
         guard point.y >= 0, point.y < height else { return nil }
-        let index = Int(point.y / pitch), row = rows[index], y = point.y - CGFloat(index) * pitch
-        if point.x < leading && y < rowHeight { return .name(row.lane) }
-        if abs(y - rowHeight / 2) <= markHeight / 2,
+        let index = Int(point.y / rowHeight), row = rows[index], y = point.y - CGFloat(index) * rowHeight
+        if point.x < leading { return .name(row.lane) }
+        if abs(y - rowHeight / 2) <= height(of: row.lane, markHeight) / 2,
            let bar = row.bars.first(where: { point.x >= leading + $0.x && point.x < leading + $0.x + $0.width }) {
             return .mark(bar)
         }
@@ -220,7 +225,7 @@ struct TimelinePlot {
     }
 }
 
-/// The panel never becomes key. Track even when another app has focus without intercepting the card's clicks or help.
+/// Tracks even when another app has focus, without intercepting the pane's clicks or help.
 final class TimelineTrackingView: NSView {
     var plot: TimelinePlot?
     var selection: Binding<TimelineChart.Hit?>?
@@ -265,95 +270,59 @@ private struct TimelineTracking: NSViewRepresentable {
 }
 
 /// A lane per kind of work over a shared time axis, a line that follows the pointer over the lanes with its time on the
-/// axis (proposal “Scrubbing the Timeline”, 17 Dec 2026), and a bottom line for the key or what the pointer is over.
-/// From three rows only the lanes scroll, and the axis and bottom line stand under them, the bottom line centred
-/// between its rule and the card's edge (`footer`). With two rows the lanes and axis scroll together over the bottom
-/// line, which then also carries the line's time.
+/// axis, and a bottom line for the key or what the pointer is over.
 struct TaskTimelineView: View {
     let chart: TimelineChart
-    let visible: Int
-    /// Whether the axis and bottom line stand under the lanes, with the footer's room.
-    var footer = true
     let snapshot: Bool
     /// A snapshot's pointer, in the plot's coordinates; nil follows the real one.
     var pointer: CGPoint? = nil
     @Environment(\.interfaceScale) private var scale
     @State private var selection: TimelineChart.Hit?
     @State private var scrub: TimelinePlot.Scrub?
-    /// The lanes' width inside their scroll view: a legacy scroller takes its width from them.
-    @State private var viewport: CGFloat?
 
-    static func rows(_ lanes: TaskLanes) -> Int { lanes.spans.isEmpty ? 1 : lanes.lanes.count + 2 }
-    /// What the centred bottom line adds to the rows: its rule and `Space.base` over it, where the rows leave
-    /// `Space.tight`.
-    static func footer(_ scale: InterfaceScale) -> CGFloat { Hairline.thickness + scale(Space.base) }
+    static func height(_ lanes: TaskLanes, scale: InterfaceScale) -> CGFloat {
+        CGFloat(lanes.lanes.count + 2) * scale(Size.control) + Hairline.thickness
+    }
 
     var body: some View {
-        if chart.lanes.spans.isEmpty {
-            HelpText("Nothing has run yet.", fixedVerticalSize: false).frame(height: scale(Size.chip))
-        } else {
-            GeometryReader { space in
-                let scrolls = visible < Self.rows(chart.lanes)
-                let width = scrolls && !snapshot ? min(viewport ?? space.size.width, space.size.width) : space.size.width
-                let layout = TimelinePlot(chart: chart, width: width, scale: scale)
-                let hit = pointer.map { layout.hit(at: $0) } ?? selection
-                let line = pointer.map { layout.scrub(at: $0) } ?? scrub
-                VStack(alignment: .leading, spacing: scale(Space.tight)) {
-                    if footer {
-                        scrolling(scrolls) { lanes(layout, hit: hit, line: line) }
-                        axis(layout, line: line)
-                        VStack(alignment: .leading, spacing: scale(Space.base)) {
-                            Hairline()
-                            readout(hit, time: nil)
-                        }
-                    } else {
-                        scrolling(scrolls) {
-                            VStack(alignment: .leading, spacing: scale(Space.tight)) {
-                                lanes(layout, hit: hit, line: line)
-                                axis(layout, line: line)
-                            }
-                        }
-                        readout(hit, time: line.map { chart.moment($0.reading) })
-                            .overlay(alignment: .top) { Hairline().offset(y: -scale(Space.tight) / 2) }
-                    }
-                }
+        GeometryReader { space in
+            let layout = TimelinePlot(chart: chart, width: space.size.width, scale: scale)
+            let hit = pointer.map { layout.hit(at: $0) } ?? selection
+            let line = pointer.map { layout.scrub(at: $0) } ?? scrub
+            VStack(alignment: .leading, spacing: 0) {
+                lanes(layout, hit: hit, line: line)
+                axis(layout, line: line)
+                Hairline()
+                readout(hit)
             }
-            // Its rows' own height, so a drawing that proposes no height still clips what would scroll.
-            .frame(height: CGFloat(visible) * scale(Size.chip) + CGFloat(max(0, visible - 1)) * scale(Space.tight)
-                   + (footer ? Self.footer(scale) : 0))
-            .onChange(of: chart.lanes) { clear() }
-            .onChange(of: chart.axis) { clear() }
-            .onChange(of: scale) { clear() }
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in clear() }
         }
+        .frame(height: Self.height(chart.lanes, scale: scale))
+        .onChange(of: chart.lanes) { clear() }
+        .onChange(of: chart.axis) { clear() }
+        .onChange(of: scale) { clear() }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in clear() }
+        .accessibilityElement(children: .combine)
     }
 
     private func clear() { selection = nil; scrub = nil }
 
-    /// A drawing cannot hold a native scroll view, so it shows the top of what would scroll.
-    @ViewBuilder private func scrolling<Content: View>(_ scrolls: Bool, @ViewBuilder content: () -> Content) -> some View {
-        if scrolls && !snapshot {
-            ScrollView(.vertical) {
-                content().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewport = $0 }
-            }
-                .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, _ in clear() }
-        } else if scrolls {
-            content().frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped()
-        } else { content() }
-    }
+    /// Something waits on you now.
+    private var asks: Bool { chart.lanes.spans.contains { $0.lane == .waiting && $0.endedAt == nil } }
 
     private func lanes(_ layout: TimelinePlot, hit: TimelineChart.Hit?, line: TimelinePlot.Scrub?) -> some View {
-        VStack(alignment: .leading, spacing: scale(Space.tight)) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(layout.rows, id: \.lane) { row in
+                let waits = row.lane == .waiting && asks, hot = hit == .name(row.lane) || row.bars.contains { hit == .mark($0) }
                 HStack(spacing: 0) {
-                    Text(row.lane.label).font(Typography.help)
-                        .foregroundStyle(hit == .name(row.lane) ? Palette.text : Palette.muted)
+                    Text(row.lane.label).font(waits ? Typography.label : Typography.caption)
+                        .foregroundStyle(waits ? Palette.amber : hot ? Palette.text : Palette.muted)
                         .lineLimit(1).frame(width: layout.leading, alignment: .leading)
                     ZStack(alignment: .leading) {
+                        Hairline()
                         ForEach(Array(row.bars.enumerated()), id: \.offset) { _, bar in
                             let shape = RoundedRectangle(cornerRadius: min(Space.hairline, bar.width / 2))
                             shape.fill(row.lane.ink)
-                                .frame(width: bar.width, height: scale(Size.trailingGlyph))
+                                .frame(width: bar.width, height: layout.height(of: row.lane, scale(Size.trailingGlyph)))
                                 .overlay { if hit == .mark(bar) { shape.stroke(Palette.text, lineWidth: Hairline.thickness) } }
                                 .help(Text(verbatim: chart.help(bar)))
                                 .offset(x: bar.x)
@@ -361,7 +330,7 @@ struct TaskTimelineView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: scale(Size.chip))
+                .frame(height: layout.rowHeight)
             }
         }
         .frame(height: layout.height, alignment: .top)
@@ -388,13 +357,15 @@ struct TaskTimelineView: View {
     /// The axis's ends, and the time under the line centred on it inside the plot; an end steps aside while it would
     /// come within `Space.base` of that time.
     private func axis(_ layout: TimelinePlot, line: TimelinePlot.Scrub?) -> some View {
-        let font = Typography.help.tabular.scaled(by: scale).nsFont
-        func width(_ text: String) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }
+        func width(_ text: String, _ style: TypeStyle) -> CGFloat {
+            ceil((text as NSString).size(withAttributes: [.font: style.tabular.scaled(by: scale).nsFont]).width)
+        }
+        let ends = Typography.help
         let moment = line.map { chart.moment($0.reading) }
-        let wide = moment.map(width) ?? 0
+        let wide = moment.map { width($0, ends) } ?? 0
         let x = line.map { min(max($0.x - layout.leading - wide / 2, 0), max(0, layout.width - wide)) } ?? 0
-        let hidesStart = moment != nil && x < width(chart.start) + scale(Space.base)
-        let hidesEnd = moment != nil && x + wide > layout.width - width(chart.end) - scale(Space.base)
+        let hidesStart = moment != nil && x < width(chart.start, ends) + scale(Space.base)
+        let hidesEnd = moment != nil && x + wide > layout.width - width(chart.end, ends) - scale(Space.base)
         return HStack(spacing: scale(Space.tight)) {
             Text(chart.start).opacity(hidesStart ? 0 : 1)
             Spacer(minLength: 0)
@@ -403,9 +374,9 @@ struct TaskTimelineView: View {
         .overlay(alignment: .leading) {
             if let moment { Text(verbatim: moment).foregroundStyle(Palette.text).fixedSize().offset(x: x) }
         }
-        .font(Typography.help.tabular).foregroundStyle(Palette.muted).lineLimit(1)
+        .font(ends.tabular).foregroundStyle(Palette.muted).lineLimit(1)
         .padding(.leading, layout.leading)
-        .frame(height: scale(Size.chip))
+        .frame(height: layout.rowHeight)
     }
 
     private func dottedLine(height: CGFloat, highlighted: Bool = false) -> some View {
@@ -418,28 +389,24 @@ struct TaskTimelineView: View {
         .frame(width: Hairline.thickness, height: height)
     }
 
-    /// The key or what the pointer is over; `time`, the line's, trails the key where the axis may be out of view.
-    private func readout(_ hit: TimelineChart.Hit?, time: String?) -> some View {
+    /// The key or what the pointer is over.
+    private func readout(_ hit: TimelineChart.Hit?) -> some View {
         HStack(spacing: scale(Space.tight)) {
             if let hit {
                 let detail = chart.detail(hit)
-                Text(verbatim: detail.label).foregroundStyle(Palette.text)
+                Text(verbatim: detail.label).font(Typography.label).foregroundStyle(Palette.text)
                 if detail.additional > 0 { Text("+\(detail.additional)").fixedSize() }
                 if !detail.time.isEmpty {
-                    Spacer(minLength: 0)
-                    Text(detail.time).fixedSize()
+                    Spacer(minLength: scale(Space.base))
+                    Text(detail.time).font(Typography.caption.tabular).fixedSize()
                 }
             } else {
-                if !chart.gaps.isEmpty { dottedLine(height: scale(Space.gap)) }
+                if !chart.gaps.isEmpty { dottedLine(height: scale(Space.inset)) }
                 Text(chart.hint)
-                if let time {
-                    Spacer(minLength: 0)
-                    Text(verbatim: time).foregroundStyle(Palette.text).fixedSize()
-                }
             }
         }
         .font(Typography.help.tabular).foregroundStyle(Palette.muted).lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: scale(Size.chip))
+        .frame(height: scale(Size.control))
     }
 }

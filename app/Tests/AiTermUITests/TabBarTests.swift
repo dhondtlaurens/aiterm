@@ -72,11 +72,11 @@ import Testing
         }
         let click = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                        context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
-        #expect(TabBar<Int, Text>.tabbedIn(key("\t", 48)))
-        #expect(TabBar<Int, Text>.tabbedIn(key("\u{19}", 48, .shift)))
-        #expect(!TabBar<Int, Text>.tabbedIn(key(",", 43, .command)))
-        #expect(!TabBar<Int, Text>.tabbedIn(click))
-        #expect(!TabBar<Int, Text>.tabbedIn(nil))
+        #expect(tabbedIn(key("\t", 48)))
+        #expect(tabbedIn(key("\u{19}", 48, .shift)))
+        #expect(!tabbedIn(key(",", 43, .command)))
+        #expect(!tabbedIn(click))
+        #expect(!tabbedIn(nil))
     }
 
     /// The step the arrows take, apart from any view: over what cannot be picked, nil past either end.

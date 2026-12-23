@@ -115,7 +115,7 @@ archived`. VoiceOver reads the row as started by its signal.
 
 ### The task's history
 
-Rest the pointer on a task's status ring for its card: **Now**, what runs; **History**, what happened; and
+Click a task's status mark to open its row: **Now**, what runs; **History**, what happened; and
 **Timeline**, the same side by side over time. On a task the Operator runs, each stage is a stop, with
 the worker's questions, the replies that reached it, and what you were asked and decided under it. A
 reply counts once it was delivered, and one you approved says **Reply sent**. Any other message the Operator

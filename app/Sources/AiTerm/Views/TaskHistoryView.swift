@@ -3,7 +3,7 @@ import SwiftUI
 import AiTermUI
 import AiTermCore
 
-/// What the History tab draws, line by line (proposal “Background work, now and history”, 3A, 15 Dec 2026).
+/// What the History tab draws, line by line.
 enum TaskHistoryRow: Equatable, Identifiable {
     /// A stop; `folded` counts what is under it while that is hidden.
     case stop(TaskTimeline.Stop, folded: Int)
@@ -16,19 +16,42 @@ enum TaskHistoryRow: Equatable, Identifiable {
         }
     }
 
-    /// The stops, oldest first. The latest shows what is under it and the ones before fold to their own line, each the
-    /// other way round once clicked (`toggled`).
+    /// The stops, latest first, and under each what it set going, in the order it did. The latest shows what is under it
+    /// and the ones before fold to their own line, each the other way round once clicked (`toggled`).
     static func rows(_ timeline: TaskTimeline, toggled: Set<String> = []) -> [TaskHistoryRow] {
         let open = timeline.openStop
-        return timeline.stops.flatMap { stop -> [TaskHistoryRow] in
+        return timeline.stops.reversed().flatMap { stop -> [TaskHistoryRow] in
             let unfolded = (stop.id == open) != toggled.contains(stop.id)
             return unfolded ? [.stop(stop, folded: 0)] + stop.items.map { .item($0, under: stop.id) } : [.stop(stop, folded: stop.items.count)]
         }
     }
 }
 
+/// The cards the History tab lays its stops on: the latest on one of its own, over those before it. Two stops or fewer
+/// share one, which needs no name.
+struct TaskHistoryGroup: Equatable, Identifiable {
+    let title: String?
+    let rows: [TaskHistoryRow]
+    /// It holds the latest stop, which is set heavier.
+    let isLatest: Bool
+    /// The latest stop waits on you.
+    let asks: Bool
+    var id: Bool { isLatest }
+
+    static func groups(_ timeline: TaskTimeline, toggled: Set<String> = []) -> [TaskHistoryGroup] {
+        let rows = TaskHistoryRow.rows(timeline, toggled: toggled)
+        guard timeline.stops.count > 2, let latest = timeline.stops.last else {
+            return rows.isEmpty ? [] : [TaskHistoryGroup(title: nil, rows: rows, isLatest: false, asks: false)]
+        }
+        let under = rows.dropFirst().firstIndex { if case .stop = $0 { true } else { false } } ?? rows.endIndex
+        let asks = latest.mark == .waiting || latest.items.contains { $0.mark == .waiting }
+        return [TaskHistoryGroup(title: "Latest", rows: Array(rows[..<under]), isLatest: true, asks: asks),
+                TaskHistoryGroup(title: "Earlier", rows: Array(rows[under...]), isLatest: false, asks: false)]
+    }
+}
+
 extension TaskTimeline {
-    /// The stops in words, latest first: the row's custom content for VoiceOver, since the card is hidden from it.
+    /// The stops in words, latest first: the row's custom content for VoiceOver, which reads it without opening the row.
     func spoken(now: Date, calendar: Calendar) -> String {
         stops.reversed().map { stop in
             let when = SignalCard.when(Date(timeIntervalSince1970: stop.at), now: now, calendar: calendar)
@@ -54,18 +77,18 @@ extension TaskTimeline.Mark {
     }
 }
 
-/// The rail's lines: a stop's work `Space.section` further in, under a rail drawn as the Operator's status line is
-/// (proposal “The History rail”, 3B, 17 Dec 2026).
+/// A card's lines and the rail down their marks: a stop's work under the words of its stop, its mark a step further in.
 struct TaskHistoryLines: View {
     let rows: [TaskHistoryRow]
+    var latest = false
     let toggle: (String) -> Void
     @Environment(\.interfaceScale) private var scale
 
     var body: some View {
-        VStack(alignment: .leading, spacing: scale(Space.tight)) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { row in
-                TaskHistoryLine(row: row, toggle: toggle)
-                    .frame(height: scale(Size.chip))
+                TaskHistoryLine(row: row, latest: latest, toggle: toggle)
+                    .frame(height: scale(Size.control))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -100,21 +123,26 @@ struct TaskHistoryStroke: Equatable {
     func phase(period: CGFloat) -> CGFloat { StatusLineStroke.phase(top: points[0].y, period: period) }
 }
 
-/// The History rail as the Operator's status line: its stroke, ink and round ends, stopping `Space.hairline` clear of
-/// each mark. It runs from stop to stop; each line under an open stop branches off it, and under the latest open stop
-/// it ends in a `Radius.chip` elbow into the last line, so it never runs past the last mark. The stretch to running work
-/// is dotted in `text` and marches down; to a question it is `amber`. A piece of the rail takes the strongest ink of the
-/// lines it leads to, as the Operator's does (an exchange over a question over rest).
+/// The History rail, a `Hairline` wide, stopping `Space.hairline` clear of each mark. It runs from stop to stop; each
+/// line under an open stop branches off it, and under a card's last stop it ends in a `Radius.chip` elbow into the last
+/// line, so it never runs past the last mark. The stretch to running work is dotted in `text` and marches down; to a
+/// question it is `amber`. A piece of the rail takes the strongest ink of the lines it leads to, as the Operator's status
+/// line does (an exchange over a question over rest).
 struct TaskHistoryRail: View {
     let strokes: [TaskHistoryStroke]
     @Environment(\.interfaceScale) private var scale
     @Environment(\.motionStill) private var motionStill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// A stop's mark from the lines' leading edge, under the middle of the row's first avatar, and its work's.
+    static func stopMark(_ scale: InterfaceScale) -> CGFloat { RowPaneLayout.markInset(scale) + scale(Size.vendorMark) / 2 }
+    static func itemMark(_ scale: InterfaceScale) -> CGFloat { stopMark(scale) + scale(Size.vendorMark) }
+    static func dash(_ scale: InterfaceScale) -> [CGFloat] { [scale(Space.hairline), scale(Space.hairline)] }
+
     static func strokes(_ rows: [TaskHistoryRow], scale: InterfaceScale) -> [TaskHistoryStroke] {
-        let pitch = scale(Size.chip) + scale(Space.tight), half = StatusLineSegment.lineWidth(scale) / 2
-        let rail = scale(Size.vendorMark) / 2, column = scale(Space.section) + scale(Size.vendorMark) / 2
-        func y(_ index: Int) -> CGFloat { CGFloat(index) * pitch + scale(Size.chip) / 2 }
+        let pitch = scale(Size.control), half = Hairline.thickness / 2
+        let rail = stopMark(scale), column = itemMark(scale)
+        func y(_ index: Int) -> CGFloat { (CGFloat(index) + 0.5) * pitch }
         func clear(_ mark: TaskTimeline.Mark) -> CGFloat {
             (mark == .event ? scale(Size.statusStop) : scale(Size.statusMark)) / 2 + scale(Space.hairline) + half
         }
@@ -168,7 +196,7 @@ struct TaskHistoryRail: View {
     }
 
     var body: some View {
-        let width = StatusLineSegment.lineWidth(scale), dash = StatusLineSegment.dash(scale)
+        let width = Hairline.thickness, dash = Self.dash(scale)
         if motionStill == .snapshot {
             Canvas { context, _ in
                 for stroke in strokes {
@@ -256,54 +284,67 @@ final class TaskHistoryRailView: NSView {
 
 private struct TaskHistoryLine: View {
     let row: TaskHistoryRow
+    let latest: Bool
     let toggle: (String) -> Void
     @Environment(\.interfaceScale) private var scale
 
     var body: some View {
         switch row {
         case .stop(let stop, let folded):
-            let line = HStack(spacing: scale(Space.inset)) {
-                TaskHistoryMark(mark: stop.mark)
-                HStack(spacing: scale(Space.tight)) {
-                    words(stop.text, ink: stop.isTurn ? Palette.text : Palette.muted)
-                    Spacer(minLength: 0)
-                    if folded > 0 {
-                        if stop.runningCount > 0 {
-                            CardChip(text: "\(stop.runningCount) running", running: true).fixedSize()
-                        } else { CardChip(text: "+\(folded)").fixedSize() }
-                    }
-                    CardTime(at: stop.at)
+            let unfolded = folded == 0 && !stop.items.isEmpty
+            let line = line(stop.mark, at: TaskHistoryRail.stopMark(scale)) {
+                words(stop.text, style: !stop.isTurn ? Typography.help : latest || unfolded ? Typography.bodyWaiting : Typography.body,
+                      ink: stop.isTurn ? Palette.text : Palette.muted)
+                if folded > 0 {
+                    if stop.runningCount > 0 {
+                        CardChip(text: "\(stop.runningCount) running", running: true).fixedSize()
+                    } else { CardChip(text: "+\(folded)").fixedSize() }
                 }
+                if unfolded { PaneChevron(open: true) }
+                CardTime(at: stop.at, style: stop.isTurn ? Typography.caption : Typography.help)
             }
             if stop.items.isEmpty { line.help(BackgroundCard.sentence(stop.text)) } else {
-                Button { toggle(stop.id) } label: { line.contentShape(Rectangle()) }
-                    .buttonStyle(.plain).help(BackgroundCard.sentence(stop.text))
+                Button { toggle(stop.id) } label: { line }
+                    .buttonStyle(PaneFoldStyle()).help(BackgroundCard.sentence(stop.text))
+                    .accessibilityHint(unfolded ? "Folds what it set going" : "Shows what it set going")
             }
         case .item(let item, _):
-            HStack(spacing: scale(Space.inset)) {
-                TaskHistoryMark(mark: item.mark)
-                HStack(spacing: scale(Space.tight)) {
-                    words(item.text, ink: Palette.text)
-                    Spacer(minLength: 0)
-                    trailing(item)
-                }
+            let asks = item.mark == .waiting, over = item.mark == .stopped || item.mark == .ended
+            line(item.mark, at: TaskHistoryRail.itemMark(scale)) {
+                words(item.text, style: asks ? Typography.bodyWaiting : Typography.caption,
+                      ink: asks ? Palette.amber : over ? Palette.muted : Palette.text)
+                trailing(item)
             }
-            .padding(.leading, scale(Space.section))
             .help(item.help)
+            .accessibilityElement(children: .combine)
         }
+    }
+
+    private func line<Content: View>(_ mark: TaskTimeline.Mark, at x: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: scale(Space.inset)) {
+            TaskHistoryMark(mark: mark).offset(x: x - scale(Size.vendorMark) / 2)
+                .frame(width: AvatarGroupView.columnWidth(scale), alignment: .leading)
+            HStack(spacing: scale(Space.base), content: content)
+        }
+        .frame(maxHeight: .infinity)
     }
 
     /// When a question was asked, how a job ended when not well, else how long it took or has run.
     @ViewBuilder private func trailing(_ item: TaskTimeline.Item) -> some View {
-        if item.isMoment { CardTime(at: item.at) }
-        else if item.mark == .failed || item.mark == .stopped, let word = item.mark.word {
-            Text(word).font(Typography.help).foregroundStyle(Palette.muted).fixedSize()
+        if item.isMoment { CardTime(at: item.at, ink: item.mark == .waiting ? Palette.amber : Palette.muted) }
+        else if item.mark == .failed, let word = item.mark.word {
+            Text(word).font(Typography.label).foregroundStyle(Palette.destructive).fixedSize()
+                .padding(.horizontal, scale(Space.tight)).frame(height: scale(Size.chip))
+                .background(RoundedRectangle(cornerRadius: scale(Radius.chip)).fill(Palette.field))
+        } else if item.mark == .stopped, let word = item.mark.word {
+            Text(word).font(Typography.caption).foregroundStyle(Palette.muted).fixedSize()
         } else if let ended = item.endedAt { CardTime(took: ended - item.at) }
         else { CardTime(running: item.at) }
     }
 
-    private func words(_ text: String, ink: Color) -> some View {
-        Text(BackgroundCard.sentence(text)).font(Typography.help).foregroundStyle(ink).lineLimit(1).truncationMode(.tail)
+    private func words(_ text: String, style: TypeStyle, ink: Color) -> some View {
+        Text(BackgroundCard.sentence(text)).font(style).foregroundStyle(ink).lineLimit(1).truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
