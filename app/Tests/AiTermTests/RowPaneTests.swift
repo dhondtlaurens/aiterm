@@ -400,8 +400,104 @@ import AiTermUI
         world.activity.show(world.source, on: .now)
         settle(world.host, for: 0.3)
         let after = try #require(try world.frames("Close activity").first)
-        #expect(abs(before.midX - after.midX) < 0.6 && abs(before.midY - after.midY) < 0.6, "\(before) then \(after)")
+        // The button that closes it reaches over the chevron too, from the mark's own trailing edge.
+        #expect(abs(before.maxX - after.maxX) < 0.6 && abs(before.midY - after.midY) < 0.6, "\(before) then \(after)")
+        #expect(abs(after.width - before.width - size.scale(Size.chevron) - 2 * size.scale(Space.tight)) < 0.6, "\(before) then \(after)")
         #expect(before.width == size.scale(Size.slot) || before.width == size.scale(Size.slot) + 2 * size.scale(Space.tight))
+    }
+
+    /// Eight lines of work, and a list with rows enough to scroll.
+    private func long(neighbours: Int) throws -> (World, NSClipView) {
+        let jobs = (0..<8).map { WorkItem(kind: .shell, text: "run \($0)", holdsTurn: false, displayLabel: "Run \($0)") }
+        let world = try World(jobs: jobs, neighbours: neighbours)
+        var prompt = TaskEvent(.turnBegan, at: 1, tab: "s", id: "1", text: "Go"); prompt.by = .prompt
+        world.activity.drawnTimeline = TaskTimeline([prompt])
+        world.show(size: CGSize(width: 400, height: 700))
+        return (world, try #require(world.table.enclosingScrollView?.contentView))
+    }
+
+    /// With room under it the header stays where the row stood, also when the row open above it closes.
+    @Test func theHeaderKeepsItsPlace() throws {
+        let (world, clip) = try long(neighbours: 12)
+        defer { world.close() }
+        clip.scroll(to: NSPoint(x: 0, y: 40)); world.table.enclosingScrollView?.reflectScrolledClipView(clip)
+        settle(world.host, for: 0.1)
+        func top(_ row: Int) -> CGFloat { world.row(row).minY - clip.bounds.minY }
+        let source = top(Self.sourceRow)
+        world.activity.show(world.source, on: .now)
+        settle(world.host, for: 0.4)
+        #expect(abs(top(Self.sourceRow) - source) < 1)
+        world.activity.close()
+        settle(world.host, for: 0.3)
+        #expect(abs(top(Self.sourceRow) - source) < 1)
+
+        let above = Self.sourceRow + 5, below = above + 2
+        clip.scroll(to: NSPoint(x: 0, y: world.row(above).minY - 20)); world.table.enclosingScrollView?.reflectScrolledClipView(clip)
+        settle(world.host, for: 0.1)
+        world.activity.show(.task(world.others[4].id), on: .history)
+        settle(world.host, for: 0.4)
+        let stood = top(below), closed = world.row(below).height
+        world.activity.show(.task(world.others[6].id), on: .history)
+        settle(world.host, for: 0.4)
+        #expect(world.row(above).height < closed + 1 && world.row(below).height > closed + 50)
+        #expect(abs(top(below) - stood) < 1, "\(top(below)), it stood at \(stood)")
+    }
+
+    /// Only a pane that would reach past the list's foot stands on it, and only while it would: a shorter tab and
+    /// closing it put the header back.
+    @Test func aPaneWithoutRoomStandsOnTheFoot() throws {
+        let (world, clip) = try long(neighbours: 12)
+        defer { world.close() }
+        world.controller.live.handle(.sessionChanged(world.tab))
+        clip.scroll(to: NSPoint(x: 0, y: 0)); world.table.enclosingScrollView?.reflectScrolledClipView(clip)
+        world.window.setContentSize(NSSize(width: 400, height: 700 - clip.bounds.height + 430))
+        settle(world.host, for: 0.2)
+        func top() -> CGFloat { world.row(Self.sourceRow).minY - clip.bounds.minY }
+        let stood = top()
+        world.activity.show(world.source, on: .now)
+        settle(world.host, for: 0.4)
+        let foot = world.row(Self.sourceRow).maxY
+        #expect(top() < stood - 20, "\(top()) of \(stood)")
+        #expect(abs(clip.bounds.maxY - foot - Space.base) < 1.5, "\(foot) in \(clip.bounds)")
+        world.activity.select(.history)
+        settle(world.host, for: 0.4)
+        #expect(abs(top() - stood) < 1, "\(top()), it stood at \(stood)")
+        world.activity.select(.now)
+        settle(world.host, for: 0.4)
+        #expect(top() < stood - 20)
+        world.activity.close()
+        settle(world.host, for: 0.4)
+        #expect(abs(top() - stood) < 1, "\(top()), it stood at \(stood)")
+    }
+
+    /// In a list with room to spare the pane still ends at its own height, and scrolls.
+    @Test func aLongPaneEndsAtItsMost() throws {
+        let world = try World(jobs: (0..<30).map { WorkItem(kind: .shell, text: "run \($0)", holdsTurn: false, displayLabel: "Run \($0)") })
+        defer { world.close() }
+        world.show(size: CGSize(width: 400, height: 1100))
+        world.activity.show(world.source, on: .now)
+        settle(world.host, for: 0.4)
+        let row = world.row(Self.sourceRow).height
+        #expect(row >= Size.openRow && row <= Size.openRow + 2 * Space.section, "\(row)")
+        #expect(world.host.descendants(NSScrollView.self).contains { $0.documentView !== world.table && $0.frame.height > 100 })
+    }
+
+    /// The tabs' names stay whole beside the time at every size, in the narrowest sidebar.
+    @Test(arguments: InterfaceSize.allCases) func theTabsKeepTheirNames(size: InterfaceSize) throws {
+        let world = try World(jobs: [Self.job])
+        defer { world.close() }
+        var prompt = TaskEvent(.turnBegan, at: 1, tab: "s", id: "1", text: "Go"); prompt.by = .prompt
+        world.activity.drawnTimeline = TaskTimeline([prompt, TaskEvent(.turnEnded, at: 1 + 26 * 3600 + 59 * 60, tab: "s", id: "1")])
+        world.controller.preferences.interfaceSize = size
+        world.show(size: CGSize(width: size.scale(Size.sidebarMinWidth), height: size.scale(700)))
+        world.activity.show(world.source, on: .history)
+        settle(world.host, for: 0.3)
+        let whole = try ["Now", "History", "Timeline"].map { try #require(try world.frames($0).first).width }
+        world.activity.select(.timeline)
+        settle(world.host, for: 0.3)
+        let widths = try ["Now", "History", "Timeline"].map { try #require(try world.frames($0).first).width }
+        #expect(widths == whole)
+        #expect(whole[2] > whole[1] && whole[1] > whole[0])
     }
 
     /// In a low list the lanes scroll, and the time and the line that says what the pointer is over stay under them.

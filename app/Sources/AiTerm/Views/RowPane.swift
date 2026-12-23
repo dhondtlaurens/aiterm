@@ -19,6 +19,7 @@ struct RowPaneTabs: View {
                     ForEach(card.tabs, id: \.self) { tab in
                         let on = tab == activity.tab
                         Button(tab.label) { activity.select(tab); ringed = false }
+                            .fixedSize()
                             .buttonStyle(PaneTabStyle(selected: on))
                             .padding(.horizontal, scale(Space.tight))
                             .focusRing(on && ringed, cornerRadius: scale(Radius.chip))
@@ -32,14 +33,23 @@ struct RowPaneTabs: View {
                 if activity.tab == .timeline, let lanes = card.timeline?.lanes {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         let chart = TimelineChart(lanes: lanes, now: clock?.now ?? context.date, calendar: clock?.calendar ?? .autoupdatingCurrent)
-                        if let elapsed = chart.elapsed {
-                            Text(elapsed).font(Typography.caption.tabular).foregroundStyle(Palette.muted).lineLimit(1)
+                        // The tabs keep their names: the time gives up its word first, then its place.
+                        ViewThatFits(in: .horizontal) {
+                            if let elapsed = chart.elapsed {
+                                age(elapsed + " elapsed")
+                                age(elapsed)
+                            }
+                            Color.clear.frame(width: 0, height: 0)
                         }
                     }
                 } else { CardTime(running: card.timeline?.startedAt) }
             }
             .padding(.leading, RowPaneLayout.words(scale)).padding(.trailing, scale(Space.base) + scale(Space.inset))
         }
+    }
+
+    private func age(_ words: String) -> some View {
+        Text(words).font(Typography.caption.tabular).foregroundStyle(Palette.muted).lineLimit(1)
     }
 }
 

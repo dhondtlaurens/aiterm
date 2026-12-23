@@ -124,9 +124,11 @@ chip that cuts at its end. Display evidence does not
 change persisted state or Operator readiness. Amber means the person needs to act.
 
 One row stands open at a time (`RowActivity`), and nothing of it is saved. The mark again, Escape and the header scrolling
-out of the list close it; so do a removal, a folded project and work that ends with no history left to show. Opening,
-switching a tab and unfolding scroll the list just enough to show the row whole, and the list follows the row as it
-grows until the person scrolls (`OpenRowFollower`). A row never outgrows the list: what does not fit scrolls inside its
+out of the list close it; so do a removal, a folded project and work that ends with no history left to show. The
+header stays where the row stood in the list, whatever opens, folds or closes above it. Only a pane that would reach
+past the list's foot stands on that foot, above System, its header as much higher; a shorter tab and closing it put the
+header back. Once the person scrolls, the list stays where they put it (`OpenRowFollower`). A row is `Size.openRow` tall
+at most and never outgrows the list: what does not fit scrolls inside its
 pane, under the header and the question, and the timeline's lanes over its axis and readout. In a list too low for the
 header and three lines the row is taller than the list, which scrolls it, and it closes once all of it is gone. The mark, the tabs and the folds are elements of their own beside the row's:
 using them neither selects the row nor brings iTerm2 forward, and a click anywhere else in the open row is a click on the
