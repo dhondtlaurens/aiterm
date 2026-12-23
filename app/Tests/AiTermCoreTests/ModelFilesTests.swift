@@ -155,6 +155,22 @@ import Foundation
         #expect(models[1].defaultEffort == "low", "without high, the least costly level")
     }
 
+    /// The catalogue says which models `/model` shows at once and which it keeps behind a row; one that says nothing is
+    /// current, and a model's bigger context window is as old as the model.
+    @Test func theCatalogueSaysWhichModelsAreOlder() {
+        let catalog = Data(#"""
+        {"version":2,"catalog":{"surface":"cc","config":{"id":"cc","models":[
+          {"id":"claude-opus-5-6","name":"Opus 5.6","section":"main"},
+          {"id":"claude-opus-5-5","name":"Opus 5.5","section":"overflow"},
+          {"id":"claude-tiny","name":"Tiny"}
+        ]}}}
+        """#.utf8)
+        let extra = Data(#"{"additionalModelOptionsCache":[{"value":"claude-opus-5-5[1m]","label":"Opus 5.5 1M"}]}"#.utf8)
+        let models = ModelFiles.claudeModels(catalogJSON: catalog, settingsJSON: nil, claudeJSON: extra)
+        #expect(models.map(\.isOlder) == [false, true, false, true])
+        #expect(ModelFiles.claudeModels(catalogJSON: Fixtures.claudeCatalog, settingsJSON: nil, claudeJSON: nil).allSatisfy { !$0.isOlder })
+    }
+
     /// `thinking: {"type": "none"}` (Haiku) means the model takes no effort flag at all.
     @Test func testAClaudeModelWithoutThinkingOffersNoEfforts() {
         let haiku = ModelFiles.claudeModels(catalogJSON: Fixtures.claudeCatalog, settingsJSON: nil, claudeJSON: nil).last

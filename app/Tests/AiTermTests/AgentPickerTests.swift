@@ -44,4 +44,70 @@ import AiTermUI
     @Test func nothingPickedAndNothingOfferedListsNothing() {
         #expect(picker([], model: "").modelChoices.isEmpty)
     }
+
+    // MARK: current and older models
+
+    private static func model(_ id: String, older: Bool = false) -> AgentModel {
+        AgentModel(id: id, label: id, detail: nil, efforts: [], defaultEffort: nil, isOlder: older)
+    }
+    private static let both = [model("a"), model("b"), model("old1", older: true), model("old2", older: true)]
+
+    @Test func olderModelsStandBehindACount() {
+        let folded = ModelFold(Self.both, chosen: "a", isOpen: false)
+        #expect(folded.shown.map(\.id) == ["a", "b"] && folded.row == 2 && folded.title == "2 older models")
+        let open = ModelFold(Self.both, chosen: "a", isOpen: true)
+        #expect(open.shown.map(\.id) == ["a", "b", "old1", "old2"] && open.row == 2)
+    }
+
+    @Test func aChosenOlderModelStaysInSightOverTheFold() {
+        let fold = ModelFold(Self.both, chosen: "old2", isOpen: false)
+        #expect(fold.shown.map(\.id) == ["a", "b", "old2"] && fold.row == 3)
+    }
+
+    @Test func oneSortOfModelIsNotFolded() {
+        #expect(ModelFold([Self.model("a")], chosen: "a", isOpen: false).row == nil)
+        let old = ModelFold([Self.model("x", older: true)], chosen: "", isOpen: false)
+        #expect(old.row == nil && old.shown.count == 1)
+    }
+
+    /// The real list: the fold opens on a click, an older model is picked, and folded again it stays while the arrows
+    /// pass the hidden ones.
+    @Test func theListFoldsAroundAnOlderChoice() {
+        AccessibilityTree.with {
+            let picks = Picks()
+            let host = NSHostingView(rootView: PickHarness(picks: picks, models: Self.both).frame(width: 480))
+            host.frame.size = host.fittingSize
+            let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            @MainActor func labels() -> [String] {
+                settle(host)
+                return AccessibilityTree.elements(host).filter { AccessibilityTree.role(of: $0) == "AXButton" }.compactMap { AccessibilityTree.label(of: $0) }
+            }
+            @MainActor func press(_ label: String) {
+                settle(host)
+                let row = AccessibilityTree.elements(host).first { AccessibilityTree.label(of: $0) == label && AccessibilityTree.role(of: $0) == "AXButton" }
+                if let row { AccessibilityTree.press(row) } else { Issue.record("no row \(label)") }
+            }
+            #expect(!labels().contains("old1") && labels().contains("2 older models"))
+            press("2 older models")
+            #expect(labels().contains("old1"))
+            press("old2")
+            #expect(picks.model == "old2")
+            press("2 older models")
+            #expect(labels().contains("old2") && !labels().contains("old1"))
+        }
+    }
+}
+
+@MainActor @Observable private final class Picks { var model = "a" }
+
+private struct PickHarness: View {
+    let picks: Picks
+    let models: [AgentModel]
+    var body: some View {
+        AgentPicker(agents: [], agent: .claude, models: models, model: picks.model, reasoning: .constant(nil),
+                    selectAgent: { _ in }, selectModel: { picks.model = $0.id })
+    }
 }

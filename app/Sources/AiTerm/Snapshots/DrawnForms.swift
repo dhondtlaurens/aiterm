@@ -19,6 +19,7 @@ import AiTermUI
              drawn("archive", width) { ArchiveSheet(model: archive()) },
              drawn("archive-none", width) { ArchiveSheet(model: archive(query: "payments")) },
              drawn("archive-empty", width) { ArchiveSheet(model: ArchiveSnapshots.model(entries: [], query: "")) },
+             drawn("agent", width) { NewTaskSheet(model: task()).seeded(step: TaskCreation.agentStep) },
              drawn("task-unborn", width) { Refused(model: task(refusal: UnbornBranchError(branch: "main"))) }]
         }
     }
@@ -49,6 +50,9 @@ import AiTermUI
          AgentModel(id: "fable", label: "Fable 5.2", detail: "For your toughest challenges", efforts: ["low", "medium", "high"], defaultEffort: "high"),
          AgentModel(id: "sonnet", label: "Sonnet 5.6", detail: "Most efficient for simpler tasks", efforts: ["low", "medium", "high"], defaultEffort: "high"),
          AgentModel(id: "haiku", label: "Haiku 5.5", detail: "Fastest for quick answers", efforts: [], defaultEffort: nil)]
+        + ["Opus 5.5", "Sonnet 5.5", "Fable 5.1", "Haiku 4.5", "Sonnet 5", "Opus 5", "Fable 5", "Opus 4.8", "Opus 4.7", "Opus 4.6", "Sonnet 4.6"].map {
+            AgentModel(id: $0, label: $0, detail: nil, efforts: ["low", "medium", "high"], defaultEffort: "high", isOlder: true)
+        }
     }
 
     private static func task(refusal: UnbornBranchError? = nil) -> TaskCreationModel {

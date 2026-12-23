@@ -205,7 +205,7 @@ card presenter.
 - [x] **3. Now, History and Timeline in the row**, with the shared empty state, the status line aimed at the mark and a native capture that fails loudly. Then a full test run and a merge: the sidebar ships first.
 - [x] **4a. The frame**, with every form and list that stands in the old one: they share it, so they move together.
 - [x] **4b. The rules from the drawing round** in those forms: fix button, Add buttons, empty states.
-- [ ] **4c. Current and older models.**
+- [x] **4c. Current and older models.**
 - [ ] **5a. Settings as a pane;** its window goes.
 - [ ] **5b. Backpack Mode as a pane;** `FormWindow` goes.
 - [ ] **6a. New Terminal, Rename and Add Divider as panes;** the sheet slot, its layout and what the tiling and the pane window do for a sheet

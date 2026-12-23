@@ -178,7 +178,7 @@ listed. New Task and New Review share their notices, failure recovery, summary a
 | --- | --- |
 | What a form asks | `FormCard`: rows on a card, parted by space; `grouped` for rows that say one thing together, `FormCards` for several. |
 | A labelled row | `FormRow` on a card: the label beside its control, or above it in a column under `Pane.labelsBeside`; the explanation under the control, as wide as the control, 12 pt in a form. Never an explanation in the label's column. |
-| An agent, its model and its reasoning | `AgentPicker`: tiles, a model list and segments. In the open on an Agent step, behind `AgentField` everywhere else (a signal's agents, Settings' agent, Operator and Oracle cards). What a choice means and which agents are offered stay with the caller. |
+| An agent, its model and its reasoning | `AgentPicker`: tiles, a model list (older models behind a row that counts them, `ModelFold`) and segments. In the open on an Agent step, behind `AgentField` everywhere else (a signal's agents, Settings' agent, Operator and Oracle cards). What a choice means and which agents are offered stay with the caller. |
 | A prompt, description, query or instructions | `PromptField` over `PromptEditor`; `FilledPrompt` when it is the one field of its step. |
 | A list you add to | `EditableList`: one × per line, and one Add button under the list, where the next one comes (a signal's agents, a project's SSH connections). |
 | A field of the card's whole width | `HeadedField`: the label over it, its button at the end of the label's line. |
