@@ -46,7 +46,7 @@ Building without launching is fine: `scripts/make-app.sh` writes `build/AiTerm.a
   preference domain fails the run; tests use `ScratchDefaults`.
 - Wall-clock tests flake under load. Check `uptime` and rerun the test alone before blaming the
   change.
-  The GitLab artwork in `marks.png` and the signal sheets comes out in two exact variants across
+  The GitLab artwork in `marks.png` and the signal forms comes out in two exact variants across
   captures of one commit; capture again before calling that a regression.
 - Never block on `DispatchQueue.global()` or inside async tests: it starves the cooperative pool.
   Use a `Thread` and mark blocking suites `.blocking`. `DispatchQueue.main.async` never runs inside
