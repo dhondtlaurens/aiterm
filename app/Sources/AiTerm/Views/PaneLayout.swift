@@ -69,7 +69,9 @@ struct SteppedPane<Content: View, Following: View, Notices: View>: View {
             PaneStep(measures: measures, beside: current.hasFollowing && !measures.isNarrow, fills: current.fills, onGround: moves.closeLists) {
                 // What is being created is what was approved: no step takes a change until the answer, so none is lost
                 // when the form closes on it, a draft left and come back to meanwhile included.
-                content.disabled(creating())
+                // Its open list goes too: it is drawn over the step, out of reach of `disabled`, and a lookup still on its
+                // way can open one.
+                content.disabled(creating()).transformPreference(FieldListKey.self) { if creating() { $0 = [] } }
             } under: {
                 if flows { PaneFollowing { following } }
             }

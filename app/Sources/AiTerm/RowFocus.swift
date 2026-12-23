@@ -199,6 +199,7 @@ final class RowFocus {
     }
 
     /// A selection the app makes, not the person.
+    @discardableResult
     func onItsOwn<Result>(_ select: () -> Result) -> Result {
         let before = choices
         defer { choices = before }

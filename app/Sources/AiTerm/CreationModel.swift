@@ -109,6 +109,8 @@ protocol CreationKind {
     associatedtype Item: Equatable & Sendable
     /// The worktree directory `draft` would get, before `BranchNaming.unused` makes it one not taken.
     func slug(for draft: Draft) -> String
+    /// The branch `draft` works on.
+    func branch(of draft: Draft) -> String
     /// Told after anything in the draft but its prompt changed, with what the draft was before.
     func draftChanged(from old: Draft, in model: CreationModel<Self>)
     /// The fix a failure offered (`CreationFailure.recovery`), run before the create is tried again.
@@ -472,7 +474,12 @@ final class CreationModel<Kind: CreationKind> {
         creating = true; show(nil)
         defer { creating = false }
         if let recovery {
-            do { try await kind.recover(recovery) } catch { show(CreationFailure(error)); return false }
+            // The fix changes the repository, and a create git refuses by its name alone would leave only that.
+            let branch = kind.branch(of: draft), git = context.git
+            do {
+                guard try await BackgroundWork.run({ try BranchNaming.isValid(branch, git: git) }) else { throw TaskCreator.Failure.invalidBranch(branch) }
+                try await kind.recover(recovery)
+            } catch { show(CreationFailure(error)); return false }
         }
         do { try await submit(draft); return true }
         catch { show(CreationFailure(error)) }

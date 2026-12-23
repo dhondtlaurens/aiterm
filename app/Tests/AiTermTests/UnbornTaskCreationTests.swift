@@ -49,6 +49,7 @@ import Testing
                                           if submitted.count == 1 { throw UnbornBranchError(branch: "main") }
                                       }, recover: { _ in change() })
         await model.loadAgentCatalogue()
+        model.draft.setTitle("First task")
         change = { model.selectAgent(.codex) }
         #expect(await model.create() == false && model.error?.recovery != nil)
         #expect(await model.recoverAndCreate())
@@ -68,6 +69,21 @@ import Testing
         #expect(model.draft.agent == .codex && model.fix != nil, "the branch is still the one that failed")
         model.draft.baseBranch = "develop"
         #expect(model.fix == nil && model.error == nil)
+    }
+
+    /// A branch git refuses by its name alone is said before the fix touches the repository.
+    @Test func aFixWaitsForAValidBranch() async {
+        var fixes = 0
+        let model = TaskCreationModel(project: .make(name: "Repo", path: "/tmp/repo", addedAt: Date()),
+                                      draft: TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil),
+                                      context: .scratch(), searchIssues: { _ in [] },
+                                      createTask: { _ in throw UnbornBranchError(branch: "main") }, recover: { _ in fixes += 1 })
+        await model.loadAgentCatalogue()
+        model.draft.setTitle("Fix login")
+        #expect(await model.create() == false && model.fix != nil)
+        model.draft.setFullBranch("feat/my task")
+        #expect(await model.recoverAndCreate() == false && fixes == 0)
+        #expect(model.error?.reason.contains("not a valid Git branch name") == true)
     }
 
     @Test func anIdentityFailureKeepsTheDraftAndOffersAnExplicitRetry() async throws {

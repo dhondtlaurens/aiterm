@@ -33,7 +33,7 @@ iTerm2 windows and agents running.
 ### See what needs your attention
 
 Status marks show working agents, requests for input, background work and unread completed turns.
-Rest the pointer on one to see what runs now, what happened on the task before, and both over time.
+Click one to open its row on what runs now, what happened on the task before, and both over time.
 **Focus View** (⌘F) opens projects with rows waiting on you; **List View** (⌘L) opens them all.
 The footer shows the selected tab's context, Mac readings and supported agents' account usage.
 

@@ -158,11 +158,6 @@ import Testing
     }
 
     // -- the form ------------------------------------------------------------------------------
-
-
-
-
-
     /// The app's: the Agents cards' probes of Claude Code and Codex alone, and the policy file beside the
     /// helper's others in the home, read against the installed versions the Operator is told of.
     @Test func theControllerReadsTheCardsAndThePolicyFile() async throws {

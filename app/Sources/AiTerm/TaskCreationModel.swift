@@ -40,6 +40,7 @@ final class TaskCreation: CreationKind {
     }
 
     func slug(for draft: TaskDraft) -> String { draft.worktreeSlug }
+    func branch(of draft: TaskDraft) -> String { draft.workingBranch }
 
     /// The owning task's name when it opens in one.
     func name(of draft: TaskDraft) -> String { owningTask?.title ?? draft.title }

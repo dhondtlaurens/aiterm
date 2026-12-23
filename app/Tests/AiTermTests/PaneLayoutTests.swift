@@ -100,6 +100,19 @@ import AiTermUI
         #expect(PaneSteps.summary(steps(["Fix", "Claude Code", nil]), at: 3) == nil, "three say it beside their names")
     }
 
+    /// An open list is drawn over the step, so a create closes it off too, one a late lookup opens included.
+    @Test(arguments: [false, true]) func aCreateShowsNoOpenList(creating: Bool) {
+        let steps = [Step(name: "Step", canAdvance: true)]
+        let pane = SteppedPane(title: "New", steps: steps, step: .constant(1), createLabel: "Create", creating: creating, create: { false }) {
+            Text("Field").fieldList(isOpen: true) { Button("Pick me") {}.padding() }
+        } following: { EmptyView() } notices: { EmptyView() }
+        let host = testHost(pane, size: CGSize(width: 1080, height: 760)), window = testWindow(hosting: host, styleMask: [])
+        defer { window.orderOut(nil) }
+        settle(host, for: 0.1)
+        let shown = AccessibilityTree.with { AccessibilityTree.elements(host).contains { AccessibilityTree.label(of: $0) == "Pick me" } }
+        #expect(shown == !creating)
+    }
+
     /// Resizing across every threshold keeps what is typed, and the keyboard in the field it was in.
     @Test func resizingKeepsTheFieldAndItsFocus() throws {
         let (host, window) = hosted(model(step: 1), width: 1536)

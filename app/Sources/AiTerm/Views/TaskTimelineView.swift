@@ -276,6 +276,9 @@ struct TaskTimelineView: View {
     let snapshot: Bool
     /// A snapshot's pointer, in the plot's coordinates; nil follows the real one.
     var pointer: CGPoint? = nil
+    /// The height it has: with less than it asks for the lanes scroll, and the time and what the pointer is over stay in
+    /// sight under them.
+    var most: CGFloat = .infinity
     @Environment(\.interfaceScale) private var scale
     @State private var selection: TimelineChart.Hit?
     @State private var scrub: TimelinePlot.Scrub?
@@ -290,19 +293,26 @@ struct TaskTimelineView: View {
             let hit = pointer.map { layout.hit(at: $0) } ?? selection
             let line = pointer.map { layout.scrub(at: $0) } ?? scrub
             VStack(alignment: .leading, spacing: 0) {
-                lanes(layout, hit: hit, line: line)
+                if layout.height > room + 0.5, !snapshot {
+                    ScrollView(.vertical) { lanes(layout, hit: hit, line: line) }.frame(height: room)
+                } else { lanes(layout, hit: hit, line: line) }
                 axis(layout, line: line)
                 Hairline()
                 readout(hit)
             }
         }
-        .frame(height: Self.height(chart.lanes, scale: scale))
+        .frame(height: snapshot ? Self.height(chart.lanes, scale: scale) : min(Self.height(chart.lanes, scale: scale), room + foot))
         .onChange(of: chart.lanes) { clear() }
         .onChange(of: chart.axis) { clear() }
         .onChange(of: scale) { clear() }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in clear() }
         .accessibilityElement(children: .combine)
     }
+
+    /// The axis, the rule and the line under it.
+    private var foot: CGFloat { 2 * scale(Size.control) + Hairline.thickness }
+    /// What the lanes have; one at least, and in a lower list all of it scrolls.
+    private var room: CGFloat { max(most - foot, scale(Size.control)) }
 
     private func clear() { selection = nil; scrub = nil }
 

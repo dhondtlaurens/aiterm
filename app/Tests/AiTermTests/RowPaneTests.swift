@@ -404,6 +404,29 @@ import AiTermUI
         #expect(before.width == size.scale(Size.slot) || before.width == size.scale(Size.slot) + 2 * size.scale(Space.tight))
     }
 
+    /// In a low list the lanes scroll, and the time and the line that says what the pointer is over stay under them.
+    @Test func aLowListScrollsTheLanesOverTheirReadout() throws {
+        let world = try World(jobs: Self.servers(3))
+        defer { world.close() }
+        func event(_ kind: TaskEvent.Kind, _ at: TimeInterval, _ id: String, _ job: BackgroundJob.Kind? = nil) -> TaskEvent {
+            var event = TaskEvent(kind, at: at, tab: "s", id: id, text: id)
+            event.job = job; if kind == .turnBegan { event.by = .prompt }
+            return event
+        }
+        world.activity.drawnTimeline = TaskTimeline([event(.turnBegan, 0, "1"), event(.jobStarted, 1, "a", .shell), event(.jobStarted, 2, "b", .agent),
+                                                     event(.jobStarted, 3, "c", .monitor), event(.inputAsked, 60, "wait")])
+        world.show(size: CGSize(width: 400, height: 440))
+        world.activity.show(world.source, on: .timeline)
+        settle(world.host, for: 0.4)
+        let tracker = try #require(world.host.firstDescendant(TimelineTrackingView.self))
+        let lanes = try #require(tracker.enclosingScrollView)
+        #expect(lanes.documentView !== world.table, "the lanes have a scroll of their own")
+        #expect(abs((lanes.documentView?.bounds.height ?? 0) - tracker.bounds.height) < 1, "which holds the lanes alone")
+        #expect(lanes.bounds.height < tracker.bounds.height)
+        let shown = lanes.convert(lanes.bounds, to: world.table), row = world.row(Self.sourceRow)
+        #expect(row.maxY - shown.maxY >= 2 * Size.control, "\(shown) in \(row)")
+    }
+
     @Test(arguments: InterfaceScale.all)
     func theTimelineFollowsThePointerWithoutTakingClicks(scale: InterfaceScale) throws {
         var server = TaskEvent(.jobStarted, at: 0, tab: "s", id: "server", text: "Preview")

@@ -62,9 +62,8 @@ struct PromptEditor: NSViewRepresentable {
     /// What ⇥ writes into the editor while it is empty, usually the example its placeholder shows. Nil: ⇥ is the
     /// text view's, as in every other field.
     var tabFill: String? = nil
-    /// A line's height: `line` in a field of a few lines, `prose` in the prompt that fills its step.
-    var lineHeight = line
-    static let line: CGFloat = 16, prose: CGFloat = 20
+    /// A line's height: `Size.editorLine` in a field of a few lines, `Size.promptLine` in the prompt that fills its step.
+    var lineHeight = Size.editorLine
 
     /// Where the text sits inside the field's box: `Space.snug` in from the side and down from the
     /// top, inside the box's edge. `PromptField` lays its placeholder on the same inset.

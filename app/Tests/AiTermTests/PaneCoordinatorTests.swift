@@ -307,6 +307,22 @@ extension RaceFixture {
         #expect(controller.focus.selection == nil)
     }
 
+    /// A signal's save that ends goes back to its list on its own: Settings asked for meanwhile still comes.
+    @Test func aSavedSignalLeavesSettingsAskedForMeanwhileToCome() async throws {
+        let fixture = try await RaceFixture()
+        defer { fixture.controller.shutdown(); fixture.cleanUp() }
+        let controller = fixture.controller, pane = RecordingPane()
+        controller.focus.pane = pane
+        controller.presentSignals(.projects)
+        controller.panes.open(signal: SignalSnapshots.model(.jira))
+        let draft = try #require(controller.panes.drafts.first)
+        controller.presentSettings()
+        controller.panes.close(draft.id)
+        #expect(controller.focus.selection == .list(.signals(.projects)))
+        await controller.forms.preparing?.value
+        #expect(controller.focus.selection == .list(.settings))
+    }
+
     /// The Archive opened while a draft submits: the draft is no longer chosen, so its create takes nothing.
     @Test func aCreateThatFinishesBehindTheArchiveTakesNothing() async throws {
         let fixture = try await RaceFixture()

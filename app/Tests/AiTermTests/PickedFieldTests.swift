@@ -45,7 +45,7 @@ import AiTermUI
             return (layout.lineFragmentRect(forGlyphAt: 5, effectiveRange: nil).height, scroll.contentSize.width, scroll.frame.width)
         }
         let few = try line(52), filled = try line(nil)
-        #expect(few.height == PromptEditor.line && filled.height == PromptEditor.prose)
+        #expect(few.height == Size.editorLine && filled.height == Size.promptLine)
         #expect(few.width == few.field && filled.width == filled.field)
     }
 }

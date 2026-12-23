@@ -127,7 +127,8 @@ One row stands open at a time (`RowActivity`), and nothing of it is saved. The m
 out of the list close it; so do a removal, a folded project and work that ends with no history left to show. Opening,
 switching a tab and unfolding scroll the list just enough to show the row whole, and the list follows the row as it
 grows until the person scrolls (`OpenRowFollower`). A row never outgrows the list: what does not fit scrolls inside its
-pane, under the header and the question. The mark, the tabs and the folds are elements of their own beside the row's:
+pane, under the header and the question, and the timeline's lanes over its axis and readout. In a list too low for the
+header and three lines the row is taller than the list, which scrolls it, and it closes once all of it is gone. The mark, the tabs and the folds are elements of their own beside the row's:
 using them neither selects the row nor brings iTerm2 forward, and a click anywhere else in the open row is a click on the
 row. A disconnect hides the reason and leaves any jobs in place.
 

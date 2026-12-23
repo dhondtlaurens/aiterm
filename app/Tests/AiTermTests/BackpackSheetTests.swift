@@ -282,7 +282,6 @@ import Testing
     }
 
     // -- the lid closing under the form ------------------------------------------------
-
     /// Before Connect: a lid close is a Cancel, and nothing was changed to put back.
     @Test func aLidCloseBeforeConnectCancels() async {
         let fake = FakeBackpack()

@@ -81,7 +81,7 @@ public enum BranchNaming {
     }
 
     /// Whether git takes `name` as a branch name.
-    static func isValid(_ name: String, git: any GitRunning) throws -> Bool {
+    public static func isValid(_ name: String, git: any GitRunning) throws -> Bool {
         try git.ask(["check-ref-format", "--branch", name], in: "/", none: [128]) != nil
     }
 }

@@ -29,7 +29,7 @@ struct PromptField: View {
     /// The shortest a prompt that fills its step gets, before the step scrolls.
     static let minimumHeight: CGFloat = 150
     /// A prompt that fills its step is read as prose, on wider lines.
-    private var lineHeight: CGFloat { height == nil ? PromptEditor.prose : PromptEditor.line }
+    private var lineHeight: CGFloat { height == nil ? Size.promptLine : Size.editorLine }
 
     var body: some View {
         let text = self.text()

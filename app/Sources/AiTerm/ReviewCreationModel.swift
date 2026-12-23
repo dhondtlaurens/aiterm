@@ -95,6 +95,7 @@ final class ReviewCreation: CreationKind {
     }
 
     func slug(for draft: ReviewDraft) -> String { BranchNaming.reviewSlug(branch: draft.branch) }
+    func branch(of draft: ReviewDraft) -> String { draft.branch }
 
     func name(of draft: ReviewDraft) -> String { draft.title }
     var isSearching: Bool { !ticketSearch.query.isEmpty }

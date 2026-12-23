@@ -280,8 +280,12 @@ final class PaneCoordinator {
 
     /// ⎋ with no search, Done and ⌘W: the list goes, and the row selected before it is selected again as an arrow key
     /// selects it, its window or draft shown and nothing marked seen. What Settings has unsaved goes with it,
-    /// and a connect under way in Backpack Mode is cancelled.
-    func close(_ list: PaneList) {
+    /// and a connect under way in Backpack Mode is cancelled. `byItself`: it was done, and nobody closed it.
+    func close(_ list: PaneList, byItself: Bool = false) {
+        byItself ? focus.onItsOwn { leave(list) } : leave(list)
+    }
+
+    private func leave(_ list: PaneList) {
         guard let open = lists.removeValue(forKey: list) else { return }
         if focus.selection == .list(list) {
             let before = open.before.flatMap { focus.row(id: $0.id) }
@@ -356,7 +360,7 @@ final class PaneCoordinator {
         if let backpack { return open(.backpack) { .backpack(backpack) } }
         let model = BackpackSheetModel(backpack: controller)
         open(.backpack) { .backpack(model) }
-        model.watch { [weak self] in self?.close(.backpack) }
+        model.watch { [weak self] in self?.close(.backpack, byItself: true) }
     }
 
     // -- Review Decisions ---------------------------------------------------------------
@@ -366,7 +370,7 @@ final class PaneCoordinator {
         open(.decisions) { .decisions(decisions) }
         follow({ [weak decisions] in _ = decisions?.showing }) { [weak self, weak decisions] in
             guard let self, let decisions, lists[.decisions] != nil else { return false }
-            if !decisions.showing { close(.decisions) }
+            if !decisions.showing { close(.decisions, byItself: true) }
             return decisions.showing
         }
     }
@@ -449,13 +453,13 @@ final class PaneCoordinator {
         closeHooks(id)
         changeHooks(())
         if shown, focus.selection == nil, let list = draft.from, lists[list] != nil {
-            if hadKey { focus.select(.list(list)) } else { focus.peek(.list(list)) }
+            focus.onItsOwn { if hadKey { focus.select(.list(list)) } else { focus.peek(.list(list)) } }
         }
     }
 
     private func dropOrphans() {
         let state = workspace.state
         for draft in drafts where draft.model.isOrphaned(in: state) { close(draft.id) }
-        for (list, open) in lists { if case .name(let model) = open.model, model.isOrphaned(in: state) { close(list) } }
+        for (list, open) in lists { if case .name(let model) = open.model, model.isOrphaned(in: state) { close(list, byItself: true) } }
     }
 }

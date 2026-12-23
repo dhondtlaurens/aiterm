@@ -124,6 +124,9 @@ public enum Size {
     /// request's check, orange while threads remain open and green once all are resolved. Over the badge's 10 pt
     /// icon, overhanging it by `Space.hairline`; large enough for the check to read.
     public static let cornerBadge: CGFloat = 8
+    /// A line of an editor of a few lines, and of the prompt that fills its step, in `Typography.promptMono`.
+    public static let editorLine: CGFloat = 16
+    public static let promptLine: CGFloat = 20
     /// A vendor mark in a picker's result row, small enough to sit inside a ``menuRow``.
     public static let pickerRowLogo: CGFloat = 11
     /// The bar under a `TabBar`'s selected tab, drawn over the form header's rule: twice a
