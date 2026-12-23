@@ -13,6 +13,10 @@ struct PaneMeasures: Equatable {
     /// The column's distance to either side of the window.
     var edge: CGFloat { max(Space.margin, (width - Pane.column) / 2) }
 
+    /// Many steps reach under the stack in a narrow pane, where it is small enough to end above them.
+    func stepsReachUnderStack(isLong: Bool) -> Bool { isLong && width < Pane.stackBeside }
+    func stack(isLong: Bool) -> CGFloat { stepsReachUnderStack(isLong: isLong) ? Pane.stackSmall : Pane.stack }
+
     /// The width of the cards' column, beside what follows when that stands there.
     func main(hasFollowing: Bool) -> CGFloat {
         max(width - 2 * edge - (hasFollowing && !isNarrow ? Pane.beside + Space.block : 0), 0)
@@ -390,21 +394,20 @@ private struct PaneHeader<Rail: View>: View {
     /// The most lines the summary takes: a prompt's first line can be a page long, and the header never scrolls.
     private static var summaryLines: Int { 3 }
 
-    /// Beside many steps in a narrow window there is less room for it.
-    private var stack: CGFloat { isLong && measures.isNarrow ? Pane.stackSmall : Pane.stack }
-    private var clear: CGFloat { Pane.stack + Space.block }
+    private var stack: CGFloat { measures.stack(isLong: isLong) }
+    private var clear: CGFloat { stack + Space.block }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading.padding(.trailing, clear)
             Spacer(minLength: isLong ? Space.inset : Space.block)
-            rail().padding(.trailing, isLong && measures.isNarrow ? 0 : clear)
+            rail().padding(.trailing, measures.stepsReachUnderStack(isLong: isLong) ? 0 : clear)
         }
         .padding(.horizontal, measures.edge).padding(.top, Pane.gutter)
-        .frame(maxWidth: .infinity, minHeight: isLong ? Pane.headerLong : Pane.header, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: Pane.header, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
         .overlay(alignment: .trailing) {
-            PaneStack(step: top, marks: marks).allowsHitTesting(false).frame(width: stack, height: stack * PaneStack.canvas.height / PaneStack.canvas.width)
+            PaneStack(step: top, marks: marks).frame(width: stack)
                 .padding(.trailing, measures.isNarrow ? Pane.stackInset : measures.edge)
         }
         // The current step's line lies over the rule. None of the ground takes a click, which closes the step's list.

@@ -1,0 +1,119 @@
+    <!-- stack-signs:begin (docs/plans/2026-12-23-custom-icons/round-3/build.py writes this section) -->
+    <style>
+      #stk { width: min(1240px, 100vw - 48px); margin-inline: calc(50% - min(1240px, 100vw - 48px) / 2); }
+      #stk .stk-text { max-width: 892px; }
+      #stk .stk-bar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-base) var(--space-block);
+        margin-top: var(--space-section); padding: var(--space-gap) 0; background: var(--surface); }
+      #stk .stk-group { display: flex; align-items: center; gap: var(--space-snug); font-size: 12px; color: var(--muted); }
+      #stk .stk-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--field); border: 1px solid var(--border-strong); border-radius: var(--radius-control); }
+      #stk button { font: inherit; font-size: 12px; line-height: 20px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-chip); padding: 0 var(--space-base); cursor: pointer; }
+      #stk button:hover { color: var(--text); }
+      #stk button:focus-visible, #stk input:focus-visible { outline: 3px solid var(--focus-ring); }
+      #stk button[aria-pressed="true"] { background: var(--control-active); color: var(--text); }
+      #stk button.stk-do { background: var(--button); color: var(--text); line-height: 26px; padding: 0 var(--space-gap); border-radius: var(--radius-control); }
+      #stk button.stk-do:disabled { opacity: .4; cursor: default; }
+      #stk input[type=range] { width: 130px; accent-color: var(--muted); }
+      #stk h3 { font-size: 15px; margin-top: var(--space-part); }
+      #stk .stk-note { color: var(--muted); font-size: 12px; margin-top: var(--space-tight); }
+      #stk .stk-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-gap); }
+      #stk .stk-card { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-group); overflow: hidden; background: var(--surface-raised); }
+      #stk .stk-stage { overflow: hidden; cursor: pointer; background: radial-gradient(ellipse 70% 90% at 50% 45%, var(--surface-raised), transparent), var(--sidebar-footer); }
+      #stk .stk-stage svg { display: block; margin: 0 auto; height: auto; overflow: visible; }
+      #stk .stk-stage .stk-big { width: min(440px, 100%); margin-top: 34px; }
+      #stk .stk-real { display: flex; justify-content: center; align-items: center; gap: var(--space-section); height: 124px; border-top: 1px solid var(--border); overflow: hidden; }
+      #stk .stk-real svg { flex: none; margin: 0; }
+      #stk .stk-words { padding: var(--space-gap) var(--space-block) var(--space-block); font-size: 12px; color: var(--muted); }
+      #stk .stk-words b { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+      #stk .stk-words p + p { margin-top: var(--space-tight); }
+      #stk:not(.stk-lines) .stk-line { display: none; }
+      #stk table { border-collapse: separate; border-spacing: 0; width: 100%; margin-top: var(--space-base); table-layout: fixed; }
+      #stk th { position: sticky; top: var(--stk-bar, 52px); z-index: 2; background: var(--surface); font: 600 13px/28px var(--font); color: var(--text); text-align: center; border-bottom: 1px solid var(--border-strong); }
+      #stk th:first-child, #stk td:first-child { width: 170px; text-align: left; }
+      #stk td { padding: 0; border-bottom: 1px solid var(--border); vertical-align: middle; background: var(--sidebar-footer); }
+      #stk td:first-child { background: none; font-size: 13px; color: var(--text); padding-right: var(--space-gap); }
+      #stk td:first-child span { display: block; font-size: 11px; line-height: 1.35; color: var(--muted); }
+      #stk td svg { display: block; margin: 4px auto; max-width: 100%; height: auto; }
+      @media (max-width: 860px) { #stk .stk-real svg:last-child { display: none; } #stk th:first-child, #stk td:first-child { width: 90px; } #stk td:first-child span { display: none; } }
+    </style>
+    <div class="section" id="stk">
+      <div class="stk-text">
+        <p class="eyebrow proposal-flag">Proposal · Signs for the stack, round three · 23 Dec 2026</p>
+        <h2>Two panes, refined</h2>
+        <p class="why">The set you picked, before and after. Branch and merge bend softly, the signal is a small antenna, and details finish the movement: the clock's
+          hands turn, lines extend, ticks are drawn. An agent now stands in front of its maker's pane. Every mark shares one measured centre.</p>
+      </div>
+      <div class="stk-bar">
+        <div class="stk-seg" data-stk="flow"></div>
+        <div class="stk-group"><button type="button" class="stk-do" data-stk="back">Back</button><button type="button" class="stk-do" data-stk="next">Continue</button></div>
+        <button type="button" data-stk="slow" aria-pressed="false">Slow motion</button>
+        <label class="stk-group">Step through <input type="range" data-stk="scrub" min="0" max="2" step="0.005" value="0"></label>
+        <button type="button" data-stk="lines" aria-pressed="false">Centre lines</button>
+      </div>
+      <p class="stk-note" data-stk="step" aria-live="polite" style="margin-bottom: var(--space-base)"></p>
+      <div class="stk-cards" data-stk="cards"></div>
+
+      <h3>Every mark</h3>
+      <div class="stk-group" style="margin-top: var(--space-base)">Size <div class="stk-seg" data-stk="size"><button type="button" data-v="92">92 pt</button><button type="button" data-v="132" aria-pressed="true">132 pt, as in the app</button><button type="button" data-v="260">Large</button></div> Point at a row to see it assemble.</div>
+      <table><thead></thead><tbody></tbody></table>
+    </div>
+    <script>
+    (function () {
+      /*CODE*/
+      var NOTES = { branch: 'New Task: the work it starts', merge: 'New Review: what to review', prompt: 'What the agent is told, a terminal', done: 'What closes a signal', signal: 'Starts work by itself', clock: 'A schedule',
+        agents: 'The agents', folder: 'A project', archive: 'The archive', chat: 'The Operator', plug: 'Integrations', panels: 'Interface settings', backpack: 'Backpack Mode', divider: 'A rule between projects', shield: 'Decisions waiting for you',
+        claude: 'Agent', codex: 'Agent', agy: 'Agent', pi: 'Agent', jira: 'A signal’s source', gitlab: 'A signal’s source', github: 'A signal’s source' };
+      var NAMES = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', pi: 'PI', jira: 'Jira', gitlab: 'GitLab', github: 'GitHub' };
+      var name = function (k) { return NAMES[k] || k.charAt(0).toUpperCase() + k.slice(1); };
+      var FLOWS = { 'New Task': ['branch', 'claude', 'prompt'], 'New Review': ['merge', 'codex', 'prompt'], 'New Signal': ['signal', 'jira', 'agents', 'prompt', 'done'], 'Settings': ['agents', 'chat', 'plug', 'panels'],
+        'Agents and services': ['claude', 'codex', 'agy', 'pi', 'jira', 'gitlab', 'github'], 'Other forms': ['folder', 'archive', 'clock', 'divider', 'shield', 'backpack'] };
+      var root = document.getElementById('stk'), $ = function (n) { return root.querySelector('[data-stk="' + n + '"]'); }, still = matchMedia('(prefers-reduced-motion: reduce)');
+      function own(set, html) { return html.replace(/url\(#(?!g-(?:face|lip|agy)\))/g, 'url(#' + set.id + '-').replace(/ id=(["'])/g, ' id=$1' + set.id + '-'); }
+      root.insertAdjacentHTML('afterbegin', '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' + ENGINE.KIT_DEFS + SETS.map(function (s) { return own(s, s.set.defs || ''); }).join('') + '</defs></svg>');
+      var LINES = '<path class="stk-line" d="M240 -30V178M120 74H360" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="5 4"/>';
+      function draw(svg, set, marks, p, q) { svg.innerHTML = ENGINE.BOARD + own(set, ENGINE.stack(set.set, marks, p, q)) + LINES; }
+
+      var flow = 'New Task', goal = 0, frame = 0, last = 0, slow = false, sheet = { x: 0, v: 0 };
+      var svg = function (cls, w) { return '<svg class="' + cls + '" viewBox="0 0 480 366" fill="none"' + (w ? ' width="' + w + '"' : '') + ' aria-hidden="true"></svg>'; };
+      $('cards').innerHTML = SETS.map(function (s) {
+        return '<div class="stk-card"><div class="stk-stage">' + svg('stk-big') + '<div class="stk-real">' + svg('', 132) + svg('', 92) + '</div></div><div class="stk-words"><b>' + s.title + '</b><p>' + s.set.idea + '</p><p>' + s.set.moves + '</p></div></div>'; }).join('');
+      SETS.forEach(function (s, i) { s.at = { x: 0, v: 0 }; s.svgs = root.querySelectorAll('.stk-card')[i].querySelectorAll('svg'); });
+      function show() { SETS.forEach(function (s) { s.svgs.forEach(function (v) { draw(v, s, FLOWS[flow], sheet.x, s.at.x); }); }); $('scrub').value = sheet.x; }
+      function tick(now) {
+        var dt = Math.min((now - last) / 1000, .034) * (slow ? .15 : 1), moving = false; last = now;
+        [[sheet, ENGINE.SHEET]].concat(SETS.map(function (s) { return [s.at, s.set.motion]; })).forEach(function (m) {
+          ENGINE.spring(m[0], goal, m[1], dt); if (Math.abs(goal - m[0].x) < .0005 && Math.abs(m[0].v) < .005) { m[0].x = goal; m[0].v = 0; } else { moving = true; } });
+        frame = moving ? requestAnimationFrame(tick) : 0; show();
+      }
+      function put(p) { cancelAnimationFrame(frame); frame = 0; [sheet].concat(SETS.map(function (s) { return s.at; })).forEach(function (o) { o.x = p; o.v = 0; }); show(); }
+      function say() { var m = FLOWS[flow]; $('step').textContent = flow + ', ' + (goal + 1) + ' of ' + m.length + ': ' + name(m[goal]) + '. Click a stack to continue. Small ones are the sizes in the app, 132 and 92 pt.'; $('back').disabled = goal === 0; $('next').textContent = goal === m.length - 1 ? 'Start again' : 'Continue'; }
+      function turn(p) { goal = p; say(); if (still.matches) { put(p); return; } if (!frame) { last = performance.now(); frame = requestAnimationFrame(tick); } }
+      function next() { turn(goal === FLOWS[flow].length - 1 ? 0 : goal + 1); }
+      $('next').addEventListener('click', next); $('back').addEventListener('click', function () { if (goal) { turn(goal - 1); } });
+      root.querySelectorAll('.stk-stage').forEach(function (s) { s.addEventListener('click', next); });
+      $('slow').addEventListener('click', function () { slow = !slow; this.setAttribute('aria-pressed', String(slow)); });
+      $('scrub').addEventListener('input', function () { var p = +this.value; put(p); goal = Math.round(p); say(); });
+      function press(group, b) { Array.prototype.forEach.call(group.children, function (o) { o.setAttribute('aria-pressed', String(o === b)); }); }
+      $('flow').innerHTML = Object.keys(FLOWS).map(function (k) { return '<button type="button" aria-pressed="' + (k === flow) + '">' + k + '</button>'; }).join('');
+      $('flow').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) { return; } press(this, b); flow = b.textContent; goal = 0; $('scrub').max = FLOWS[flow].length - 1; put(0); say(); });
+
+      root.querySelector('thead').innerHTML = '<tr><th></th>' + SETS.map(function (s) { return '<th>' + (s.id === 'now' ? 'Refined' : 'Before') + '</th>'; }).join('') + '</tr>';
+      root.querySelector('tbody').innerHTML = ENGINE.MARKS.map(function (k) { return '<tr data-mark="' + k + '"><td>' + name(k) + '<span>' + NOTES[k] + '</span></td>' + SETS.map(function () { return '<td><svg viewBox="40 -30 400 246" fill="none" role="img" aria-label="' + name(k) + '"></svg></td>'; }).join('') + '</tr>'; }).join('');
+      // A row's sheet comes up from one place down, alone, so its assembly can be watched again and again.
+      root.querySelectorAll('tbody tr').forEach(function (row) {
+        var svgs = row.querySelectorAll('svg'), run = 0;
+        function at(p, qs) { SETS.forEach(function (s, i) { svgs[i].innerHTML = own(s, ENGINE.stack(s.set, [null, row.dataset.mark], p, qs[i], 1)).replace(/<path stroke="var\(--border-strong\)" stroke-dasharray="4 4" opacity[^>]*>/g, '') + LINES; }); }
+        at(1, SETS.map(function () { return 1; }));
+        row.addEventListener('mouseenter', function () {
+          if (still.matches) { return; } cancelAnimationFrame(run); var p = { x: 0, v: 0 }, qs = SETS.map(function () { return { x: 0, v: 0 }; }), then = performance.now(), start = then;
+          (function step(now) { var dt = Math.min(Math.max(now - then, 0) / 1000, .034) * (slow ? .15 : 1); then = now; ENGINE.spring(p, 1, ENGINE.SHEET, dt); qs.forEach(function (q, i) { ENGINE.spring(q, 1, SETS[i].set.motion, dt); });
+            var done = now - start > (slow ? 14000 : 2200); at(done ? 1 : p.x, qs.map(function (q) { return done ? 1 : q.x; })); if (!done) { run = requestAnimationFrame(step); } })(then);
+        });
+      });
+      function size(px) { root.querySelectorAll('td svg').forEach(function (s) { s.style.width = px * 400 / 480 + 'px'; }); }
+      $('size').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { press(this, b); size(+b.dataset.v); } }); size(132);
+      $('lines').addEventListener('click', function () { this.setAttribute('aria-pressed', String(root.classList.toggle('stk-lines'))); });
+      var bar = root.querySelector('.stk-bar'); new ResizeObserver(function () { root.style.setProperty('--stk-bar', bar.offsetHeight + 'px'); }).observe(bar);
+      $('scrub').max = FLOWS[flow].length - 1; put(0); say();
+    })();
+    </script>
+    <!-- stack-signs:end -->

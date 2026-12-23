@@ -1,0 +1,159 @@
+    <!-- stack-signs:begin (docs/plans/2026-12-23-custom-icons/build.py writes this section) -->
+    <style>
+      #stk { --stk-w: 132px; width: min(1240px, 100vw - 48px); margin-inline: calc(50% - min(1240px, 100vw - 48px) / 2); }
+      #stk .stk-text { max-width: 892px; }
+      #stk .stk-bar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-base) var(--space-block);
+        margin-top: var(--space-section); padding: var(--space-gap) 0; background: var(--surface); border-bottom: 1px solid var(--border); }
+      #stk .stk-group { display: flex; align-items: center; gap: var(--space-snug); }
+      #stk .stk-group > span { color: var(--muted); font-size: 12px; }
+      #stk .stk-seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--field); border: 1px solid var(--border-strong); border-radius: var(--radius-control); }
+      #stk button { font: inherit; font-size: 12px; line-height: 20px; color: var(--muted); background: none; border: 0; border-radius: var(--radius-chip); padding: 0 var(--space-base); cursor: pointer; }
+      #stk button:hover { color: var(--text); }
+      #stk button:focus-visible { outline: 3px solid var(--focus-ring); }
+      #stk button[aria-pressed="true"] { background: var(--control-active); color: var(--text); }
+      #stk button.stk-do { background: var(--button); color: var(--text); line-height: 26px; padding: 0 var(--space-gap); border-radius: var(--radius-control); }
+      #stk button.stk-do:disabled { opacity: .4; cursor: default; }
+      #stk h3 { font-size: 15px; margin-top: var(--space-part); }
+      #stk .stk-note { color: var(--muted); font-size: 12px; margin-top: var(--space-tight); }
+      #stk .stk-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-gap); margin-top: var(--space-block); }
+      #stk .stk-card { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-group); overflow: hidden; background: var(--surface-raised); }
+      #stk .stk-stage { display: grid; place-items: center; min-height: 124px; overflow: hidden; cursor: pointer;
+        background: radial-gradient(ellipse 60% 120% at 50% 50%, var(--surface-raised), transparent), var(--sidebar-footer); }
+      #stk .stk-stage svg { display: block; width: min(var(--stk-w), 100%); height: auto; }
+      #stk .stk-words { padding: var(--space-gap) var(--space-block) var(--space-block); font-size: 12px; color: var(--muted); }
+      #stk .stk-words b { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+      #stk .stk-who { color: var(--text); }
+      #stk:not(.stk-named) .stk-who { display: none; }
+      #stk .stk-step { display: flex; flex-direction: column; justify-content: center; gap: var(--space-tight); padding: var(--space-block); color: var(--muted); font-size: 12px; }
+      #stk .stk-step b { font-size: 17px; font-weight: 600; color: var(--text); }
+      #stk table { border-collapse: separate; border-spacing: 0; width: 100%; margin-top: var(--space-block); table-layout: fixed; }
+      #stk th { position: sticky; top: var(--stk-bar, 53px); z-index: 2; background: var(--surface); font: 600 13px/28px var(--font); color: var(--text); text-align: center; border-bottom: 1px solid var(--border-strong); }
+      #stk th:first-child, #stk td:first-child { width: 150px; text-align: left; }
+      #stk td { padding: 0; border-bottom: 1px solid var(--border); text-align: center; vertical-align: middle; background: var(--sidebar-footer); }
+      #stk td:first-child { background: none; font-size: 13px; color: var(--text); padding-right: var(--space-gap); }
+      #stk td:first-child span { display: block; font-size: 11px; line-height: 1.35; color: var(--muted); }
+      #stk td svg { display: block; margin: 6px auto; width: min(var(--stk-w), 100%); height: auto; }
+      #stk .stk-off { display: none; }
+      #stk .stk-scroll { }
+      @media (max-width: 760px) { #stk .stk-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } #stk th:first-child, #stk td:first-child { width: 84px; } #stk td:first-child span { display: none; } }
+    </style>
+    <div class="section" id="stk">
+      <div class="stk-text">
+        <p class="eyebrow proposal-flag">Proposal · Signs for the stack · 23 Dec 2026</p>
+        <h2>Fifteen signs drawn for the sheet</h2>
+        <p class="why">Today’s signs are ordinary line icons squashed onto the sheet. Here are six sets drawn for it, by three
+          designers who did not see each other’s work. Each drew one set that lies flat on the sheet (1) and one that stands up from it (2).
+          Agents’ and services’ own logos stay as they are. Pick a set, or a set with single signs from another.</p>
+      </div>
+      <div class="stk-bar">
+        <div class="stk-group"><span>Size</span><div class="stk-seg" data-stk="size"><button type="button" data-v="92">92 pt</button><button type="button" data-v="132" aria-pressed="true">132 pt, as in the app</button><button type="button" data-v="300">Large</button></div></div>
+        <div class="stk-group"><span>Show</span><div class="stk-seg" data-stk="sets"></div></div>
+        <button type="button" class="stk-do" data-stk="names">Who drew what?</button>
+      </div>
+
+      <h3>In motion</h3>
+      <p class="stk-note">All stacks move together, as they do in the app. Click any stack to continue.</p>
+      <div class="stk-bar" style="position: static; margin-top: var(--space-base); border: 0; padding-bottom: 0">
+        <div class="stk-seg" data-stk="flow"></div>
+        <div class="stk-group"><button type="button" class="stk-do" data-stk="back">Back</button><button type="button" class="stk-do" data-stk="next">Continue</button></div>
+        <button type="button" data-stk="slow" aria-pressed="false">Slow motion</button>
+      </div>
+      <div class="stk-cards" data-stk="cards"></div>
+
+      <h3>Sign by sign</h3>
+      <p class="stk-note">Only the top sheet, so more of them fit on the screen.</p>
+      <div class="stk-scroll"><table><thead></thead><tbody></tbody></table></div>
+    </div>
+    <script>
+    (function () {
+      var SETS = /*SETS*/[], CLAUDE = /*CLAUDE*/'';
+      var SIGNS = [['branch', 'New Task: the work it starts'], ['merge', 'New Review: what to review'], ['prompt', 'What the agent is told, a terminal'], ['done', 'What closes a signal'],
+        ['signal', 'Starts work by itself'], ['clock', 'A schedule'], ['agents', 'The agents'], ['folder', 'A project'], ['archive', 'The archive'], ['chat', 'The Operator'],
+        ['plug', 'Integrations'], ['panels', 'Interface settings'], ['backpack', 'Backpack Mode'], ['divider', 'A rule between projects'], ['shield', 'Decisions waiting for you']];
+      var FLOWS = { 'New Task': [['branch', 'Work'], ['claude', 'Agent, its own logo'], ['prompt', 'Prompt']], 'New Review': [['merge', 'Merge request'], ['claude', 'Agent, its own logo'], ['prompt', 'Prompt']],
+        'New Signal': [['signal', 'Signal'], ['clock', 'Schedule'], ['agents', 'Agents'], ['prompt', 'Prompt'], ['done', 'Done when']],
+        'Settings': [['agents', 'Agents'], ['chat', 'Operator'], ['plug', 'Integrations'], ['panels', 'Interface']],
+        'Other forms': [['folder', 'Project'], ['archive', 'Archive'], ['divider', 'Divider'], ['shield', 'Decisions'], ['backpack', 'Backpack Mode']] };
+      var root = document.getElementById('stk'), $ = function (n) { return root.querySelector('[data-stk="' + n + '"]'); };
+      var LAY = 'matrix(.86 .48 -.86 .48 240 27)';
+      var DEFS = '<defs><linearGradient id="g-face" x2=".95" y2=".6"><stop stop-color="var(--tertiary)"/><stop offset=".48" stop-color="var(--control-active)"/><stop offset="1" stop-color="var(--surface-raised)"/></linearGradient>' +
+        '<linearGradient id="g-lip"><stop stop-color="var(--muted)"/><stop offset=".5" stop-color="var(--tertiary)"/><stop offset=".52" stop-color="var(--control-active)"/><stop offset="1" stop-color="var(--button)"/></linearGradient>' +
+        '<g id="stk-plate"><path d="M88 116V125Q88 130 95 134L228 208Q240 215 252 208L385 134Q392 130 392 125V116Z" fill="url(#g-lip)" stroke="var(--border-strong)"/>' +
+        '<path d="M95 108L228 34Q240 27 252 34L385 108Q399 116 385 124L252 198Q240 205 228 198L95 124Q81 116 95 108Z" fill="url(#g-face)" stroke="var(--muted)"/>' +
+        '<path d="M95 124L228 198Q240 205 252 198L385 124" fill="none" stroke="var(--keycap-fill)"/><g transform="' + LAY + '"><rect x="14" y="14" width="157" height="157" rx="8" fill="none" stroke="var(--keycap-stroke)" stroke-dasharray="4 4"/></g></g>' +
+        '<g id="stk-board" fill="none"><path stroke="var(--border-strong)" d="M0 67L480 334M0 334L480 67M0 159L286 0M194 0L480 159M0 185L324 366M156 366L480 185"/><path stroke="var(--border-strong)" stroke-dasharray="3 5" d="M240 0V366M87 36V312M393 36V312"/>' +
+        '<path stroke="var(--tertiary)" d="M82 116h10M87 111v10M388 116h10M393 111v10M82 265h10M87 260v10M388 265h10M393 260v10"/></g></defs>';
+      root.insertAdjacentHTML('afterbegin', '<svg width="0" height="0" style="position:absolute" aria-hidden="true">' + DEFS + '</svg>');
+      function ink(set, name) {
+        if (name === 'claude') { return '<g transform="' + LAY + '"><g transform="translate(49.5 49.5) scale(3.583) rotate(-45 12 12)" fill="var(--claude)">' + CLAUDE + '</g></g>'; }
+        var s = set.signs[name]; return '<g fill="none" transform="' + LAY + '">' + (s.face || '') + '</g><g fill="none">' + (s.canvas || '') + '</g>';
+      }
+      function mix(stops, d) { var i = Math.min(Math.floor(d), stops.length - 2); return stops[i] + (stops[i + 1] - stops[i]) * Math.min(d - i, 1); }
+
+      // Every set's stack is at the same position, so one spring moves them all (StackGeometry, Motion.turn).
+      var flow = 'New Task', at = 0, goal = 0, speed = 0, frame = 0, last = 0, slow = false, still = matchMedia('(prefers-reduced-motion: reduce)');
+      $('cards').innerHTML = SETS.map(function (s, i) {
+        var card = '<div class="stk-card" data-set="' + s.id + '"><div class="stk-stage"><svg viewBox="0 0 480 366" role="img" aria-label="The stack with set ' + s.id + '"></svg></div><div class="stk-words"><b>' + s.id + (s.id === 'Today' ? '' : ' · ' + s.name) + ' <span class="stk-who">· ' + s.who + '</span></b>' + s.idea + '</div></div>';
+        return i === 3 ? card + '<div class="stk-step" data-stk="step" aria-live="polite"></div>' : card;
+      }).join('');
+      var stages = Array.prototype.map.call(root.querySelectorAll('.stk-stage svg'), function (svg, i) { return { svg: svg, set: SETS[i] }; });
+      function lay() {
+        var marks = FLOWS[flow], n = marks.length + 2;
+        stages.forEach(function (st) {
+          var html = '<use href="#stk-board"/>';
+          for (var i = n - 1; i >= 0; i--) { html += '<g class="stk-sheet"><path class="stk-guide" fill="none" stroke="var(--border-strong)" stroke-dasharray="4 4" d="M106 127V251L240 326 374 251V127M240 200V326"/><use href="#stk-plate"/><g class="stk-ink">' + (marks[i] ? ink(st.set, marks[i][0]) : '') + '</g></g>'; }
+          st.svg.innerHTML = html; st.sheets = Array.prototype.slice.call(st.svg.querySelectorAll('.stk-sheet')).reverse();
+        });
+        place(); say();
+      }
+      function place() {
+        stages.forEach(function (st) { st.sheets.forEach(function (s, i) {
+          var d = i - at, away = Math.min(Math.max(-d, 0), 1), under = Math.min(Math.max(d, 0), 3);
+          s.setAttribute('transform', 'translate(0 ' + (mix([0, 64, 124, 184], under) - 96 * away) + ')');
+          s.setAttribute('opacity', d < 0 ? 1 - Math.pow(away, 1.5) : mix([1, .74, .34, 0], under));
+          s.querySelector('.stk-guide').setAttribute('opacity', Math.max(0, 1 - 2 * Math.abs(d)));
+          s.querySelector('.stk-ink').setAttribute('opacity', Math.max(0, Math.min(1, 1.25 - 1.25 * under)));
+        }); });
+      }
+      function tick(now) {
+        var dt = Math.min((now - last) / 1000, .032) * (slow ? .15 : 1), w = 2 * Math.PI / .5; last = now;
+        for (var k = 0; k < 4; k++) { speed += (w * w * (goal - at) - 2 * .86 * w * speed) * dt / 4; at += speed * dt / 4; }
+        if (Math.abs(goal - at) < .0005 && Math.abs(speed) < .005) { at = goal; speed = 0; frame = 0; } else { frame = requestAnimationFrame(tick); }
+        place();
+      }
+      function say() {
+        var m = FLOWS[flow];
+        $('step').innerHTML = '<b>' + m[goal][1] + '</b>' + flow + ', ' + (goal + 1) + ' of ' + m.length;
+        $('back').disabled = goal === 0; $('next').textContent = goal === m.length - 1 ? 'Start again' : 'Continue';
+      }
+      function turn(p) {
+        goal = p; say();
+        if (still.matches) { at = p; speed = 0; place(); return; }
+        if (!frame && at !== goal) { last = performance.now(); frame = requestAnimationFrame(tick); }
+      }
+      function next() { turn(goal === FLOWS[flow].length - 1 ? 0 : goal + 1); }
+      $('next').addEventListener('click', next); $('back').addEventListener('click', function () { if (goal) { turn(goal - 1); } });
+      $('cards').addEventListener('click', function (e) { if (e.target.closest('.stk-stage')) { next(); } });
+      $('slow').addEventListener('click', function () { slow = !slow; this.setAttribute('aria-pressed', String(slow)); });
+      function press(group, b) { Array.prototype.forEach.call(group.children, function (o) { o.setAttribute('aria-pressed', String(o === b)); }); }
+      $('flow').innerHTML = Object.keys(FLOWS).map(function (k) { return '<button type="button" aria-pressed="' + (k === flow) + '">' + k + '</button>'; }).join('');
+      $('flow').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) { return; } press(this, b); flow = b.textContent; cancelAnimationFrame(frame); frame = 0; at = goal = speed = 0; lay(); });
+
+      root.querySelector('thead').innerHTML = '<tr><th></th>' + SETS.map(function (s) { return '<th data-set="' + s.id + '">' + s.id + '</th>'; }).join('') + '</tr>';
+      root.querySelector('tbody').innerHTML = SIGNS.map(function (g) {
+        return '<tr><td>' + g[0].charAt(0).toUpperCase() + g[0].slice(1) + '<span>' + g[1] + '</span></td>' + SETS.map(function (s) {
+          return '<td data-set="' + s.id + '"><svg viewBox="60 0 360 216" role="img" aria-label="' + g[0] + ', set ' + s.id + '"><use href="#stk-plate"/>' + ink(s, g[0]) + '</svg></td>'; }).join('') + '</tr>'; }).join('');
+      function size(px) { root.style.setProperty('--stk-w', px + 'px'); root.querySelectorAll('td svg').forEach(function (s) { s.style.width = 'min(' + px * .75 + 'px, 100%)'; }); }
+      $('size').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { press(this, b); size(+b.dataset.v); } });
+      size(132);
+      $('sets').innerHTML = SETS.map(function (s) { return '<button type="button" aria-pressed="true" title="Show or hide ' + s.id + '">' + s.id + '</button>'; }).join('');
+      $('sets').addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) { return; } var on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on));
+        root.querySelectorAll('[data-set="' + b.textContent + '"]').forEach(function (n) { n.classList.toggle('stk-off', !on); });
+      });
+      $('names').addEventListener('click', function () { this.textContent = root.classList.toggle('stk-named') ? 'Hide who drew what' : 'Who drew what?'; });
+      var bar = root.querySelector('.stk-bar'); new ResizeObserver(function () { root.style.setProperty('--stk-bar', bar.offsetHeight + 'px'); }).observe(bar);
+      lay();
+    })();
+    </script>
+    <!-- stack-signs:end -->

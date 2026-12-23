@@ -332,7 +332,7 @@ import Testing
             "enum:.codex": 1,
             "enum:.pi": 2,
             "name:agy": 1,
-            "name:antigravity": 1,
+            "name:antigravity": 2,
             "name:pi": 1,
             "name:piBadge": 1,
             "switch:agent": 1,

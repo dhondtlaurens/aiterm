@@ -30,6 +30,17 @@ struct VendorLogo: View {
     }
 }
 
+extension VendorLogo {
+    /// The light an agent's logo gives off in glass, and its size there beside the others'.
+    static func glass(_ agent: SessionAgent) -> (glow: Color, scale: CGFloat) {
+        let art = VendorArt(agent)
+        // A monochrome logo lights its glass in the text's ink, any other in its own colour.
+        var ink = art.bareTint ?? art.artworkGlow
+        if ink == nil, case .brand(let brand) = art.logo { ink = brand.color }
+        return (ink ?? Palette.text, art.glassScale)
+    }
+}
+
 /// What each agent's mark is drawn from: the one place in the views that tells agents apart.
 private struct VendorArt {
     let disc: Color
@@ -38,6 +49,9 @@ private struct VendorArt {
     /// The logo's ink on the disc, and without it; nil keeps the logo's own.
     var tint: Color?
     var bareTint: Color?
+    /// The light artwork of many colours gives off in glass, and the logo's size there beside the others'.
+    var artworkGlow: Color?
+    var glassScale: CGFloat = 1
     var fit = LogoFit.standard
 
     init(_ agent: SessionAgent) {
@@ -47,9 +61,9 @@ private struct VendorArt {
         case .codex:
             disc = Palette.markPaper; logo = .brand(Palette.openai); bareTint = Palette.text
         case .pi:
-            disc = Palette.markInk; logo = .piBadge; tint = Palette.markPaper; bareTint = Palette.text; fit = .pi
+            disc = Palette.markInk; logo = .piBadge; tint = Palette.markPaper; bareTint = Palette.text; fit = .pi; glassScale = 0.92
         case .agy:
-            disc = Palette.markPaper; logo = .antigravity; fit = .agy
+            disc = Palette.markPaper; logo = .antigravity; fit = .agy; artworkGlow = Palette.antigravity; glassScale = 1.6
         case .shell:
             disc = Palette.markInk; logo = nil; fit = .iterm
         }

@@ -1,14 +1,15 @@
 import Foundation
 import Testing
 import AiTermCore
+import AiTermUI
 @testable import AiTerm
 
 /// The stack's sheets, worked out from the position alone.
 @MainActor struct PaneStackTests {
     @Test func atRestTheStepsSheetIsOnTopAndTheRestLieUnderIt() {
         let top = StackGeometry.place(of: 1, at: 1), under = StackGeometry.place(of: 2, at: 1), gone = StackGeometry.place(of: 0, at: 1)
-        #expect(top == .init(offset: 0, opacity: 1, mark: 1, guides: 1))
-        #expect(under.offset > 0 && under.opacity < 1 && under.mark == 0 && under.guides == 0)
+        #expect(top == .init(offset: 0, opacity: 1, guides: 1))
+        #expect(under.offset > 0 && under.opacity < 1 && under.guides == 0)
         #expect(gone.offset < 0 && gone.opacity == 0, "it left upward")
     }
 
@@ -32,8 +33,10 @@ import AiTermCore
     }
 
     @Test func reduceMotionSwapsInPlace() {
-        #expect(PaneStack.animation(reduceMotion: true) == nil)
-        #expect(PaneStack.animation(reduceMotion: false) != nil)
+        for motion in [Motion.turn, Motion.assemble, Motion.settle] {
+            #expect(PaneStack.animation(motion, reduceMotion: true) == nil)
+            #expect(PaneStack.animation(motion, reduceMotion: false) == motion)
+        }
     }
 }
 
