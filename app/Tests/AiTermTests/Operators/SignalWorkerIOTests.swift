@@ -867,7 +867,7 @@ import Synchronization
     }
 
     /// Regression: an existing enabled signal with untrusted/stale Codex session hooks must be
-    /// blocked before launching (without opening the Signal sheet), and must proceed once trusted.
+    /// blocked before launching (without opening the Signal form), and must proceed once trusted.
     @Test func untrustedSessionBundleBlocksUnattendedWorkerLaunchAndExtraTabUntilReady() async throws {
         var world = SignalWorld()
         let codexChoice = AgentChoice(agent: .codex, model: "gpt-5.6", reasoning: "medium")

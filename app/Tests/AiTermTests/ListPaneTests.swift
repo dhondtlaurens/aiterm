@@ -14,7 +14,7 @@ import AiTermUI
     }
 
     /// Every width says a signal's issue whole, its next run and that it is switched off, and an archived task's branch.
-    @Test(arguments: [Sheet.paneWidth, Pane.columns, 1080, 1536] as [CGFloat]) func everyWidthSaysTheSame(_ width: CGFloat) throws {
+    @Test(arguments: [Pane.least, Pane.columns, 1080, 1536] as [CGFloat]) func everyWidthSaysTheSame(_ width: CGFloat) throws {
         let rows: [SignalsSheetModel.Row] = [
             .init(id: UUID(), mark: ProviderIcon.source(of: .gitLab), name: "Failing", detail: "Reviews", detailIsQuery: false,
                   state: .issue("Can’t read GitLab.", detail: ["Can’t read GitLab: 401."]), switchedOff: false, canMoveUp: false, canMoveDown: true),

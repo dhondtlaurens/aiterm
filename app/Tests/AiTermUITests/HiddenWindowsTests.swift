@@ -53,7 +53,7 @@ struct HiddenWindowsTests {
     }
 
     /// AppKit orders these in itself, each in a window of its own: a popover's private window, a
-    /// sheet, a child window.
+    /// form, a child window.
     @Test func popoversSheetsAndChildWindowsAreHidden() {
         // Only the windows this test opens are read: another test's may be open, and kept visible.
         let before = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))

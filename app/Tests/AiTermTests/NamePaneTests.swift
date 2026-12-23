@@ -210,7 +210,7 @@ import AiTermUI
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
         controller.panes.newTerminal(project: fixture.project)
-        let preparing = try #require(controller.sheets.preparingSheet)
+        let preparing = try #require(controller.forms.preparing)
         controller.focus.browse(.project(fixture.project.id))
         await preparing.value
         #expect(controller.panes.name == nil && controller.focus.selection == .project(fixture.project.id))

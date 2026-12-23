@@ -137,7 +137,7 @@ import AiTermUI
         settle(content, describing: "the pane's scroll view") { content.firstDescendant(NSScrollView.self) != nil }
         let scroll = try #require(content.firstDescendant(NSScrollView.self))
         let document = try #require(scroll.documentView)
-        #expect(document.frame.width >= Sheet.paneWidth - 1, "the pane, whole, to scroll across")
+        #expect(document.frame.width >= Pane.least - 1, "the pane, whole, to scroll across")
         #expect(document.frame.height <= scroll.contentSize.height + 1, "exactly the window's height")
         #expect(scroll.hasHorizontalScroller || document.frame.width > scroll.contentSize.width)
     }

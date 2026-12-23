@@ -295,7 +295,7 @@ final class TunnelLog: Sendable {
         #expect(tunnels.states(of: id).isEmpty)
     }
 
-    /// A save that fails puts back the connections and the passwords that were saved, and the sheet says why: a
+    /// A save that fails puts back the connections and the passwords that were saved, and the form says why: a
     /// Quit Without Saving after it finds each saved connection with its own password.
     @Test func aFailedSaveKeepsTheSavedConnectionsAndPasswords() async throws {
         let secrets = MemorySecretStore(), log = TunnelLog()

@@ -21,7 +21,7 @@ struct PaneMeasures: Equatable {
 
 /// The frame of every pane with steps: a header with the title, the steps and the stack, the current step's cards, what
 /// follows from it beside or under them, and the footer. It is always exactly its window's height; only the step scrolls,
-/// and what follows on its own while it stands beside. Under `Sheet.paneWidth` it keeps that width and scrolls sideways.
+/// and what follows on its own while it stands beside. Under `Pane.least` it keeps that width and scrolls sideways.
 ///
 /// Keys and moves are `StepNavigation`'s.
 struct SteppedPane<Content: View, Following: View, Notices: View>: View {
@@ -211,21 +211,21 @@ private struct CardPane<Part: Hashable, Rail: View, Content: View, Following: Vi
     }
 }
 
-/// The pane window's own size, never narrower than `Sheet.paneWidth`: under it the pane keeps that width and scrolls
+/// The pane window's own size, never narrower than `Pane.least`: under it the pane keeps that width and scrolls
 /// sideways.
 private struct PaneRoom<Content: View>: View {
     @ViewBuilder let content: (CGSize) -> Content
 
     var body: some View {
         GeometryReader { room in
-            let size = CGSize(width: max(room.size.width, Sheet.paneWidth), height: room.size.height)
+            let size = CGSize(width: max(room.size.width, Pane.least), height: room.size.height)
             PaneScroll(axis: .horizontal) { content(size).frame(width: size.width, height: size.height) }
         }
         .background(Palette.surface)
     }
 }
 
-private struct FormColumnWidthKey: EnvironmentKey { static let defaultValue: CGFloat = Sheet.width }
+private struct FormColumnWidthKey: EnvironmentKey { static let defaultValue: CGFloat = Pane.leastColumn }
 
 extension EnvironmentValues {
     /// The width of the form column a control stands in, for what is laid out by it: the agent tiles.

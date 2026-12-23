@@ -8,7 +8,7 @@ code for humans. [App patterns](../../../docs/design/ui-patterns.md) describe fe
 
 `AiTermUI` imports neither `AiTermCore` nor `AiTerm`. Its primitives use standard names and carry no
 AiTerm domain types in their signatures. Product patterns live in `AiTerm/Views`, where both Core
-and UI are available. App-shell composition stays there even if reused: sheet anatomy and snapshot
+and UI are available. App-shell composition stays there even if reused: form anatomy and snapshot
 switches are product decisions, not primitives.
 
 Before adding a control, use the first suitable option:
@@ -31,12 +31,12 @@ Interface › Sidebar badges turns Brand colours on (`BadgeDetails.markInk`); av
 tile and pickers keep the brand's.
 
 Distinctly written Palette tokens must resolve differently, in the dark appearance or under Increase
-Contrast. When roles deliberately share a value, declare an alias (`codeBackground = well`).
+Contrast. When roles deliberately share a value, declare an alias (`statusLine = idleRing`).
 `PaletteDistinctionTests` checks the source aliases and rendered colours, including washes against
 their grounds. Add derived tokens to its manifest.
 
-The greys are literal: grounds rise from `well`, `sidebarFooter` (the sidebar's telemetry), `field`,
-`sidebar` (the window), `surface` (the sheet), `surfaceRaised` (cards), `menu` (popovers) and `button`
+The greys are literal: grounds rise from `sidebarFooter` (the sidebar's telemetry), `field`,
+`sidebar` (the window), `surface` (the form), `surfaceRaised` (cards), `menu` (popovers) and `button`
 to `controlActive`; fields are darker than their ground, buttons lighter. Inks are `text`, `muted` and `tertiary`; hairlines are the soft
 `border` (separators, card edges) and the firm `borderStrong` (a field's outline, a popover's edge).
 Inks and hairlines take a stronger value of their own under Increase Contrast; grounds do not.
@@ -51,12 +51,12 @@ accent (a primary button) turns its content white. Tabs and steps are neutral to
 its label in `text` over an underline in `text`, the current step a `text` disc. A dropdown's highlighted row is
 a neutral wash on the popup's resting ground.
 
-AiTerm is dark-only. AppKit/SwiftUI hosts, sheets and alerts inherit the same dark appearance.
+AiTerm is dark-only. AppKit/SwiftUI hosts, forms and alerts inherit the same dark appearance.
 
 ## Measurements
 
 Every height, width, radius, spacing and text size comes from `Metrics`: `Space`, `Radius`, `Size`,
-`Typography`, `Sheet`, `Pane`, `Opacity` and `Motion`. Zero is allowed directly. System text styles and AppKit control
+`Typography`, `Pane`, `Opacity` and `Motion`. Zero is allowed directly. System text styles and AppKit control
 sizes supply the native scales, the radii AppKit's one step rounder; Space supplies the house rhythm. Equal
 numbers across measurement roles are fine: their names let those roles change independently.
 
@@ -94,7 +94,7 @@ the font for a field or an editor. A few lines in an editor stand 16 pt apart, a
 `Opacity.disabled` is the shared disabled fade. Apply it to the part actually disabled: a rejected
 segment or tab, or the Oracle's Agent/Model/Reasoning fields while it is off (not its labels/help).
 
-`Sheet.queryEditorHeight` (52 pt) is a signal trigger's description and query editors; a prompt that is
+`Pane.queryEditor` (52 pt) is a signal trigger's description and query editors; a prompt that is
 the one field of its step takes the height its form has left (`PromptField`).
 
 The Operator's status line draws from three tokens. `Palette.statusLine` (an alias of `idleRing`) is its ink at
@@ -126,11 +126,11 @@ sizes. Settings' `InterfaceSize` maps to this UI environment.
 - A `size:` argument already means screen points. The caller scales its token; the callee does not
   scale that argument again. Components scale their own token reads.
 - `PushButtonStyle` scales its own height, radius and padding, so the sidebar's empty state reads
-  `.push(.secondary)` like any sheet does.
+  `.push(.secondary)` like any form does.
 - Borders, hairlines, outline rings and focus rings do not scale. A mark's proportional ring stroke
   scales with its diameter. `Select` is house chrome over an unscaled native pop-up, and switches
-  and checkboxes are AppKit's own, so sheets stay at standard scale.
-- A sheet-only primitive moved to the sidebar must first scale its own tokens.
+  and checkboxes are AppKit's own, so forms stay at standard scale.
+- A form-only primitive moved to the sidebar must first scale its own tokens.
 
 Round status marks are rings, never discs: `RingGeometry` supplies the stroke, 15% of their size,
 and the half-stroke inset that keeps a trimmed or centred stroke inside the box (`strokeBorder`
@@ -140,7 +140,7 @@ seconds, for background work and for a driven task waiting on a turn, the Operat
 row keep their own colours. On a sidebar row (task, terminal, the Operator's workload) the two rings that wait on
 you, needs input and done, glow (`StatusMark.beckons`): a blur of their own ink, `RingGeometry.glowRadius` wide,
 swelling and fading once per `Motion.beckon`, every glow in step on Core Animation's clock. Count chips, cards and
-sheets keep the plain ring. Snapshots pose the glow at its peak. Reduce Motion
+forms keep the plain ring. Snapshots pose the glow at its peak. Reduce Motion
 keeps the shapes and removes rotation and the glow.
 
 ## Interaction and accessibility
@@ -167,7 +167,7 @@ independent of sidebar zoom. Clip scrolling content below it so pills/marks cann
 traffic-light controls. Focus/selection and surface declaration must work while the app is inactive.
 Its list takes the small sidebar row size, whatever macOS's Sidebar icon size says, because that sets the least height of
 a row, and always uses the overlay scroller, whatever macOS's Show scroll bars says, so rows keep the
-sidebar's full width; sheets and cards follow the system setting.
+sidebar's full width; forms and cards follow the system setting.
 
 ## Primitive inventory
 
@@ -205,7 +205,7 @@ explains ownership and the full reusable vocabulary.
 
 | Types | Responsibility |
 | --- | --- |
-| `SectionHeading`, `SectionOperatorIssueButton`, `SectionDecisionsButton`, `SectionSignalsButton` | The OPERATOR and PROJECTS headings: on OPERATOR, when folded and an Operator application issue is active, `SectionOperatorIssueButton` (`Notice.symbol` in `Palette.amber`, clicking opens the Operator section at its row, kept distinct from pending user decisions); left of the signals icon while native decisions wait or are declined, `SectionDecisionsButton` (`checkmark.shield` and the count in `Typography.chip.tabular`, `Palette.amber` while waiting and `surface.secondaryInk` for declined-only, opening Review Decisions…); the signals icon (the `dot.radiowaves.right` glyph, `AvatarGroupView.signalGlyph`, and the section's signal count in `Typography.chip.tabular`, in the "+"'s ink, `Palette.amber` while a source fails or an item is skipped, the first one as its help) left of the "+", opening the section's signals sheet; the + menus (New Signal…, plus a second group with Review Decisions… while reviewable, under the Operator; Add Project… and Add Divider…, then a separator and New Signal… under Projects); the paused title and Pause Operator/Resume Operator plus Review Decisions… in the Operator heading’s context menu. |
+| `SectionHeading`, `SectionOperatorIssueButton`, `SectionDecisionsButton`, `SectionSignalsButton` | The OPERATOR and PROJECTS headings: on OPERATOR, when folded and an Operator application issue is active, `SectionOperatorIssueButton` (`Notice.symbol` in `Palette.amber`, clicking opens the Operator section at its row, kept distinct from pending user decisions); left of the signals icon while native decisions wait or are declined, `SectionDecisionsButton` (`checkmark.shield` and the count in `Typography.chip.tabular`, `Palette.amber` while waiting and `surface.secondaryInk` for declined-only, opening Review Decisions…); the signals icon (the `dot.radiowaves.right` glyph, `AvatarGroupView.signalGlyph`, and the section's signal count in `Typography.chip.tabular`, in the "+"'s ink, `Palette.amber` while a source fails or an item is skipped, the first one as its help) left of the "+", opening the section's signals list; the + menus (New Signal…, plus a second group with Review Decisions… while reviewable, under the Operator; Add Project… and Add Divider…, then a separator and New Signal… under Projects); the paused title and Pause Operator/Resume Operator plus Review Decisions… in the Operator heading’s context menu. |
 | `HeadingRow`, `HeadingValue`, `SignalOperatorRow` | One heading row for a project, drawn from its `HeadingValue` (mark, fold, counts while folded): right after the name, under Projects, the project's SSH connections (`HeadingRow.connectionParts`; their words on the name's baseline, the name centred as without them, and `+n` alone beside a name cut past its floor centred; a `Badge` each: off its name alone, `.faint`; otherwise led by its state's ring, the background mark's dashed ring connecting, a `green` ring on and boxed, an `amber` ring failed with ssh's reason in its hover chip, laid on the badge's line over its wash and the heading's later parts and cut at the heading's trailing edge, and whole in its tooltip; past three, the rest behind a `+n` chip whose menu checks those on; a narrow heading cuts its name first, down to `Size.headingNameMinimum` or its own width, then shows fewer chips, down to `+n` alone); on the right, in either section, the counts while folded, the project's Jira badge directly after them, then the + or the status line's slot (`HeadingRow.trailingParts`), so the badges share one column; under Projects with its + and menu; in the Operator's section (`operatorProject`, a derived id) with no + and no menu, folding there alone, its trailing slot carrying the status line or a folded project's stop. The Operator’s row, titled “Running 3 tasks”, which opens the active workload’s chat, in a task row’s grid. |
 | `DecisionsPane` | Review Decisions, on `FormPane`: a card with a picker, a card with where the decision stands, its question and the scrollable exact action/source material (non-ASCII code and hidden/control or right-to-left text use marked Unicode escapes), the referral’s reason beside it; Not Now on Return, Escape, ⌘W and another row, separate Decline and explicit Approve Once; paused or invalidated actions cannot approve. |
 | `DividerRow` | A named rule between projects; in the Operator's section it has no menu and its rule ends before the trailing slot, which carries the status line. |
@@ -220,7 +220,7 @@ explains ownership and the full reusable vocabulary.
 | `DraftRowView` | An open form’s row in the task row’s grid: the form’s mark, its name or what was typed, and the step it is on. |
 | `NewTaskSheet`, `NewReviewSheet`, `SignalSheet` | Source/name/prompt/agent/finish in one order, omitting inapplicable steps. |
 | `ProjectSheet`, `NamePane` | Add/Edit Project including Jira links, SSH connections and import; one-field terminal/divider/rename forms. |
-| `SignalTriggerStep`, `SignalMatchPreview`, `SignalNextRuns`, `SignalDoneStep` | A Start or Done trigger: its source, Describe it with its small Write button (its own spinner and "Writing…" while the Operator agent writes) beside the label, and its query, both in `Sheet.queryEditorHeight` mono editors; the match preview or the next runs; merge when ready and Then. |
+| `SignalTriggerStep`, `SignalMatchPreview`, `SignalNextRuns`, `SignalDoneStep` | A Start or Done trigger: its source, Describe it with its small Write button (its own spinner and "Writing…" while the Operator agent writes) beside the label, and its query, both in `Pane.queryEditor` mono editors; the match preview or the next runs; merge when ready and Then. |
 | `OperatorSettingsPane`, `OracleGroup` | Operator/Oracle role copy, an `AgentField` each, Oracle switch and standing instructions. |
 | `ListSheet`, `ListSheetRow`, `ListGroup`, `ListRowState` | The one list, on `ListPane`: search field keeping the keyboard, rows under optional `SidebarHeading` groups, empty and no-match lines, footer; ↑ ↓ highlight, ↩ opens the row's menu (first enabled item highlighted), ⌘⌫ Remove, ⎋ clears then closes, double-click the first command. Each group stands on a card, its rows `Size.row` high with a `Hairline` between them, the highlighted one filled with `controlActive` from edge to edge. A row is the leading mark, the title over one `Size.chip` line, what ends the title line (`CaptionedLine`: the title cuts first, the rest is cut past its share of the line): a caption in the secondary ink or a state, its glyph and its words (`ListRowStateLabel`, in full in its tooltip), and the menu behind `gearshape` drawn as `AddMenu`'s + (`RowMenuButton`, an AppKit menu of `RowCommandMenu` so ↩ can open it). |
 | `ArchiveSheet`, `ArchiveRow` | Search, restore and removal of archived tasks as a `ListSheet`: grouped by `ArchiveDate.group`, each row the task row (agent mark, title with the project as its caption, ticket and request badges, branch; no diff), Restore and Remove… behind the gear. |

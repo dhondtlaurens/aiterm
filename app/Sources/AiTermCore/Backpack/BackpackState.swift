@@ -22,7 +22,7 @@ public struct BackpackSetup: Equatable, Sendable {
     public var isComplete: Bool { missingSteps.isEmpty && network != nil }
 }
 
-/// What ends the mode, chosen per turn-on on the Backpack sheet. Either way the battery cutoff does.
+/// What ends the mode, chosen per turn-on on the Backpack Mode form. Either way the battery cutoff does.
 public enum BackpackUntil: Hashable, Sendable {
     /// `BackpackMode.idleGrace` after the last working session, with the lid shut.
     case agentsStop
@@ -58,7 +58,7 @@ public enum BackpackState: Equatable, Sendable {
         if case .on = self { true } else { false }
     }
 
-    /// What ends it while on; off, `.turnedOff`, the sheet's default.
+    /// What ends it while on; off, `.turnedOff`, the form's default.
     public var until: BackpackUntil {
         if case .on(let status) = self { status.until } else { .turnedOff }
     }

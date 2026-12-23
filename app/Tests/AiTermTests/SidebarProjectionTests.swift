@@ -263,7 +263,7 @@ import Testing
                 "a task's status is not the heading's")
     }
 
-    /// A section's amber fact is on its heading's own value: the first failing source in the sheet's order, else the
+    /// A section's amber fact is on its heading's own value: the first failing source in the form's order, else the
     /// first skipped item. A source failing redraws that heading and not the other, and its attempts alone redraw neither.
     @Test func aFailingSourceOrSkippedItemIsOnItsHeadingsValueAndRedrawsOnlyIt() throws {
         let controller = try controller(); defer { controller.shutdown() }

@@ -499,7 +499,7 @@ struct SectionDecisionsButton: View {
 }
 
 /// A section heading's signals icon, left of its "+": the signals glyph and how many signals the section has, in the
-/// "+"'s ink. Its click opens the section's signals sheet; VoiceOver says the count in words ("3 Operator signals").
+/// "+"'s ink. Its click opens the section's signals list; VoiceOver says the count in words ("3 Operator signals").
 struct SectionSignalsButton: View {
     let section: SidebarSection
     let count: Int

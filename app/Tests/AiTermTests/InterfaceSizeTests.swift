@@ -70,7 +70,7 @@ struct InterfaceSizeTests {
         }
         let settings = SettingsModel.still(preferences: app.controller.preferences)
         app.controller.panes.openSettings { _ in settings }
-        await app.controller.sheets.preparingSheet?.value
+        await app.controller.forms.preparing?.value
         try #require(app.controller.panes.settings === settings)
         #expect(enabled() == [true, true, true])
         settings.badgeDetails.diff.toggle()

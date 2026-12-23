@@ -95,16 +95,16 @@ struct ProjectSheet: View {
         let choices = model.hostChoices(for: draft.wrappedValue)
         return VStack(alignment: .leading, spacing: Space.snug) {
             HStack(spacing: Space.base) {
-                Input(placeholder: "Name", text: draft.name).frame(width: Sheet.connectionNameWidth)
+                Input(placeholder: "Name", text: draft.name).frame(width: Pane.connectionName)
                 Select(values: choices.isEmpty ? [""] : choices, selection: draft.host,
                        label: { $0.isEmpty ? "No hosts in ~/.ssh/config" : $0 }, monospaced: true)
                 Select(values: SSHConnection.Auth.allCases, selection: draft.auth,
                        label: { $0 == .config ? "SSH config" : "Password" })
-                    .frame(width: Sheet.connectionAuthWidth)
+                    .frame(width: Pane.connectionAuth)
             }
             if draft.wrappedValue.auth == .password {
                 Input(placeholder: draft.wrappedValue.hasSavedPassword ? "Saved in the Keychain" : "Password", text: draft.password, secure: true)
-                    .padding(.leading, Sheet.connectionNameWidth + Space.base)
+                    .padding(.leading, Pane.connectionName + Space.base)
             }
         }
     }

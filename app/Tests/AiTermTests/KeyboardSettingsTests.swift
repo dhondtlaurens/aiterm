@@ -174,7 +174,7 @@ import Testing
         #expect(!app.validateMenuItem(item), "off again once no reviewable decisions remain")
     }
 
-    /// View › Show Archive, ⌘A, after the views; off while a sheet is up. (The Archive is the archive in code.)
+    /// View › Show Archive, ⌘A, after the views; off while a form is up. (The Archive is the archive in code.)
     @Test func theViewMenuCarriesShowArchive() throws {
         let saved = NSApplication.shared.mainMenu
         defer { NSApplication.shared.mainMenu = saved }

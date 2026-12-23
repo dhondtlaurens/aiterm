@@ -18,7 +18,7 @@ final class ProjectActions {
     private let git: any GitRunning
     private let workflow: TaskWorkflow
     /// Reads the saved Jira connection — the Keychain and UserDefaults — off the main actor, for a
-    /// project's Jira projects sheet.
+    /// project's Jira projects form.
     private let jiraSettings: @Sendable () -> JiraConfig?
     /// Whether each project's default branch is being pulled or rebased, observed row by row: the
     /// project's Pull greys while either runs.
@@ -163,7 +163,7 @@ final class ProjectActions {
         let git = git, catalogue = agents.catalogue, projectPath = project.path
         let agent = state.lastAgentByProject[project.id] ?? .defaultAgent, remembered = state.lastModelByAgent[agent]
         do {
-            // Read again on Add: worktrees and the default branch can change while the sheet is up.
+            // Read again on Add: worktrees and the default branch can change while the form is up.
             let snapshot = try await BackgroundWork.run { () throws -> ([Worktree], String, ModelPreference) in
                 let repository = Repository(projectPath, git: git)
                 return (try repository.managedWorktrees(), try repository.detectDefaultBranch() ?? Repository.fallbackDefaultBranch,

@@ -5,11 +5,11 @@ import Testing
 @testable import AiTerm
 @testable import AiTermTestSupport
 
-/// The creation sheets read their models through the app's `ModelCatalogue`, as
-/// `SheetCoordinator.makeCreationModel` wires them.
+/// The creation forms read their models through the app's `ModelCatalogue`, as
+/// `FormPreparation.makeCreationModel` wires them.
 @MainActor
 struct CreationCatalogueTests {
-    /// Every opening of a sheet with PI picked, and every switch back to PI, launched PI's CLI. Now
+    /// Every opening of a form with PI picked, and every switch back to PI, launched PI's CLI. Now
     /// the list read the first time stands while nothing PI reads has changed.
     @Test func reopeningASheetAndSwitchingAgentsLaunchesPiOnce() async {
         let launches = Mutex(0)
@@ -52,7 +52,7 @@ struct CreationCatalogueTests {
         #expect(!model.models.isEmpty)
     }
 
-    /// The sheet is handed the reading its draft was built from, failure and all: a PI that
+    /// The form is handed the reading its draft was built from, failure and all: a PI that
     /// fails to launch is not launched a second time for the same opening.
     @Test func aHandedFailureIsShownWithoutReadingAgain() async {
         let reads = Mutex(0)

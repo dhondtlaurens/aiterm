@@ -28,7 +28,7 @@ final class HarnessSettingsModel {
     /// What the cards show.
     var preferences: [AgentKind: ModelPreference] { saved.merging(picks) { _, pick in pick } }
     private(set) var running: Set<AgentKind> = []
-    /// The Agents sheet may display an earlier snapshot until this fresh catalogue arrives.
+    /// The Agents form may display an earlier snapshot until this fresh catalogue arrives.
     private(set) var probing: Set<AgentKind> = []
 
     private let service: any HarnessServicing
@@ -42,7 +42,7 @@ final class HarnessSettingsModel {
     let cliInstalled: @MainActor (AgentKind) -> Void
 
     /// `cliInstalled` hears of an Install that put a missing CLI on the `PATH`, so the New Task and
-    /// New Review sheets offer that agent without a relaunch.
+    /// New Review forms offer that agent without a relaunch.
     init(service: any HarnessServicing, rememberedModels: @escaping @MainActor () -> [AgentKind: String],
          defaults: UserDefaults = .standard,
          integrationChanged: @escaping @MainActor (AgentKind) -> Void = { _ in },

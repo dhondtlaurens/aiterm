@@ -391,7 +391,7 @@ import Testing
     }
 
     /// A lid already closed (clamshell with a display) never yields; only a close does.
-    /// Laurens's Mac often runs lid-closed on an external display: the sheet opening must not end it.
+    /// Laurens's Mac often runs lid-closed on an external display: the form opening must not end it.
     @Test func aLidAlreadyClosedNeverYields() async {
         let fake = FakeBackpack()
         fake.lidSensor.closed = true
@@ -581,7 +581,7 @@ import Testing
         #expect(await backpack.savedPassword() == nil)
     }
 
-    /// One scan, as names: the sheet lists them, nameless ones dropped.
+    /// One scan, as names: the form lists them, nameless ones dropped.
     @Test func networksInRangeAreOneScansNames() async {
         let fake = FakeBackpack()
         fake.wifi.inRange = ["Home", "", "Phone"]
@@ -597,7 +597,7 @@ import Testing
 }
 
 @MainActor @Suite(.blocking) struct BackpackAppControllerTests {
-    /// The sheet's popup follows workspace changes while it is open. Connect carries the selected option.
+    /// The form's popup follows workspace changes while it is open. Connect carries the selected option.
     @Test func backpackChoicesFollowEnabledSignals() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -612,7 +612,7 @@ import Testing
         await model.load()
         #expect(model.until == .turnedOff)
         model.until = .agentsStop
-        let host = testHost(BackpackSheet(model: model), size: CGSize(width: Sheet.width, height: Sheet.height))
+        let host = testHost(BackpackSheet(model: model), size: CGSize(width: Pane.leastColumn, height: 560))
         testWindow(hosting: host, orderFront: false).close()
         settle(host)
         let button = try #require(host.descendants(NSPopUpButton.self).last)
@@ -699,7 +699,7 @@ import Testing
     }
 
     /// The mode ended itself and is rejoining Wi-Fi: no `busy`, but it switches, so a click does
-    /// nothing. Once the rejoin is over the click opens the sheet again.
+    /// nothing. Once the rejoin is over the click opens the form again.
     @Test func toggleWhileTheSelfEndingRejoinRunsDoesNothing() {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString).appendingPathComponent("state.json")

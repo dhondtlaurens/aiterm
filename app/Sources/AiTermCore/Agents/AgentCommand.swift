@@ -85,7 +85,7 @@ public enum AgentCommand {
     }
 
     /// The Operator's worker reopened in its worktree: its conversation resumed with the same launch
-    /// flags it started with (`workerWords`), never the blanket bypass a sheet's
+    /// flags it started with (`workerWords`), never the blanket bypass a form's
     /// Codex task resumes with. The CLI, its resume arguments, then the worker's options.
     public static func resumeWorker(agent: AgentKind, conversation: String, model: String, reasoning: String?, publishing: Bool = false, sessionBundle: SessionBundle? = nil) -> String {
         let words = workerWords(agent: agent, model: model, reasoning: reasoning, publishing: publishing)

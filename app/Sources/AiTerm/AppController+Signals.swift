@@ -4,7 +4,7 @@ import AiTermCore
 extension AppController {
     var canPresentNewSignal: Bool { canUseFileMenu }
     /// New Signal… makes the kind of the place it was chosen in (an Operator signal from the Operator's heading and
-    /// sheet, a project signal from the projects'); Edit Signal… keeps the signal's own kind.
+    /// form, a project signal from the projects'); Edit Signal… keeps the signal's own kind.
     func presentNewSignal(kind: Signal.Kind = .operator, editing signal: Signal? = nil) {
         guard canPresentNewSignal else { return }
         let id = UUID(), workspace = self.workspace
@@ -32,7 +32,7 @@ extension AppController {
         model.queryWriterAgent = controller.profile.agent
         model.writeQuery = { [weak model] trigger, start in
             let links = await controller.connections()
-            // Write cron's "now" is the moment Write is pressed, not when the sheet opened.
+            // Write cron's "now" is the moment Write is pressed, not when the form opened.
             if writer.projects != workspace.state.projects || writer.connections != controller.connectionChanges { writer = told(workspace.state.projects) }
             var context = await writer.context.value
             context.now = ports.now(); context.timeZone = .current
@@ -79,7 +79,7 @@ extension AppController {
             canEdit: { [weak self] in self?.canPresentNewSignal ?? false }))) }
     }
 
-    /// Moves a signal one place in its kind's priority, past any divider on the way: what the signals sheet's Move Up and
+    /// Moves a signal one place in its kind's priority, past any divider on the way: what the signals list's Move Up and
     /// Move Down do, where dividers are not drawn. Nothing when no signal of its kind lies that way.
     @discardableResult
     func moveSignalPriority(_ id: UUID, _ step: MoveStep) -> Bool {

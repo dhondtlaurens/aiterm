@@ -4,7 +4,7 @@ import SwiftUI
 public extension View {
     /// ← and → move `selection` among a row of tabs once it has the keyboard, stopping at the ends and passing what
     /// cannot be picked; every other key goes on to what the row stands in. `ringed` is true while the keyboard brought
-    /// the focus there (⇥) or is using it: not for the focus a sheet hands its first control as it opens, nor for a click,
+    /// the focus there (⇥) or is using it: not for the focus a form hands its first control as it opens, nor for a click,
     /// after which the caller puts it back to false.
     func tabKeys<Value: Hashable>(_ values: [Value], selection: Binding<Value>, ringed: Binding<Bool>,
                                   isSelectable: @escaping (Value) -> Bool = { _ in true }) -> some View {

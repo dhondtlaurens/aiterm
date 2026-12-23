@@ -4,7 +4,7 @@ import AiTermCore
 /// A turn-on or turn-off under way, which the header draws as a spinner.
 enum BackpackTransition: Equatable { case turningOn, turningOff }
 
-/// Where a connect stands: the Backpack sheet's checks read it.
+/// Where a connect stands: the Backpack Mode form's checks read it.
 enum ConnectPhase: Equatable {
     case joining
     /// The last join could not see the hotspot; another follows after a delay.
@@ -20,7 +20,7 @@ enum ConnectPhase: Equatable {
 
 /// Backpack Mode as the app drives it: `BackpackMode`'s blocking calls run on one serial thread, so a
 /// connect, a turn-off and a tick never overlap, and their outcome is published here on the main
-/// actor for the Backpack sheet, the footer's Mac rows and Settings › Integrations.
+/// actor for the Backpack Mode form, the footer's Mac rows and Settings › Integrations.
 @MainActor
 @Observable
 final class BackpackController {
@@ -57,7 +57,7 @@ final class BackpackController {
     /// Signals can start work between agent turns, so keep the Mac awake until they are paused.
     @ObservationIgnored private let operatorMayStartWork: @MainActor () -> Bool
     @ObservationIgnored private var cancelled = false
-    /// The sheet closed under the connect (the lid): nobody is left to Cancel, so a hotspot not in
+    /// The form closed under the connect (the lid): nobody is left to Cancel, so a hotspot not in
     /// range is no longer waited for. Reset by each connect.
     @ObservationIgnored private var sheetGone = false
     @ObservationIgnored private var retryWait: Task<Void, Never>?
@@ -84,7 +84,7 @@ final class BackpackController {
         setup.network = settings.network
     }
 
-    /// Over the inert ports, in memory: for a sheet or a test that never turns it on.
+    /// Over the inert ports, in memory: for a form or a test that never turns it on.
     static func inert() -> BackpackController {
         BackpackController(ports: .inert, settings: BackpackSettings(defaults: nil), toast: { _ in })
     }
@@ -100,7 +100,7 @@ final class BackpackController {
     /// Writes the password to the Keychain; false when it refused.
     func setPassword(_ value: String) -> Bool { mode.settings.setPassword(value) }
 
-    /// The saved password, read off the main actor: the sheet fills its field with it, as if typed.
+    /// The saved password, read off the main actor: the form fills its field with it, as if typed.
     func savedPassword() async -> String? {
         let settings = mode.settings
         return await ThreadWork.run { settings.password }
@@ -109,9 +109,9 @@ final class BackpackController {
     /// What a failed `disablesleep 0` says; the checks keep trying until it works.
     static let restoreFailed = "Couldn’t turn lid sleep back on: AiTerm keeps trying"
 
-    /// The sheet's Connect: saves the hotspot (and a typed password), then turns on, retrying a
+    /// The form's Connect: saves the hotspot (and a typed password), then turns on, retrying a
     /// hotspot that isn't showing on `retryDelays` until it shows, a final refusal, Cancel, quit or
-    /// the sheet closing (`finishWithoutSheet()`). `until` is the sheet's Turns off.
+    /// the form closing (`finishWithoutForm()`). `until` is the form's Turns off.
     func connect(network: String, password: String?, until: BackpackUntil = .turnedOff) async {
         guard !busy, !isOn else { return }
         self.network = network
@@ -147,7 +147,7 @@ final class BackpackController {
                 startTicking()
                 return
             case .failure(.notInRange):
-                // Cancelled, or the sheet gone, while that join ran: undo now, not after the wait.
+                // Cancelled, or the form gone, while that join ran: undo now, not after the wait.
                 if cancelled || sheetGone { break attempts }
                 phase = .notInRange
                 let delay = retryDelays[min(attempt, retryDelays.count - 1)]
@@ -170,7 +170,7 @@ final class BackpackController {
         await undoWhileBusy(leaving: network)
     }
 
-    /// The sheet's Cancel, and its lid close with no connect running. During a connect: stop after
+    /// The form's Cancel, and its lid close with no connect running. During a connect: stop after
     /// the attempt under way, then undo. After a final refusal: retry a failed sleep restore, and put the Wi-Fi back if the attempt
     /// moved the Mac onto the hotspot. Otherwise nothing changed, and nothing is touched.
     func cancelConnect() async {
@@ -185,10 +185,10 @@ final class BackpackController {
         await undoWhileBusy(leaving: network)
     }
 
-    /// The sheet closed under a connect — the lid. The attempt under way finishes on its own, but
+    /// The form closed under a connect — the lid. The attempt under way finishes on its own, but
     /// one that finds no hotspot ends as a Cancel does, and a wait for the next attempt stops now:
-    /// with the sheet gone nothing would ever stop the retries.
-    func finishWithoutSheet() {
+    /// with the form gone nothing would ever stop the retries.
+    func finishWithoutForm() {
         sheetGone = true
         retryWait?.cancel()
     }
@@ -270,7 +270,7 @@ final class BackpackController {
         await refreshSetupWhileBusy()
     }
 
-    /// What one scan finds now, by name, for the sheet's Hotspot menu. Blocking for seconds, so off
+    /// What one scan finds now, by name, for the form's Hotspot menu. Blocking for seconds, so off
     /// the main actor.
     func networksInRange() async -> [String] {
         let wifi = ports.wifi

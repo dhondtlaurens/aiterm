@@ -162,7 +162,7 @@ import AiTermUI
     @Test func allHarnessCardsAreReachableInTheSettingsPane() async throws {
         let model = HarnessSettingsModel.preview()
         let settings = SettingsView(model: .still(tab: .agents, harness: model))
-        let host = testHost(settings, size: CGSize(width: Sheet.paneWidth, height: 600))
+        let host = testHost(settings, size: CGSize(width: Pane.least, height: 600))
         let window = testWindow(contentRect: host.frame, styleMask: [])
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
@@ -172,7 +172,7 @@ import AiTermUI
         func overlong() -> NSScrollView? { host.descendants(NSScrollView.self).first { ($0.documentView?.frame.height ?? 0) > $0.contentView.bounds.height } }
         settle(host) { overlong() != nil }
 
-        #expect(host.fittingSize.width <= Sheet.paneWidth)
+        #expect(host.fittingSize.width <= Pane.least)
         let scroll = try #require(overlong())
         let document = try #require(scroll.documentView)
         let bottom = max(0, document.frame.height - scroll.contentView.bounds.height)

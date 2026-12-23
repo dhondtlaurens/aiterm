@@ -60,10 +60,10 @@ struct PickedField: View {
 /// A field of several picks: each a `PickChip`, then a search field after them that adds one more,
 /// its results hanging under the field in a `DropdownList`, with keyboard navigation through
 /// `DropdownKeys.perform`. The field wraps onto more lines as the chips fill it (`ChipFlow`). A click on it, or
-/// typing, opens the list — not focus alone, which a sheet's first field gets as the sheet appears, so the list
+/// typing, opens the list — not focus alone, which a form's first field gets as the form appears, so the list
 /// never covers the fields under it before the person asks for it. A pick joins the chips and the field stays
 /// for the next one. With a `selectionLimit` of one, the pick fills the field (`PickedField`). The caller
-/// keeps `open`, since the sheet closes the list from outside: ⎋, and a click past it.
+/// keeps `open`, since the form closes the list from outside: ⎋, and a click past it.
 ///
 /// `inlineResults` lays the list out under the field instead of over what follows: a popover is sized to its content
 /// and clips anything hanging past its edge, so there the list must take room of its own.

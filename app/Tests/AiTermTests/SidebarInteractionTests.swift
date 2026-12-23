@@ -318,7 +318,7 @@ struct SidebarInteractionTests {
         #expect(controller.state.project(id: project.id)?.collapsed == false)
     }
 
-    /// A project's heading in the Operator's section is a label: Return folds it there, opens no sheet and leaves the
+    /// A project's heading in the Operator's section is a label: Return folds it there, opens no form and leaves the
     /// project's own fold.
     @Test func returnOnAnOperatorProjectHeadingFoldsItThere() async throws {
         let controller = AppController(preferences: .scratch())

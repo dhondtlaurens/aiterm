@@ -9,7 +9,7 @@ struct PaneView: View {
     var body: some View {
         pane
             .ignoresSafeArea()
-            // A form keeps the standard scale, as a sheet does: its switches and checkboxes are AppKit's own.
+            // A form keeps the standard scale: its switches and checkboxes are AppKit's own.
             .interfaceScale(.standard)
             .surface(.sheet)
             .environment(\.formClose, close)

@@ -59,7 +59,7 @@ public struct TaskWorkflow: Sendable {
 
     /// A merge request of the account's own, as a signal picks it up: the request's `source` branch in a worktree named as
     /// a review's, `target` as its base, the row a `.task` (`TaskCreator.createOnRequest`). Its agent command is built as
-    /// a sheet's create builds it: the ordinary launch, never a worker's.
+    /// a form's create builds it: the ordinary launch, never a worker's.
     public func createOnRequest(draft: ReviewDraft, project: Project, source: String, target: String,
                                 reserved: Set<String> = []) async throws -> Created {
         try await checkOut(draft, prompt: Self.prompt(of: draft), in: project) {
@@ -104,7 +104,7 @@ public struct TaskWorkflow: Sendable {
     }
 
     /// The selected reviewer's ordinary interactive command in the task that owns the branch.
-    /// No checkout is made, so command preparation errors return to the sheet for a retry.
+    /// No checkout is made, so command preparation errors return to the form for a retry.
     public func reviewCommand(draft: ReviewDraft, in task: TaskItem) async throws -> String {
         try await tabCommand(draft: draft, prompt: Self.prompt(of: draft), in: task)
     }
@@ -125,7 +125,7 @@ public struct TaskWorkflow: Sendable {
         }
     }
 
-    /// The ordinary agent command `prompt` starts `task`'s agent with, built as a sheet's create builds it: the task's
+    /// The ordinary agent command `prompt` starts `task`'s agent with, built as a form's create builds it: the task's
     /// agent, model and reasoning, never a worker's flags. `resuming` continues that conversation with the prompt.
     public func command(for task: TaskItem, prompt: String, resuming: String? = nil) async throws -> String {
         let git = git, bundles = sessionBundles

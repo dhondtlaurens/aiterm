@@ -9,7 +9,7 @@ import Foundation
 /// then a match anywhere in either. Within a tier, Jira's own name order is kept — the picker shows
 /// six rows, and reordering equals on some second criterion would only make the list restless.
 ///
-/// `excluding` is what the sheet has already linked: a project is linked once, so it is not offered
+/// `excluding` is what the form has already linked: a project is linked once, so it is not offered
 /// again.
 public enum JiraProjectSearch {
     public static func rank(_ projects: [JiraProjectRef], query: String,

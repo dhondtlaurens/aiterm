@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import AiTermUI
 
-/// The gear of a list sheet's row, drawn as `AddMenu` draws the headings' +: `gearshape` in `Typography.label`, the
+/// The gear of a list's row, drawn as `AddMenu` draws the headings' +: `gearshape` in `Typography.label`, the
 /// surface's secondary ink, no ground, a `trailingSlot` square. Its menu is AppKit's, popped from code, so ↩ opens it as
 /// a click does; a SwiftUI `Menu` cannot be opened from code. Either way the menu is `RowCommandMenu`, the row's context
 /// menu, hosted in an `NSHostingMenu`, so the two cannot drift.
@@ -100,14 +100,14 @@ private struct RowMenuAnchor: NSViewRepresentable {
     }
 }
 
-/// ↩ asking the highlighted row of a list sheet to open its menu: the row's id, and a count that grows with each ↩, so
+/// ↩ asking the highlighted row of a list to open its menu: the row's id, and a count that grows with each ↩, so
 /// a second ↩ on the same row opens it again.
 struct ListMenuRequest: Equatable {
     var id: UUID
     var count: Int
 
-    /// The search field's command as a list sheet hears it first: ↩ makes a request (`after`); any other command, or ↩
-    /// with nothing to open, is nil and goes on to the sheet's own commands.
+    /// The search field's command as a list hears it first: ↩ makes a request (`after`); any other command, or ↩
+    /// with nothing to open, is nil and goes on to the form's own commands.
     static func on(_ selector: Selector, after previous: Self?, highlighted id: UUID?, commands: [[RowCommand]]) -> Self? {
         guard selector == #selector(NSResponder.insertNewline(_:)) else { return nil }
         return after(previous, highlighted: id, commands: commands)

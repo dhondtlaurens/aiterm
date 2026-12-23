@@ -231,7 +231,7 @@ import Testing
         #expect(server.requests("window.close").map { $0.params["windowId"] as? String } == ["alive"])
     }
 
-    /// Cancelling the combined project sheet creates neither a project nor imported tasks.
+    /// Cancelling the combined project form creates neither a project nor imported tasks.
     @Test func cancellingProjectCreationDoesNotImportItsWorktrees() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.cleanUp() }
@@ -366,7 +366,7 @@ import Testing
     // -- creating a task -----------------------------------------------------------------------
 
     /// A second create in the same project while one runs used to return as though it had
-    /// succeeded, closing its sheet with nothing made. It says why instead, and the sheet stays.
+    /// succeeded, closing its form with nothing made. It says why instead, and the form stays.
     @Test func aCreateWhileAnotherRunsInTheProjectSaysSo() async throws {
         let fixture = try await RaceFixture()
         let server = RecordingDaemon(holding: "window.createTask")
@@ -468,7 +468,7 @@ import Testing
         case .newTerminal: controller.panes.newTerminal(project: fixture.project)
         case .settings: controller.presentSettings()
         }
-        let preparing = try #require(controller.sheets.preparingSheet)
+        let preparing = try #require(controller.forms.preparing)
 
         controller.panes.addDivider()
         await preparing.value
@@ -500,7 +500,7 @@ import Testing
         for (name, present) in presenters {
             controller.focus.browse(nil)
             controller.presentSettings()
-            let preparing = try #require(controller.sheets.preparingSheet)
+            let preparing = try #require(controller.forms.preparing)
             present()
             await preparing.value
             #expect(preparing.isCancelled, "\(name) cancels the preparation")
@@ -519,7 +519,7 @@ import Testing
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try git.run(["init", "-q", "-b", "main"], in: root.path)
         let project = Project.make(name: "Repo", path: root.path, addedAt: Date())
-        // The monitor's answer differs from git's, so the sheet says which one it took.
+        // The monitor's answer differs from git's, so the form says which one it took.
         let seen = WorkspaceScan(branchByCwd: [:], projectBranch: [project.id: "feat/seen"], missingCheckouts: [], removedTasks: [], remotes: [:])
         let controller = AppController(preferences: .scratch(), git: git, scan: { _, _, _, _, _, _ in seen })
         defer { controller.shutdown() }
@@ -527,16 +527,16 @@ import Testing
         controller.workspace.mutate { $0.items = [.project(project)] }
 
         controller.panes.newTerminal(project: project)
-        await (try #require(controller.sheets.preparingSheet)).value
+        await (try #require(controller.forms.preparing)).value
         guard case .newTerminal(_, let branch)? = controller.panes.name?.question else { Issue.record("expected New Terminal"); return }
         #expect(branch == "main", "git's answer, before the monitor has one")
         #expect(controller.panes.name?.name == TerminalItem.defaultName)
 
         controller.focus.browse(.project(project.id))
-        let read = controller.sheets.preparingSheet
+        let read = controller.forms.preparing
         await controller.checkouts.refresh().value
         controller.panes.newTerminal(project: project)
-        #expect(controller.sheets.preparingSheet == nil || controller.sheets.preparingSheet == read)
+        #expect(controller.forms.preparing == nil || controller.forms.preparing == read)
         guard case .newTerminal(_, let branch)? = controller.panes.name?.question else { Issue.record("expected New Terminal at once"); return }
         #expect(branch == "feat/seen")
         #expect(controller.panes.name?.name == TerminalItem.defaultName)

@@ -6,7 +6,7 @@ import Foundation
 @testable import AiTermTestSupport
 
 /// Settings › Operator: its agent, its autonomy, the Oracle and its instructions, staged in
-/// `OperatorSettingsModel` and written by the sheet's Save through `OperatorProfileStore.save`.
+/// `OperatorSettingsModel` and written by the form's Save through `OperatorProfileStore.save`.
 @MainActor struct OperatorSettingsPaneTests {
     nonisolated static let opus = AgentModel(id: "claude-opus-5-5", label: "Opus 5.5", detail: nil, efforts: ["low", "medium", "high"], defaultEffort: "high")
     nonisolated static let sonnet = AgentModel(id: "claude-sonnet-5", label: "Sonnet 5", detail: nil, efforts: [], defaultEffort: nil)
@@ -165,7 +165,7 @@ import Foundation
                                                    oracle: .standard, instructions: "Draft MRs only on Fridays."))
     }
 
-    /// Cancel is not saving: the edits stay in the model the sheet drops.
+    /// Cancel is not saving: the edits stay in the model the form drops.
     @Test func cancelDiscards() async throws {
         let defaults = ScratchDefaults.make()
         let kept = OperatorProfile(model: "claude-opus-5-5", reasoning: "low")

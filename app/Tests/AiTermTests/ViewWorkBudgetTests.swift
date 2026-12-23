@@ -63,7 +63,7 @@ import AiTermUI
         model.now = { Snapshots.clock.now }
         let counter = RowBodyCounter()
         let host = testHost(ArchiveSheet(model: model).environment(\.rowBodyCounter, counter).environment(\.footerClock, Snapshots.clock),
-                            size: CGSize(width: Pane.columns, height: Sheet.height))
+                            size: CGSize(width: Pane.columns, height: 560))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         settle(host, describing: "the Archive rows") { !counter.counts.isEmpty }

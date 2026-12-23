@@ -121,7 +121,7 @@ import Testing
         #expect(model.canConnect)
     }
 
-    /// One sheet: Connect runs in place — the fields hold still and no second Connect is offered —
+    /// One form: Connect runs in place — the fields hold still and no second Connect is offered —
     /// and it ends safe.
     @Test func connectRunsInPlaceAndEndsSafe() async {
         let fake = FakeBackpack()
@@ -264,8 +264,8 @@ import Testing
         #expect(model.backpack.phase == nil)
     }
 
-    /// The sheet is over — it closes — once a connect it started has left the mode off with nothing
-    /// running: turned off under the sheet, or ended by itself. Not before Connect, and not in the
+    /// The form is over — it closes — once a connect it started has left the mode off with nothing
+    /// running: turned off under the form, or ended by itself. Not before Connect, and not in the
     /// turn between Connect and the connect starting.
     @Test func theSheetIsOverOnceItsModeIsOffAndIdle() async {
         let fake = FakeBackpack()
@@ -281,7 +281,7 @@ import Testing
         #expect(model.isOver)
     }
 
-    // -- the lid closing under the sheet ------------------------------------------------
+    // -- the lid closing under the form ------------------------------------------------
 
     /// Before Connect: a lid close is a Cancel, and nothing was changed to put back.
     @Test func aLidCloseBeforeConnectCancels() async {
@@ -314,7 +314,7 @@ import Testing
         #expect(fake.lid.calls.isEmpty)
     }
 
-    /// Connecting, waiting for a hotspot that isn't showing: with the sheet gone nobody is left to
+    /// Connecting, waiting for a hotspot that isn't showing: with the form gone nobody is left to
     /// Cancel, so the wait stops at once — not after its retry's wait — and the undo puts the Wi-Fi back.
     /// That wait outlasts `eventually`'s wall clock, so a stop it sees came before the retry, however
     /// loaded the machine.

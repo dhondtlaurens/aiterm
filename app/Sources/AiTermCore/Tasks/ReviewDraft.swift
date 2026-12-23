@@ -11,7 +11,7 @@ public struct ReviewDraft: AgentDraft, Equatable, Sendable {
     public private(set) var ticket: JiraTicket?
     public private(set) var title = "", branch = ""
     /// What the merge request or the ticket was found from — `JVS-5793`, `!545` — while it is the
-    /// one the lookup put there: the sheet says so under the field. Nil for one picked by hand.
+    /// one the lookup put there: the form says so under the field. Nil for one picked by hand.
     public private(set) var mrFoundFrom: String?, ticketFoundFrom: String?
     public var agent: AgentKind, model: String, reasoning: String?
     public var promptText = ""

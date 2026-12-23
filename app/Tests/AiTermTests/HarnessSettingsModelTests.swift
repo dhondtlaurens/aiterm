@@ -24,7 +24,7 @@ import AiTermCore
     }
 
     /// A card with no CLI keeps its Install: it runs the vendor's installer, then the driver, and
-    /// the sheets learn the agent exists without waiting for a relaunch.
+    /// the forms learn the agent exists without waiting for a relaunch.
     @Test func installingAMissingCLIAnnouncesIt() async {
         let fake = FakeHarnessService(snapshots: readySnapshots.merging([
             .codex: snapshot(.codex, health: .unavailable, summary: "Codex CLI is unavailable.",
@@ -43,7 +43,7 @@ import AiTermCore
         #expect(announced == [.codex])
     }
 
-    /// Reinstalling a driver over a present CLI is not news to the sheets.
+    /// Reinstalling a driver over a present CLI is not news to the forms.
     @Test func installingADriverAloneAnnouncesNoCLI() async {
         var announced: [AgentKind] = []
         let model = HarnessSettingsModel(service: FakeHarnessService(), rememberedModels: { [:] },
@@ -56,7 +56,7 @@ import AiTermCore
     }
 
     /// The CLI can land on disk and the driver still fail. The card must then show the CLI it has,
-    /// not the "unavailable" it had before the click, and the sheets must still hear about it.
+    /// not the "unavailable" it had before the click, and the forms must still hear about it.
     @Test func aDriverFailureAfterTheCLIInstalledShowsTheCLI() async {
         let fake = FakeHarnessService(
             snapshots: readySnapshots.merging([

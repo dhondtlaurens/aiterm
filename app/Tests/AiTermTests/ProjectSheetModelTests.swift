@@ -85,7 +85,7 @@ import Testing
     }
 
     /// Save waits until every connection is named once, has a host, and a new password one has its password; only
-    /// passwords typed in this sheet are handed on.
+    /// passwords typed in this form are handed on.
     @Test func connectionsAreCheckedBeforeSave() async {
         let saved = SSHConnection(id: UUID(), name: "prd", host: "search-prd", auth: .password)
         let prepared = ProjectPreparation(project: .make(path: "/projects/a", sshConnections: [saved]))

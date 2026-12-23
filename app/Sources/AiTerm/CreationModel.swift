@@ -94,9 +94,9 @@ struct CreationFailure: Equatable {
 /// A checkout as the form names it: by its folder.
 private func folder(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent }
 
-/// What one kind of creation sheet brings to `CreationModel`: what it searches and builds, and what
+/// What one kind of creation form brings to `CreationModel`: what it searches and builds, and what
 /// it adds around the draft. `TaskCreation` searches Jira tickets and `ReviewCreation` merge
-/// requests. The model calls these at the points where the two sheets differ.
+/// requests. The model calls these at the points where the two forms differ.
 @MainActor
 protocol CreationKind {
     associatedtype Draft: AgentDraft & Equatable
@@ -150,7 +150,7 @@ struct CreationContext {
     var canChangeWorkspace: @MainActor () -> Bool = { true }
 }
 
-/// What the New Task and New Review sheets share: the draft, the chosen agent's model catalogue and
+/// What the New Task and New Review forms share: the draft, the chosen agent's model catalogue and
 /// prompt completions, the branch list, a debounced search whose stale answers are dropped, and the
 /// one create call. `Kind` is the rest (`TaskCreationModel`, `ReviewCreationModel`).
 ///
@@ -167,7 +167,7 @@ final class CreationModel<Kind: CreationKind> {
     nonisolated let id: UUID
     let project: Project
     let kind: Kind
-    /// The agent CLIs this machine has, read live: one Settings installs while the sheet is up is
+    /// The agent CLIs this machine has, read live: one Settings installs while the form is up is
     /// offered at once, and the views that read this redraw for it.
     var availableAgents: Set<AgentKind> { context.availableAgents() }
     /// Everything in the draft but its prompt, which reads as empty here.
@@ -237,7 +237,7 @@ final class CreationModel<Kind: CreationKind> {
     }
 
     /// The draft as create submits it, prompt included. A view reading it is not redrawn as the
-    /// prompt is typed — that is what keeps a keystroke from redrawing the whole sheet — so one
+    /// prompt is typed — that is what keeps a keystroke from redrawing the whole form — so one
     /// that draws the prompt reads `promptText`. `TaskCreationModelTests.aPromptKeystrokeRedrawsOnlyWhatDrawsThePrompt`
     /// guards it.
     var draft: Draft {
@@ -271,7 +271,7 @@ final class CreationModel<Kind: CreationKind> {
         }
     }
 
-    /// The worktree directory the sheet names: the one create will make.
+    /// The worktree directory the form names: the one create will make.
     var worktreeSlug: String { unusedSlug(kind.slug(for: fields)) }
 
     /// `slug` as create will make it, through `BranchNaming.unused`. Remembered per slug, so a
@@ -289,7 +289,7 @@ final class CreationModel<Kind: CreationKind> {
     }
 
     /// Whether the draft's agent can run: its CLI is installed and its model is one the catalogue
-    /// still offers. Both sheets' agent and prompt steps ask it, and so does `create`.
+    /// still offers. Both forms' agent and prompt steps ask it, and so does `create`.
     var agentIsReady: Bool { availableAgents.contains(draft.agent) && selectedModelIsCurrent }
 
     /// What the form's agent step has chosen, in one line: "Claude Code · Opus · High".
@@ -383,7 +383,7 @@ final class CreationModel<Kind: CreationKind> {
         branchesLoaded = true
     }
 
-    /// The project's files and folders, read once when the sheet opens, off the main actor as the
+    /// The project's files and folders, read once when the form opens, off the main actor as the
     /// branches are, for the prompt's `@` completions.
     func loadProjectFiles() async {
         let path = project.path, git = git
@@ -392,10 +392,10 @@ final class CreationModel<Kind: CreationKind> {
         completions.files = found
     }
 
-    /// What the project's `.worktreeinclude` selects, read when the sheet opens, off the main actor
+    /// What the project's `.worktreeinclude` selects, read when the form opens, off the main actor
     /// as the branches are: the files step 1's checkbox copies and its tooltip names. Empty — and
     /// the checkbox absent — when the project has no such file, nothing matches, or git could not
-    /// say. Create reads them again (`TaskCreator`), so this is only what the sheet offers.
+    /// say. Create reads them again (`TaskCreator`), so this is only what the form offers.
     var worktreeIncludes: [String] = []
 
     func loadWorktreeIncludes() async {

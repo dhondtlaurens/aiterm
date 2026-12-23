@@ -77,7 +77,7 @@ Requires **macOS 26+**, **iTerm2** and **Python 3.11+**. Enable
    *"Trust all and continue"* hook prompt on your first AiTerm-launched Codex task.)
 
 **Codex manual tasks and reviews run with `--dangerously-bypass-approvals-and-sandbox`;
-Antigravity manual tasks and reviews use `--dangerously-skip-permissions`.** Both creation sheets
+Antigravity manual tasks and reviews use `--dangerously-skip-permissions`.** Both creation forms
 summarise the destination before launch. **New Review…** starts the selected agent interactively,
 ready for your prompt and follow-up messages. Signal workers also run with publishing
 guards on their own task branch. [Agent configuration](docs/configuration.md#agents).
@@ -95,11 +95,11 @@ Jira, GitHub and GitLab service connections are optional for this task.
 
 1. Choose **File › Add Project…** (⌘P) and select your repository folder.
 2. Select its project in the sidebar, then choose **File › New Task…** (⌘N).
-3. In **Ticket**, pick a ticket or continue without one.
-4. In **Name and branch**, enter “Explain the test setup”, check the branch and choose a base branch.
-5. In **Prompt**, write: “Find the test commands for this project and explain how to run them.”
-6. In **Agent**, choose the agent, model and reasoning. Check the destination and closing box, then
-   press **Create Task**.
+3. In **Task**, pick a ticket or continue without one, enter “Explain the test setup” as the name, check the branch and
+   choose a base branch.
+4. In **Agent**, choose the agent, model and reasoning.
+5. In **Prompt**, write: “Find the test commands for this project and explain how to run them.” Check the destination and
+   what will happen beside it, then press **Create Task**.
 
 Your task appears in the sidebar with its own branch, worktree and iTerm2 agent window. Select it
 to return to that window, and answer any agent sign-in or folder-trust prompt there.

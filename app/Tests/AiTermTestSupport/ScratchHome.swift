@@ -4,7 +4,7 @@ import AiTermCore
 
 /// A home with nothing in it, for whatever a test builds that reads one. The developer's own
 /// `~/.claude`, `~/.claude.json` and `~/.codex` say nothing about a test: reading them made a
-/// sheet's models and completions whatever this machine has installed. Made once per process, and
+/// form's models and completions whatever this machine has installed. Made once per process, and
 /// removed when it exits.
 enum ScratchHome {
     static let bare: URL = {

@@ -70,7 +70,7 @@ public enum BranchNaming {
     /// `registered`, the folders git lists a worktree at (`Repository.registeredWorktreeFolders`): a
     /// checkout deleted outside AiTerm leaves git's record of it, locked, and git refuses its folder to
     /// a new worktree. Dropping the type makes `feat/login` and `fix/login` want the same one. Create
-    /// and the sheets' preview both ask this, so the directory named is the one made.
+    /// and the forms' preview both ask this, so the directory named is the one made.
     public static func unused(_ slug: String, in repo: String, reserved: Set<String> = [], registered: Set<String> = []) -> String {
         let directory = repo + "/" + Worktree.directoryName + "/"
         var candidate = slug, n = 1

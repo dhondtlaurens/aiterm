@@ -17,7 +17,7 @@ import Testing
             #expect(Self.sameDrawing(first, second), "\(snapshot.file) changed between renders.")
         }
     }
-    /// A project signal's poses (and the projects' signals sheet) are drawn after the rest, in the same window; only
+    /// A project signal's poses (and the projects' signals list) are drawn after the rest, in the same window; only
     /// the error poses come after them, then the disc and its cards (step 11), then the status line's poses (step 12).
     @Test func aProjectSignalsStepsAreDrawnInTheSameWindow() throws {
         let snapshots = SignalSnapshots.project

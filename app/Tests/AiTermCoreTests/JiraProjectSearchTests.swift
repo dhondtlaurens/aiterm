@@ -18,7 +18,7 @@ import Foundation
         #expect(JiraProjectSearch.rank(all, query: "  ") == all)
     }
 
-    /// The sheet adds to what is linked, so a linked project is not offered a second time.
+    /// The form adds to what is linked, so a linked project is not offered a second time.
     @Test func testAlreadyLinkedProjectsAreLeftOut() {
         let all = [project("SHOP", "Storefront"), project("PAY", "Payments"), project("WEB", "Website")]
         #expect(JiraProjectSearch.rank(all, query: "", excluding: [all[0]]) == [all[1], all[2]])

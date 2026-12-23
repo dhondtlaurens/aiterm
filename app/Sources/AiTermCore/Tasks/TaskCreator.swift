@@ -14,7 +14,7 @@ public struct TaskDraft: AgentDraft, Equatable, Sendable {
     public var promptText = "", appendTicket = true
     /// Whether the new worktree starts with what the project's `.worktreeinclude` selects: step 1's
     /// checkbox, ticked unless the person unticks it. `TaskCreator` reads the files again when it
-    /// creates, so one made after the sheet opened still comes.
+    /// creates, so one made after the form opened still comes.
     public var copiesWorktreeInclude = true
     private var titleEdited = false, branchEdited = false
     private var automaticPrefix = BranchType.feat
@@ -34,7 +34,7 @@ public struct TaskDraft: AgentDraft, Equatable, Sendable {
         return BranchNaming.worktreeSlug(branch: branch)
     }
 
-    /// A draft with no ticket and no title yet. `initial(project:state:git:agent:catalog:)` is the one a sheet
+    /// A draft with no ticket and no title yet. `initial(project:state:git:agent:catalog:)` is the one a form
     /// opens with; this one is for a caller that knows the base branch without asking git.
     public init(ticket: JiraTicket?, baseBranch: String, agent: AgentKind, model: String, reasoning: String?) {
         self.ticket = ticket; self.baseBranch = baseBranch; self.agent = agent; self.model = model; self.reasoning = reasoning
@@ -89,7 +89,7 @@ public enum TaskCreator {
         }
     }
 
-    /// Whether `title` names a task or review. Create refuses one that does not, and the sheets hold
+    /// Whether `title` names a task or review. Create refuses one that does not, and the forms hold
     /// their first step on the same rule rather than letting it through to fail at the last.
     public static func isNamed(_ title: String) -> Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

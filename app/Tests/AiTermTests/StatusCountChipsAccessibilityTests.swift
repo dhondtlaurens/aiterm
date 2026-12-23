@@ -59,7 +59,7 @@ import AiTermCore
         }
     }
 
-    /// The OPERATOR heading's signals icon is a button that says its count in words, and its press opens the sheet.
+    /// The OPERATOR heading's signals icon is a button that says its count in words, and its press opens the form.
     @Test func theSignalsIconIsAButtonNamedForItsCount() throws {
         var opened = 0
         try AccessibilityTree.with {

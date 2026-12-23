@@ -112,7 +112,7 @@ writes `compat/verified.json`: how an edited capture or a fixed reader is judged
 ```sh
 scripts/snapshots.sh                         # build/snapshots
 scripts/snapshots.sh build/my-snapshots
-scripts/readme-picture.sh --check           # fails when docs/desktop.png differs (it does now)
+scripts/readme-picture.sh --check           # fails when docs/desktop.png differs
 scripts/readme-picture.sh                    # update docs/desktop.png (release.sh does this)
 ```
 
@@ -121,8 +121,8 @@ clock and stationary working arcs. `snapshots.sh` builds the app product, then r
 PNG files at the output folder's top level; failed builds preserve previous images.
 
 The README renderer draws the actual sidebar beside a fixture terminal. Its hosted capture
-requires a Retina main display. `docs/desktop.png` is out of date on `main` today, so `--check` exits
-1; the next `release.sh` redraws it. To capture native AppKit/selection materials:
+requires a Retina main display. When `docs/desktop.png` is out of date `--check` exits 1; the next
+`release.sh` redraws it. To capture native AppKit/selection materials:
 
 ```sh
 AITERM_SNAPSHOT_HOSTED=1 AITERM_SNAPSHOT_NATIVE_CAPTURE=1 scripts/snapshots.sh build/native-dark

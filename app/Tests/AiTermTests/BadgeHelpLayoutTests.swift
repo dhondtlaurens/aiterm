@@ -17,7 +17,7 @@ struct BadgeHelpLayoutTests {
         let widths = BadgeHelpWidths()
         let settings = SettingsView(model: .still(tab: .interface))
             .environment(\.badgeHelpWidths, widths)
-        let host = testHost(settings, size: CGSize(width: Sheet.paneWidth, height: 720),
+        let host = testHost(settings, size: CGSize(width: Pane.least, height: 720),
                             appearance: NSAppearance(named: .darkAqua))
         let rows = InterfaceSettingsPane.badgeDescriptions
         settle(host) { rows.allSatisfy { widths.columns[$0.title] ?? 0 > 0 } }

@@ -27,7 +27,7 @@ extension RaceFixture {
     func openSettings(_ tab: SettingsTab = .interface) async throws -> SettingsModel {
         if controller.agents.retainedHarnessSettings == nil { _ = controller.agents.harnessSettingsModel(service: StillHarness()) }
         controller.presentSettings(tab: tab)
-        await controller.sheets.preparingSheet?.value
+        await controller.forms.preparing?.value
         return try #require(controller.panes.settings)
     }
 }
@@ -168,7 +168,7 @@ extension RaceFixture {
         let checks = Mutex(0)
         let model = SettingsModel.still(tab: .interface, checkIterm: { checks.withLock { $0 += 1 }; return ItermEnvironment(installed: true, pythonAPIEnabled: true) })
         controller.panes.openSettings { _ in model }
-        await controller.sheets.preparingSheet?.value
+        await controller.forms.preparing?.value
         settle(try #require(pane.window?.contentView))
         await eventually(describing: "the opening's check") { checks.withLock { $0 } == 1 }
         model.badgeDetails.diff.toggle()
@@ -337,7 +337,7 @@ extension RaceFixture {
         _ = controller.agents.harnessSettingsModel(service: StillHarness())
         controller.presentSettings()
         controller.choose(.project(fixture.project.id))
-        await controller.sheets.preparingSheet?.value
+        await controller.forms.preparing?.value
         #expect(controller.focus.selection == .project(fixture.project.id) && controller.panes.settings == nil)
     }
 }

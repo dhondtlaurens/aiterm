@@ -1,7 +1,7 @@
 import Foundation
 import AiTermCore
 
-/// A project already busy creating a task or review. A sheet says it as before; a signal's pick-up waits for its next
+/// A project already busy creating a task or review. A form says it as before; a signal's pick-up waits for its next
 /// turn without counting a failure.
 struct CreationBusy: LocalizedError, CustomStringConvertible {
     let project: String
@@ -9,7 +9,7 @@ struct CreationBusy: LocalizedError, CustomStringConvertible {
     var description: String { "A task or review is already being created in \(project). Try again once it is." }
 }
 
-/// Tasks and reviews started, restored and opened: a task or review created from its sheet, a review
+/// Tasks and reviews started, restored and opened: a task or review created from its form, a review
 /// opened in the task that already has its branch, an archived row restored, a worker's checkout made,
 /// a driven task taken over by the person, and a task's window opened with its conversations resumed.
 @MainActor
@@ -134,7 +134,7 @@ final class TaskLauncher {
 
     /// Start an interactive agent — a reviewer, or a New Task's — in the owner's checkout of `branch`:
     /// a tab in its window, or the first tab of a reopened window. No row or checkout is added;
-    /// `record` updates the owner's row once the agent is running. Delivery errors go back to the sheet.
+    /// `record` updates the owner's row once the agent is running. Delivery errors go back to the form.
     private func openInOwner(_ owner: TaskItem, branch: String, noun: String, project: Project, form: UUID? = nil,
                              command: (TaskItem) async throws -> String,
                              record: @escaping (inout AppState, Int?) -> Void) async throws {
@@ -206,7 +206,7 @@ final class TaskLauncher {
     }
 
     /// Commits the new row's identity before any terminal effect. A created task is never a failed
-    /// form submission: the sheet closes, and any recovery is offered on the existing row.
+    /// form submission: the form closes, and any recovery is offered on the existing row.
     ///
     /// The new row is selected and its window opens beside the sidebar, but iTerm2 is not brought
     /// forward: the agent is already working on the prompt, so the keyboard stays in the sidebar,
@@ -232,7 +232,7 @@ final class TaskLauncher {
             state.rememberChoice(draft, projectId: project.id)
         }
         checkouts.refresh()
-        // From a sheet, the new row is selected at once; from a draft, once its window has opened behind, and only if
+        // From a form, the new row is selected at once; from a draft, once its window has opened behind, and only if
         // the draft is still selected then — so the selection stays on the draft while iTerm2 reports the new window
         // and the one before it coming forward (`RowFocus.windowActivated`).
         let row = RowSelection.task(task.id)
@@ -276,7 +276,7 @@ final class TaskLauncher {
     /// window: the files are missing from the worktree either way; and, when its agent command could not be built, that
     /// the agent must be started by hand. Returns how a later report carries the copy's sentence on, as the banner holds
     /// one report and a window report replaces it; nil once the launch warning was said. `subject` is the row the
-    /// warning is said on: none for a sheet's create, whose row is the selection.
+    /// warning is said on: none for a form's create, whose row is the selection.
     private func reportMade(_ result: TaskWorkflow.Created, noun: String, subject: UUID? = nil) -> ((OperationIssue) -> Void)? {
         let copyNote = Self.report(result.worktreeInclude, of: result.task, to: notices)
         let notices = notices
@@ -324,12 +324,12 @@ final class TaskLauncher {
     }
 
     /// `request`'s row made without the person: the checkout (git, on the repository's lane), then the row appended in
-    /// one workspace change with what `request.saving` writes, and saved. Unlike a sheet's create it selects nothing,
+    /// one workspace change with what `request.saving` writes, and saved. Unlike a form's create it selects nothing,
     /// opens no window and remembers no agent choice (a signal's agent is not the person's last one); what its
     /// `.worktreeinclude` copy left out, and a launch warning, are said on the row. The window is `openUnattended`'s.
     ///
     /// Throws `CreationBusy` while the project creates another task or review; the checkout's own failure, with git's
-    /// reason; for a review or an own request whose branch another row has checked out, that row's title (a sheet's
+    /// reason; for a review or an own request whose branch another row has checked out, that row's title (a form's
     /// review would open in that row's window: this never opens a tab or brings anything forward); and when the row
     /// could not be saved, which leaves it in the workspace, unsaved, with what `saving` wrote.
     func createUnattended(_ request: UnattendedCreate) async throws -> UUID {
@@ -369,7 +369,7 @@ final class TaskLauncher {
         defer { work.end(creating) }
         let result = try await checkout()
         let task = result.task
-        // As a sheet's create: the row is this work's until it is saved, so choosing it meanwhile opens no window.
+        // As a form's create: the row is this work's until it is saved, so choosing it meanwhile opens no window.
         let opening = work.begin(.opening, onTask: task.id)
         defer { if let opening { work.end(opening) } }
         workspace.mutate { state in

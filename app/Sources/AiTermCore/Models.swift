@@ -221,7 +221,7 @@ public struct TerminalItem: Codable, Identifiable, Equatable, Sendable {
 
     public static let defaultName = "Terminal"
 
-    /// "Terminal", then the lowest free "Terminal n" — the prefill for the New Terminal sheet.
+    /// "Terminal", then the lowest free "Terminal n" — the prefill for the New Terminal form.
     public static func suggestedName(existing: [TerminalItem]) -> String {
         let taken = Set(existing.map(\.name))
         guard taken.contains(defaultName) else { return defaultName }
@@ -242,7 +242,7 @@ public struct AppState: Codable, Equatable, Sendable {
     public var sidebarFrame: CGRect? = nil
     public var lastAgentByProject: [UUID: AgentKind] = [:]
     public var lastModelByAgent: [AgentKind: String] = [:]
-    /// The signals in their sheets' order, which is also their priority within their kind (`MatchDecision`): a new
+    /// The signals in their lists' order, which is also their priority within their kind (`MatchDecision`): a new
     /// one is appended, and Move Up / Move Down swap neighbours of one kind. The app is their only writer.
     public var signals: [Signal] = []
     public var signalSeen: [SignalSeen] = []

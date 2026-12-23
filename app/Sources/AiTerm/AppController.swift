@@ -26,7 +26,7 @@ final class AppController {
     var canChangeWorkspace: Bool { workspace.canChangeWorkspace }
 
     /// What a pane's form reads before it opens, and the creation forms' models.
-    let sheets: SheetCoordinator
+    let forms: FormPreparation
     /// The forms left open in the pane window beside the sidebar, each with a row of its own.
     let panes: PaneCoordinator
     /// The projects, dividers and names: every edit that is the workspace's alone, and the pull.
@@ -79,7 +79,7 @@ final class AppController {
     let messaging: MessagingChecks
     /// Every modal question the app asks goes through here, so tests answer them from a script.
     let prompter: Prompter
-    /// Backpack Mode: its state, setup and battery reading. The footer's Mac rows, its sheet, Settings ›
+    /// Backpack Mode: its state, setup and battery reading. The footer's Mac rows, its form, Settings ›
     /// Integrations › Mac and the View menu's item read it.
     let backpack: BackpackController
     /// The Mac's CPU, memory and battery, sampled every 5 s for the footer's readings row.
@@ -261,11 +261,11 @@ final class AppController {
         helper.onAttach { [weak helper, weak workspace] in
             if let workspace { helper?.sendWorktrees(workspace.state.taskWorktrees) }
         }
-        sheets = SheetCoordinator(projects: projects, workspace: workspace, checkouts: checkouts, agents: agents, git: git, harnessHome: harnessHome,
+        forms = FormPreparation(projects: projects, workspace: workspace, checkouts: checkouts, agents: agents, git: git, harnessHome: harnessHome,
                                   jiraSettings: jiraSettings, gitLabSettings: gitLabSettings, gitHubSettings: gitHubSettings,
                                   integrationSettings: ports.integrationSettings,
                                   launcher: launcher, defaults: preferences.defaults)
-        let panes = PaneCoordinator(sheets: sheets, projects: projects, terminals: terminals, focus: focus, workspace: workspace, prompter: prompter)
+        let panes = PaneCoordinator(forms: forms, projects: projects, terminals: terminals, focus: focus, workspace: workspace, prompter: prompter)
         self.panes = panes
         signalController.connectionsChanged = { [weak panes] in panes?.accountsChanged() }
         projects.drafts = { [weak panes] id in panes?.drafts(in: id).map { $0.model.typedName ?? $0.model.formName } ?? [] }
@@ -394,7 +394,7 @@ final class AppController {
         agentProbe?.cancel()
         agentProbe = nil
         checkouts.stop()
-        sheets.cancelPreparation()
+        forms.cancelPreparation()
         panes.cancelPreparations()
         focus.cancel()
         windows.stop()
@@ -479,7 +479,7 @@ final class AppController {
         return true
     }
 
-    // -- sheets ---------------------------------------------------------------------
+    // -- forms ---------------------------------------------------------------------
     var canPresentArchive: Bool { canUseFileMenu }
 
     /// Settings (⌘,), on the tab or at the agent's card asked for: open already, it comes back as it was left.
@@ -509,7 +509,7 @@ final class AppController {
     /// once that window has opened or the choosing gave up, or at once when nothing started.
     func restoreFromArchive(_ id: UUID) async {
         guard let archived = state.archived(id: id)?.task else { return }
-        let chosen = focus.generation, asked = sheets.asked
+        let chosen = focus.generation, asked = forms.asked
         let restored: TaskItem?
         do { restored = try await launcher.restore(id) }
         catch {
@@ -521,7 +521,7 @@ final class AppController {
         if workspace.persistenceError == nil { notices.showToast("\(restored.kindName) restored.", symbol: "tray.and.arrow.up") }
         // A person who went on to something else meanwhile, a row, a form, Settings or Backpack Mode, is left there, and
         // so is the list. Otherwise it goes now that there is a row to go to; a refusal leaves it and its search.
-        guard focus.generation == chosen, sheets.asked == asked else { return }
+        guard focus.generation == chosen, forms.asked == asked else { return }
         panes.close(.archive)
         await choose(.task(id))?.value
     }
@@ -580,7 +580,7 @@ final class AppController {
     var canCreateTask: Bool { canUseFileMenu && targetProject.map { $0.provider != .none } == true }
 
     // -- the selected row -------------------------------------------------------------
-    /// Return folds a populated heading; an empty project heading opens its main creation sheet. A
+    /// Return folds a populated heading; an empty project heading opens its main creation form. A
     /// project's heading in the Operator's section is never empty: Return folds it there.
     /// Other rows open their window through the managed focus path.
     @discardableResult

@@ -5,7 +5,7 @@ import AiTermCore
 /// the ticket search (Jira and the repository's GitLab issues, as New Task's), a ticket's open
 /// merge requests in this repository, and a merge request's ticket. Closures, so a test hands its
 /// own; `init(project:jira:gitLab:gitHub:remote:)` makes the real ones from the connections read
-/// when the sheet was prepared.
+/// when the form was prepared.
 struct ReviewTicketLookup: Sendable {
     var search: @Sendable (String) async throws -> [JiraTicket]
     var requests: @Sendable (JiraTicket) async throws -> TicketMergeRequests.Found
@@ -15,7 +15,7 @@ struct ReviewTicketLookup: Sendable {
     var jiraConnected: Bool
     var jiraProjects: [String]
 
-    /// No tickets anywhere: for a sheet that is not about them.
+    /// No tickets anywhere: for a form that is not about them.
     static let none = ReviewTicketLookup(search: { _ in [] }, requests: { _ in .init(requests: [], complete: true) },
                                          ticket: { _ in nil }, repository: "", jiraConnected: false, jiraProjects: [])
 
@@ -66,7 +66,7 @@ final class ReviewCreation: CreationKind {
     static let formName = "New review"
     static let stepNames = ["Review", "Agent", "Prompt"]
 
-    /// Whose requests the sheet lists: it names them in its copy and draws their mark.
+    /// Whose requests the form lists: it names them in its copy and draws their mark.
     let codeHost: CodeHost
     fileprivate let findOwner: (String, [Worktree]) -> TaskItem?
     fileprivate let fix: @MainActor (CreationFailure.Recovery) async throws -> Void
@@ -113,12 +113,12 @@ final class ReviewCreation: CreationKind {
     func recover(_ recovery: CreationFailure.Recovery) async throws { try await fix(recovery) }
 }
 
-/// The New Review sheet's state.
+/// The New Review form's state.
 typealias ReviewCreationModel = CreationModel<ReviewCreation>
 
 extension CreationModel where Kind == ReviewCreation {
     // `searchMergeRequests` is required. A default that silently returned no merge
-    // requests would make a misconfigured sheet look merely empty rather than broken, and every
+    // requests would make a misconfigured form look merely empty rather than broken, and every
     // real call site passes `ReviewCreationModel.searcher(gitLab:gitHub:remote:)` anyway. So is
     // `recover`, the fixes the footer offers (`TaskLauncher.recover`): one that did nothing would
     // offer a button whose create fails again with the same refusal.
@@ -137,13 +137,13 @@ extension CreationModel where Kind == ReviewCreation {
     var codeHost: CodeHost { kind.codeHost }
 
     /// What git reports checked out in the repository — which worktree has which branch. Read off
-    /// the main actor when the sheet opens and again just before creating, never on a render.
+    /// the main actor when the form opens and again just before creating, never on a render.
     var checkouts: [Worktree] { kind.checkouts }
 
     /// The row this review would open in, because its worktree has the branch checked out now:
     /// follows the draft's branch as it is picked, against the last `checkouts` read. Found when
     /// either changes rather than on each read: the lookup reads the workspace, and a render that
-    /// did it would redraw the sheet on every change to the workspace.
+    /// did it would redraw the form on every change to the workspace.
     var owningTask: TaskItem? { kind.owningTask }
 
     fileprivate func findOwningTask() {
@@ -175,7 +175,7 @@ extension CreationModel where Kind == ReviewCreation {
     /// when they were last read: Keychain reads and a look at the checkout, too slow for every
     /// keystroke on the main actor, so a connection changed in Settings meanwhile is handed on
     /// (`reconnect`). Which host is searched is Core's to say (`CodeHosts`); why none can be
-    /// is the sheet's search error, on every search.
+    /// is the form's search error, on every search.
     static func searcher(gitLab: GitLabConfig?, gitHub: GitHubConfig? = nil, remote: RemoteInfo, session: URLSession = .shared) -> @MainActor (String) async throws -> [MergeRequest] {
         let source = Result(catching: { () throws(CodeHosts.Unavailable) -> any HostRepository in
             try CodeHosts.repository(for: remote, gitLab: gitLab, gitHub: gitHub, session: session)
@@ -207,7 +207,7 @@ extension CreationModel where Kind == ReviewCreation {
         lookUpTicket(of: mr)
     }
 
-    /// The sheet's clear action on a picked request.
+    /// The form's clear action on a picked request.
     func clearPick() {
         kind.pickRefusal = nil
         kind.ticketLookupNote = nil
@@ -313,7 +313,7 @@ extension CreationModel where Kind == ReviewCreation {
 }
 
 extension CodeHosts.Unavailable {
-    /// What the sheet says in place of merge requests.
+    /// What the form says in place of merge requests.
     var message: String {
         switch self {
         case .notConnected(let host): "Connect \(host.name) in Settings › Integrations, or pick a branch instead."

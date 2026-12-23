@@ -521,7 +521,7 @@ struct ViewLayout: Equatable {
     }
 
     /// What a section's signals icon says on hover while it is amber: the first of `signals` (one section's, in its
-    /// sheet's order) whose source fails, "“Reviews for me” can’t read GitLab.", else the first skipped item,
+    /// list's order) whose source fails, "“Reviews for me” can’t read GitLab.", else the first skipped item,
     /// "“Reviews for me” skipped !12: Several projects match."; nil while none.
     static func signalIssue(_ signals: [Signal], failures: Set<UUID>, skipped: [UUID: [String]]) -> String? {
         if let failing = signals.first(where: { failures.contains($0.id) }) {

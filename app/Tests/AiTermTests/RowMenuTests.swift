@@ -3,7 +3,7 @@ import Testing
 @testable import AiTerm
 @testable import AiTermTestSupport
 
-/// ↩ on a list sheet's highlighted row opens the row's gear menu as a click does, with its first enabled item
+/// ↩ on a list's highlighted row opens the row's gear menu as a click does, with its first enabled item
 /// highlighted; the menu is the row's context menu, `RowCommandMenu`, hung below the gear.
 @Suite @MainActor struct RowMenuTests {
     private let commands: [[RowCommand]] = [
@@ -21,7 +21,7 @@ import Testing
         #expect(moved.id == other)
     }
 
-    /// The search field's commands reach the sheet's own unless they are ↩ with a row to open.
+    /// The search field's commands reach the form's own unless they are ↩ with a row to open.
     @Test func onlyAPlainReturnFromTheSearchFieldOpensAMenu() {
         let row = UUID()
         #expect(ListMenuRequest.on(#selector(NSResponder.insertNewline(_:)), after: nil, highlighted: row, commands: commands)?.id == row)

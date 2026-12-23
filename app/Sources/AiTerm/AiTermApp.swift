@@ -254,7 +254,7 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         editMenu.addItem(.separator())
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = editMenu
-        // Safari's names and keys. Only the sidebar zooms: sheets keep Apple's sizes.
+        // Safari's names and keys. Only the sidebar zooms: forms keep Apple's sizes.
         let viewItem = NSMenuItem(); main.addItem(viewItem)
         let viewMenu = NSMenu(title: "View")
         viewMenu.addItem(withTitle: "Zoom In", action: #selector(zoomIn), keyEquivalent: "+")
@@ -266,7 +266,7 @@ final class AiTermApp: NSObject, NSApplicationDelegate {
         viewMenu.addItem(withTitle: "Zoom Out", action: #selector(zoomOut), keyEquivalent: "-")
         viewMenu.addItem(withTitle: "Actual Size", action: #selector(actualSize), keyEquivalent: "0")
         viewMenu.addItem(.separator())
-        // ⌘F, though macOS reads it as Find: the sidebar has nothing to find, and a sheet's search
+        // ⌘F, though macOS reads it as Find: the sidebar has nothing to find, and a form's search
         // fields are covered by the item turning off while one is up.
         viewMenu.addItem(withTitle: "Focus View", action: #selector(showFocusView), keyEquivalent: "f")
         viewMenu.addItem(withTitle: "List View", action: #selector(showListView), keyEquivalent: "l")

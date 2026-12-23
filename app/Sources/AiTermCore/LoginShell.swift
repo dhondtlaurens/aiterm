@@ -14,7 +14,7 @@ public enum LoginShell {
     }
 }
 
-/// Where a CLI is, as the task window's shell would find it — the one answer the New Task sheet
+/// Where a CLI is, as the task window's shell would find it — the one answer the New Task form
 /// and Settings both go by, so an agent is never offered in one and "unavailable" in the other.
 extension LoginShell {
     /// For each name, what `command -v` says — a path, `alias name=…`, or the bare name of a

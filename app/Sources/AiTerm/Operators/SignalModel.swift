@@ -125,7 +125,7 @@ import AiTermCore
         then = signal.finish.then; mergeWhenReady = signal.finish.mergesWhenReady
         deleteMergedBranch = signal.finish.deletesMergedBranch
     }
-    /// Whether the sheet edits a saved signal rather than making a new one.
+    /// Whether the form edits a saved signal rather than making a new one.
     var isEditing: Bool { original != nil }
     /// The signal it edits.
     var editedSignal: UUID? { original?.id }

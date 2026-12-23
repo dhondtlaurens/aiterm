@@ -225,9 +225,8 @@ scripts/readme-picture.sh --check
 
 Bundle checks do not launch the app. Debug snapshots enter before live app setup and use fixtures.
 The README check requires a Retina main display. It compares a fresh drawing with `docs/desktop.png`
-and fails when they differ, which it does on `main` today: the committed picture is out of date and
-the next `scripts/release.sh` redraws it. A visual change is proven by comparing `scripts/snapshots.sh`
-captures before and after. The GitLab artwork in `marks.png` and in the signal sheets' Reads control has come out in
+and fails when they differ; the next `scripts/release.sh` redraws it. A visual change is proven by comparing `scripts/snapshots.sh`
+captures before and after. The GitLab artwork in `marks.png` and in the signal forms' Reads control has come out in
 two exact variants across captures of the same commit; capture again before calling such a
 difference a regression. Native WindowServer captures require screen
 recording permission; a fallback capture does not establish VoiceOver behavior or multi-display

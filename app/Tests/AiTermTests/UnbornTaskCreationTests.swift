@@ -142,7 +142,7 @@ import Testing
             var draft = TaskDraft.initial(project: project, state: controller.state, git: git,
                                           home: ScratchHome.bare, defaults: ScratchDefaults.make())
             draft.setTitle("First task")
-            let model = controller.sheets.makeCreationModel(project: project, draft: draft,
+            let model = controller.forms.makeCreationModel(project: project, draft: draft,
                                                            catalogue: ScratchHome.catalogue(.claude), jira: nil)
             await model.loadAgentCatalogue()
             #expect(model.agentIsReady)

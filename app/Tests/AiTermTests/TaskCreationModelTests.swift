@@ -146,7 +146,7 @@ struct TaskCreationModelTests {
         #expect(!NewTaskSheet.canAdvance(step: TaskCreation.lastStep, model: model))
     }
 
-    /// A title of spaces is no name: create refuses it, so the sheet must not carry it past the Task
+    /// A title of spaces is no name: create refuses it, so the form must not carry it past the Task
     /// step, which asks for it. The rule is the one New Review and `TaskCreator` apply.
     @Test func aBlankTitleCannotLeaveTheTaskStep() async {
         let model = fixture()
@@ -170,13 +170,13 @@ struct TaskCreationModelTests {
     }
 
     /// A keystroke in the prompt redraws the prompt step and the command preview, which draw it,
-    /// and not the sheet around them: its other steps' fields, the destination, the footer.
+    /// and not the form around them: its other steps' fields, the destination, the footer.
     @Test func aPromptKeystrokeRedrawsOnlyWhatDrawsThePrompt() async {
         let model = fixture()
         await model.loadAgentCatalogue()
         model.draft.setTitle("Fix the login form")
         let sheet = NewTaskSheet(model: model).seeded(step: TaskCreation.promptStep)
-        // The task's own body, and the shared frame's it hands its step to, under the sheet's loads.
+        // The task's own body, and the shared frame's it hands its step to, under the form's loads.
         let wholeSheet = { _ = sheet.body; Self.drawFrame(of: sheet.body) }
         #expect(!invalidates(wholeSheet, by: { model.promptText = "g" }))
         #expect(!invalidates(wholeSheet, by: { model.draft.promptText = "go" }), "nor through the draft")
@@ -184,7 +184,7 @@ struct TaskCreationModelTests {
 
         #expect(invalidates({ _ = PromptField(text: Bindable(model).promptText, agent: .claude, completions: model.completions).body },
                             by: { model.draft.promptText = "" }))
-        // The rest of the draft still redraws the sheet that shows it.
+        // The rest of the draft still redraws the form that shows it.
         #expect(invalidates(wholeSheet, by: { model.draft.setTitle("Fix the signup form") }))
     }
 
@@ -203,7 +203,7 @@ struct TaskCreationModelTests {
         #expect(model.draft.model == "opus")
     }
 
-    /// The sheet's first load reuses the catalogue its draft was just built from: reading it again
+    /// The form's first load reuses the catalogue its draft was just built from: reading it again
     /// was a second catalogue build, and for PI a second launch of its CLI.
     @Test func theFirstLoadUsesTheCatalogueTheDraftWasBuiltFrom() async {
         let handed = [AgentModel(id: "sonnet", label: "Sonnet", detail: nil, efforts: ["high"], defaultEffort: "high")]
@@ -222,7 +222,7 @@ struct TaskCreationModelTests {
         #expect(reads.value == 2, "only the first load of the draft's own agent is handed its catalogue")
     }
 
-    /// The Jira connection is read once, when the sheet is prepared, and every query uses it.
+    /// The Jira connection is read once, when the form is prepared, and every query uses it.
     @Test func withoutAJiraConnectionASearchSaysSo() async {
         let project = Project.make(name: "Repo", path: "/tmp/repo", addedAt: Date())
         let search = TaskCreationModel.ticketSearcher(for: project, jira: nil)
@@ -268,7 +268,7 @@ struct TaskCreationModelTests {
         #expect(placeholder([]) == "Search by key or title")
     }
 
-    /// The sheet names the directory create will make: past one that is already there, the
+    /// The form names the directory create will make: past one that is already there, the
     /// same `-2` create picks — so the preview and the checkout cannot disagree.
     @Test func thePreviewedWorktreeIsTheOneCreateWillMake() throws {
         let repo = FileManager.default.temporaryDirectory.appendingPathComponent("preview-\(UUID().uuidString)").path
@@ -347,7 +347,7 @@ struct TaskCreationModelTests {
         #expect(NewTaskSheet.canAdvance(step: 1, model: model))
     }
 
-    /// A recovery's help says what it does and that the create runs again, in either sheet.
+    /// A recovery's help says what it does and that the create runs again, in either form.
     @Test func aRecoverysHelpNamesNoOneSheet() {
         #expect(CreationFailure.Recovery.switchProjectFolder(off: "fix/x", to: "main", folder: "atlas").help == "Switches the project’s folder to main, then tries again.")
         #expect(CreationFailure.Recovery.switchProjectFolder(off: "fix/x", to: "main", folder: "atlas").title == "Switch atlas to main")

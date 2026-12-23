@@ -19,7 +19,7 @@ import AiTermCore
         let closes = Closes()
         let close = FormClose(cancel: { closes.cancelled += 1 }, done: {}, leave: { closes.left += 1 })
         let host = NSHostingView(rootView: NewTaskSheet(model: model).seeded(step: 2).environment(\.formClose, close))
-        host.frame = NSRect(x: 0, y: 0, width: Sheet.width, height: Sheet.height)
+        host.frame = NSRect(x: 0, y: 0, width: Pane.leastColumn, height: 560)
         let window = testWindow(hosting: host, styleMask: [.titled])
         defer { window.orderOut(nil) }
         settle(host)

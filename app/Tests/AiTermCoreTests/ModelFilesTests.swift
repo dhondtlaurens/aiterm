@@ -61,7 +61,7 @@ import Foundation
     }
 
     /// The models Claude Code itself offers beyond the aliases live in `~/.claude.json`, with the
-    /// label and one-liner the CLI shows in `/model` — so the sheet lists exactly what the CLI does.
+    /// label and one-liner the CLI shows in `/model` — so the form lists exactly what the CLI does.
     @Test func testClaudeModelsFromClaudeJSONCache() {
         let json = Data(#"""
         {"additionalModelOptionsCache":[{"value":"claude-fable-5-1[1m]","label":"Fable","description":"Fable 5.1 · Most capable"}]}
@@ -106,7 +106,7 @@ import Foundation
         }
     }
 
-    /// The reasoning list the sheet shows follows the picked model; the agent's own list stands in
+    /// The reasoning list the form shows follows the picked model; the agent's own list stands in
     /// only when no model is picked at all. (A model that publishes an *empty* list is a different
     /// case — it takes no reasoning flag — and `testAClaudeModelWithoutThinkingOffersNoEfforts`
     /// covers it.)
@@ -119,7 +119,7 @@ import Foundation
 
     /// Claude Code 2.1.251+ drives `/model` from a signed catalogue it caches under
     /// `~/.claude/cache/model-catalog/<org>-<hash>-cc.json`. That file — not the four aliases — is
-    /// what the CLI's own picker lists, so the sheet must read it: real ids, the CLI's names and
+    /// what the CLI's own picker lists, so the form must read it: real ids, the CLI's names and
     /// one-liners, and the effort levels each model publishes.
     @Test func testClaudeModelsFromTheModelCatalogCache() {
         let models = ModelFiles.claudeModels(catalogJSON: Fixtures.claudeCatalog, settingsJSON: nil, claudeJSON: nil)
@@ -208,7 +208,7 @@ import Foundation
     }
 
     /// No catalogue on disk (a fresh install, or a CLI too old to write one) falls back to the
-    /// aliases exactly as before, so the sheet is never empty.
+    /// aliases exactly as before, so the form is never empty.
     @Test func testClaudeFallsBackToAliasesWithoutACatalogue() {
         #expect(ModelFiles.claudeModels(catalogJSON: nil, settingsJSON: nil, claudeJSON: nil).map(\.id) == ["opus", "sonnet", "fable", "haiku"])
         #expect(ModelFiles.claudeModels(catalogJSON: Data("{}".utf8), settingsJSON: nil, claudeJSON: nil).map(\.id) == ["opus", "sonnet", "fable", "haiku"],
@@ -222,7 +222,7 @@ import Foundation
         #expect(AgentKind.claude.harness.efforts(for: nil) == ["low", "medium", "high"], "no model picked: the legacy three")
     }
 
-    /// The cache file is named per org and per surface; the sheet must find the `-cc` one (Claude
+    /// The cache file is named per org and per surface; the form must find the `-cc` one (Claude
     /// Code's own surface) and ignore the others.
     @Test func testTheClaudeCatalogueFileIsFoundByItsSurfaceSuffix() throws {
         let home = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)

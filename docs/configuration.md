@@ -65,7 +65,7 @@ and Antigravity manual tasks and reviews with
 `--dangerously-skip-permissions`.** Antigravity's driver adds a named hook, `aiterm`, to
 `~/.gemini/config/hooks.json` and sets its status line in `~/.gemini/antigravity-cli/settings.json`,
 keeping your own status line running beneath it. As the Oracle, Antigravity runs with rules that deny
-commands, file writes, MCP servers and fetches; it can still search the web. The New Task sheet summarises
+commands, file writes, MCP servers and fetches; it can still search the web. The New Task form summarises
 the destination before launch.
 
 **New Review…** starts an interactive agent with the selected vendor, model, effort and prompt,
@@ -133,7 +133,7 @@ Cancel preserves the saved setup.
 
 | Service | Configuration and permissions |
 | --- | --- |
-| Jira | Site URL, account email and API token. Optionally link Jira projects from a project's context menu; the New Task sheet can use a ticket to fill its name and branch. |
+| Jira | Site URL, account email and API token. Optionally link Jira projects from a project's context menu; the New Task form can use a ticket to fill its name and branch. |
 | GitLab | Host URL and access token. Reading needs `read_api`; an Operator that merges requests needs `api`. |
 | GitHub | Access token for the relevant repositories. Reading requests needs pull-request read access. An Operator that merges them needs pull-request and contents write access, plus administration read access to inspect branch protection. |
 
@@ -156,7 +156,7 @@ lid keeps that countdown from expiring.
 Choose whether to match iTerm2's terminal background to AiTerm's dark appearance, set the sidebar
 size and choose which badges appear. AiTerm is dark-only.
 
-Sidebar zoom also uses ⌘+, ⌘− and ⌘0. Sheets keep native control sizes while the sidebar zooms.
+Sidebar zoom also uses ⌘+, ⌘− and ⌘0. Forms keep native control sizes while the sidebar zooms.
 **Focus View** (⌘F) opens projects with rows waiting on you; **List View** (⌘L) opens them all.
 See the [keyboard reference](keyboard.md) for other shortcuts.
 

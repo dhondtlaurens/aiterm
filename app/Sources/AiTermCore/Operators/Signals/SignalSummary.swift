@@ -1,6 +1,6 @@
 import Foundation
 
-/// A signal's triggers in words, as its heading's tooltip and the signals sheet's row say them: when it starts (a
+/// A signal's triggers in words, as its heading's tooltip and the signals list's row say them: when it starts (a
 /// schedule in words, its cron and next run, or the query) and when it is done (a query, the Operator with its
 /// guidance, or the person).
 public enum SignalSummary {

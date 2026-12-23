@@ -31,7 +31,7 @@ enum SidebarRowLayout {
 }
 
 /// The add glyph of the OPERATOR and PROJECTS headings and a project's header, drawn identically wherever it appears; a
-/// list sheet row's gear is drawn the same way (`RowMenuButton`). `.borderlessButton` hands the label to
+/// list row's gear is drawn the same way (`RowMenuButton`). `.borderlessButton` hands the label to
 /// an AppKit pop-up button, which draws the same `Image` a point larger than a `Button` does;
 /// `.button` + `.plain` keeps the menu's click and gives back the button's own rendering.
 struct AddMenu<Items: View>: View {
@@ -234,10 +234,10 @@ struct RowHelp: ViewModifier {
 }
 
 /// The pill a selectable sidebar row is drawn in — a task's, a terminal's, the Operator's, a project's
-/// header, and the Archive sheet's rows, which read as the sidebar's: the neutral selection
+/// header, and the Archive's rows, which read as the sidebar's: the neutral selection
 /// (`Palette.selected`, edged inside in `Palette.selectedEdge`), else the hover wash, behind the row's own
 /// padding. It declares the ground everything inside reads — `ground` at rest, the sidebar's unless the
-/// pill sits on a sheet; selected, `.selected` on the sidebar and `.selectedOnCard` on a sheet. A `washed`
+/// pill sits on a form; selected, `.selected` on the sidebar and `.selectedOnCard` on a form. A `washed`
 /// row, the Operator's, wears `Palette.operatorRow` at rest and `Palette.badgeHovered` hovered, in the
 /// hover wash's place; selection replaces either, as it does the hover.
 struct RowPill: ViewModifier {

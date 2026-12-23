@@ -42,7 +42,7 @@ import Testing
     }
 
     /// Keycaps on a primary ink themselves for the accent, with nothing said by the caller: drawn the same
-    /// as caps told so by hand, and unlike caps held to the sheet.
+    /// as caps told so by hand, and unlike caps held to the form.
     @Test func aKbdOnAPrimaryInksForTheAccent() throws {
         func render(_ kbd: some View) throws -> Data {
             let host = testHost(Button {} label: { kbd }.buttonStyle(.push(.primary)).padding(4),

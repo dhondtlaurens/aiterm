@@ -13,7 +13,7 @@ import AiTermCore
 struct Fixture {
     /// A domain of the images' own: they show the default preferences, not the developer's.
     static let defaults = ScratchDefaults.make()
-    /// A home with no agent configuration in it: the sheets' models and prompt completions are
+    /// A home with no agent configuration in it: the forms' models and prompt completions are
     /// the images', not whatever the developer's `~/.claude` and `~/.codex` hold.
     nonisolated static let home: URL = {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("aiterm-snapshots-home")
@@ -23,7 +23,7 @@ struct Fixture {
     /// The bare home's models, with no CLI to launch: PI offers none.
     nonisolated static let catalogue: @Sendable (AgentKind) -> [AgentModel] = { models.read($0).models }
     nonisolated private static let models = ModelCatalogue(home: home, runner: .nothingInstalled)
-    /// The creation sheets’ repository reads are fixed and never reach the developer’s checkout.
+    /// The creation forms’ repository reads are fixed and never reach the developer’s checkout.
     nonisolated static let git = SheetSnapshotGit()
     /// The preferences every image draws with: the defaults, read from `defaults`.
     static var preferences: InterfacePreferences { InterfacePreferences(defaults: defaults) }

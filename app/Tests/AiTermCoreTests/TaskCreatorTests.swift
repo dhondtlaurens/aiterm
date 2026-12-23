@@ -116,7 +116,7 @@ import Foundation
         #expect(d.branch == "feat/fix-the-jira-select-again")
     }
 
-    /// Before anything is typed the sheet previews no worktree directory — not the type alone, which
+    /// Before anything is typed the form previews no worktree directory — not the type alone, which
     /// is what slugging the bare `feat/` would give.
     @Test func testAnEmptyBranchNamePreviewsNoWorktreeDirectory() {
         var d = TaskDraft.initial(project: project, state: .empty, git: git, home: bareHome, defaults: defaults)
@@ -236,7 +236,7 @@ import Foundation
         #expect(BranchNaming.unused("login", in: repo, registered: try Repository(repo, git: git).registeredWorktreeFolders()) == "login-3")
     }
 
-    /// The rule create and the sheet's preview share.
+    /// The rule create and the form's preview share.
     @Test func anUnusedSlugSkipsEveryDirectoryAlreadyThere() throws {
         #expect(BranchNaming.unused("login", in: repo) == "login")
         for taken in ["login", "login-2"] {

@@ -79,7 +79,7 @@ struct SignalTriggerStep: View {
     @ViewBuilder private var operatorFields: some View {
         HeadedField("What done looks like (optional)") {
             PromptField(text: $model.done.description, agent: .operatorAgent, completions: model.doneDescribeCompletions,
-                        placeholder: Self.describePlaceholder(.operator, start: false), height: Sheet.queryEditorHeight)
+                        placeholder: Self.describePlaceholder(.operator, start: false), height: Pane.queryEditor)
             HelpText("When the worker ends its turn, the Operator judges whether the work is done and the Oracle has to agree. "
                      + "If they disagree, or the Oracle is off, you decide in the Operator’s chat. Left empty: the prompt’s work is complete.")
         }
@@ -90,14 +90,14 @@ struct SignalTriggerStep: View {
         } content: {
             PromptField(text: trigger.description, agent: .operatorAgent,
                         completions: start ? model.startDescribeCompletions : model.doneDescribeCompletions,
-                        placeholder: Self.describePlaceholder(source, start: start), height: Sheet.queryEditorHeight, tabFillsPlaceholder: true)
+                        placeholder: Self.describePlaceholder(source, start: start), height: Pane.queryEditor, tabFillsPlaceholder: true)
         }
     }
     private func queryField(_ trigger: Binding<SignalTrigger>, source: SignalTrigger.Source, label: String) -> some View {
         let help = queryHelp(source)
         return HeadedField(label) {
             PromptField(text: trigger.query, agent: .operatorAgent, completions: start ? model.startCompletions : model.doneCompletions,
-                        placeholder: Self.queryPlaceholder(source, start: start), height: Sheet.queryEditorHeight, focusOnAppear: false,
+                        placeholder: Self.queryPlaceholder(source, start: start), height: Pane.queryEditor, focusOnAppear: false,
                         tabFillsPlaceholder: true)
             HelpText(help.text, tone: help.tone)
         }

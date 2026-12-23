@@ -23,7 +23,7 @@ import Synchronization
         #expect(locator.query.contains("claude codex agy pi"))
     }
 
-    /// The New Task sheet and Settings ask the same locator, so an agent installed as an alias is
+    /// The New Task form and Settings ask the same locator, so an agent installed as an alias is
     /// offered in one exactly when the other can run it.
     @Test func testAnAliasedAgentIsInstalledWhereTheHarnessCanRunIt() {
         #expect(installed("claude\talias claude=/bin/sh\nclaude\t\n") == [.claude])

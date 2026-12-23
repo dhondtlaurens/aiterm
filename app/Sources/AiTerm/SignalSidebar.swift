@@ -51,7 +51,7 @@ struct SignalSidebar {
             return .project(section)
         }
     }
-    /// Each signal's skipped items as the signals sheet lists them and a section's amber icon says the first, sorted: "PAY-1: No project",
+    /// Each signal's skipped items as the signals list lists them and a section's amber icon says the first, sorted: "PAY-1: No project",
     /// "!12: …" for a merge request ("#12" for a GitHub pull request).
     /// A schedule's last skipped run reads by its time: "Run of 30 Nov 2026 09:00: The last run is still unfinished."
     static func skipped(in state: AppState, calendar: Calendar = .autoupdatingCurrent) -> [UUID: [String]] {

@@ -117,7 +117,7 @@ import AiTermUI
         draft.branchSource = .existing; draft.existingBranch = owner.branch
         let model = TaskCreationModel(project: project, draft: draft, context: context, searchIssues: { _ in [] },
                                       owningTask: { branch, _ in branch == owner.branch ? owner : nil }, createTask: { _ in })
-        let host = testHost(NewTaskSheet(model: model).seeded(step: TaskCreation.promptStep), size: CGSize(width: Sheet.width, height: Sheet.height))
+        let host = testHost(NewTaskSheet(model: model).seeded(step: TaskCreation.promptStep), size: CGSize(width: Pane.leastColumn, height: 560))
         let window = testWindow(contentRect: host.frame, styleMask: [])
         window.contentView = host
         window.orderFront(nil)

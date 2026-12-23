@@ -320,7 +320,7 @@ import Foundation
         }
     }
 
-    /// Every sheet opening and every agent switch walked the skill trees and read every `SKILL.md`.
+    /// Every form opening and every agent switch walked the skill trees and read every `SKILL.md`.
     /// A discovery now stands while nothing it looked at has changed: a skill rewritten in place
     /// with its size and date kept still answers from the cache, and any change a `stat` sees — a
     /// new date, a new skill, a project directory appearing — is read again.

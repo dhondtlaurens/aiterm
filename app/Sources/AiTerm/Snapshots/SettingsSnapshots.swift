@@ -3,7 +3,7 @@ import AiTermUI
 import AiTermCore
 
 #if DEBUG
-/// The Jira projects sheet and every Settings tab.
+/// The Jira projects form and every Settings tab.
 @MainActor
 enum SettingsSnapshots {
     static var all: [Snapshot] {

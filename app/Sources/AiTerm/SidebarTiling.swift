@@ -54,7 +54,7 @@ final class SidebarTiling {
             let frame = Self.defaultTaskFrame
             return CGRect(x: frame.x, y: frame.y, width: frame.w, height: frame.h)
         }
-        return Snap.paneFrame(sidebar: sidebar, screenVisible: screen.visibleFrame, card: Sheet.paneWidth)
+        return Snap.paneFrame(sidebar: sidebar, screenVisible: screen.visibleFrame, card: Pane.least)
     }
 
     /// Draws the sidebar at `size`, keeping its window in proportion to its content, then re-tiles

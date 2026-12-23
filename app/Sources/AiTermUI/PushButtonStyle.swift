@@ -23,7 +23,7 @@ import SwiftUI
 public struct PushButtonStyle: ButtonStyle {
     /// The button's weight in its row.
     public enum Kind: Equatable, Sendable {
-        /// The sheet's one action on ⌘↩: the accent.
+        /// The form's one action on ⌘↩: the accent.
         case primary
         /// Everything else: Cancel, Back, a card's action.
         case secondary

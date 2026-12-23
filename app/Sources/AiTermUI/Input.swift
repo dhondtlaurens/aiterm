@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A plain text field dressed in the house field chrome; `secure` hides what is typed, for a token.
 /// `caretAtEnd` puts the insertion point after the text when the field is focused, where AppKit
-/// would select it all: for a value filled in as if typed — the Backpack sheet's saved password.
+/// would select it all: for a value filled in as if typed — the Backpack Mode form's saved password.
 /// `focusOnAppear` hands it the keyboard once, as it comes into its window: a form of one field.
 /// `onFocus` is told each time the field takes the keyboard: Waiting on you gives ⌘↩ to the block
 /// whose field was focused last.

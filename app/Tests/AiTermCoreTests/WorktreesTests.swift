@@ -423,7 +423,7 @@ import Darwin
         #expect(try git.run(["rev-parse", "--abbrev-ref", "HEAD"], in: path) == "feat/mr-branch")
     }
 
-    /// Changes made since the sheet offered the switch are not carried to the other branch: the
+    /// Changes made since the form offered the switch are not carried to the other branch: the
     /// switch is refused again, with them, and the folder stays where it was.
     @Test func switchingAProjectFolderWithChangesIsRefusedAndMovesNothing() throws {
         let repo = try repoWithRemoteOnlyBranch()

@@ -6,7 +6,7 @@ import Testing
 @testable import AiTermTestSupport
 @testable import AiTerm
 
-/// A sheet model's prompt, as the sheets bind it: an `@Observable` property, whose setter compares.
+/// A form model's prompt, as the forms bind it: an `@Observable` property, whose setter compares.
 @Observable private final class PromptModel { var prompt = "" }
 
 @MainActor
@@ -446,8 +446,8 @@ import Testing
         let model = SignalModel(projects: [], context: context, save: { _ in })
         if source == .schedule { model.startKind = .schedule }
         else if start { model.start.source = source } else { model.done.source = source }
-        let host = testHost(VStack { SignalTriggerStep(model: model, start: start) }.frame(width: Sheet.width),
-                            size: CGSize(width: Sheet.width, height: 600))
+        let host = testHost(VStack { SignalTriggerStep(model: model, start: start) }.frame(width: Pane.leastColumn),
+                            size: CGSize(width: Pane.leastColumn, height: 600))
         host.layoutSubtreeIfNeeded()
         let editors = host.descendants(NSScrollView.self).compactMap { $0.documentView as? NSTextView }
         #expect(editors.count == (source == .operator ? 1 : 2), "the description and, when applicable, the query")

@@ -98,14 +98,14 @@ struct AgentIntegrationsTests {
         #expect(skills.discover(agent: .pi, projectPath: root.path, home: home).map(\.name) == ["skill:example"])
     }
 
-    /// A CLI installed from Settings is offered by the New Task sheet already open, without a
-    /// relaunch: the sheet's model reads the CLIs live, and what draws them redraws.
+    /// A CLI installed from Settings is offered by the New Task form already open, without a
+    /// relaunch: the form's model reads the CLIs live, and what draws them redraws.
     @Test func anOpenCreationSheetOffersACLISettingsInstalled() throws {
         let (controller, root) = try controller()
         defer { try? FileManager.default.removeItem(at: root) }
         controller.agents.availableAgents = [.claude]
         let project = Project.make(name: "Repo", path: "/repo", addedAt: Date())
-        let model = controller.sheets.makeCreationModel(
+        let model = controller.forms.makeCreationModel(
             project: project, draft: TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil),
             catalogue: [], jira: nil)
         #expect(model.availableAgents == [.claude])

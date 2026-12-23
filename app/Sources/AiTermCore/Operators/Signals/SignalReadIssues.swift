@@ -63,7 +63,7 @@ public struct SignalReadIssues: Equatable, Sendable {
         "“" + name + "” can’t read " + source + "."
     }
 
-    /// When the next read is tried, as the banner and the signals sheet say it: "AiTerm tries again at 14:05.", in
+    /// When the next read is tried, as the banner and the signals list say it: "AiTerm tries again at 14:05.", in
     /// 24-hour local time on `calendar`, with the weekday when it is not on `from`'s day.
     public static func retry(at: Date, from: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
         let formatter = DateFormatter()

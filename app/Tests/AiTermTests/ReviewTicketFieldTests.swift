@@ -79,7 +79,7 @@ import AiTermUI
         #expect(m.draft.title == "add the function switches")
     }
 
-    /// Past the page cap the sheet claims neither none nor only one.
+    /// Past the page cap the form claims neither none nor only one.
     @Test func anIncompleteAnswerPicksNothing() async {
         let one = request(12, "JVS-5744 the old one", branch: "JVS-5744")
         let m = model(requests: { _ in .init(requests: [one], complete: false) })

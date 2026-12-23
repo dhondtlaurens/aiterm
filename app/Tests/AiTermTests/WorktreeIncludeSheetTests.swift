@@ -4,7 +4,7 @@ import Testing
 @testable import AiTerm
 @testable import AiTermTestSupport
 
-/// Step 1's "Copy files listed in .worktreeinclude": what the sheet reads when it opens, when it
+/// Step 1's "Copy files listed in .worktreeinclude": what the form reads when it opens, when it
 /// offers the checkbox, and what its tooltip says.
 @Suite(.blocking) @MainActor struct WorktreeIncludeSheetTests {
     private func taskModel(_ repo: String, git: any GitRunning = GitRunner.hermetic()) -> TaskCreationModel {
@@ -27,7 +27,7 @@ import Testing
         #expect(model.draft.copiesWorktreeInclude, "ticked")
     }
 
-    /// No file, no checkbox — and opening the sheet asks git nothing more than it did.
+    /// No file, no checkbox — and opening the form asks git nothing more than it did.
     @Test func aProjectWithoutTheFileOffersNothingAndAsksGitNothing() async throws {
         let repo = try await GitFixture.makeRepoOffMain(prefix: "wis-")
         defer { try? FileManager.default.removeItem(atPath: repo) }

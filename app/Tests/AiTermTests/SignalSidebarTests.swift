@@ -334,7 +334,7 @@ import AiTermUI
         #expect(controller.state.project(id: world.project.id)?.collapsed == true, "an already-open Operator project still owns the task")
     }
 
-    /// A schedule's next run and its last skipped run, by time, as the signals sheet lists them, and an Operator Done
+    /// A schedule's next run and its last skipped run, by time, as the signals list lists them, and an Operator Done
     /// its guidance, never an empty Done line.
     @Test func aScheduledSignalsLinesNameItsScheduleNextRunAndLastSkip() {
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Europe/Brussels")!

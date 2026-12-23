@@ -137,7 +137,7 @@ extension RaceFixture {
         defer { fixture.controller.shutdown(); fixture.cleanUp() }
         let controller = fixture.controller
         controller.presentSettings()
-        let preparing = try #require(controller.sheets.preparingSheet)
+        let preparing = try #require(controller.forms.preparing)
         let draft = try await fixture.openDraft()
         await preparing.value
 

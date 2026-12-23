@@ -26,7 +26,7 @@ public enum Surface: Equatable, Sendable {
     /// The accent: a primary button's label.
     /// Everything on it turns white.
     case accent
-    /// A sheet or any other surface away from the sidebar. The default.
+    /// A form or any other surface away from the sidebar. The default.
     case sheet
     /// The dark header a pane or an open sidebar row wears: `Palette.sidebarFooter`. Inked as `sheet`.
     case header

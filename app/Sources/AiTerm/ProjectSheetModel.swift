@@ -9,7 +9,7 @@ struct ConnectionDraft: Identifiable, Equatable {
     var host: String
     var auth: SSHConnection.Auth
     var password = ""
-    /// Whether a password was saved for it before this sheet opened.
+    /// Whether a password was saved for it before this form opened.
     let hasSavedPassword: Bool
 
     init(_ connection: SSHConnection) {

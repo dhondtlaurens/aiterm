@@ -16,7 +16,7 @@ import AiTermCore
         model.branches = ["main", "release/current", "release/next"]
         model.results = [JiraTicket(key: "APP-1", summary: "Header", description: nil, issueType: nil, status: nil, url: "https://example.com/APP-1")]
         let host = testHost(NewTaskSheet(model: model).seeded(step: 1, open: .base),
-                            size: CGSize(width: Sheet.paneWidth, height: Sheet.height))
+                            size: CGSize(width: Pane.least, height: 560))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         settle(host)
@@ -54,11 +54,11 @@ import AiTermCore
             JiraTicket(key: "ML-2", summary: "Second ticket", description: nil,
                        issueType: "Task", status: "In Progress", url: "https://example/ML-2"),
         ]
-        let model = controller.sheets.makeCreationModel(project: project, draft: draft, jira: nil)
+        let model = controller.forms.makeCreationModel(project: project, draft: draft, jira: nil)
         // The search's answer, as `.task` would land it; a bare `NSHostingView` never runs it.
         model.results = tickets
         let sheet = NewTaskSheet(model: model).seeded(step: 1, open: .tickets)
-        let host = testHost(sheet, size: CGSize(width: Sheet.width, height: Sheet.height))
+        let host = testHost(sheet, size: CGSize(width: Pane.leastColumn, height: 560))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         host.layoutSubtreeIfNeeded()
@@ -84,17 +84,17 @@ import AiTermCore
         #expect(model.draft.ticket?.key == "ML-2")
     }
 
-    /// The Task step's first field is the ticket search, and the window focuses it as the sheet
+    /// The Task step's first field is the ticket search, and the window focuses it as the form
     /// appears: focus alone leaves its list closed, so the name and branch under it stay in view
     /// until the person clicks the field or types.
     @Test func focusingTheTicketSearchLeavesItsListClosedUntilTyping() throws {
         let controller = AppController(preferences: .scratch())
         let project = Project.make(name: "AiTerm", path: "/tmp", provider: .none, addedAt: Date())
         let draft = TaskDraft.initial(project: project, state: .empty, git: controller.git, home: ScratchHome.bare, defaults: ScratchDefaults.make())
-        let model = controller.sheets.makeCreationModel(project: project, draft: draft, jira: nil)
+        let model = controller.forms.makeCreationModel(project: project, draft: draft, jira: nil)
         model.results = [JiraTicket(key: "ML-1", summary: "First ticket", description: nil,
                                     issueType: "Task", status: "To Do", url: "https://example/ML-1")]
-        let host = testHost(NewTaskSheet(model: model).seeded(step: 1), size: CGSize(width: Sheet.width, height: Sheet.height))
+        let host = testHost(NewTaskSheet(model: model).seeded(step: 1), size: CGSize(width: Pane.leastColumn, height: 560))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         host.layoutSubtreeIfNeeded()
@@ -139,11 +139,11 @@ import AiTermCore
         #expect(field.currentEditor() != nil)
     }
 
-    /// Going from Agent to Prompt inserts the prompt step into a sheet already on screen; the
+    /// Going from Agent to Prompt inserts the prompt step into a form already on screen; the
     /// caret has to land in the editor without a click, so typing starts the prompt.
     @Test func thePromptStepTakesTheKeyboardWhenItAppears() throws {
         let state = StepState()
-        let host = testHost(PromptStepHarness(state: state), size: CGSize(width: Sheet.width, height: 300))
+        let host = testHost(PromptStepHarness(state: state), size: CGSize(width: Pane.leastColumn, height: 300))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         host.layoutSubtreeIfNeeded()

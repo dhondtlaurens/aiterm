@@ -5,7 +5,7 @@ import Testing
 @testable import AiTermTestSupport
 
 /// File › New Task, New Review and New Terminal act on the target project — the selected header's,
-/// or the selected row's — and every File item is off behind a sheet or over a locked workspace.
+/// or the selected row's — and every File item is off behind a form or over a locked workspace.
 /// Discard Draft is on only while a draft's form has the keyboard, which none here has.
 @MainActor
 @Suite(.serialized) struct FileMenuTests {

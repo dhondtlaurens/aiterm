@@ -2,7 +2,7 @@ import Foundation
 import IOKit
 
 /// The lid through `IOPMrootDomain`'s `AppleClamshellState`, which `ioreg` shows unprivileged. With
-/// sleep disabled a closed lid no longer sleeps the Mac, so this is how the Backpack sheet notices it.
+/// sleep disabled a closed lid no longer sleeps the Mac, so this is how the Backpack Mode form notices it.
 public struct IOKitLidSensor: LidSensor {
     public init() {}
 

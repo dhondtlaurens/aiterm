@@ -44,7 +44,7 @@ struct SidebarView: View {
     private static var titlebarHeight: CGFloat { NSWindow.frameRect(forContentRect: .zero, styleMask: .titled).height }
 
     /// Every view below reads the controller directly: with Observation each one re-renders for the
-    /// properties it read, not for every change. So the toast, the sheet and the footer are views of
+    /// properties it read, not for every change. So the toast, the form and the footer are views of
     /// their own — read here, any of them would re-run this body on every change to it. The list
     /// reads `controller.rows`, which changes only when a row does: not the workspace, whose sidebar
     /// frame and remembered choices no row draws.
@@ -154,7 +154,7 @@ struct SidebarView: View {
                     .background(NativeRowHighlight.off)
                     .background(OverlayScroller(overhang: SidebarRowLayout.listOverhang(scale)))
                     .background(SectionCrossing { controller.crossSections(down: $0) })
-                    // A plain ↩: ⌘↩ is the sheets' commit key, not the list's.
+                    // A plain ↩: ⌘↩ is the forms' commit key, not the list's.
                     .onKeyPress(.return, phases: .down) { press in
                         guard press.modifiers.isEmpty else { return .ignored }
                         controller.activateSelection()
@@ -172,7 +172,7 @@ struct SidebarView: View {
                         return controller.stepActivity(press.key == .rightArrow ? 1 : -1) ? .handled : .ignored
                     }
                     // On the list, not a menu command: a menu's key equivalent would beat a text field's
-                    // own ⌘⌫ — delete to the line's start — in every sheet and field of the app. ⌫ arrives
+                    // own ⌘⌫ — delete to the line's start — in every form and field of the app. ⌫ arrives
                     // as U+007F: `KeyEquivalent.delete` is U+0008, which a key press never matches.
                     .onKeyPress("\u{7F}", phases: .down) { press in
                         guard press.modifiers == .command else { return .ignored }

@@ -8,7 +8,7 @@ import AiTermUI
 /// acts on the signal as it is now, or on nothing once it is gone.
 @MainActor @Observable
 final class SignalsSheetModel: Identifiable {
-    /// One signal as the sheet lists it.
+    /// One signal as the list draws it.
     struct Row: Equatable, Identifiable {
         var id: UUID
         /// Its Start trigger's source, as its heading marks it.
@@ -46,7 +46,7 @@ final class SignalsSheetModel: Identifiable {
         var new: @MainActor () -> Void = {}
         /// Whether the workspace can change now: every action but Edit and New greys without it.
         var canChange: @MainActor () -> Bool = { true }
-        /// Whether Edit Signal… and New Signal… can open their sheet now.
+        /// Whether Edit Signal… and New Signal… can open their form now.
         var canEdit: @MainActor () -> Bool = { true }
     }
 
@@ -146,7 +146,7 @@ final class SignalsSheetModel: Identifiable {
         let nextRuns = SignalSidebar.nextRuns(in: state, now: now, calendar: calendar)
         return signals.enumerated().map { index, signal in
             // Each issue whole, and its gist for the chip: a failing read's gist leaves out the server's error, which can
-            // run past the sheet, and keeps the source and when AiTerm tries again.
+            // run past the form, and keeps the source and when AiTerm tries again.
             var issues = signal.isValid ? [] : ["This signal can’t run as it is set up."]
             var gists = issues
             if let failure = failure(signal.id) {

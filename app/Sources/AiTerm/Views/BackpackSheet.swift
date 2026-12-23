@@ -21,7 +21,7 @@ enum BackpackSheetPresentation {
     static let looking = "Looking for hotspots…"
     /// For a hotspot other than the remembered one: its password is typed, then kept.
     static let newHotspot = "Type its password; it is kept in Keychain once the Mac has joined."
-    /// How often the sheet scans again, so the iPhone's hotspot appears soon after its screen opens.
+    /// How often the form scans again, so the iPhone's hotspot appears soon after its screen opens.
     static let rescan: Duration = .seconds(5)
     static let phoneSteps = [
         "Unlock the iPhone and open Settings › Personal Hotspot.",
@@ -115,7 +115,7 @@ final class BackpackSheetModel: Identifiable {
     /// person types. Empty sends none, and the saved one is used.
     var password = ""
     /// Signals can schedule work between agent turns. While they can, Never is the
-    /// only available choice, including if it starts after this sheet was opened.
+    /// only available choice, including if it starts after this form was opened.
     private var selectedUntil: BackpackUntil = .turnedOff
     var until: BackpackUntil {
         get { canSelectUntil(selectedUntil) ? selectedUntil : .turnedOff }
@@ -197,7 +197,7 @@ final class BackpackSheetModel: Identifiable {
     var isSafe: Bool { backpack.phase == .safe }
     /// Also Connect again after a failure: there is no Back, the fields stay live.
     var canConnect: Bool { missing.isEmpty && network != nil && !isConnecting }
-    /// Nothing left to show once a connect started: the mode turned off, or ended, under the sheet.
+    /// Nothing left to show once a connect started: the mode turned off, or ended, under the form.
     /// A failure keeps its phase, and with it the fields and Connect.
     var isOver: Bool {
         started && !connecting && !backpack.busy && !backpack.isOn && backpack.phase == nil
@@ -267,7 +267,7 @@ final class BackpackSheetModel: Identifiable {
     @discardableResult
     func lidClosed() -> Task<Void, Never>? {
         if !isConnecting { return cancel() }
-        backpack.finishWithoutSheet()
+        backpack.finishWithoutForm()
         return nil
     }
 }

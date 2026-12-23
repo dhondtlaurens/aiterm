@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// A `UserDefaults` domain of its own, for a test, an image or a Settings sheet that must start from
+/// A `UserDefaults` domain of its own, for a test, an image or a Settings form that must start from
 /// nothing and never read or write the developer's. Its name is a path in a temporary folder, which
 /// cfprefsd takes as the file to keep the domain in: a suite named like an app instead lands in
 /// `~/Library/Preferences`, and cfprefsd writes it back there, if only as an empty dictionary, even

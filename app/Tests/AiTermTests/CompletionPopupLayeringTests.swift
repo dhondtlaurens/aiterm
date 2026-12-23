@@ -16,22 +16,22 @@ import Testing
         let project = Project.make(name: "AiTerm", path: "/tmp", provider: .none, addedAt: Date())
         var draft = TaskDraft.initial(project: project, state: .empty, git: controller.git, home: ScratchHome.bare, defaults: ScratchDefaults.make())
         draft.promptText = "One\nTwo\n/s"
-        let model = controller.sheets.makeCreationModel(project: project, draft: draft, jira: nil)
-        let host = testHost(NewTaskSheet(model: model).seeded(step: TaskCreation.promptStep), size: CGSize(width: Sheet.paneWidth, height: 620))
+        let model = controller.forms.makeCreationModel(project: project, draft: draft, jira: nil)
+        let host = testHost(NewTaskSheet(model: model).seeded(step: TaskCreation.promptStep), size: CGSize(width: Pane.least, height: 620))
         let window = testWindow(contentRect: host.frame, styleMask: [])
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
         window.orderFront(nil)
         defer { window.orderOut(nil) }
         host.layoutSubtreeIfNeeded()
-        // The sheet's catalogue load closes the popup when it lands; open it after that.
+        // The form's catalogue load closes the popup when it lands; open it after that.
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
 
         let rows = SkillCatalog.matchLimit
         let completions = model.completions
         completions.visible = (0..<rows).map { AgentCompletion(name: "skill-\($0)", kind: .skill, detail: nil, source: .user) }
         completions.line = CGRect(x: Space.snug, y: 170, width: 0, height: 16)
-        completions.fieldWidth = Sheet.width
+        completions.fieldWidth = Pane.leastColumn
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         host.layoutSubtreeIfNeeded()
 
@@ -41,7 +41,7 @@ import Testing
         let height = CGFloat(rows) * Size.menuRow + 2 * Space.tight
         // The panel's own padding, between its hairline and the rows: no glyph and no row highlight
         // reach it — the pointer, wherever it is, moves the highlight — so only the fill shows.
-        let x = field.minX + CompletionPopup.leading(anchorX: completions.line.minX, width: Sheet.width, fieldWidth: Sheet.width) + (1 + Space.tight) / 2
+        let x = field.minX + CompletionPopup.leading(anchorX: completions.line.minX, width: Pane.leastColumn, fieldWidth: Pane.leastColumn) + (1 + Space.tight) / 2
         #expect(top + height > field.maxY + 50, "the popup must hang well past the field to test anything")
 
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
@@ -53,7 +53,7 @@ import Testing
         // Measured against each other, not against `Palette.menu` resolved in-process: an
         // offscreen test window composites the window colours lighter than they resolve, and shades
         // them by a few steps down the popup. What used to cover it — the command preview's
-        // `codeBackground`, the caption's glyphs — sits twenty and more steps off the fill.
+        // a code block's ground, the caption's glyphs — sits twenty and more steps off the fill.
         let middle = top + height / 2
         let fill = try pixel(x, middle)
         let sheet = try pixel(field.minX - Space.margin / 2, middle)

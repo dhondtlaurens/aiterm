@@ -9,7 +9,7 @@ import SwiftUI
 /// outline rings, the focus ring) are not sizes and do not scale.
 ///
 /// Read from the environment, like `Surface`, so a subtree can be drawn at a different scale from
-/// its parent. The sidebar is scaled; every sheet resets to `.standard`: its switches and
+/// its parent. The sidebar is scaled; every form resets to `.standard`: its switches and
 /// checkboxes are AppKit's own and do not grow, and its fields, selects and buttons are drawn at
 /// one size beside them.
 public struct InterfaceScale: Equatable, Sendable {

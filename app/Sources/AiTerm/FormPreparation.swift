@@ -13,22 +13,22 @@ struct SettingsConnections: Sendable {
 /// New Task, New Review, Settings — and New Terminal before the checkout monitor's first pass — read something first, and
 /// the menu stays enabled meanwhile. Whatever is asked for next cancels the preparation still pending.
 @MainActor
-final class SheetCoordinator {
+final class FormPreparation {
     /// How often a form that reads first was asked for: a draft read meanwhile does not take the keyboard when it is ready
     /// (`PaneCoordinator.newTask`).
     private(set) var asked = 0
     /// The preparation on its way to a form, if any; tests await it.
-    private(set) var preparingSheet: Task<Void, Never>?
+    private(set) var preparing: Task<Void, Never>?
 
     private let projects: ProjectActions
     private let workspace: WorkspaceStore
     private let checkouts: CheckoutMonitor
     private let agents: AgentIntegrations
     private let git: any GitRunning
-    /// Where the sheets read and remember their agent and model choices: the app's own defaults, a
+    /// Where the forms read and remember their agent and model choices: the app's own defaults, a
     /// test's scratch suite.
     private let defaults: UserDefaults
-    /// The home whose agent configuration the sheets read — models, skills, commands. The
+    /// The home whose agent configuration the forms read — models, skills, commands. The
     /// person's own in the app; a test's is a bare directory of its own.
     private let harnessHome: URL
     /// Read the saved Jira, GitLab and GitHub connections. Each reads the Keychain (Jira and GitLab
@@ -37,7 +37,7 @@ final class SheetCoordinator {
     private let gitLabSettings: @Sendable () -> GitLabConfig?
     private let gitHubSettings: @Sendable () -> GitHubConfig?
     private let integrationSettings: @Sendable () -> IntegrationSettingsState
-    /// What the creation sheets' Create runs.
+    /// What the creation forms' Create runs.
     private let launcher: TaskLauncher
 
     init(projects: ProjectActions, workspace: WorkspaceStore, checkouts: CheckoutMonitor, agents: AgentIntegrations, git: any GitRunning, harnessHome: URL,
@@ -65,18 +65,18 @@ final class SheetCoordinator {
 
     /// Ends the preparation still pending, as the app shuts down.
     func cancelPreparation() {
-        preparingSheet?.cancel()
-        preparingSheet = nil
+        preparing?.cancel()
+        preparing = nil
     }
 
     // -- what reads something first -----------------------------------------------------
     /// Hands `open` the saved connections Settings opens on, unless something else was asked for meanwhile. They are read off
     /// the main actor: the Keychain and UserDefaults, which can take a moment, and a Keychain that asks for access longer still.
     func prepareSettings(_ open: @escaping @MainActor (SettingsConnections) -> Void) {
-        preparingSheet?.cancel()
+        preparing?.cancel()
         asked += 1
         let integrations = integrationSettings, gitHub = gitHubSettings
-        preparingSheet = Task {
+        preparing = Task {
             let saved = await BackgroundWork.run { SettingsConnections(integrations: integrations(), gitHub: gitHub()) }
             guard !Task.isCancelled else { return }
             open(saved)
@@ -89,10 +89,10 @@ final class SheetCoordinator {
     func prepareNewTerminal(project: Project, _ open: @escaping @MainActor (_ name: String, _ branch: String) -> Void) {
         guard canChangeWorkspace, state.project(id: project.id) != nil else { return }
         if let branch = checkouts.projectBranch[project.id] { return open(state.suggestedTerminalName(in: project.id), branch) }
-        preparingSheet?.cancel()
+        preparing?.cancel()
         asked += 1
         let git = self.git
-        preparingSheet = Task {
+        preparing = Task {
             // A detached HEAD (128) names no branch, and the line then names none.
             let branch = await Log.git.attempt("Reading the branch of \(project.path)") {
                 try await BackgroundWork.run { try git.ask(["symbolic-ref", "--short", "HEAD"], in: project.path, none: [128]) }
@@ -102,7 +102,7 @@ final class SheetCoordinator {
         }
     }
 
-    /// New Task's model, its draft read off the main actor as a sheet's is (`prepared`): the pane coordinator's to
+    /// New Task's model, its draft read off the main actor as a form's is (`prepared`): the pane coordinator's to
     /// keep as a draft. Nil when the workspace can't change, or the project went, by the time it is read.
     func prepareNewTask(project: Project) async -> TaskCreationModel? {
         nonisolated(unsafe) let defaults = defaults
@@ -183,9 +183,9 @@ final class SheetCoordinator {
             canChangeWorkspace: { [weak workspace] in workspace?.canChangeWorkspace == true })
     }
 
-    // -- the creation sheets' models -----------------------------------------------------
+    // -- the creation forms' models -----------------------------------------------------
     /// `catalogue` is the one `draft` was built from, if the caller read it, and `catalogueFailure`
-    /// why it is empty if reading it failed; `jira` is the connection read when the sheet was prepared.
+    /// why it is empty if reading it failed; `jira` is the connection read when the form was prepared.
     func makeCreationModel(project: Project, draft: TaskDraft, catalogue: [AgentModel]? = nil, catalogueFailure: String? = nil,
                            jira: JiraConfig?, gitLab: GitLabConfig? = nil, remote: RemoteInfo? = nil) -> TaskCreationModel {
         // The model's id is the draft's: its create knows which draft it came from.

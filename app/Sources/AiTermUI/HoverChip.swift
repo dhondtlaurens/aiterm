@@ -38,7 +38,7 @@ public struct HoverChip: View {
 
 extension View {
     /// Raises `chip` above this view while `shown`: centered on this view, with its trailing edge on this view's
-    /// when `alignment` is `.trailing` (a mark at a row's end, whose chip would otherwise run past the sheet), or its
+    /// when `alignment` is `.trailing` (a mark at a row's end, whose chip would otherwise run past the form), or its
     /// leading edge on this view's when `.leading` (a mark near a row's start), its foot
     /// `Space.hairline` clear of this view's head. It takes no clicks, so the pointer stays on what raised it.
     public func raisingHoverChip(_ chip: HoverChip?, shown: Bool, alignment: HorizontalAlignment = .center) -> some View {

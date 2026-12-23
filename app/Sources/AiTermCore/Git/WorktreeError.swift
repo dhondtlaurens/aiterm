@@ -67,5 +67,5 @@ public enum WorktreeError: Error, Equatable, LocalizedError {
 /// git could not count them.
 private func commits(_ count: Int?) -> String { count.map { "\($0) \($0 == 1 ? "commit" : "commits")" } ?? "commits" }
 
-/// A folder as the errors above name it: by its own name, which the sheet's destination line uses too.
+/// A folder as the errors above name it: by its own name, which the form's destination line uses too.
 private func folderName(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent }

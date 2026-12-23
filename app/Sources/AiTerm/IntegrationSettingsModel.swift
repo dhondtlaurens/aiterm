@@ -109,7 +109,7 @@ struct GitHubFields: ServiceFields {
 
 /// Whether each saved service's last connection test failed, which the tab Settings opens on reads.
 /// Held for the app's run: every opening tests again anyway, so this only has to outlive one
-/// presentation of the sheet until the next.
+/// presentation of the form until the next.
 @MainActor
 final class ServiceTestRecord {
     static let shared = ServiceTestRecord()
@@ -476,7 +476,7 @@ final class IntegrationSettingsModel {
     /// disconnected and left blank. All or nothing: every card is checked before the first write,
     /// so a card that cannot save leaves the others as they were, and a write the Keychain refuses
     /// puts back the ones made before it. `nil` when all of it was done; else what stopped it, for
-    /// the sheet's footer — and which services stayed changed, if the Keychain refused to put
+    /// the form's footer — and which services stayed changed, if the Keychain refused to put
     /// them back too. Both are optional, so blank fields store nothing.
     func save() -> String? {
         let writes: [PendingWrite]

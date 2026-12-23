@@ -12,7 +12,7 @@ import AiTermCore
 /// is not saved, and asks before that is lost. Review Decisions, New Terminal, Add Divider and Rename stand there too, and are not kept:
 /// another row chosen, they are gone.
 ///
-/// A form reads something off the main actor before it opens (`SheetCoordinator.prepareNewTask`). A preparation that
+/// A form reads something off the main actor before it opens (`FormPreparation.prepareNewTask`). A preparation that
 /// finishes adds its draft, but takes the selection only if nothing was chosen since it began: the person may have
 /// moved on to a task meanwhile.
 @MainActor
@@ -93,7 +93,7 @@ final class PaneCoordinator {
     /// The open forms being given the accounts Settings last saved; a test awaits it.
     @ObservationIgnored private(set) var reconnecting: Task<Void, Never>?
 
-    private let sheets: SheetCoordinator
+    private let forms: FormPreparation
     private let focus: RowFocus
     private let workspace: WorkspaceStore
     private let projects: ProjectActions
@@ -103,8 +103,8 @@ final class PaneCoordinator {
     @ObservationIgnored private let closeHooks = HookList<UUID>()
     @ObservationIgnored private var workspaceHook: WorkspaceStore.Hook?
 
-    init(sheets: SheetCoordinator, projects: ProjectActions, terminals: TerminalActions, focus: RowFocus, workspace: WorkspaceStore, prompter: any Prompter) {
-        self.sheets = sheets
+    init(forms: FormPreparation, projects: ProjectActions, terminals: TerminalActions, focus: RowFocus, workspace: WorkspaceStore, prompter: any Prompter) {
+        self.forms = forms
         self.projects = projects
         self.terminals = terminals
         self.focus = focus
@@ -138,8 +138,8 @@ final class PaneCoordinator {
             for draft in self?.drafts ?? [] {
                 guard !Task.isCancelled else { return }
                 switch draft.form {
-                case .newTask(let model): await self?.sheets.reconnect(model)
-                case .newReview(let model): await self?.sheets.reconnect(model)
+                case .newTask(let model): await self?.forms.reconnect(model)
+                case .newReview(let model): await self?.forms.reconnect(model)
                 case .project(let model): await model.loadProjects()
                 case .signal: break
                 }
@@ -187,19 +187,19 @@ final class PaneCoordinator {
     /// A New Task draft in `project`, always a new one beside any already open.
     func newTask(project: Project) {
         guard workspace.state.project(id: project.id) != nil else { return }
-        prepare { [sheets] in await sheets.prepareNewTask(project: project).map { .newTask($0) } }
+        prepare { [forms] in await forms.prepareNewTask(project: project).map { .newTask($0) } }
     }
 
     /// A New Review draft in `project`, as `newTask`'s.
     func newReview(project: Project) {
         guard workspace.state.project(id: project.id) != nil else { return }
-        prepare { [sheets] in await sheets.prepareNewReview(project: project).map { .newReview($0) } }
+        prepare { [forms] in await forms.prepareNewReview(project: project).map { .newReview($0) } }
     }
 
     /// Edit Project on the project as it is now, ready at once: one draft for each project, brought back while it is open.
     func edit(project: Project) {
         guard workspace.canChangeWorkspace, let current = workspace.state.project(id: project.id) else { return }
-        sheets.cancelPreparation()
+        forms.cancelPreparation()
         let open = drafts(in: project.id).first { if case .project = $0.form { true } else { false } }
         if let open { focus.select(.draft(open.id)) }
         else { self.open(Draft(form: .project(projects.makeProjectSheet(ProjectPreparation(project: current), editing: true))), select: true) }
@@ -233,7 +233,7 @@ final class PaneCoordinator {
     /// draft for each, so no save can undo another's.
     func open(signal model: SignalModel) {
         guard workspace.canChangeWorkspace else { return }
-        sheets.cancelPreparation()
+        forms.cancelPreparation()
         let from: PaneList? = if case .list(let list)? = focus.selection { list } else { nil }
         if let edited = model.editedSignal, let index = drafts.firstIndex(where: { $0.id == draft(editing: edited)?.id }) {
             if let from { drafts[index].from = from }
@@ -247,13 +247,13 @@ final class PaneCoordinator {
     private func prepare(_ form: @escaping @MainActor () async -> Draft.Form?) -> UUID? {
         guard workspace.canChangeWorkspace else { return nil }
         // What the person asked for last is the form they will type into: another still being prepared is dropped.
-        sheets.cancelPreparation()
-        let key = UUID(), chosen = focus.generation, askedBefore = sheets.asked
+        forms.cancelPreparation()
+        let key = UUID(), chosen = focus.generation, askedBefore = forms.asked
         preparations[key] = Task { [weak self] in
             guard let self else { return }
             defer { preparations[key] = nil }
             guard let form = await form(), !Task.isCancelled, workspace.canChangeWorkspace else { return }
-            open(Draft(form: form), select: focus.generation == chosen && sheets.asked == askedBefore)
+            open(Draft(form: form), select: focus.generation == chosen && forms.asked == askedBefore)
         }
         return key
     }
@@ -270,7 +270,7 @@ final class PaneCoordinator {
     /// selected now; from another list, to the row that one would have gone back to. What is not kept goes back to a list
     /// that is, which is still open.
     func open(_ list: PaneList, _ model: () -> OpenList.Model) {
-        sheets.cancelPreparation()
+        forms.cancelPreparation()
         var before = focus.selection
         while case .list(let front)? = before, list.isKept || !front.isKept { before = lists[front]?.before }
         lists[list] = OpenList(model: lists[list]?.model ?? model(), before: before)
@@ -326,7 +326,7 @@ final class PaneCoordinator {
             return open(.settings) { .settings(settings) }
         }
         let chosen = focus.generation
-        sheets.prepareSettings { [weak self] connections in
+        forms.prepareSettings { [weak self] connections in
             guard let self, focus.generation == chosen else { return }
             let model = make(connections)
             open(.settings) { .settings(model) }
@@ -375,7 +375,7 @@ final class PaneCoordinator {
     /// for git does not open once something else was chosen meanwhile.
     func newTerminal(project: Project) {
         let chosen = focus.generation
-        sheets.prepareNewTerminal(project: project) { [weak self] name, branch in
+        forms.prepareNewTerminal(project: project) { [weak self] name, branch in
             guard let self, focus.generation == chosen else { return }
             ask(.newTerminal(project, branch: branch), name: name)
         }

@@ -127,19 +127,19 @@ import AiTermUI
                 Color.clear.onAppear { set(room.frame(in: .named("pane"))) }.onChange(of: room.frame(in: .named("pane"))) { _, now in set(now) }
             }
         }
-        let layout = PaneFrame(measures: PaneMeasures(Sheet.paneWidth)) {
+        let layout = PaneFrame(measures: PaneMeasures(Pane.least)) {
             Color.clear.frame(height: 118).layoutValue(key: PanePartKey.self, value: .header)
             probe { found.step = $0 }.layoutValue(key: PanePartKey.self, value: .step)
             probe { found.following = $0 }.frame(idealHeight: 600).layoutValue(key: PanePartKey.self, value: .following)
             Color.clear.frame(height: 160).layoutValue(key: PanePartKey.self, value: .footer)
         }
         .coordinateSpace(.named("pane"))
-        let host = testHost(layout, size: CGSize(width: Sheet.paneWidth, height: height))
+        let host = testHost(layout, size: CGSize(width: Pane.least, height: height))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         settle(host) { found.step != .zero && found.following != .zero }
         #expect(found.step.minY == 118 && found.step.maxY == found.following.minY && found.following.maxY == height - 160 - Space.block)
-        #expect(found.following.minX == Space.margin && found.following.width == Sheet.paneWidth - 2 * Space.margin)
+        #expect(found.following.minX == Space.margin && found.following.width == Pane.least - 2 * Space.margin)
         #expect(found.step.height >= found.following.height && found.following.height <= Pane.followingHeight)
     }
 
@@ -166,7 +166,7 @@ import AiTermUI
     /// The sixth branch under the last field of a short, narrow pane is on screen: the list takes the side with room.
     @Test func theLastFieldsWholeListIsInReach() throws {
         let model = model(step: 1)
-        let host = testHost(NewTaskSheet(model: model).seeded(step: 1, open: .base), size: CGSize(width: Sheet.paneWidth, height: 560))
+        let host = testHost(NewTaskSheet(model: model).seeded(step: 1, open: .base), size: CGSize(width: Pane.least, height: 560))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         settle(host)

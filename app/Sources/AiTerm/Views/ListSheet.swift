@@ -115,11 +115,11 @@ struct ListSheet<Item: Identifiable, Row: View, Footer: View>: View where Item.I
 }
 
 extension EnvironmentValues {
-    /// ↩'s pending request to open this list sheet row's menu, nil on every row it is not for.
+    /// ↩'s pending request to open this list row's menu, nil on every row it is not for.
     @Entry var rowMenuOpening: RowMenuOpening? = nil
 }
 
-/// A run of a list sheet's rows under an optional heading: the Archive's dates, or one unheaded group.
+/// A run of a list's rows under an optional heading: the Archive's dates, or one unheaded group.
 struct ListGroup<Item> {
     var heading: String?
     var items: [Item]
@@ -249,7 +249,7 @@ struct ListSheetRow<Mark: View, Trailing: View, Detail: View>: View {
     }
 }
 
-/// A list sheet row's title line with a caption: the title from the leading edge, the caption ending on the trailing
+/// A list row's title line with a caption: the title from the leading edge, the caption ending on the trailing
 /// one, `spacing` apart. The title is what cuts; the caption stays whole while it takes at most a third of the line, and
 /// past that is offered the third, so the title always keeps the rest. Its first subview is the title, its second the
 /// caption, both one line.

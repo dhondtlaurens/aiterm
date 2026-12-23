@@ -57,7 +57,7 @@ import AiTermUI
         ]
         return values
     }
-    /// A schedule's and the Operator Done's sheets, as the 1B/2B proposal draws them; drawn last so no earlier image
+    /// A schedule's and the Operator Done's forms, as the 1B/2B proposal draws them; drawn last so no earlier image
     /// moves.
     static var scheduled: [Snapshot] {
         var values: [Snapshot] = []
@@ -92,7 +92,7 @@ import AiTermUI
         ]
         return values
     }
-    /// A project signal's sheets: a GitLab review signal at each step, a weekly schedule's Done when on You decide, and
+    /// A project signal's forms: a GitLab review signal at each step, a weekly schedule's Done when on You decide, and
     /// the review signal's Done when on You decide, removing its task with its merged branch. Drawn after every other
     /// signal image so none of those moves.
     static var project: [Snapshot] {

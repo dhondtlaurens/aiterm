@@ -13,7 +13,7 @@ final class SnapshotAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Renders the sidebar, every sheet and every Settings tab to PNGs, offscreen, so the
+/// Renders the sidebar, every form and every Settings tab to PNGs, offscreen, so the
 /// implementation can be checked against the design without a screen recorder.
 /// Only runs when `AITERM_SNAPSHOT_DIR` is set; `scripts/snapshots.sh` is the front door, and it
 /// runs the debug build, so a release build carries none of this.
@@ -146,7 +146,7 @@ struct Snapshot {
 }
 
 /// Set while `ImageRenderer` draws, which cannot materialise a `ScrollView`'s contents:
-/// `SheetLayout` then lays its content out flat and clipped instead.
+/// what scrolls then lays its content out flat and clipped instead.
 private struct SnapshotRenderingKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {

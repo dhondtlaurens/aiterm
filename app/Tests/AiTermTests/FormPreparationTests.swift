@@ -79,7 +79,7 @@ import Testing
         #expect(controller.agents.statusLineInstalled[.claude] == true)
     }
 
-    /// A sheet's models and prompt completions come from the harness home the controller was
+    /// A form's models and prompt completions come from the harness home the controller was
     /// given, not the developer's own `~/.claude`: in a test that is a temporary directory.
     @Test func aCreationSheetReadsTheHarnessHome() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -93,7 +93,7 @@ import Testing
         let controller = AppController(store: StateStore(url: root.appendingPathComponent("state.json")), preferences: .scratch(),
                                        harnessHome: home, bundledResourcesURL: nil)
         let project = Project.make(name: "Repo", path: root.path, addedAt: Date())
-        let model = controller.sheets.makeCreationModel(
+        let model = controller.forms.makeCreationModel(
             project: project, draft: TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "sonnet", reasoning: nil), jira: nil)
 
         await model.loadAgentCatalogue()
@@ -131,7 +131,7 @@ import Testing
             integrationSettings: { calls.withLock { $0.append(Thread.isMainThread) }; return prepared })
         defer { controller.shutdown() }
         controller.presentSettings()
-        await controller.sheets.preparingSheet?.value
+        await controller.forms.preparing?.value
         #expect(controller.panes.settings?.integrations.jira.fields.site == "https://jira-b.invalid")
         #expect(controller.panes.settings?.integrations.jira.canDisconnect == true)
         #expect(calls.withLock { $0 } == [false])
@@ -159,7 +159,7 @@ import Testing
 
         // Asked for again while it is open, it goes where it is asked to: nothing is read a second time.
         controller.presentSettings(tab: .integrations)
-        #expect(controller.panes.settings === settings && controller.sheets.preparingSheet?.isCancelled != true)
+        #expect(controller.panes.settings === settings && controller.forms.preparing?.isCancelled != true)
         #expect(settings.tab == .integrations && settings.card == nil)
     }
 

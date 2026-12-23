@@ -543,7 +543,7 @@ private struct GraphQLPageInfo: Decodable {
 }
 
 
-/// One successful open listing for the lifetime of the client captured by a sheet's searcher.
+/// One successful open listing for the lifetime of the client captured by a form's searcher.
 /// The caller owns its read and cancellation; overlapping cold reads are not coalesced.
 private actor OpenPullListing {
     private var known: [MergeRequest]?

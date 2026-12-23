@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import AiTermCore
 
-/// Settings › Operator's edits, staged until the sheet's Save writes them through
+/// Settings › Operator's edits, staged until the form's Save writes them through
 /// `OperatorProfileStore.save`; Cancel drops the model and with it every edit. Each part of the
 /// profile is its own property, so a keystroke in Instructions redraws that group alone.
 @MainActor

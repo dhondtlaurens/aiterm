@@ -58,7 +58,7 @@ import AiTermUI
 
     private func checkHostedButton(_ copy: Copy) throws {
         let (view, expected) = field(copy)
-        let host = testHost(view, size: CGSize(width: Sheet.width, height: Sheet.height))
+        let host = testHost(view, size: CGSize(width: Pane.leastColumn, height: 560))
         let window = testWindow(hosting: host, styleMask: [])
         defer { window.orderOut(nil) }
         func button() -> NSObject? {

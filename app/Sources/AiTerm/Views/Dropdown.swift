@@ -4,7 +4,7 @@ import AiTermUI
 
 /// The key contract every dropdown in this app shares, as a pure function so it can be tested
 /// without rendering: arrows wrap, Return accepts, Escape closes the popup *only*, and anything
-/// else is left to the field and the sheet. `ChipsPicker` and the prompt's completion popup both
+/// else is left to the field and the form. `ChipsPicker` and the prompt's completion popup both
 /// answer their keys through it.
 enum DropdownKeys {
     enum Outcome: Equatable { case moved(Int), accepted(Int), closed, unhandled }

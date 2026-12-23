@@ -33,7 +33,7 @@ runs, with only those tasks, under the divider the project has in Projects; a pr
 the Operator's is left out. Its project heading is the same `HeadingRow` on a derived id
 (`OperatorSession.projectRowID`), so a project selected in one section is not selected in the other: no + and no
 menu, though it wears the project's Jira badge where it sits under Projects, beside the trailing column, its click and Return fold it there alone (`AppState.operatorFolded`, apart from `Project.collapsed`). Its
-`DividerRow` has no menu. A signal's priority is its place in its section's signals sheet (Move Up and Move Down in
+`DividerRow` has no menu. A signal's priority is its place in its section's signals list (Move Up and Move Down in
 a row's menu), project signals before Operator signals.
 
 A project heading shows its state at rest. Under Projects, its SSH tunnels follow its name: an off tunnel is its name
@@ -50,7 +50,7 @@ row's previous manual position is not remembered.
 Pause Operator / Resume Operator in its context menu; PROJECTS' + offers Add Project… and Add Divider…, then a separator and New Signal….
 Left of each +, while the section has a signal, `SectionSignalsButton` draws the signals glyph and the section's
 count in the +'s ink, `Palette.amber` while a source fails or an item is skipped (its help names the first), and
-opens that section's signals sheet. `SignalOperatorRow` is the active workload’s chat row,
+opens that section's signals list. `SignalOperatorRow` is the active workload’s chat row,
 waiting count, errors and window recovery. `HeadingRow` draws project headings in either section;
 its `HeadingValue` contains only the heading's drawn facts, folded counts (finished tasks apart, in the
 green chip) and tooltip. Folded, OPERATOR draws the Operator's own chip (`OperatorChip`: its most urgent state as a
@@ -153,7 +153,7 @@ its rule and the stack, the step's cards, what follows from it on a card of its 
 as its window and its header never moves between steps; only the step and what follows scroll. Everything stands on one
 column of at most `Pane.column` (`PaneMeasures`). From `Pane.columns` what follows stands beside the cards; in a narrower
 window it stands under them and scrolls with them, except under a prompt, which takes the height that is left. Under
-`Sheet.paneWidth` the pane scrolls sideways. What was picked in a step stands after its name where there is room; a form of
+`Pane.least` the pane scrolls sideways. What was picked in a step stands after its name where there is room; a form of
 more than three steps says it in the header's line. `ListPane` is the same frame for a list.
 
 `PaneStack` draws one sheet per step, the current one on top with a mark for what is picked on it. A step forward lifts

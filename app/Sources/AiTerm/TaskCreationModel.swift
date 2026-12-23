@@ -46,7 +46,7 @@ final class TaskCreation: CreationKind {
 
 }
 
-/// The New Task sheet's state.
+/// The New Task form's state.
 typealias TaskCreationModel = CreationModel<TaskCreation>
 
 extension CreationModel where Kind == TaskCreation {
@@ -77,7 +77,7 @@ extension CreationModel where Kind == TaskCreation {
             ? kind.findOwner(draft.existingBranch, kind.checkouts) : nil
     }
 
-    /// What git reports checked out, read off the main actor when the sheet opens. Unknown, no task
+    /// What git reports checked out, read off the main actor when the form opens. Unknown, no task
     /// is found to own the branch, and git refuses the task's own worktree if one does.
     func loadCheckouts() async {
         let path = project.path, git = git

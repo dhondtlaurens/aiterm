@@ -1,6 +1,6 @@
 import Foundation
 
-/// A task base that names the current branch before its first commit. The sheet can offer
+/// A task base that names the current branch before its first commit. The form can offer
 /// initialization; other callers still get an actionable explanation without promising a button.
 public struct UnbornBranchError: Error, Equatable, LocalizedError {
     public let branch: String

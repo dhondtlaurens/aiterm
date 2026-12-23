@@ -36,7 +36,7 @@ import Testing
         #expect(controller.state.lastAgentByProject[fixture.project.id] == nil)
     }
 
-    /// A project creating a task for the person says so as a sheet hears it, and the pick-up can wait for its turn.
+    /// A project creating a task for the person says so as a form hears it, and the pick-up can wait for its turn.
     @Test func aProjectBusyCreatingThrowsCreationBusy() async throws {
         let fixture = try await RaceFixture()
         let server = RecordingDaemon(holding: "window.createTask")
@@ -55,7 +55,7 @@ import Testing
         #expect(controller.state.tasks.map(\.title) == ["First"])
     }
 
-    /// A sheet's review of a branch a row has checked out opens in that row's window and brings it forward. A pick-up
+    /// A form's review of a branch a row has checked out opens in that row's window and brings it forward. A pick-up
     /// never does: it fails with the row's name, and nothing opens, comes forward or is added.
     @Test func aReviewOfABranchARowHasThrowsWithItsTitleAndOpensNothing() async throws {
         let fixture = try await TaskFixture(windowOpen: true, provider: .gitlab)
