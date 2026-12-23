@@ -38,7 +38,7 @@ struct BranchLabelView: View {
                     .truncationMode(.middle)
                     .layoutPriority(0)
                 if label.extra > 0 {
-                    Badge("+\(label.extra)")
+                    Badge("+\(label.extra)", style: .recessed)
                         .fixedSize()
                         .layoutPriority(1)
                 }

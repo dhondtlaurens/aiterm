@@ -31,12 +31,12 @@ struct SignalOperatorRow: View {
                       activate: { controller.choose(.operatorChat) }) {
             SidebarRowContent(avatars: AvatarGroup(marks: [value.agent.session], overflow: 0)) {
                 VStack(alignment: .leading, spacing: scale(Space.tight)) {
-                    RowTitle(value.title, tabular: true)
+                    RowTitle(value.title, tabular: true, waits: value.mark.waitsOnYou)
                     OperatorActivityCaption(line: line, completed: value.completedActivity, event: value.event)
                 }.layoutPriority(1)
             } mark: {
                 TaskRowMarkView(mark: value.mark, size: SidebarRowLayout.trailingGlyph(scale), beckons: true)
-                    .frame(width: SidebarRowLayout.trailingSlot(scale))
+                    .markSlot()
             }
         }
         .modifier(RowCommandContextMenu(groups: Self.commands(value: value, controller: controller)))

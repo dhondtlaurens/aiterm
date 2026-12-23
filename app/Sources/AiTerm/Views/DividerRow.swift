@@ -6,9 +6,8 @@ import AiTermCore
 /// and hovers to nothing — only its context menu responds, and in the Operator's section it has none
 /// (`commandsShown` false): there it only heads the projects under it.
 ///
-/// The name takes the Projects header's exact treatment and place, because that is what it is: a
-/// heading for the projects under it, leading at the headings' x, in its own case as the person typed
-/// it; one rule fills the rest of the row. A divider with no name is the rule alone. The rule is the
+/// The name leads at the headings' x, in its own case as the person typed it, a step under a section's heading: it
+/// parts the projects under it from those above, and is no section. One rule fills the rest of the row. A divider with no name is the rule alone. The rule is the
 /// house `Hairline`, which stays horizontal inside an `HStack` where SwiftUI's own `Divider` turns
 /// vertical. In the Operator's section the rule ends before the trailing slot, which carries the Operator's status
 /// line through it.
@@ -29,7 +28,7 @@ struct DividerRow: View {
         let commands = commands()
         HStack(spacing: scale(Space.base)) {
             if !name.isEmpty {
-                SidebarHeading(name)
+                SidebarHeading(name, quiet: true)
                     .lineLimit(1).truncationMode(.tail).fixedSize(horizontal: true, vertical: false)
             }
             Hairline()
@@ -38,7 +37,7 @@ struct DividerRow: View {
             }
         }
         .frame(height: scale(Size.menuRow))
-        .modifier(StatusLineOverlay(id: entry.id, rows: statusLine, reach: StatusLineReach.halfGap))
+        .modifier(StatusLineOverlay(id: entry.id, rows: statusLine))
         .modifier(SidebarHeadingInset())
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

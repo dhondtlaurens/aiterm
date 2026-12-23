@@ -11,7 +11,7 @@ import AiTermCore
 ///
 /// A folded OPERATOR heading leads with the Operator's own chip (`lead`): its most urgent state as a row's mark
 /// draws it, and its unfinished tasks. A folded OPERATOR heading or project header ends with the finished chip: the
-/// finished disc and how many tasks are really done, on the green wash, apart from done's blue.
+/// finished disc and how many tasks are really done.
 ///
 /// With `open`, as on a folded OPERATOR or PROJECTS heading, each chip is its own button, named for its own count,
 /// and its click is `open(target)`. Without, as on a project header, the strip is one label.
@@ -92,25 +92,21 @@ private struct ChipView: View {
 
     private var ink: Color {
         switch chip.family {
-        // Waiting is quiet: nothing of it runs, so the muted ink of idle, beside its dashed ring.
-        case .idle, .waiting: return Palette.muted
-        // Brighter than idle: at 8 pt a spinner arc and a hollow ring are nearly the same shape,
-        // so the ink is what separates "running" from "waiting for nobody".
+        // Quiet: none of them waits on you, and the mark says which it is.
         // A row in the background is counted with working (`SidebarModel.statusCounts`).
-        case .working, .background: return Palette.text
+        case .idle, .waiting, .working, .background, nil: return Palette.muted
         case .needsInput: return Palette.badgeAmber
         case .done: return Palette.link
-        case nil: return Palette.green
         }
     }
 
-    /// The chip's fill and edge, one `Palette` pair per status family.
-    private var wash: (fill: Color, stroke: Color) {
+    /// The chip's fill and edge, one `Palette` pair for each family that waits on you; the others are their mark and
+    /// their number, so a folded heading shows first what needs you.
+    private var wash: (fill: Color, stroke: Color)? {
         switch chip.family {
-        case .idle, .working, .background, .waiting: return (Palette.statusChipQuietFill, Palette.statusChipQuietStroke)
+        case .idle, .working, .background, .waiting, nil: return nil
         case .needsInput: return (Palette.statusChipAttentionFill, Palette.statusChipAttentionStroke)
         case .done: return (Palette.statusChipDoneFill, Palette.statusChipDoneStroke)
-        case nil: return (Palette.statusChipFinishedFill, Palette.statusChipFinishedStroke)
         }
     }
 
@@ -119,9 +115,10 @@ private struct ChipView: View {
             mark
             if let number { Text("\(number)").font(Typography.chip.tabular).foregroundStyle(ink) }
         }
-        .padding(.horizontal, scale(Space.tight))
+        // With no box to stand off from, a count needs only its distance to the next.
+        .padding(.horizontal, scale(wash == nil ? Space.hairline : Space.tight))
         .frame(height: scale(Size.chip))
-        .chipChrome(fill: wash.fill, stroke: wash.stroke)
+        .chipChrome(fill: wash?.fill ?? .clear, stroke: wash?.stroke ?? .clear)
     }
 
     @ViewBuilder private var mark: some View {

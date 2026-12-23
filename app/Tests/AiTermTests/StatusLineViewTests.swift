@@ -62,25 +62,24 @@ struct StatusLineViewTests {
 
     /// A stroke stops `Space.base` short of a mark's centre (its round end included), 3 pt clear of the 10 pt ring, and
     /// `Size.statusStop` short of a stop's; through a row with nothing at its centre it is one stroke, edge to edge;
-    /// at each interface size.
+    /// at each interface size. The centre is the mark's, below the row's middle: a row reaches further above it than under.
     @Test(arguments: InterfaceScale.all)
     func strokesStopShortOfMarksAndStops(scale: InterfaceScale) throws {
-        let height: CGFloat = 60, width = StatusLineSegment.lineWidth(scale)
-        let mark = StatusLineSegment.strokes(StatusLinePiece(above: .rest, below: .acting, node: .mark), height: height, scale: scale)
-        #expect(mark.map(\.from) == [0, height / 2 + scale(Space.base) + width / 2])
-        #expect(mark.map(\.to) == [height / 2 - scale(Space.base) - width / 2, height])
+        let height: CGFloat = 60, centre: CGFloat = 38, width = StatusLineSegment.lineWidth(scale)
+        let mark = StatusLineSegment.strokes(StatusLinePiece(above: .rest, below: .acting, node: .mark), height: height, centre: centre, scale: scale)
+        #expect(mark.map(\.from) == [0, centre + scale(Space.base) + width / 2])
+        #expect(mark.map(\.to) == [centre - scale(Space.base) - width / 2, height])
         #expect(scale(Space.base) - scale(Size.trailingGlyph) / 2 >= 3, "3 pt clear of the ring")
-        let stop = StatusLineSegment.strokes(StatusLinePiece(above: .asking, node: .stop(.asking)), height: height, scale: scale)
-        #expect(stop == [StatusLineStroke(from: 0, to: height / 2 - scale(Size.statusStop) - width / 2, ink: .asking)])
-        let through = StatusLineSegment.strokes(StatusLinePiece(above: .rest, below: .rest), height: height, scale: scale)
+        let stop = StatusLineSegment.strokes(StatusLinePiece(above: .asking, node: .stop(.asking)), height: height, centre: centre, scale: scale)
+        #expect(stop == [StatusLineStroke(from: 0, to: centre - scale(Size.statusStop) - width / 2, ink: .asking)])
+        let through = StatusLineSegment.strokes(StatusLinePiece(above: .rest, below: .rest), height: height, centre: centre, scale: scale)
         #expect(through == [StatusLineStroke(from: 0, to: height, ink: .rest)])
-        #expect(StatusLineSegment.strokes(StatusLinePiece(above: .rest, node: .mark), height: height, scale: scale).count == 1,
+        #expect(StatusLineSegment.strokes(StatusLinePiece(above: .rest, node: .mark), height: height, centre: centre, scale: scale).count == 1,
                 "the end of the line has nothing below its mark")
     }
 
     /// The History rail marches the stretch to running work down with the Operator's line, and holds it still under
-    /// Reduce Motion: the card's own panel does not inherit the sidebar's `motionStill`, so the rail reads it, and the
-    /// system setting, itself.
+    /// Reduce Motion, which the rail reads itself, with the sidebar's `motionStill`.
     @Test func theHistoryRailMarchesOnlyWhileMotionIsAllowed() throws {
         let strokes = [TaskHistoryStroke(points: [CGPoint(x: 8, y: 0), CGPoint(x: 8, y: 30)], ink: .acting),
                        TaskHistoryStroke(points: [CGPoint(x: 8, y: 30), CGPoint(x: 8, y: 50)], ink: .rest)]
@@ -99,7 +98,7 @@ struct StatusLineViewTests {
             #expect(moving.shapes[0].animation(forKey: DashMarch.key) == nil)
         } else {
             let march = try #require(moving.shapes[0].animation(forKey: DashMarch.key) as? CABasicAnimation)
-            #expect((march.toValue as? CGFloat) == (march.fromValue as? CGFloat).map { $0 - (Space.hairline + Space.tight) })
+            #expect((march.toValue as? CGFloat) == (march.fromValue as? CGFloat).map { $0 - 2 * Space.hairline }, "one dash of its own pattern")
         }
         #expect(try rail(.reduceMotion).shapes.allSatisfy { $0.animation(forKey: DashMarch.key) == nil })
     }

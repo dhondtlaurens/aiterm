@@ -73,6 +73,8 @@ public struct Badge: View {
     public enum Style: Equatable, Sendable {
         /// The wash is always there. The default.
         case boxed
+        /// Boxed, its label in the surface's secondary ink: a count beside the thing it adds to.
+        case recessed
         /// No wash until the pointer is over it; the label in the surface's secondary ink.
         case quiet
         /// A quiet badge that rests further back: the label in the surface's tertiary ink. A project heading's
@@ -80,7 +82,7 @@ public struct Badge: View {
         case faint
 
         /// No box at rest and no padding of its own: `.quiet` and `.faint`.
-        var isQuiet: Bool { self != .boxed }
+        var isQuiet: Bool { self == .quiet || self == .faint }
     }
 
     /// Where the badge's hover chip stands.
@@ -223,11 +225,11 @@ public struct Badge: View {
 
     /// The label's ink, isolated the same way `fill` is: the surface's ink in a box. A quiet badge
     /// inks its label in the surface's secondary ink instead: with no box to hold it, the text has
-    /// to sit back from the row's title on its own; a faint badge, further back still, the tertiary ink.
+    /// to sit back from the row's title on its own; a faint badge, further back still, the tertiary ink. A recessed one keeps its box and takes the secondary ink.
     static func labelInk(surface: Surface, style: Style = .boxed) -> Color {
         switch style {
         case .boxed: surface.ink
-        case .quiet: surface.secondaryInk
+        case .quiet, .recessed: surface.secondaryInk
         case .faint: surface.tertiaryInk
         }
     }

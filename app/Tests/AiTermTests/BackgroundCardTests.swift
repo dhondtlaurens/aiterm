@@ -6,8 +6,7 @@ import Testing
 @testable import AiTerm
 @testable import AiTermTestSupport
 
-/// The card a background mark opens (proposal Background work on your own tasks B, and A of its several jobs, 22 Oct
-/// 2026): what it says, when it opens and closes, and that it lies over its row without growing it.
+/// What a row says of its work: the groups its open pane shows, its words for VoiceOver, and the signals disc's card.
 @MainActor
 struct BackgroundCardTests {
     private let tests = BackgroundJob(kind: .shell, text: "scripts/test.sh all")
@@ -18,15 +17,15 @@ struct BackgroundCardTests {
         let reason = WaitReason(agent: .claude, text: "Allow **npm run dev**?")
         let alone = BackgroundCard(jobs: [], reason: reason)
         #expect(!alone.isEmpty && alone.agents == nil)
-        #expect(alone.rows() == [.heading("Needs input"), .reason(reason)])
+        #expect(alone.hasNow && alone.groups().isEmpty, "the question stands over the groups")
         let mixed = BackgroundCard(jobs: [tests, server], reason: reason)
-        #expect(mixed.rows() == [.heading("Needs input"), .reason(reason), .heading("Working"), .job(tests), .job(server)])
+        #expect(mixed.groups() == [.init(title: "Working", rows: [.job(tests), .job(server)])])
         #expect(mixed.accessibilityValue(status: .needsInput)
             == "Needs input. Allow **npm run dev**?. Background work: scripts/test.sh all, npm run dev")
     }
 
     @Test func itDescribesWorkWithoutClaimingTheTurnEnded() {
-        #expect(BackgroundCard(jobs: [tests]).rows() == [.heading("Working"), .job(tests)])
+        #expect(BackgroundCard(jobs: [tests]).groups() == [.init(title: "Working", rows: [.job(tests)])])
         #expect(BackgroundCard(jobs: [tests, ci]).spoken
                 == "Background work: scripts/test.sh all, Watch CI on !45 until the pipeline ends")
     }
@@ -78,14 +77,14 @@ struct BackgroundCardTests {
         #expect(SidebarModel.aggregate(tabs: [session]) == .done)
         let card = BackgroundCard(jobs: SidebarModel.displayJobs(of: [session]))
         #expect(card.working.isEmpty && card.idle.count == 8)
-        #expect(card.rows() == [.teammates(count: 8, since: nil)])
+        #expect(card.groups() == [.init(rows: [.teammates(count: 8, since: nil)])])
     }
 
     /// Running work comes first; an idle teammate follows, under no heading of its own.
     @Test func idleTeammatesFollowTheRunningWork() {
         let reviewer = BackgroundJob(kind: .task, text: "Review the fix", idle: true)
         let card = BackgroundCard(jobs: [reviewer, tests, server])
-        #expect(card.rows() == [.heading("Working"), .job(tests), .job(server), .job(reviewer)])
+        #expect(card.groups() == [.init(title: "Working", rows: [.job(tests), .job(server)]), .init(rows: [.job(reviewer)])])
         #expect(card.spoken == "Background work: scripts/test.sh all, npm run dev. Idle, can be messaged: Review the fix")
     }
 
@@ -97,33 +96,40 @@ struct BackgroundCardTests {
         let servers = [(3443, 200.0), (8081, 100), (3011, 300)].map { BackgroundJob(kind: .shell, text: "serve", startedAt: $0.1, port: $0.0) }
         let teammates = [50.0, 70].map { at in var job = BackgroundJob(kind: .subagent, text: "Build", idle: true); job.idleSince = at; return job }
         let card = BackgroundCard(jobs: [servers[0], stopped] + teammates + [servers[1], review, servers[2]])
-        let top: [BackgroundCard.Row] = [.heading("Working"), .job(review), .job(stopped)]
-        #expect(card.rows() == top + [.heading("Left running"), .servers(count: 3, ports: [3011, 3443, 8081], startedAt: 100),
-                                      .teammates(count: 2, since: 70)])
-        #expect(card.rows(unfolded: [.servers]) == top + [.heading("Left running · 3 servers", folds: .servers)]
-                + servers.map { .job($0) } + [.teammates(count: 2, since: 70)])
-        #expect(card.rows(unfolded: [.teammates]).suffix(3)
-                == [.heading("2 teammates finished", folds: .teammates, since: 70), .job(teammates[0]), .job(teammates[1])])
+        let working = BackgroundCard.Group(title: "Working", rows: [.job(review), .job(stopped)])
+        let over = BackgroundCard.Group(rows: [.teammates(count: 2, since: 70)])
+        let running = BackgroundCard.Group(title: "Left running", rows: [.servers(count: 3, ports: [3011, 3443, 8081], startedAt: 100)])
+        #expect(card.groups() == [working, running, over])
+        #expect(card.groups(unfolded: [.servers])
+                == [working, .init(title: "Left running · 3 servers", folds: .servers, rows: servers.map { .job($0) }), over])
+        #expect(card.groups(unfolded: [.teammates])
+                == [working, running, .init(title: "2 teammates finished", folds: .teammates, since: 70, rows: teammates.map { .job($0) })])
         #expect(card.agents == nil, "the reviewers stand on their job's line")
         #expect(card.spoken.hasPrefix("Background work: scripts/test.sh all with Codex and Antigravity, Reviewers of a stopped round. "
                                       + "Left running: serve on port 3443, serve on port 8081"))
-        #expect(BackgroundCard(jobs: [servers[0]]).rows() == [.heading("Left running"), .job(servers[0])], "one server is its own line")
+        #expect(BackgroundCard(jobs: [servers[0]]).groups() == [.init(title: "Left running", rows: [.job(servers[0])])], "one server is its own line")
         var unknown = teammates[0]; unknown.idleSince = nil
-        #expect(BackgroundCard(jobs: [unknown, teammates[1]]).rows() == [.teammates(count: 2, since: nil)])
+        #expect(BackgroundCard(jobs: [unknown, teammates[1]]).groups() == [.init(rows: [.teammates(count: 2, since: nil)])])
     }
 
-    /// Folding is the open card's alone: a closed one opens folded again.
-    @Test func aClosedCardForgetsItsFolds() async {
-        let hover = BackgroundCardHover(sleep: { _ in })
-        hover.mark(true)
-        await settle()
-        hover.toggle(.servers)
-        #expect(hover.unfolded == [.servers])
-        hover.toggle(.teammates); hover.toggle(.servers)
-        #expect(hover.unfolded == [.teammates])
-        hover.mark(false)
-        await settle()
-        #expect(!hover.isOpen && hover.unfolded.isEmpty)
+    /// Tabs, folds and turned stops are the open pane's alone: a row opens afresh, and another row's does not take them.
+    @Test func aClosedRowForgetsItsPane() throws {
+        let controller = AppController(preferences: .scratch())
+        try controller.workspace.load()
+        defer { controller.shutdown() }
+        let activity = controller.activity, row = RowSelection.task(UUID()), other = RowSelection.terminal(UUID())
+        activity.toggle(row, on: .now)
+        let asked = activity.asked
+        activity.toggle(.servers); activity.toggle(stop: "s"); activity.select(.history)
+        #expect(activity.unfolded == [.servers] && activity.toggledStops == ["s"] && activity.tab == .history)
+        #expect(activity.asked == asked + 3, "each may need the list to scroll")
+        activity.select(.history)
+        #expect(activity.asked == asked + 3)
+        activity.toggle(other, on: .now)
+        #expect(!activity.isOpen(row) && activity.isOpen(other) && activity.open == other)
+        #expect(activity.unfolded.isEmpty && activity.toggledStops.isEmpty && activity.tab == .now)
+        activity.toggle(other, on: .now)
+        #expect(activity.open == nil && !activity.isOpen(other))
     }
 
     /// A teammate a message woke holds the turn again: the row is back in the background, its card counts it.
@@ -149,58 +155,6 @@ struct BackgroundCardTests {
                 == "Working. Running scripts/test.sh. Background work: Review checkout")
     }
 
-    /// Hovering known work opens the same card for every active status.
-    @Test(arguments: [TaskStatus.background, .working, .needsInput])
-    func hoveringTheMarkOpensTheExistingCard(status: TaskStatus) async throws {
-        let controller = AppController(preferences: .scratch())
-        try controller.workspace.load()
-        defer { controller.shutdown() }
-        let task = TaskItem.make(project: UUID(), title: "A task with background work", worktreePath: "/wt", model: "sonnet",
-            createdAt: Date(), windowId: "w")
-        let row = TaskRow(id: task.id, title: task.title, jiraKey: nil, jiraUrl: nil, mr: nil, branch: .none,
-                          avatars: AvatarGroup(marks: [.claude], overflow: 0), status: status, background: [tests, ci],
-                          mark: .status(status))
-        let changed = try await cardSurfaceChange(TaskRowView(row: row, controller: controller))
-        #expect(changed > 1000, "the same card opens: \(changed) pixels")
-    }
-
-    @Test(arguments: [TaskStatus.background, .working, .needsInput], [false, true])
-    func terminalRowsUseTheSameCardAndEmptyListsOfferNone(status: TaskStatus, empty: Bool) async throws {
-        let controller = AppController(preferences: .scratch())
-        try controller.workspace.load()
-        defer { controller.shutdown() }
-        let project = Project.make(name: "Repo", path: "/repo", addedAt: Date())
-        let row = TerminalRow(id: UUID(), name: "Claude terminal", branch: .none,
-                              avatars: AvatarGroup(marks: [.claude], overflow: 0), status: status, background: empty ? [] : [tests])
-        let changed = try await cardSurfaceChange(TerminalRowView(row: row, terminal: nil, project: project, controller: controller))
-        #expect(empty ? changed == 0 : changed > 1000, "known work opens the existing terminal card: \(changed) pixels")
-    }
-
-    private func cardSurfaceChange(_ content: some View) async throws -> Int {
-        let hover = BackgroundCardHover(sleep: { _ in })
-        func bitmap() throws -> NSBitmapImageRep {
-            let renderer = ImageRenderer(content: content
-                .environment(\.seededHover, SeededHover(backgroundCard: hover))
-                .environment(\.motionStill, .snapshot).frame(width: 320).background(Palette.sidebar))
-            return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-        }
-        let closed = try bitmap()
-        hover.mark(true)
-        await settle()
-        let opened = try bitmap()
-        var changed = 0
-        for y in 0..<closed.pixelsHigh {
-            for x in 0..<closed.pixelsWide {
-                let a = try #require(closed.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-                let b = try #require(opened.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-                let difference = abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent)
-                    + abs(a.blueComponent - b.blueComponent)
-                if difference > 0.1 { changed += 1 }
-            }
-        }
-        return changed
-    }
-
     /// Lets every task the hover started run to its end.
     private func settle() async { for _ in 0..<10 { await Task.yield() } }
 
@@ -212,7 +166,7 @@ struct BackgroundCardTests {
     }
 
     @Test func itOpensOnTheMarkAndStaysWhileThePointerCrossesToIt() async {
-        let hover = BackgroundCardHover(sleep: { _ in })
+        let hover = SignalCardHover(sleep: { _ in })
         hover.mark(true)
         await settle()
         #expect(hover.isOpen)
@@ -227,7 +181,7 @@ struct BackgroundCardTests {
     }
 
     @Test func aPointerPassingOverTheMarkOpensNothing() async {
-        let hover = BackgroundCardHover(sleep: { _ in })
+        let hover = SignalCardHover(sleep: { _ in })
         hover.mark(true)
         hover.mark(false)
         await settle()
@@ -239,64 +193,6 @@ struct BackgroundCardTests {
         let ended = OperatorLine("done", look: .ended)
         #expect(TaskRowMark(status: .background, line: ended) == .status(.background))
         #expect(TaskRowMark(status: .done, line: ended) == .ended)
-    }
-
-    @Test(arguments: InterfaceScale.all)
-    func jobLabelsLineUpAfterDifferentGlyphs(scale: InterfaceScale) throws {
-        let jobs = [BackgroundJob.Kind.shell, .monitor, .subagent, .agent].map {
-            BackgroundJob(kind: $0, text: "work", displayLabel: "Check the results", agent: $0 == .agent ? .codex : nil)
-        }
-        let renderer = ImageRenderer(content: BackgroundCardView(card: BackgroundCard(jobs: jobs))
-            .interfaceScale(scale).frame(width: 300).environment(\.colorScheme, .dark))
-        renderer.scale = 2
-        let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-        let stride = Int((scale(Size.chip) + scale(Space.tight)) * renderer.scale)
-        let top = Int(scale(Space.base) * renderer.scale) + stride
-        let labelStarts = try jobs.indices.map { index in
-            let y = top + index * stride
-            // Past every mark's column: the vendor marks carry white ink of their own.
-            let afterMark = Int((scale(Space.gap) + scale(Size.vendorMark)) * renderer.scale) + 1
-            return try #require((afterMark..<bitmap.pixelsWide).first { x in
-                (y..<(y + Int(scale(Size.chip) * renderer.scale))).contains { row in
-                    guard let pixel = bitmap.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { return false }
-                    return pixel.redComponent > 0.83
-                }
-            })
-        }
-        #expect(Set(labelStarts).count == 1, "label ink starts at \(labelStarts)")
-    }
-
-    @Test(arguments: [1, 5, 11, 14], InterfaceScale.all)
-    func itGrowsToTwelveRowsBeforeScrolling(count: Int, scale: InterfaceScale) {
-        let jobs = (0..<count).map { BackgroundJob(kind: .shell, text: "command-\($0)") }
-        let size = NSHostingController(rootView: BackgroundCardView(card: BackgroundCard(jobs: jobs)).interfaceScale(scale))
-            .sizeThatFits(in: CGSize(width: 300, height: 1000))
-        let rows = CGFloat(min(count + 1, 12))
-        let height = 2 * scale(Space.base) + rows * scale(Size.chip) + (rows - 1) * scale(Space.tight)
-        #expect(size == CGSize(width: 300, height: height))
-    }
-
-    /// Open, the card covers the row and does not grow it, however many jobs it lists.
-    @Test(arguments: [1, 3], [TaskStatus.background, .working, .needsInput])
-    func theOpenCardLeavesTheRowItsSize(jobs: Int, status: TaskStatus) async throws {
-        let controller = AppController(preferences: .scratch())
-        try controller.workspace.load()
-        let task = TaskItem.make(project: UUID(), title: "FE-1783 Dependency updates: patch", branch: "feat/fe-1783",
-            worktreePath: "/wt", model: "sonnet", createdAt: Date(), windowId: "w-1")
-        let row = TaskRow(id: task.id, title: task.title, jiraKey: "FE-1783", jiraUrl: nil, mr: nil,
-                          branch: BranchLabel(name: task.branch, extra: 0, drifted: false, detail: ""),
-                          avatars: AvatarGroup(marks: [.claude], overflow: 0), status: status,
-                          background: Array([tests, server, ci].prefix(jobs)), mark: .status(status))
-        let closed = NSHostingController(rootView: TaskRowView(row: row, controller: controller))
-            .sizeThatFits(in: CGSize(width: 320, height: 400))
-        let hover = BackgroundCardHover(sleep: { _ in })
-        hover.mark(true)
-        await settle()
-        let open = NSHostingController(rootView: TaskRowView(row: row, controller: controller)
-            .environment(\.seededHover, SeededHover(backgroundCard: hover)))
-            .sizeThatFits(in: CGSize(width: 320, height: 400))
-        #expect(hover.isOpen)
-        #expect(open == closed, "open \(open) vs closed \(closed)")
     }
 
     /// A line says a description in the system face, its first letter raised; a raw command says its kind, "Shell",
@@ -418,36 +314,23 @@ struct BackgroundCardTests {
         #expect(SignalCard.when(now - 7 * 86_400, now: now, calendar: calendar) == "4 Mar")
     }
 
-    /// The disc's hover is a second `BackgroundCardHover`, on the same delays: resting on the disc opens its card after
-    /// `openDelay` and leaves the trailing mark's alone; leaving both closes it after `closeDelay`.
+    /// Resting on the disc opens its card after `openDelay`; leaving both closes it after `closeDelay`.
     @Test func theDiscsHoverOpensAndClosesOnItsOwnDelays() async {
         let slept = SleepLog()
-        let disc = BackgroundCardHover(sleep: { await slept.record($0) }), mark = BackgroundCardHover(sleep: { await slept.record($0) })
+        let disc = SignalCardHover(sleep: { await slept.record($0) })
         disc.mark(true)
         await settle()
-        #expect(disc.isOpen && !mark.isOpen)
+        #expect(disc.isOpen)
         disc.mark(false)
         disc.card(true)
         await settle()
         #expect(disc.isOpen, "crossing to the card keeps it")
         disc.card(false)
         await settle()
-        #expect(!disc.isOpen && !mark.isOpen)
+        #expect(!disc.isOpen)
         let durations = await slept.durations
-        #expect(durations.first == BackgroundCardHover.openDelay && durations.last == BackgroundCardHover.closeDelay)
-        #expect(Set(durations) == [BackgroundCardHover.openDelay, BackgroundCardHover.closeDelay])
-    }
-
-    @Test func aCrossingAboveTheBottomRingGetsOneExtraCloseDelay() async {
-        let slept = SleepLog()
-        let hover = BackgroundCardHover(isOpen: true, sleep: { await slept.record($0) })
-        // Exercise both branches without moving the real pointer.
-        hover.crossingGap = .infinite
-        hover.mark(false)
-        await eventually { !hover.isOpen }
-        let crossing = await slept.durations
-        #expect(crossing == [BackgroundCardHover.closeDelay, BackgroundCardHover.closeDelay])
-        #expect(hover.crossingGap == nil)
+        #expect(durations.first == SignalCardHover.openDelay && durations.last == SignalCardHover.closeDelay)
+        #expect(Set(durations) == [SignalCardHover.openDelay, SignalCardHover.closeDelay])
     }
 
     private actor SleepLog {
@@ -470,7 +353,7 @@ struct BackgroundCardTests {
         if !started { controller.workspace.mutate { $0.tasks[0].signalOrigin = nil } }
         let row = try #require(controller.rows.sections.flatMap(\.tasks).first { $0.id == id })
         #expect((row.startedBySignal != nil) == started)
-        let hover = BackgroundCardHover(isOpen: true)
+        let hover = SignalCardHover(isOpen: true)
         func image(_ open: Bool) throws -> NSBitmapImageRep {
             let renderer = ImageRenderer(content: TaskRowView(row: row, controller: controller)
                 .environment(\.seededHover, open ? SeededHover(signalCard: hover) : nil)
@@ -497,7 +380,7 @@ struct BackgroundCardTests {
     }
 }
 
-/// The card's tabs, the history's lines and where the card stands while it is open.
+/// The pane's tabs, the history's lines and the timeline's readings.
 @MainActor struct BackgroundCardHistoryTests {
     private func prompt(_ id: String, _ at: Double) -> TaskEvent {
         var event = TaskEvent(.turnBegan, at: at, tab: "s", id: id, text: "prompt \(id)")
@@ -526,18 +409,18 @@ struct BackgroundCardTests {
         var finished = BackgroundJob(kind: .subagent, text: "Map the code"); finished.idle = true
         #expect(BackgroundCard(jobs: [finished], hasHistory: true, timeline: timeline).firstTab == .history, "finished teammates run nothing")
         let idle = BackgroundCard(jobs: [], hasHistory: true, timeline: timeline)
-        #expect(idle.firstTab == .history && idle.rows() == [.nothing] && !idle.isEmpty)
+        #expect(idle.firstTab == .history && idle.groups().isEmpty && !idle.hasNow && !idle.isEmpty)
         #expect(BackgroundCard(jobs: [tests]).tabs.isEmpty, "a terminal's card keeps no history")
         #expect(BackgroundCard(jobs: []).isEmpty)
     }
 
-    /// The third tab has a line per lane that held anything and the axis under them, or one line that says nothing ran.
-    @Test func theTimelineTakesALinePerLaneAndItsAxis() {
-        func card(_ events: [TaskEvent]) -> BackgroundCard { BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline(events)) }
-        let busy = card([prompt("1", 1), job("a", 2)]), begun = card([TaskEvent(.recordingBegan, at: 1)])
+    /// The third tab has a line per lane that held anything, the axis and the line under it.
+    @Test(arguments: InterfaceScale.all)
+    func theTimelineTakesALinePerLaneAndItsAxis(scale: InterfaceScale) {
+        let busy = BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline([prompt("1", 1), job("a", 2)]))
         #expect(busy.tabs == [.now, .history, .timeline])
-        #expect(BackgroundCardView.rowCount(busy, tab: .timeline, hover: nil) == 5, "input, agents, commands, axis and details")
-        #expect(BackgroundCardView.rowCount(begun, tab: .timeline, hover: nil) == 1)
+        let lanes = TaskTimeline([prompt("1", 1), job("a", 2)]).lanes
+        #expect(TaskTimelineView.height(lanes, scale: scale) == 5 * scale(Size.control) + Hairline.thickness, "input, agents, commands, axis and details")
     }
 
     @Test func timelineElapsedAndDatesShareTheDisplayedInterval() {
@@ -589,7 +472,7 @@ struct BackgroundCardTests {
                                   prompt("2", 30660)]).lanes
         let chart = TimelineChart(lanes: lanes, now: Date(timeIntervalSince1970: 30720), calendar: calendar)
         let plot = TimelinePlot(chart: chart, width: scale(257), scale: scale)
-        let gap = try #require(plot.breaks.first), y = scale(Size.chip) / 2
+        let gap = try #require(plot.breaks.first), y = scale(Size.control) / 2
         #expect(plot.scrub(at: CGPoint(x: plot.leading / 2, y: y)) == nil, "no line over the names")
         #expect(plot.scrub(at: CGPoint(x: plot.leading + 10, y: plot.height + 1)) == nil, "nor over the axis")
         let start = try #require(plot.scrub(at: CGPoint(x: plot.leading, y: y)))
@@ -616,68 +499,46 @@ struct BackgroundCardTests {
         #expect(week.moment(.time(start + 3600)) == "6 Jan 23:26" && week.start == "6 Jan 22:26")
     }
 
-    /// From three rows the axis and bottom line stand under the lanes with the footer's room; with room for two only,
-    /// the card keeps its two-row height, so the placement's floor still holds it.
-    @Test(arguments: InterfaceScale.all)
-    func theTimelineFooterComesWithThreeRows(scale: InterfaceScale) {
-        let card = BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline([prompt("1", 1), job("a", 2)]))
-        let tabs = BackgroundCardView.tabsHeight(card, scale: scale), footer = TaskTimelineView.footer(scale)
-        func height(_ rows: Int) -> CGFloat { BackgroundCardView.height(rows: rows, scale: scale) + tabs }
-        #expect(footer == Hairline.thickness + scale(Space.base))
-        #expect(BackgroundCardView.height(card, tab: .timeline, hover: nil, availableHeight: .infinity, scale: scale) == height(5) + footer)
-        #expect(BackgroundCardView.height(card, tab: .timeline, hover: nil, availableHeight: height(3) + footer, scale: scale) == height(3) + footer)
-        #expect(BackgroundCardView.height(card, tab: .timeline, hover: nil, availableHeight: height(2), scale: scale) == height(2))
-        // Room for three rows but not their footer is the two-row form, never three rows laid out as two.
-        for room in [height(3), height(3) + footer - 1] {
-            #expect(BackgroundCardView.height(card, tab: .timeline, hover: nil, availableHeight: room, scale: scale) == height(2))
-            #expect(BackgroundCardView.fit(card, tab: .timeline, hover: nil, availableHeight: room - tabs, scale: scale) == (2, 0))
-        }
-        let short = BackgroundCardView.fit(card, tab: .timeline, hover: nil, availableHeight: height(2) - tabs, scale: scale)
-        #expect(short.rows == 2 && short.footer == 0)
-        #expect(BackgroundCardView.fit(card, tab: .history, hover: nil, availableHeight: .infinity, scale: scale).footer == 0)
-        let begun = BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline([TaskEvent(.recordingBegan, at: 1)]))
-        #expect(BackgroundCardView.height(begun, tab: .timeline, hover: nil, availableHeight: .infinity, scale: scale) == height(1))
-    }
-
-    /// The History rail (3B, 17 Dec 2026): stop to stop, a branch into each line under an open stop, an elbow into the
-    /// last line under the latest one, and never past the last mark.
+    /// The History rail (3B, 17 Dec 2026): stop to stop, a branch into each line under an open stop, an elbow into
+    /// the last line of a card, and never past the last mark.
     @Test(arguments: InterfaceScale.all)
     func theHistoryRailBranchesIntoEachLineAndEndsInAMark(scale: InterfaceScale) throws {
         var done = TaskEvent(.jobChanged, at: 3, tab: "s", id: "a"); done.state = .done
         let timeline = TaskTimeline([TaskEvent(.taskOpened, at: 0), prompt("1", 1), job("a", 2), done,
                                      TaskEvent(.turnEnded, at: 4, tab: "s", id: "1"), prompt("2", 5), job("b", 6), job("c", 7)])
-        let pitch = scale(Size.chip) + scale(Space.tight), half = StatusLineSegment.lineWidth(scale) / 2
-        func y(_ index: Int) -> CGFloat { CGFloat(index) * pitch + scale(Size.chip) / 2 }
-        let rail = scale(Size.vendorMark) / 2, column = scale(Space.section) + scale(Size.vendorMark) / 2
+        let half = Hairline.thickness / 2
+        func y(_ index: Int) -> CGFloat { (CGFloat(index) + 0.5) * scale(Size.control) }
+        let rail = TaskHistoryRail.stopMark(scale), column = rail + scale(Size.vendorMark)
         let ring = scale(Size.statusMark) / 2 + scale(Space.hairline) + half
         func branches(_ strokes: [TaskHistoryStroke]) -> [CGFloat] { strokes.filter { $0.points.last!.x > rail }.map { $0.points.last!.y } }
 
-        // The latest stop open: the rail ends in an elbow into its last line, never past it.
+        // The latest stop on top, open: each line under it branches off the rail, which carries on to the stop before it
+        // and ends at the oldest's mark.
         let latest = TaskHistoryRow.rows(timeline)
-        #expect(latest.map(\.isStop) == [true, true, true, false, false])
+        #expect(latest.map(\.isStop) == [true, false, false, true, true])
         let strokes = TaskHistoryRail.strokes(latest, scale: scale)
-        #expect(strokes.flatMap(\.points).map(\.y).max() == y(4))
-        #expect(branches(strokes) == [y(3), y(4)])
-        let elbow = try #require(strokes.last)
-        #expect(elbow.points == [CGPoint(x: rail, y: y(3)), CGPoint(x: rail, y: y(4)), CGPoint(x: column - ring, y: y(4))])
-        #expect(elbow.corner == scale(Radius.chip) && elbow.ink == .acting && elbow.dotted, "the stretch to running work marches")
-        // A moment's dot has its own clearance; a ring the ring's.
-        let first = try #require(strokes.first)
-        #expect(first.points == [CGPoint(x: rail, y: y(0) + scale(Size.statusStop) / 2 + scale(Space.hairline) + half),
-                                 CGPoint(x: rail, y: y(1) - ring)])
+        #expect(branches(strokes) == [y(1), y(2)])
+        #expect(strokes.flatMap(\.points).map(\.y).max() == y(4) - scale(Size.statusStop) / 2 - scale(Space.hairline) - half)
 
-        // A middle stop opened as well: its line branches off, and the rail carries on to the next stop at rest.
+        // On a card of its own nothing follows, and the rail ends in an elbow into its last line, never past it.
+        let alone = TaskHistoryRail.strokes(Array(latest.prefix(3)), scale: scale)
+        #expect(branches(alone) == [y(1), y(2)] && alone.flatMap(\.points).map(\.y).max() == y(2))
+        let elbow = try #require(alone.last)
+        #expect(elbow.points == [CGPoint(x: rail, y: y(1)), CGPoint(x: rail, y: y(2)), CGPoint(x: column - ring, y: y(2))])
+        #expect(elbow.corner == scale(Radius.chip) && elbow.ink == .acting && elbow.dotted, "the stretch to running work marches")
+        #expect(try #require(alone.first).points.first == CGPoint(x: rail, y: y(0) + ring))
+
+        // An earlier stop opened as well: its line branches off at rest.
         let middle = TaskHistoryRow.rows(timeline, toggled: [timeline.stops[1].id])
-        #expect(middle.map(\.isStop) == [true, true, false, true, false, false])
+        #expect(middle.map(\.isStop) == [true, false, false, true, false, true])
         let both = TaskHistoryRail.strokes(middle, scale: scale)
-        #expect(branches(both) == [y(2), y(4), y(5)])
-        #expect(both.contains { $0.points == [CGPoint(x: rail, y: y(2)), CGPoint(x: rail, y: y(3) - ring)] && $0.ink == .rest })
-        #expect(both.first { $0.points.last == CGPoint(x: column - ring, y: y(2)) }?.ink == .rest, "a finished line rests")
+        #expect(branches(both) == [y(1), y(2), y(4)])
+        #expect(both.first { $0.points.last == CGPoint(x: column - ring, y: y(4)) }?.ink == .rest, "a finished line rests")
 
         // Folded stops have no branches; lines drawn without their stop hang from the top edge.
         let folded = TaskHistoryRail.strokes(TaskHistoryRow.rows(timeline, toggled: [timeline.stops[2].id]), scale: scale)
         #expect(branches(folded).isEmpty && folded.allSatisfy { $0.ink == .rest })
-        #expect(TaskHistoryRail.strokes(Array(latest.suffix(2)), scale: scale).first?.points.first == CGPoint(x: rail, y: 0))
+        #expect(TaskHistoryRail.strokes(Array(latest[1...2]), scale: scale).first?.points.first == CGPoint(x: rail, y: 0))
     }
 
     /// A question under the latest stop is reached in amber, still, over the work that marches before it.
@@ -705,7 +566,7 @@ struct BackgroundCardTests {
         let plot = TimelinePlot(chart: chart, width: 257, scale: .standard)
         let gap = try #require(plot.breaks.first)
         let mark = try #require(plot.rows.last?.bars.first)
-        let y = plot.height - Size.chip / 2
+        let y = plot.height - Size.control / 2
         #expect(plot.hit(at: CGPoint(x: gap.rect.minX + mark.width / 2, y: y)) == .mark(mark))
         #expect(plot.hit(at: CGPoint(x: gap.rect.midX, y: y)) == .gap(gap.stretch))
         #expect(chart.detail(.mark(mark)) == .init(label: label, time: "00:01"))
@@ -722,9 +583,9 @@ struct BackgroundCardTests {
                 }
             }
         }
-        #expect(texts() == ["prompt 1 +2", "prompt 2", "· run c"])
-        #expect(texts([timeline.stops[0].id]) == ["prompt 1", "· run a", "· run b", "prompt 2", "· run c"])
-        #expect(texts([timeline.stops[1].id]) == ["prompt 1 +2", "prompt 2 +1"])
+        #expect(texts() == ["prompt 2", "· run c", "prompt 1 +2"])
+        #expect(texts([timeline.stops[0].id]) == ["prompt 2", "· run c", "prompt 1", "· run a", "· run b"])
+        #expect(texts([timeline.stops[1].id]) == ["prompt 2 +1", "prompt 1 +2"])
     }
 
     @Test func theHistoryIsSpokenLatestFirst() {
@@ -734,32 +595,17 @@ struct BackgroundCardTests {
                 == "01:00, Prompt 2, running. 00:01, Prompt 1, done, 1 running: run a, running")
     }
 
-    @Test func closingTheCardForgetsItsTabAndFolds() async {
-        let hover = BackgroundCardHover(isOpen: true, sleep: { _ in })
-        hover.select(.history); hover.toggle(stop: "s")
-        hover.close()
-        #expect(hover.tab == nil && hover.toggledStops.isEmpty)
-    }
-
-    @Test(arguments: InterfaceScale.all)
-    func tabsHoldTheirTopWithoutKeepingEmptyRows(scale: InterfaceScale) {
-        let available = NSRect(x: 0, y: 0, width: 300, height: 600)
-        let card = BackgroundCard(jobs: [], timeline: TaskTimeline([prompt("one", 0)]))
-        let tabs = BackgroundCardView.tabsHeight(card, scale: scale)
-        func height(_ count: Int) -> CGFloat { BackgroundCardView.height(rows: count, scale: scale) + tabs }
-        let place = BackgroundCardPlacement(tab: .history, openingRows: 1)
-        let row = NSRect(x: 0, y: 450, width: 300, height: 36)
-        let top = place.top(row: row, available: available, scale: scale)
-        #expect(top == row.maxY + scale(Space.base))
-        let bottom = NSRect(x: 0, y: -17, width: 300, height: 36)
-        let low = place.top(row: bottom, available: available, scale: scale)
-        #expect(low == height(2))
-        #expect(BackgroundCardView.height(card, tab: .history, hover: nil, availableHeight: low, scale: scale) == height(1))
-        #expect(BackgroundCardView.height(card, tab: .timeline, hover: nil, availableHeight: low, scale: scale) == height(2))
-        let tall = BackgroundCardPlacement(tab: .history, openingRows: 12)
-        #expect(tall.top(row: bottom, available: available, scale: scale) == low)
-        let middle = row.offsetBy(dx: 0, dy: -350)
-        #expect(tall.top(row: middle, available: available, scale: scale) == middle.midY + height(1))
+    /// Up to two stops share one card; from three the latest has its own, in amber while it asks, over the earlier ones.
+    @Test func theLatestStopStandsOnACardOfItsOwn() {
+        let two = TaskHistoryGroup.groups(TaskTimeline([prompt("1", 1), TaskEvent(.turnEnded, at: 2, tab: "s", id: "1"), prompt("2", 3)]))
+        #expect(two.map(\.title) == [nil] && two[0].rows.count == 2)
+        let asking = [prompt("1", 1), TaskEvent(.turnEnded, at: 2, tab: "s", id: "1"), prompt("2", 3), TaskEvent(.turnEnded, at: 4, tab: "s", id: "2"),
+                      prompt("3", 5), TaskEvent(.inputAsked, at: 6, tab: "s", id: "q", text: "Go on?")]
+        let groups = TaskHistoryGroup.groups(TaskTimeline(asking))
+        #expect(groups.map(\.title) == ["Latest", "Earlier"] && groups.map(\.asks) == [true, false] && groups.map(\.isLatest) == [true, false])
+        #expect(groups.map(\.rows.count) == [2, 2], "the latest with its question, the other two folded")
+        #expect(!TaskHistoryGroup.groups(TaskTimeline(Array(asking.dropLast())))[0].asks)
+        #expect(TaskHistoryGroup.groups(TaskTimeline([])).isEmpty)
     }
 }
 

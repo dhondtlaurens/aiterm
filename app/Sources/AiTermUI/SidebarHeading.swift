@@ -9,16 +9,18 @@ import SwiftUI
 /// `Typography.section`, which scales by itself. It has no states; it is a label, never a control.
 public struct SidebarHeading: View {
     private let title: String
+    private let quiet: Bool
 
     /// The heading's face. Public for the one heading that draws its own words, the Operator's while
     /// it decodes, which must set them alike.
     public static let style = Typography.section
     /// The heading's ink, public for the same reason.
-    public static let ink = Palette.tertiary
+    public static let ink = Palette.muted
 
-    public init(_ title: String) { self.title = title }
+    /// `quiet` is a name on a rule, a step under a section's: the regular weight, in the tertiary ink.
+    public init(_ title: String, quiet: Bool = false) { self.title = title; self.quiet = quiet }
 
     public var body: some View {
-        Text(title).font(Self.style).foregroundStyle(Self.ink)
+        Text(title).font(quiet ? Typography.help : Self.style).foregroundStyle(quiet ? Palette.tertiary : Self.ink)
     }
 }

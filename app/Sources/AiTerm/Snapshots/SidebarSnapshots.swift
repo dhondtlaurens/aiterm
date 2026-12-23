@@ -13,7 +13,7 @@ enum SidebarSnapshots {
         [
             // The real `SidebarView`, list and all; the images after it stack the list's rows by hand.
             Snapshot("sidebar-native.png", hostedOnly: true) {
-                SidebarView(controller: Fixture().controller()).frame(width: 340, height: 600)
+                SidebarView(controller: Fixture().controller()).frame(width: Size.sidebarMinWidth, height: 760)
             },
             // The rows and the footer at each size, as tall as they are: a frame of a fixed height
             // clipped the `PROJECTS` heading off the top once the rows outgrew it.
@@ -293,7 +293,7 @@ enum SidebarSnapshots {
         + timelineCards
     }
 
-    /// The narrow card at both ends of the sidebar scale, with no neighbouring rows to clip it.
+    /// The Timeline's pane at the narrowest width, at both ends of the sidebar scale.
     private static var timelineCards: [Snapshot] {
         let now = Snapshots.clock.now.timeIntervalSince1970, start = now - 967 * 60
         let overnight = [prompt("1", start, "Run the checks"),
@@ -306,21 +306,21 @@ enum SidebarSnapshots {
         tool.job = .task
         let dense = (twoDays + [monitor, tool]).sorted { $0.at < $1.at }
         let stories = [("overnight", overnight), ("dense", dense), ("sparse", begun), ("empty", Array(begun.prefix(1)))]
-        // A pointer held over the plot, in points at the standard scale: between bars, over a bar, in the overnight gap,
-        // and between bars in the two-row card the bottom of the sidebar leaves (proposal “Scrubbing the Timeline”).
-        let pointers: [(String, [TaskEvent], CGPoint, Int?)] = [
-            ("dense-scrub", dense, CGPoint(x: 150, y: 26), nil), ("dense-bar", dense, CGPoint(x: 270, y: 48), nil),
-            ("overnight-gap", overnight, CGPoint(x: 131, y: 8), nil), ("dense-two-rows", dense, CGPoint(x: 150, y: 8), 2)]
-        let cards = stories.map { ($0.0, $0.1, CGPoint?.none, Int?.none) } + pointers.map { ($0.0, $0.1, CGPoint?.some($0.2), $0.3) }
-        return cards.flatMap { name, events, pointer, rows in
+        // A pointer held over the plot, in points at the standard scale: between bars, over a bar, in the overnight gap.
+        let pointers: [(String, [TaskEvent], CGPoint)] = [
+            ("dense-scrub", dense, CGPoint(x: 150, y: 42)), ("dense-bar", dense, CGPoint(x: 280, y: 70)),
+            ("overnight-gap", overnight, CGPoint(x: 141, y: 14))]
+        let cards = stories.map { ($0.0, $0.1, CGPoint?.none) } + pointers.map { ($0.0, $0.1, CGPoint?.some($0.2)) }
+        return cards.flatMap { name, events, pointer in
             [InterfaceScale.standard, .extraLarge].map { scale in
                 Snapshot("timeline-\(name)\(scale == .standard ? "" : "-large").png") {
                     let card = BackgroundCard(jobs: [], hasHistory: true, timeline: TaskTimeline(events))
-                    let height = rows.map { BackgroundCardView.height(rows: $0, scale: scale) + BackgroundCardView.tabsHeight(scale: scale) }
+                    let activity = Fixture().controller().activity
+                    activity.show(.operatorChat, on: .timeline)
                     return SnapshotColumn(width: scale(Size.sidebarMinWidth), horizontalInset: scale(Space.inset), verticalInset: scale(Space.base)) {
-                        BackgroundCardView(card: card, tab: .timeline, height: height,
-                                           timelinePointer: pointer.map { CGPoint(x: scale($0.x), y: scale($0.y)) })
-                            .padding(.trailing, scale(Size.slot) + scale(Space.tight))
+                        RowPaneDeck(card: card, activity: activity,
+                                    timelinePointer: pointer.map { CGPoint(x: scale($0.x), y: scale($0.y)) })
+                            .background(Palette.surface)
                     }
                     .surface(.sidebar).interfaceScale(scale)
                 }
@@ -366,22 +366,19 @@ enum SidebarSnapshots {
             }
             controller.live.sessions += [main] + (watcher ? [] : helpers)
             let timeline = TaskTimeline(watcher ? watcherHistory : story ?? twoDays)
-            let hover = BackgroundCardHover(isOpen: true, unfolded: unfolded, tab: tab)
+            controller.activity.drawnTimeline = timeline
+            controller.activity.show(.task(id), on: tab ?? .now, unfolded: unfolded)
             // An earlier stop opened by a click, beside the latest.
-            if let opening { hover.toggle(stop: timeline.stops[opening].id) }
+            if let opening { controller.activity.toggle(stop: timeline.stops[opening].id) }
             controller.focus.browse(.task(id))
             controller.refreshRows()
             let rows = controller.rows.sections.flatMap(\.tasks)
-            return SnapshotColumn(width: scale(watcher ? Size.sidebarMinWidth : Size.sidebarWidth) + 2 * scale(Space.inset), spacing: Space.base,
+            return SnapshotColumn(width: scale(watcher ? Size.sidebarMinWidth : Size.sidebarWidth), spacing: Space.base,
                                   horizontalInset: scale(Space.inset), verticalInset: scale(Space.base)) {
                 VStack(spacing: scale(Space.base)) {
                     TaskRowView(row: rows.first { $0.id == id }!, controller: controller)
                         .fixedSize(horizontal: false, vertical: true)
-                        .environment(\.seededHover, SeededHover(backgroundCard: hover, timeline: timeline))
-                        .zIndex(1)
                     ForEach(rows.filter { $0.id != id }.prefix(3)) { row in TaskRowView(row: row, controller: controller) }
-                    // The unfolded card is taller than the rows it floats over.
-                    if !unfolded.isEmpty { Color.clear.frame(height: scale(Size.row)) }
                 }
             }
             .surface(.sidebar).interfaceScale(scale)
@@ -500,14 +497,13 @@ enum SidebarSnapshots {
             controller.live.sessions.append(tab)
             controller.focus.browse(.task(id))
             controller.refreshRows()
+            controller.activity.show(.task(id), on: .now)
             let rows = controller.rows.sections.flatMap(\.tasks)
             return SnapshotColumn(width: Size.sidebarWidth + 2 * Space.inset, spacing: Space.base,
                                   horizontalInset: Space.inset, verticalInset: Space.base) {
                 VStack(spacing: Space.base) {
                     TaskRowView(row: rows.first { $0.id == id }!, controller: controller)
                         .fixedSize(horizontal: false, vertical: true)
-                        .environment(\.seededHover, SeededHover(backgroundCard: BackgroundCardHover(isOpen: true)))
-                        .zIndex(1)
                     ForEach(rows.filter { $0.id == fixture.other.id || $0.id == fixture.piTask.id }) { row in
                         TaskRowView(row: row, controller: controller)
                     }
@@ -565,6 +561,7 @@ enum SidebarSnapshots {
             controller.live.sessions += [main, review].compactMap { $0 }
             controller.focus.browse(.task(id))
             controller.refreshRows()
+            controller.activity.show(.task(id), on: .now)
             let row = controller.rows.sections.flatMap(\.tasks).first { $0.id == id }!
             let neighbours = controller.rows.sections.flatMap(\.tasks).filter { $0.id == fixture.other.id || $0.id == fixture.piTask.id }
             return SnapshotColumn(width: Size.sidebarWidth + 2 * Space.inset, spacing: Space.base,
@@ -572,19 +569,14 @@ enum SidebarSnapshots {
                 VStack(spacing: Space.base) {
                     TaskRowView(row: row, controller: controller)
                         .fixedSize(horizontal: false, vertical: true)
-                        .zIndex(1)
-                    ForEach(neighbours) { row in
-                        TaskRowView(row: row, controller: controller)
-                            .environment(\.seededHover, nil)
-                    }
+                    ForEach(neighbours) { row in TaskRowView(row: row, controller: controller) }
                 }
             }
-            .environment(\.seededHover, SeededHover(backgroundCard: BackgroundCardHover(isOpen: true)))
             .surface(.sidebar)
         }
     }
 
-    /// The same existing card on working, background and needs-input marks, plus a terminal. `idle` adds two
+    /// The same open row on working, background and needs-input marks, plus a terminal. `idle` adds two
     /// teammates that wait for a message, listed after the running work with a `zzz` corner. `idleOnly` draws
     /// a done row whose only work is three idle teammates: nothing runs, so its mark does not spin. `agents` draws a
     /// Claude subagent, a Codex one, a workflow and a shell: three agents at work, grouped in the heading as `C +2`.
@@ -592,7 +584,6 @@ enum SidebarSnapshots {
                                   idle: Bool = false, idleOnly: Bool = false, agents: Bool = false) -> Snapshot {
         Snapshot(file) {
             let fixture = Fixture(), controller = fixture.controller()
-            let hover = BackgroundCardHover(isOpen: open)
             let all = [BackgroundJob(kind: .shell, text: "npm run test", displayLabel: "Run the full test suite"),
                        BackgroundJob(kind: .subagent, text: "default",
                                      displayLabel: "Review the checkout changes and native integrations while preserving the existing work lifecycle"),
@@ -609,38 +600,34 @@ enum SidebarSnapshots {
                          BackgroundJob(kind: .shell, text: "npm run dev -- --port 5173"),
                          teammates[0]]
             let jobs = agents ? mixed : idleOnly ? teammates : idle ? [all[0]] + teammates.prefix(2) : all
-            controller.focus.browse(.task(fixture.working.id))
-            @MainActor func taskRow(_ status: TaskStatus) -> TaskRow {
-                var row = controller.rows.sections.flatMap(\.tasks).first { $0.id == fixture.working.id }!
-                row.title = status.label; row.status = status; row.mark = .status(status); row.background = jobs
-                return row
-            }
-            let neighbours = controller.rows.sections.flatMap(\.tasks)
-                .filter { $0.id == fixture.other.id || $0.id == fixture.piTask.id }
-            var terminal = controller.rows.sections.flatMap(\.terminals).first { $0.id == fixture.terminal.id }!
             var reviewer = all[1]; reviewer.agent = .codex
+            var terminal = controller.rows.sections.flatMap(\.terminals).first { $0.id == fixture.terminal.id }!
             terminal.name = "Codex with a reviewer"; terminal.status = .working; terminal.background = [reviewer]
             terminal.avatars = SidebarModel.avatars(for: [Fixture.session("work-codex", "w-work", fixture.codexTask.id,
                                                                          "codex", "working", 0)].compactMap { $0 })
-            return SnapshotColumn(width: scale(Size.sidebarWidth) + 2 * scale(Space.inset), spacing: Space.base,
+            if open { controller.activity.show(.terminal(terminal.id), on: .now) }
+            return SnapshotColumn(width: scale(Size.sidebarWidth), spacing: Space.base,
                                   horizontalInset: scale(Space.inset), verticalInset: scale(Space.base)) {
                 ForEach(idleOnly ? [TaskStatus.done] : [.working, .background, .needsInput], id: \.self) { status in
-                    VStack(spacing: scale(Space.base)) {
-                        TaskRowView(row: taskRow(status), controller: controller)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .zIndex(1)
-                        // Keep the rows at their intrinsic size. The card overlaps neighbouring
-                        // rows just as the native panel does, rather than reserving a tall row.
-                        ForEach(neighbours) { row in
-                            TaskRowView(row: row, controller: controller)
-                                .environment(\.seededHover, nil)
-                        }
-                    }
+                    workRow(status, jobs: jobs, open: open)
                 }
                 TerminalRowView(row: terminal, terminal: fixture.terminal, project: fixture.project, controller: controller)
             }
-            .environment(\.seededHover, SeededHover(backgroundCard: hover))
             .surface(.sidebar).interfaceScale(scale)
+        }
+    }
+
+    /// The working task under `status` with two rows after it. One row of a sidebar stands open, so each has a sidebar of
+    /// its own.
+    private static func workRow(_ status: TaskStatus, jobs: [BackgroundJob], open: Bool) -> some View {
+        let fixture = Fixture(), controller = fixture.controller(), rows = controller.rows.sections.flatMap(\.tasks)
+        controller.focus.browse(.task(fixture.working.id))
+        if open { controller.activity.show(.task(fixture.working.id), on: .now) }
+        var row = rows.first { $0.id == fixture.working.id }!
+        row.title = status.label; row.status = status; row.mark = .status(status); row.background = jobs
+        return VStack(spacing: Space.base) {
+            TaskRowView(row: row, controller: controller).fixedSize(horizontal: false, vertical: true)
+            ForEach(rows.filter { $0.id == fixture.other.id || $0.id == fixture.piTask.id }) { TaskRowView(row: $0, controller: controller) }
         }
     }
 
@@ -709,7 +696,7 @@ enum SidebarSnapshots {
             if brandColours { preferences.badgeDetails.brandColours = true }
             let controller = Fixture().controller(preferences: preferences)
             return VStack(alignment: .leading, spacing: scale(Space.hairline)) {
-                VStack(alignment: .leading, spacing: scale(Space.hairline)) { listRows(controller) }
+                VStack(alignment: .leading, spacing: SidebarRowLayout.listGap) { listRows(controller) }
                     .padding(.horizontal, scale(Space.inset))
                 footer(controller)
             }
@@ -802,7 +789,7 @@ enum SidebarSnapshots {
 
     private static func taskRows(_ controller: AppController) -> some View {
         let rows = controller.rows
-        return SnapshotColumn {
+        return SnapshotColumn(spacing: SidebarRowLayout.listGap, verticalInset: Space.tight) {
             SidebarView.taskRows(of: rows.sections[0], in: rows, controller: controller)
         }
     }
@@ -821,7 +808,7 @@ enum SidebarSnapshots {
                 model.step = 2
                 controller.panes.seedSnapshotDraft(.newTask(model))
                 if selected { controller.focus.browse(.draft(model.id)) }
-                return SnapshotColumn(verticalInset: Space.tight) {
+                return SnapshotColumn(spacing: SidebarRowLayout.listGap, verticalInset: Space.tight) {
                     SidebarView.rows(of: controller.rows.entries[0], in: controller.rows, controller: controller)
                 }
             }
@@ -836,7 +823,7 @@ enum SidebarSnapshots {
                 signal.step = SignalModel.promptStep
                 controller.panes.seedSnapshotDraft(.signal(signal))
                 controller.panes.seedSnapshotDraft(.project(SettingsSnapshots.projectModel(editing: false)))
-                return SnapshotColumn(verticalInset: Space.tight) { SidebarView.projectRows(in: controller.rows, controller: controller) }
+                return SnapshotColumn(spacing: SidebarRowLayout.listGap, verticalInset: Space.tight) { SidebarView.projectRows(in: controller.rows, controller: controller) }
             }
         ]
     }
@@ -846,7 +833,7 @@ enum SidebarSnapshots {
             let fixture = Fixture(), controller = fixture.controller()
             controller.focus.browse(.project(fixture.project.id))
             controller.workspace.mutate { $0.updateProject(id: fixture.project.id) { $0.collapsed = collapsed } }
-            return SnapshotColumn(verticalInset: Space.tight) {
+            return SnapshotColumn(spacing: SidebarRowLayout.listGap, verticalInset: Space.tight) {
                 SidebarView.rows(of: controller.rows.entries[0], in: controller.rows, controller: controller)
             }
         }

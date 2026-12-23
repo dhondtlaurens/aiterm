@@ -17,10 +17,18 @@ struct SidebarHeadingTests {
         #expect(extraLarge.width > standard.width)
     }
 
-    /// The layered foundation's heading (13 Nov 2026): the section face, 11 semibold, in the third ink.
-    @Test func itIsTheSectionFaceInTheThirdInk() {
+    /// The section face, 11 semibold, in the second ink: it leads what it heads without outshining it.
+    @Test func itIsTheSectionFaceInTheSecondInk() {
         #expect(SidebarHeading.style == Typography.section)
-        #expect(SidebarHeading.ink == Palette.tertiary)
+        #expect(SidebarHeading.ink == Palette.muted)
+    }
+
+    /// A quiet heading, a divider's name, is set lighter, so it is narrower than a section's.
+    @Test func aQuietHeadingIsSetLighter() {
+        func width(_ quiet: Bool) -> CGFloat {
+            NSHostingView(rootView: SidebarHeading("In progress", quiet: quiet).fixedSize()).fittingSize.width
+        }
+        #expect(width(true) < width(false))
     }
 
     /// Sentence case: the heading draws its words as given, untracked — as wide as the same words in the

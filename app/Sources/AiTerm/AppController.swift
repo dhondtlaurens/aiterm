@@ -67,6 +67,8 @@ final class AppController {
     let tiling: SidebarTiling
     /// The selected row, and bringing its window forward.
     let focus: RowFocus
+    /// The row that stands open on its work.
+    let activity: RowActivity
     /// How many of each merge request's review threads are resolved, read every 60 s and when its
     /// row is selected; each row reads its own count (`threads(of:)`).
     let reviewThreads: ReviewThreadsWatcher
@@ -175,6 +177,7 @@ final class AppController {
         self.checkouts = checkouts
         self.teardown = teardown
         self.focus = focus
+        activity = RowActivity(workspace: workspace)
         self.agents = agents
         self.sessionBundles = sessionBundles
         self.launcher = launcher
@@ -429,6 +432,8 @@ final class AppController {
         if let selection, wasDrawn, !rows.isDrawn(selection) {
             focus.browse(rows.visibleHeading(for: selection))
         }
+        // Folded away, or gone with its task: a row that comes back does so closed.
+        if let row = activity.open, !rows.isDrawn(row) { activity.close() }
     }
 
     /// Only a changed label is written to the dock: this runs whenever a row's status may have

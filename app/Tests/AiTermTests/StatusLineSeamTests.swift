@@ -13,9 +13,9 @@ import Testing
 ///
 /// What the probe found (Nov 2026): the gap is 8 pt at every interface size — the list's own row
 /// inset, unscaled — and it belongs to the rows on either side. Each `ListTableCellView` spans its
-/// whole row rect, 4 pt above and below the pill, and does not clip; the `NSTableRowView` does. So a
-/// segment reaching `Space.tight` past its pill paints its own row's half of the gap and the
-/// neighbour's paints the other half (`StatusLineReach.halfGap`). No segment can paint into its
+/// whole row rect, and does not clip; the `NSTableRowView` does. The room between two rows is the
+/// lower one's `RowDistance`, bar half of the least one, so a segment reaching up through its row's
+/// distance and down through that half meets its neighbours' at the rows' edges. No segment can paint into its
 /// neighbour's rect. Measured here on the real sidebar: the Operator's row, an open project's heading
 /// and two tasks, a divider and a folded project's stop.
 @MainActor
@@ -27,6 +27,11 @@ struct StatusLineSeamTests {
         /// The list's rows, in the host's top-down points.
         let rows: [CGRect]
         let backdrop: NSColor
+
+        /// The middle of what a row draws, whose own room is mostly above it.
+        func centre(_ row: Int, size: InterfaceSize) -> CGFloat {
+            (rows[row].minY + RowDistance.within.above(size.scale) + rows[row].maxY - RowDistance.below(size.scale)) / 2
+        }
 
         func inked(_ x: Int, _ y: Int) -> Bool {
             guard let c = bitmap.colorAt(x: x, y: y) else { return false }
@@ -102,9 +107,10 @@ struct StatusLineSeamTests {
         let xs = (0..<c.bitmap.pixelsWide).filter { c.inked($0, seam) }
         let x = try #require(xs.isEmpty ? nil : (xs.first! + xs.last!) / 2, "at \(size) nothing paints the first seam")
         #expect(CGFloat(xs.count) <= 3 * c.scale, "at \(size) only the line paints the seam: \(xs.count) pixels")
-        for row in 1...5 {
+        // The whole distance to each next row: its room above what it draws, and the half this one leaves.
+        for (row, next) in [(1, RowDistance.within), (2, .within), (3, .within), (4, .group), (5, .within)] {
             let boundary = c.rows[row].maxY
-            let band = Int((boundary - Space.tight) * c.scale) + 1..<Int((boundary + Space.tight) * c.scale)
+            let band = Int((boundary - RowDistance.below(size.scale)) * c.scale) + 1..<Int((boundary + next.above(size.scale)) * c.scale)
             let gaps = band.filter { !c.line(x, $0) }
             #expect(gaps.isEmpty, "at \(size) the line leaves \(gaps.count) of \(band.count) pixel rows unpainted below row \(row)")
         }
@@ -119,12 +125,12 @@ struct StatusLineSeamTests {
         let seam = Int(c.rows[1].maxY * c.scale)
         let xs = (0..<c.bitmap.pixelsWide).filter { c.inked($0, seam) }
         let x = try #require(xs.isEmpty ? nil : (xs.first! + xs.last!) / 2)
-        let scale = size.scale, centre = c.rows[1].midY
+        let scale = size.scale, centre = c.centre(1, size: size)
         let ring = scale(Size.trailingGlyph) / 2, gap = scale(Space.base)
         // Clear between the ring's edge and the line's end, inset half a point for antialiasing.
         let clear = Int((centre + ring + 0.5) * c.scale)..<Int((centre + gap - 0.5) * c.scale)
         #expect(!clear.isEmpty && clear.allSatisfy { !c.standsOut(x, $0) }, "at \(size) something paints between the ring and the line")
         #expect(c.standsOut(x, Int((centre + gap + 1) * c.scale)), "at \(size) the line starts \(gap) pt below the mark's centre")
-        #expect(c.line(x, Int(c.rows[6].midY * c.scale)), "at \(size) the stop sits on the folded heading's row")
+        #expect(c.line(x, Int(c.centre(6, size: size) * c.scale)), "at \(size) the stop sits on the folded heading's row")
     }
 }

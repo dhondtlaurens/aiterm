@@ -203,7 +203,7 @@ import AiTermUI
                 if Snapshots.hosted {
                     SidebarView(controller: controller).frame(width: scale(Size.sidebarWidth), height: scale(Size.row) * 15)
                 } else {
-                    VStack(alignment: .leading, spacing: 2 * StatusLineReach.halfGap) {
+                    VStack(alignment: .leading, spacing: SidebarRowLayout.listGap) {
                         SidebarView.operatorRows(in: controller.rows, controller: controller)
                     }
                     .padding(.horizontal, scale(Space.inset)).padding(.vertical, Space.base)
@@ -338,7 +338,7 @@ import AiTermUI
             ForEach(Array(poses.enumerated()), id: \.offset) { _, pose in
                 VStack(spacing: Space.base) {
                     TaskRowView(row: pose.row, controller: pose.controller)
-                        .environment(\.seededHover, SeededHover(signalCard: BackgroundCardHover(isOpen: true)))
+                        .environment(\.seededHover, SeededHover(signalCard: SignalCardHover(isOpen: true)))
                         .fixedSize(horizontal: false, vertical: true)
                         .zIndex(1)
                     TaskRowView(row: neighbour.row, controller: neighbour.controller)

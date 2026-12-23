@@ -4,53 +4,20 @@ import SwiftUI
 import AiTermCore
 import AiTermUI
 
-/// One native floating card per sidebar: a trailing mark's background-work card or a signals disc's signal card,
-/// one at a time, so presenting one closes the other. Source identity and geometry live here; the jobs and the signal
-/// card remain in the existing projection. A child window isolates the List's independent tracking/tooltips.
-@MainActor final class BackgroundCardPresenter {
-    /// Which card a source's anchor opens: the trailing mark's jobs, or the avatar disc's signal card.
-    enum Kind: Equatable { case jobs, signal }
-    private(set) var panel: BackgroundCardPanel?
+/// One native floating card per sidebar: the signal card of a signals disc. Source identity and geometry live here;
+/// the card remains in the existing projection. A child window isolates the List's independent tracking/tooltips.
+@MainActor final class SignalCardPresenter {
+    private(set) var panel: FloatingCardPanel?
     private weak var controller: AppController?
     private weak var viewport: NSView?
     private weak var anchor: NSView?
     private var source: RowSelection?
-    private(set) var kind = Kind.jobs
-    private var hover: BackgroundCardHover?
+    private var hover: SignalCardHover?
     private var observation = 0
-    private var placed: BackgroundCardPlacement?
 
-    static func eligible(_ card: BackgroundCard, source: RowSelection, controller: AppController) -> BackgroundCard {
-        if leaving(source, controller: controller) { return BackgroundCard(jobs: []) }
-        guard card.reason != nil else { return card }
-        // The socket may be down while the sidebar still has the last sessions.
-        var withoutReason = card
-        withoutReason.reason = nil
-        guard case .connected = controller.helper.itermConnection else { return withoutReason }
-        if case .task(let id) = source, controller.checkouts.isMissing(id) { return withoutReason }
-        return card
-    }
-
-    /// A row on its way out offers no card.
-    static func leaving(_ source: RowSelection, controller: AppController) -> Bool {
-        if case .task(let id) = source { return controller.teardown.state(of: id)?.inProgress == true }
-        return false
-    }
-
-    /// The open background-work card; nil while a signal card is open.
-    var card: BackgroundCard? {
-        guard kind == .jobs, let source, let controller, let card = controller.rows.backgroundCard(for: source) else { return nil }
-        var eligible = Self.eligible(card, source: source, controller: controller)
-        if eligible.hasHistory, case .task(let id) = source {
-            let timeline = controller.history.timeline(id)
-            if !timeline.isEmpty { eligible.timeline = timeline }
-        }
-        return eligible.hasNow || eligible.timeline != nil ? eligible : nil
-    }
-
-    /// The open signal card, as the projection has it now; nil while a background-work card is open.
+    /// The open signal card, as the projection has it now.
     var signalCard: SignalCard? {
-        guard kind == .signal, let source, let controller, !Self.leaving(source, controller: controller) else { return nil }
+        guard let source, let controller, !RowActivity.leaving(source, controller: controller) else { return nil }
         return controller.rows.signalCard(for: source)
     }
 
@@ -59,10 +26,10 @@ import AiTermUI
         refresh()
     }
 
-    func present(source: RowSelection, anchor: NSView, hover: BackgroundCardHover, kind: Kind = .jobs) {
-        guard self.source != source || self.anchor !== anchor || self.hover !== hover || self.kind != kind else { refresh(); return }
+    func present(source: RowSelection, anchor: NSView, hover: SignalCardHover) {
+        guard self.source != source || self.anchor !== anchor || self.hover !== hover else { refresh(); return }
         close()
-        self.source = source; self.anchor = anchor; self.hover = hover; self.kind = kind
+        self.source = source; self.anchor = anchor; self.hover = hover
         observeSource()
     }
 
@@ -73,7 +40,7 @@ import AiTermUI
     func close() {
         observation += 1
         let oldHover = hover
-        hover = nil; source = nil; anchor = nil; kind = .jobs; placed = nil
+        hover = nil; source = nil; anchor = nil
         if let panel {
             panel.parent?.removeChildWindow(panel)
             panel.orderOut(nil)
@@ -100,53 +67,20 @@ import AiTermUI
     /// mark out of the viewport, no room, nothing to say.
     private func placement(row: NSRect, available: NSRect, scale: InterfaceScale) -> (frame: NSRect, content: AnyView)? {
         guard available.height > 0 else { return nil }
-        // The same vertical rule for both: the card's top on the pill's, moved up to stay inside the viewport.
-        func top(_ height: CGFloat) -> CGFloat {
-            max(available.minY, min(row.maxY + scale(Space.base) - height, available.maxY - height))
-        }
-        switch kind {
-        case .jobs:
-            guard let card else { return nil }
-            let mark = NSPoint(x: row.maxX - SidebarRowLayout.trailingSlot(scale) / 2, y: row.midY)
-            guard available.contains(mark) else { return nil }
-            let width = min(available.width, row.width + scale(Space.base)
-                            - SidebarRowLayout.trailingSlot(scale) - scale(Space.tight))
-            guard width > 0 else { return nil }
-            let x = max(available.minX, min(row.minX - scale(Space.base), available.maxX - width))
-            guard !card.tabs.isEmpty else {
-                placed = nil
-                guard let height = BackgroundCardView.height(card, tab: .now, hover: hover, availableHeight: available.height, scale: scale) else { return nil }
-                return (NSRect(x: x, y: top(height), width: width, height: height),
-                        AnyView(BackgroundCardView(card: card, hover: hover, availableHeight: available.height)))
-            }
-            // A card with tabs keeps its top edge while it is open, so a click on one tab leaves the others where they are.
-            let tab = hover?.tab ?? placed?.tab ?? card.firstTab
-            let place = placed ?? BackgroundCardPlacement(tab: tab, openingRows: BackgroundCardView.rowCount(card, tab: tab, hover: hover))
-            let edge = place.top(row: row, available: available, scale: scale)
-            guard let height = BackgroundCardView.height(card, tab: tab, hover: hover, availableHeight: edge - available.minY,
-                                                         scale: scale) else { return nil }
-            placed = place
-            let frame = NSRect(x: x, y: edge - height, width: width, height: height)
-            hover?.crossingGap = frame.minY > mark.y
-                ? NSRect(x: frame.maxX - scale(Radius.control), y: mark.y,
-                         width: mark.x - frame.maxX + scale(Radius.control), height: frame.minY - mark.y + scale(Radius.control))
-                : nil
-            return (frame, AnyView(BackgroundCardView(card: card, hover: hover, tab: tab, height: height)))
-        case .signal:
-            guard let card = signalCard else { return nil }
-            // The disc, on the avatar column's first mark, has to be in view; the card starts after the column, so it
-            // stays so, and reaches the pill's trailing edge.
-            let disc = AvatarGroupView.discCentre(scale)
-            guard available.contains(NSPoint(x: row.minX + disc, y: row.midY)) else { return nil }
-            let leading = Self.signalCardLeading(row: row, scale: scale)
-            let width = min(available.maxX, row.maxX + SidebarRowLayout.trailingInset(scale)) - leading
-            guard width > 0 else { return nil }
-            let steps = SignalCardView.visibleSteps(total: card.steps.count, availableHeight: available.height, scale: scale)
-            guard steps > 0 else { return nil }
-            let height = SignalCardView.height(steps: steps, scale: scale)
-            return (NSRect(x: leading, y: top(height), width: width, height: height),
-                    AnyView(SignalCardView(card: card, visibleSteps: steps)))
-        }
+        guard let card = signalCard else { return nil }
+        // The disc, on the avatar column's first mark, has to be in view; the card starts after the column, so it
+        // stays so, and reaches the pill's trailing edge.
+        let disc = AvatarGroupView.discCentre(scale)
+        guard available.contains(NSPoint(x: row.minX + disc, y: row.midY)) else { return nil }
+        let leading = Self.signalCardLeading(row: row, scale: scale)
+        let width = min(available.maxX, row.maxX + SidebarRowLayout.trailingInset(scale)) - leading
+        guard width > 0 else { return nil }
+        let steps = SignalCardView.visibleSteps(total: card.steps.count, availableHeight: available.height, scale: scale)
+        guard steps > 0 else { return nil }
+        let height = SignalCardView.height(steps: steps, scale: scale)
+        // Its top on the pill's, moved up to stay inside the viewport.
+        let bottom = max(available.minY, min(row.maxY + scale(Space.base) - height, available.maxY - height))
+        return (NSRect(x: leading, y: bottom, width: width, height: height), AnyView(SignalCardView(card: card, visibleSteps: steps)))
     }
 
     /// The signal card's leading edge, "after the avatar": the avatar column's trailing edge plus `Space.tight`, from
@@ -167,24 +101,24 @@ import AiTermUI
         let content = AnyView(card
             // The SwiftUI shadow would get cut off at the panel's rectangular bounds. Clip to
             // the card itself and let AppKit cast a shadow outside the window instead.
-            .clipShape(RoundedRectangle(cornerRadius: scale(BackgroundCardView.cornerRadius)))
-            .onTapGesture { [weak anchor] in (anchor as? BackgroundCardAnchor.Probe)?.activate() }
+            .clipShape(RoundedRectangle(cornerRadius: scale(FloatingCardChrome.cornerRadius)))
+            .onTapGesture { [weak anchor] in (anchor as? SignalCardAnchor.Probe)?.activate() }
             .allowsWindowActivationEvents()
-            .modifier(RowCommandContextMenu(groups: (anchor as? BackgroundCardAnchor.Probe)?.commands ?? []))
+            .modifier(RowCommandContextMenu(groups: (anchor as? SignalCardAnchor.Probe)?.commands ?? []))
             .interfaceScale(scale).preferredColorScheme(.dark))
-        if let panel, let host = panel.contentView as? BackgroundCardHostingView {
+        if let panel, let host = panel.contentView as? FloatingCardHostingView {
             host.rootView = content
             let resized = panel.frame.size != frame.size
             panel.setFrame(frame, display: true)
             if resized { panel.invalidateShadow() }
         } else {
-            let host = BackgroundCardHostingView(rootView: content)
+            let host = FloatingCardHostingView(rootView: content)
             host.safeAreaRegions = []; host.sizingOptions = []
             host.hover = { [weak self, weak host] inside in
                 guard let self, self.panel?.contentView === host else { return }
                 self.hover?.card(inside)
             }
-            let panel = BackgroundCardPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+            let panel = FloatingCardPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                             backing: .buffered, defer: false)
             panel.isReleasedWhenClosed = false
             panel.animationBehavior = .none
@@ -207,30 +141,13 @@ import AiTermUI
     isolated deinit { close() }
 }
 
-/// Keep the menu fixed against the source row. Only the opening tab influences the anchor.
-/// A one-row card should reach the ring, except when the next tab would have no room for
-/// a heading and one job. Capacity below the menu is independent of the actual panel height.
-struct BackgroundCardPlacement {
-    let tab: BackgroundCard.Tab
-    let openingRows: Int
-
-    @MainActor func top(row: NSRect, available: NSRect, scale: InterfaceScale) -> CGFloat {
-        func height(_ count: Int) -> CGFloat {
-            BackgroundCardView.height(rows: count, scale: scale) + BackgroundCardView.tabsHeight(scale: scale)
-        }
-        let natural = row.maxY + scale(Space.base)
-        let desired = available.minY + height(min(openingRows, BackgroundCardView.maximumRows))
-        let reachable = min(desired, row.midY + height(1))
-        return min(available.maxY, max(natural, reachable, available.minY + height(2)))
-    }
-}
-
-final class BackgroundCardPanel: NSPanel {
+/// A sidebar card's window: the signal card's never takes the keyboard.
+final class FloatingCardPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
-final class BackgroundCardHostingView: NSHostingView<AnyView> {
+final class FloatingCardHostingView: NSHostingView<AnyView> {
     var hover: (Bool) -> Void = { _ in }
     private var area: NSTrackingArea?
 
@@ -245,43 +162,41 @@ final class BackgroundCardHostingView: NSHostingView<AnyView> {
     override func mouseExited(with event: NSEvent) { hover(false) }
 }
 
-private struct BackgroundCardPresenterKey: EnvironmentKey {
-    static let defaultValue: BackgroundCardPresenter? = nil
+private struct SignalCardPresenterKey: EnvironmentKey {
+    static let defaultValue: SignalCardPresenter? = nil
 }
 
 extension EnvironmentValues {
-    var backgroundCardPresenter: BackgroundCardPresenter? {
-        get { self[BackgroundCardPresenterKey.self] }
-        set { self[BackgroundCardPresenterKey.self] = newValue }
+    var signalCardPresenter: SignalCardPresenter? {
+        get { self[SignalCardPresenterKey.self] }
+        set { self[SignalCardPresenterKey.self] = newValue }
     }
 }
 
 /// The row's bounds cross a native hosting boundary. This transparent, non-hit-testing probe
-/// supplies an AppKit anchor without retaining a second list of the row's jobs.
-struct BackgroundCardAnchor: NSViewRepresentable {
+/// supplies an AppKit anchor without retaining a second copy of the card.
+struct SignalCardAnchor: NSViewRepresentable {
     let source: RowSelection
-    let presenter: BackgroundCardPresenter
-    let hover: BackgroundCardHover
+    let presenter: SignalCardPresenter
+    let hover: SignalCardHover
     let activate: () -> Void
     let commands: [[RowCommand]]
-    var kind = BackgroundCardPresenter.Kind.jobs
 
     final class Probe: NSView {
         var source: RowSelection = .operatorChat
-        private(set) var kind = BackgroundCardPresenter.Kind.jobs
-        private(set) weak var presenter: BackgroundCardPresenter?
-        private(set) var hover: BackgroundCardHover?
+        private(set) weak var presenter: SignalCardPresenter?
+        private(set) var hover: SignalCardHover?
         var activate: () -> Void = {}
         var commands: [[RowCommand]] = []
         private var observation = 0
 
-        func configure(source: RowSelection, presenter: BackgroundCardPresenter, hover: BackgroundCardHover,
-                       activate: @escaping () -> Void, commands: [[RowCommand]], kind: BackgroundCardPresenter.Kind = .jobs) {
+        func configure(source: RowSelection, presenter: SignalCardPresenter, hover: SignalCardHover,
+                       activate: @escaping () -> Void, commands: [[RowCommand]]) {
             self.activate = activate; self.commands = commands
             defer { if hover.isOpen { presenter.refresh() } }
-            guard self.source != source || self.presenter !== presenter || self.hover !== hover || self.kind != kind else { return }
+            guard self.source != source || self.presenter !== presenter || self.hover !== hover else { return }
             self.presenter?.dismiss(anchor: self)
-            self.source = source; self.presenter = presenter; self.hover = hover; self.kind = kind
+            self.source = source; self.presenter = presenter; self.hover = hover
             observeHover()
         }
 
@@ -297,7 +212,7 @@ struct BackgroundCardAnchor: NSViewRepresentable {
                     }
                 }
             }
-            if opened, window != nil { presenter?.present(source: source, anchor: self, hover: hover, kind: kind) }
+            if opened, window != nil { presenter?.present(source: source, anchor: self, hover: hover) }
             else { presenter?.dismiss(anchor: self) }
         }
 
@@ -312,19 +227,19 @@ struct BackgroundCardAnchor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Probe { Probe(frame: .zero) }
     func updateNSView(_ view: Probe, context: Context) {
-        view.configure(source: source, presenter: presenter, hover: hover, activate: activate, commands: commands, kind: kind)
+        view.configure(source: source, presenter: presenter, hover: hover, activate: activate, commands: commands)
     }
     static func dismantleNSView(_ view: Probe, coordinator: ()) { view.presenter?.dismiss(anchor: view) }
 }
 
 /// The available list viewport, excluding titlebar, banners and footer. It also owns native-list
-/// scroll notifications so scrolling the card's own jobs never dismisses the card.
-struct BackgroundCardViewport: NSViewRepresentable {
-    let presenter: BackgroundCardPresenter
+/// scroll notifications, and tells the open row how tall the list is.
+struct SidebarListProbe: NSViewRepresentable {
+    let presenter: SignalCardPresenter
     let controller: AppController
 
     final class Probe: NSView {
-        var presenter: BackgroundCardPresenter?
+        var presenter: SignalCardPresenter?
         weak var controller: AppController?
         private weak var clip: NSClipView?
         private var scrollObserver: (any NSObjectProtocol)?
@@ -374,7 +289,11 @@ struct BackgroundCardViewport: NSViewRepresentable {
             if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
             scrollObserver = nil; clip = nil
         }
-        override func layout() { super.layout(); configure() }
+        override func layout() {
+            super.layout()
+            configure()
+            if let activity = controller?.activity, bounds.height > 0, activity.listHeight != bounds.height { activity.listHeight = bounds.height }
+        }
         override func viewDidHide() { super.viewDidHide(); presenter?.close() }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         isolated deinit { stop(); presenter?.close() }

@@ -4,7 +4,7 @@ import SwiftUI
 
 @MainActor
 struct SurfaceTests {
-    private static let every: [Surface] = [.sidebar, .hover, .hoverOnSheet, .washed, .washedHover, .selected, .selectedOnSheet, .accent, .sheet]
+    private static let every: [Surface] = [.sidebar, .hover, .hoverOnSheet, .washed, .washedHover, .selected, .selectedOnSheet, .accent, .sheet, .header, .raised]
 
     @Test func accentSurfaceInksWhite() {
         // On the accent — a primary button's label — every mark and label turns

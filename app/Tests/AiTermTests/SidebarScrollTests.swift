@@ -10,8 +10,9 @@ import AiTermUI
 /// forward — scrolls the sidebar to its row, which could otherwise sit below the fold.
 @MainActor
 struct SidebarScrollTests {
-    /// The viewport itself must clear the native titlebar. A scrolling inset only clears its first
-    /// row: once scrolled, selected rows can paint behind the window controls.
+    /// What shows of the viewport must clear the native titlebar. A scrolling inset only clears its first
+    /// row: once scrolled, selected rows can paint behind the window controls. The list itself reaches up under the
+    /// titlebar (`SidebarRowLayout.listRise`), clipped there.
     @Test func scrollingContentStaysBelowTheTrafficLights() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -39,15 +40,15 @@ struct SidebarScrollTests {
         let scroll = try #require(table.enclosingScrollView)
         let controls = try #require(window.standardWindowButton(.closeButton)?.superview)
         let controlsRect = host.convert(controls.bounds, from: controls)
-        let viewport = host.convert(scroll.contentView.bounds, from: scroll.contentView)
+        let viewport = host.convert(scroll.contentView.visibleRect, from: scroll.contentView)
         #expect(viewport.minY >= controlsRect.maxY, "the scroll viewport \(viewport) must clear the traffic lights \(controlsRect)")
         table.scrollRowToVisible(table.numberOfRows - 1)
         settle(host, for: 0.1)
-        #expect(host.convert(scroll.contentView.bounds, from: scroll.contentView).minY >= controlsRect.maxY)
+        #expect(host.convert(scroll.contentView.visibleRect, from: scroll.contentView).minY >= controlsRect.maxY)
 
-        // Bring the selected first project right against the viewport's upper edge, then inspect the
+        // Bring the selected first project across the viewport's upper edge, then inspect the
         // band's pixels as well as its geometry: neither text nor the selection fill may reach it.
-        scroll.contentView.scroll(to: CGPoint(x: 0, y: table.rect(ofRow: 1).minY))
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: table.rect(ofRow: 2).midY))
         scroll.reflectScrolledClipView(scroll.contentView)
         settle(host, for: 0.1)
         for active in [false, true] {
@@ -96,6 +97,10 @@ struct SidebarScrollTests {
             #expect(scroll.scrollerStyle == .overlay, moment)
             #expect(scroll.hasVerticalScroller, moment)
             #expect(scroll.contentView.frame.width == scroll.bounds.width, moment)
+            // The list reaches past the sidebar at both sides; its scroller does not.
+            if let scroller = scroll.verticalScroller {
+                #expect(abs(scroller.convert(scroller.bounds, to: host).maxX - host.bounds.width) < 1, moment)
+            }
         }
         expectOverlay("at first")
 
@@ -139,13 +144,16 @@ struct SidebarScrollTests {
         let last = try #require(controller.state.terminals.last)
         controller.workspace.mutate { $0.updateProject(id: last.projectId) { $0.collapsed = false } }
         controller.focus.browse(.terminal(last.id))
-        settle(host, describing: "the last terminal's row scrolled into view") {
-            list.numberOfRows == 42 && list.visibleRect.contains(list.rect(ofRow: list.numberOfRows - 1))
+        // Down the list only: at the sides the list reaches past the sidebar, which cuts its rows' empty edges.
+        func showsLastRow() -> Bool {
+            let row = list.rect(ofRow: list.numberOfRows - 1), shown = list.visibleRect
+            return shown.minY <= row.minY && row.maxY <= shown.maxY
         }
+        settle(host, describing: "the last terminal's row scrolled into view") { list.numberOfRows == 42 && showsLastRow() }
 
         // The last terminal is the last row. Not `selectedRow`: a selection set from the model
         // reaches the table's own `selectedRow` only later, if at all.
         #expect(list.numberOfRows == 42)
-        #expect(list.visibleRect.contains(list.rect(ofRow: list.numberOfRows - 1)))
+        #expect(showsLastRow())
     }
 }

@@ -50,7 +50,7 @@ struct SidebarRowGeometryTests {
         controller.focus.browse(.task(tasks[0].id))
         controller.preferences.interfaceSize = size
 
-        let host = testHost(SidebarView(controller: controller).environment(\.seededHover, SeededHover(row: tasks[1].id)), size: CGSize(width: size.scale(340), height: 800))
+        let host = testHost(SidebarView(controller: controller).environment(\.seededHover, SeededHover(row: tasks[1].id)), size: CGSize(width: size.scale(Size.sidebarMinWidth), height: 800))
         let window = testWindow(contentRect: host.frame, styleMask: [.titled])
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
@@ -116,6 +116,15 @@ struct SidebarRowGeometryTests {
         // Both stop short of the sidebar's leading edge: the indent is outside the pill.
         #expect(selected.minX > Space.section)
         #expect(abs(selected.height - Size.row) < 0.5)
+        expectOnTheFootersEdges(selected, size: .standard)
+    }
+
+    /// The rows stand on the footer's edges (`SidebarFooter`): `Space.inset` from the sidebar at both sides, the indent
+    /// inside it at the leading one.
+    private func expectOnTheFootersEdges(_ pill: CGRect, size: InterfaceSize) {
+        let inset = size.scale(Space.inset)
+        #expect(abs(pill.minX - inset - size.scale(Space.section)) < 1, "leading, at \(size): \(pill)")
+        #expect(abs(pill.maxX - (size.scale(Size.sidebarMinWidth) - inset)) < 1, "trailing, at \(size): \(pill)")
     }
 
     /// At every larger step the pill is one `Size.row` tall at that step's scale: the row's two
@@ -127,6 +136,7 @@ struct SidebarRowGeometryTests {
         let (selected, hovered) = try pills(size: size)
         #expect(abs(selected.height - size.scale(Size.row)) < 0.5, "at \(size): \(selected) vs \(hovered)")
         #expect(selected == hovered, "at \(size)")
+        expectOnTheFootersEdges(selected, size: size)
     }
 }
 
