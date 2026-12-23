@@ -452,7 +452,7 @@ struct SectionOperatorIssueButton: View {
 /// The OPERATOR heading's decisions button, left of its signals icon while any native decision waits
 /// or is open for reconsideration: `checkmark.shield` and the count in `Typography.chip.tabular`, in
 /// `Palette.amber` while decisions wait and the surface's secondary ink when only declined decisions
-/// remain. One click opens `OperatorDecisionPanel`.
+/// remain. One click opens `DecisionsPane`.
 struct SectionDecisionsButton: View {
     static let symbol = "checkmark.shield"
     let waiting: Int

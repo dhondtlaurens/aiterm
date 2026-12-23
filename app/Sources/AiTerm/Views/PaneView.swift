@@ -28,6 +28,7 @@ struct PaneView: View {
         case .list(.signals(let model)): SignalsSheet(model: model)
         case .list(.settings(let model)): SettingsView(model: model)
         case .list(.backpack(let model)): BackpackSheet(model: model)
+        case .list(.decisions(let decisions)): DecisionsPane(decisions: decisions)
         case .list(.name(let model)): NamePane(model: model)
         }
     }

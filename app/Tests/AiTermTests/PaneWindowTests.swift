@@ -61,23 +61,6 @@ import AiTermUI
         #expect(focusedField(window) === secondFields[1])
     }
 
-    /// Shown without the keyboard while a form in a window of its own has it: beside that form, not over it.
-    @Test func aPaneShownWithoutTheKeyboardStaysBehindTheFormBeingTypedIn() async throws {
-        let fixture = try await RaceFixture()
-        defer { fixture.controller.shutdown(); fixture.cleanUp() }
-        let pane = paneWindow(fixture.controller)
-        defer { pane.window?.orderOut(nil) }
-        let draft = try await fixture.openDraft()
-        let window = try #require(pane.window)
-        let settings = testWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.titled])
-        settings.makeKeyAndOrderFront(nil)
-        defer { settings.orderOut(nil) }
-        pane.keyWindow = { settings }
-        pane.show(draft.id, key: false)
-        let order = NSApp.orderedWindows
-        #expect(try #require(order.firstIndex(of: settings)) < (try #require(order.firstIndex(of: window))))
-    }
-
     @Test func anotherRowOrdersThePaneOutAndTheDraftBringsItBack() async throws {
         let fixture = try await RaceFixture()
         defer { fixture.controller.shutdown(); fixture.cleanUp() }

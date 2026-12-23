@@ -22,6 +22,8 @@ enum StackSign: Shape {
     case backpack
     /// A rule between projects.
     case divider
+    /// What waits for the person's yes.
+    case shield
 
     static let box: CGFloat = 24
 
@@ -61,6 +63,12 @@ enum StackSign: Shape {
             line((6, 11), (6, 8), (18, 8), (18, 11))
             path.addArc(center: CGPoint(x: 12, y: 11), radius: 6, startAngle: .zero, endAngle: .degrees(180), clockwise: false)
         case .divider: line((3, 12), (21, 12)); line((7, 6.5), (17, 6.5)); line((7, 17.5), (17, 17.5))
+        case .shield:
+            path.move(to: CGPoint(x: 12, y: 3)); path.addLine(to: CGPoint(x: 19.5, y: 5.8)); path.addLine(to: CGPoint(x: 19.5, y: 11.2))
+            path.addCurve(to: CGPoint(x: 12, y: 21), control1: CGPoint(x: 19.5, y: 15.8), control2: CGPoint(x: 16.4, y: 19.1))
+            path.addCurve(to: CGPoint(x: 4.5, y: 11.2), control1: CGPoint(x: 7.6, y: 19.1), control2: CGPoint(x: 4.5, y: 15.8))
+            path.addLine(to: CGPoint(x: 4.5, y: 5.8)); path.closeSubpath()
+            line((8.7, 11.9), (11.1, 14.3), (15.4, 9.7))
         case .backpack:
             path.move(to: CGPoint(x: 6, y: 10))
             path.addArc(center: CGPoint(x: 12, y: 10), radius: 6, startAngle: .degrees(180), endAngle: .zero, clockwise: false)

@@ -29,6 +29,10 @@ import AiTermUI
              drawn("settings-iterm-off", width) {
                  SettingsView(model: settings(.integrations, iterm: .waitingForIterm, mac: BackpackSetup(sleepRule: false, location: false, network: nil)))
              }] + SheetSnapshots.backpackStates.map { state in drawn("backpack\(state.name)", width) { BackpackSheet(model: state.model()) } }
+                + [("decision", "shell"), ("decision-worker", "worker-long"), ("decision-done", "completion"), ("decision-approved", "approved"),
+                   ("decision-stale", "declined-stale"), ("decision-none", "none")].map { name, pose in
+                    drawn(name, width) { OperatorDecisionSnapshots.make(pose) }
+                }
                 + names.map { name in drawn(name.name, width) { NamePane(model: name.model()) } }
         }
     }

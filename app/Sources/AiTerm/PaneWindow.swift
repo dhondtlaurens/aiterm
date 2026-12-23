@@ -24,8 +24,6 @@ final class PaneWindow: PanePresenting {
     private(set) var window: NSWindow?
     private var hosts: [UUID: NSView] = [:]
     private var focused: [UUID: WeakResponder] = [:]
-    /// The app's window with the keyboard; a test, never the active app, sets its own.
-    var keyWindow: @MainActor () -> NSWindow? = { NSApp.keyWindow }
     /// The draft or list the window holds, shown or not.
     private(set) var front: UUID?
 
@@ -67,9 +65,6 @@ final class PaneWindow: PanePresenting {
         if key {
             window.makeKeyAndOrderFront(nil)
             restoreFocus(of: id, in: window)
-        } else if let form = keyWindow(), form !== window, form !== controller.tiling.sidebarWindow {
-            // Another window of the app is being typed in: beside it, never over it.
-            window.order(.below, relativeTo: form.windowNumber)
         } else {
             window.orderFront(nil)
         }

@@ -107,6 +107,10 @@ you left them until you close them. While something in Settings is not saved it 
 and closing it asks first. Backpack Mode goes on connecting behind another row; ⌘B
 brings it back, and closing it cancels. It closes on its own when the lid closes or the mode ends.
 
+New Terminal, Rename, Add Divider and Review Decisions stand there too, but are not kept: choosing another row
+closes them, without asking. A new terminal's window opens behind and comes forward once it is there, unless you
+chose something else meanwhile.
+
 ### You add a project and import its worktrees
 
 Each imported worktree becomes a task row without a window. Choosing one opens it.

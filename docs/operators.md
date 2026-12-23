@@ -393,7 +393,7 @@ The Operator proposes an answer and the Oracle
 critiques it, for up to three rounds per question. An agreed answer goes to the worker and its
 journal. If they disagree, either calls it your decision, or the Oracle is off or unavailable,
 AiTerm saves a native decision. Its row says **waiting on you · n**, the **OPERATOR** heading shows
-an amber decisions count button, and a notification opens the decision panel. Click the decisions
+an amber decisions count button, and a notification opens Review Decisions beside the sidebar. Click the decisions
 button on the **OPERATOR** heading — or use **Review Decisions…** in its **+** menu, its context
 menu, or **View › Review Decisions…** (`⇧⌘D`) — to inspect
 the current worker question and exact proposed reply, then choose **Approve Once** or **Decline**.
@@ -479,12 +479,12 @@ file cannot adopt a successor's credential. Receiver verification failure sends 
 body nor a credential and denies the invocation. The command hook retains `onFailure: "block"` for
 launch failures, crashes and timeouts.
 
-Replacing an action in the open panel closes it; reopen Review Decisions… to read and confirm
-the current proposal. Dismissal sends no decision wake. The panel is nonmodal, so Pause remains available. **Not Now**, Return, Escape and close dismiss
+Replacing the action being reviewed closes the pane; reopen Review Decisions… to read and confirm
+the current proposal. Dismissal sends no decision wake. It stands beside the sidebar, so Pause remains available. **Not Now**, Return, Escape, ⌘W and choosing another row dismiss
 it without approval; the decision stays in **Review Decisions…**. A decline stays closed until
 you reconsider there; agent withdrawal and settings changes cannot reopen it. The Operator
-refreshes a still-needed declined task action after an authority change so the panel can
-revalidate it before you reconsider. Restart restores pending decisions without an approval or an open panel.
+refreshes a still-needed declined task action after an authority change so the pane can
+revalidate it before you reconsider. Restart restores pending decisions without an approval or an open pane.
 Approvals do not expire while a busy Operator waits, but pause, changed action/authority,
 withdrawal and restart clear them. A shell decision ends when its chat generation is revoked; current task referrals
 and declines survive that renewal. The native callback performs no action: a later matching

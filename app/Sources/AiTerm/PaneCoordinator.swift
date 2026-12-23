@@ -9,7 +9,7 @@ import AiTermCore
 ///
 /// The Archive, the two sections' signals, Settings and Backpack Mode stand in the same window, one of each, without a row: such a list
 /// is selected as a draft is, and stays open, as it was left, until it is closed. Settings has a row while something in it
-/// is not saved, and asks before that is lost. New Terminal, Add Divider and Rename stand there too, and are not kept:
+/// is not saved, and asks before that is lost. Review Decisions, New Terminal, Add Divider and Rename stand there too, and are not kept:
 /// another row chosen, they are gone.
 ///
 /// A form reads something off the main actor before it opens (`SheetCoordinator.prepareNewTask`). A preparation that
@@ -51,6 +51,7 @@ final class PaneCoordinator {
             case signals(SignalsSheetModel)
             case settings(SettingsModel)
             case backpack(BackpackSheetModel)
+            case decisions(OperatorUserDecisions)
             case name(NameModel)
 
             /// Closed to open a terminal's window.
@@ -74,6 +75,7 @@ final class PaneCoordinator {
             case .list(.signals(let model)): model.title
             case .list(.settings): "Settings"
             case .list(.backpack): BackpackSheetPresentation.title
+            case .list(.decisions): DecisionsPane.title
             case .list(.name(let model)): model.title
             }
         }
@@ -295,6 +297,8 @@ final class PaneCoordinator {
         switch open.model {
         case .settings(let model): model.stop(); changeHooks(())
         case .backpack(let model): model.close()
+        // Left without an answer, whichever way: Not Now. One given has already ended the showing.
+        case .decisions(let decisions): if decisions.showing { decisions.dismiss() }
         case .name(let model): if let name = model.confirmed { carryOut(model.question, name: name) }
         case .archive, .signals: break
         }
@@ -352,6 +356,18 @@ final class PaneCoordinator {
         let model = BackpackSheetModel(backpack: controller)
         open(.backpack) { .backpack(model) }
         model.watch { [weak self] in self?.close(.backpack) }
+    }
+
+    // -- Review Decisions ---------------------------------------------------------------
+    /// The first decision that waits, or the first declined one. It closes once the one shown is answered or gone.
+    func openDecisions(_ decisions: OperatorUserDecisions) {
+        decisions.review()
+        open(.decisions) { .decisions(decisions) }
+        follow({ [weak decisions] in _ = decisions?.showing }) { [weak self, weak decisions] in
+            guard let self, let decisions, lists[.decisions] != nil else { return false }
+            if !decisions.showing { close(.decisions) }
+            return decisions.showing
+        }
     }
 
     // -- one field ----------------------------------------------------------------------

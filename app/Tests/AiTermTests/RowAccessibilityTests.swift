@@ -15,9 +15,6 @@ import Testing
         let decisions = controller.signalController.userDecisions
         let pending = try decisions.check(.shell(command: "./inspect", directory: "/synthetic", reason: "Review."))
         controller.workspace.mutate { $0.operatorSession?.paused = true }
-        controller.signalController.decisionPanel = OperatorDecisionPanelPresenter(decisions: decisions, present: { panel in
-            panel.alphaValue = 0; panel.ignoresMouseEvents = true
-        })
         let commands = SectionHeading.commands(kind: .operator, paused: true, controller: controller).flatMap { $0 }
         let review = try #require(commands.first { $0.title == "Review Decisions…" })
         #expect(review.enabled)
@@ -29,7 +26,7 @@ import Testing
         review.action()
         #expect(decisions.showing && decisions.selected == pending.decision.id)
         #expect(decisions.presentation(for: pending.decision.id)?.canApprove == false)
-        decisions.dismiss(); controller.signalController.decisionPanel.close()
+        decisions.dismiss()
         #expect(decisions.available.isEmpty && controller.state.operatorHasWork)
     }
 

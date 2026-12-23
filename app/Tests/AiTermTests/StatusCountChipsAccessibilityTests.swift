@@ -92,9 +92,6 @@ import AiTermCore
         try controller.workspace.load()
         controller.workspace.mutate { $0.operatorSession = OperatorSession(createdAt: Date()) }
         let decisions = controller.signalController.userDecisions
-        controller.signalController.decisionPanel = OperatorDecisionPanelPresenter(decisions: decisions, present: { panel in
-            panel.alphaValue = 0; panel.ignoresMouseEvents = true
-        })
 
         try AccessibilityTree.with {
             let decisionButtons = { (nodes: [NSObject]) in
@@ -105,7 +102,7 @@ import AiTermCore
             }
             let host = testHost(SectionHeading(controller: controller, kind: .operator), size: CGSize(width: 360, height: 40))
             let window = testWindow(hosting: host, styleMask: [])
-            defer { window.orderOut(nil); controller.signalController.decisionPanel.close() }
+            defer { window.orderOut(nil) }
             settle(host, for: 0.05)
             #expect(decisionButtons(AccessibilityTree.elements(host)).isEmpty, "hidden while no decisions wait")
 

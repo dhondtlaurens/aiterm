@@ -156,10 +156,6 @@ import Testing
 
         controller.workspace.mutate { $0.operatorSession = OperatorSession(createdAt: Date()) }
         let decisions = controller.signalController.userDecisions
-        controller.signalController.decisionPanel = OperatorDecisionPanelPresenter(decisions: decisions, present: { panel in
-            panel.alphaValue = 0; panel.ignoresMouseEvents = true
-        })
-        defer { controller.signalController.decisionPanel.close() }
         let candidate = OperatorUserDecisions.Candidate.shell(command: "./inspect", directory: "/synthetic", reason: "Check.")
         let pending = try decisions.check(candidate)
         #expect(app.validateMenuItem(item), "on while a decision waits")

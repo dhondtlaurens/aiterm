@@ -146,7 +146,7 @@ A form with steps is a draft: a row in the sidebar and a pane beside it, where a
 (`PaneCoordinator`, `PaneWindow`). New Task, New Review, New/Edit Signal and Add/Edit Project are drafts. The Archive
 and the two signals lists are panes without a row, and so is Settings until something in it is not saved. Backpack Mode is
 one too; its ⌘W and Cancel are one thing. New Terminal, Rename and Add Divider are one field on `NamePane`; they have no row and
-close without asking when another row is chosen.
+close without asking when another row is chosen. So does Review Decisions (`DecisionsPane`), where that is Not Now.
 
 `SteppedPane` is the one frame of a form with steps, configured with its `Step`s: the header with the title, the steps on
 its rule and the stack, the step's cards, what follows from it on a card of its own, and `StepFooter`. It is exactly as high

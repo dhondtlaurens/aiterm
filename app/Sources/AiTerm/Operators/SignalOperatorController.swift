@@ -376,8 +376,6 @@ import AiTermCore
         }
         return self.native.questionUnread(id, tab: tab) ? .unknown : .absent
     })
-    @ObservationIgnored lazy var decisionPanel = OperatorDecisionPanelPresenter(decisions: userDecisions)
-    func reviewDecisions() { decisionPanel.show() }
 
     @ObservationIgnored lazy var questions = QuestionRounds(workspace: workspace, journal: journal, now: ports.now, oracle: oracle,
         ports: .init(question: native.question, deliver: { [weak self] task, question, text in
@@ -759,7 +757,7 @@ import AiTermCore
         }
     }
     func stop() {
-        userDecisions.stop(); decisionPanel.close()
+        userDecisions.stop()
         retryQuietTask?.cancel(); retryQuietTask = nil
         wakeBannerOverride = nil
         if wakeBannerRaised { wakeBannerRaised = false; wakeIssueBanner.drop() }

@@ -3,7 +3,7 @@
 ⌘Return presses a form's primary button. Plain Return belongs to the focused field or list; in
 Rename, Add Divider and New Terminal it presses the primary button. Escape closes an open list
 first. Then it hands the keyboard back to the sidebar from a draft, which stays open, closes the
-Archive or a signals list, and cancels Settings, Backpack Mode, New Terminal, Rename and Add Divider.
+Archive or a signals list, and cancels Settings, Backpack Mode, New Terminal, Rename and Add Divider. In Review Decisions both are Not Now.
 
 ## Application
 
@@ -20,7 +20,7 @@ Archive or a signals list, and cancels Settings, Backpack Mode, New Terminal, Re
 | ⌘F | Focus View | Opens the projects with attention rows, in both sections, and peeks at the first. The Operator's chat questions count; ordinary unseen done rows still count. |
 | ⌘L | List View | Opens every project, in both sections; they remain visible together. |
 | ⌘A | Show Archive | Outside a text field. During text editing it stays Select All. |
-| ⇧⌘D | Review Decisions… | Opens the native Operator decision panel while any decision is waiting or declined. |
+| ⇧⌘D | Review Decisions… | Opens beside the sidebar while any decision is waiting or declined. Return and Escape are both Not Now; no key approves. |
 | ⌘B | Backpack Mode | Opens setup beside the sidebar at the desk, and brings it back while it connects. Turns it off while on. |
 | ⌘Q | Quit | Flushes state and stops the helper; agents keep running in iTerm2. |
 | ⌘Z / ⇧⌘Z | Undo / Redo | Standard Edit menu, alongside Cut, Copy, Paste, Delete and Select All. |
@@ -41,7 +41,7 @@ and a project heading have no menu. Take Over is on the menu of a task still und
 menu titles, keys and modifiers. A Help menu provides macOS's native menu search; there is no
 Window menu or ⌘M binding. ⌘W is File › Discard Draft while a draft has the keyboard: it discards that draft, asking
 first when something was typed. It is File › Close while the Archive, a signals list, Settings,
-Backpack Mode, New Terminal, Rename or Add Divider has it; on all but the first two that is Cancel. Otherwise it is off.
+Backpack Mode, Review Decisions, New Terminal, Rename or Add Divider has it; on all but the first two that is Cancel. Otherwise it is off.
 
 ## Sidebar
 
