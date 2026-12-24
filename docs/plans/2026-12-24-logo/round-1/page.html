@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>AiTerm logo, round one</title>
+<style>
+:root{/*VARS*/}*{box-sizing:border-box}body{margin:0;background:var(--sidebar);color:var(--text);font:14px/1.5 -apple-system,system-ui,sans-serif;padding:40px max(24px,calc(50vw - 640px)) 80px}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:17px;margin:44px 0 12px}p{margin:0;color:var(--muted);max-width:74ch}button{font:inherit;color:var(--text);background:var(--button);border:1px solid var(--border-strong);border-radius:8px;padding:6px 12px;cursor:pointer}button:hover{background:var(--control-active)}
+.bar{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}.dock{display:flex;gap:16px;align-items:flex-start;padding:16px 20px;border-radius:24px;overflow-x:auto}.light{background:linear-gradient(120deg,#dfe5ee,#f3ece4)}.dark{background:linear-gradient(120deg,#1b1e27,#25202a)}.dock+.dock{margin-top:14px}
+.slot{flex:none;text-align:center;font-size:12px;color:#8b8e97}.slot img,.at img{display:block}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,600px),1fr));gap:20px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px}.card header{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.card h3{margin:0;font-size:18px}.kind{color:var(--tertiary);font-size:12px}.who{color:var(--amber);font-size:12px;visibility:hidden}.names .who{visibility:visible}
+.live{width:min(100%,380px);margin:12px auto;cursor:pointer}.live svg{display:block;width:100%;height:auto}.row{display:flex;gap:18px;align-items:center;padding:12px 16px;border-radius:16px;margin-top:10px;flex-wrap:wrap}.at{position:relative;flex:none}
+.pill{position:absolute;left:22%;width:56%;top:76%;height:20%;border-radius:99px;background:var(--amber);display:grid;place-items:center;font-weight:800;font-size:12px;color:#fff}.count{position:absolute;right:0;top:0;width:32%;height:32%;border-radius:99px;background:#ff3b30;color:#fff;display:grid;place-items:center;font-size:17px}
+</style>
+<body><h1>AiTerm logo, round one</h1><p>Six proposals from three designers who did not see each other's work. Of each pair, 1 keeps the terminal and 2 is free. Click a logo to play it again.</p>
+<div class="bar"><button id="play">Play all</button><button id="slow" aria-pressed="false">Slow motion: off</button><button id="who" aria-pressed="false">Show who drew what</button></div>
+<h2>Side by side in the Dock</h2><div id="docks"></div><h2>One by one</h2><div class="cards" id="cards"></div>
+<script type="importmap">/*IMPORTS*/</script>
+<script type="module">
+import { icon } from "frame";
+const LOGOS = /*LOGOS*/, TODAY = "/*TODAY*/", $ = (id) => document.getElementById(id);
+// What macOS picks: the picture made for that size, on a normal and on a Retina screen.
+const img = (l, pt) => l ? `<img width="${pt}" height="${pt}" alt="${l.id}" src="${l.px[pt]}" srcset="${l.px[pt]} 1x, ${l.px[pt === 128 ? 256 : pt * 2]} 2x">` : `<img width="${pt}" height="${pt}" alt="Today" src="${TODAY}">`;
+$("docks").innerHTML = ["light", "dark"].map((c) => [128, 64].map((s) => `<div class="dock ${c}">${[null, ...LOGOS].map((l) => `<div class="slot">${img(l, s)}${l ? l.id : "Today"}</div>`).join("")}</div>`).join("")).join("");
+$("cards").innerHTML = LOGOS.map((l, i) => { const row = (c) => `<div class="row ${c}"><div class="at">${img(l, 128)}</div><div class="at">${img(l, 128)}<div class="pill">DEV</div><div class="count">3</div></div>${[64, 32, 16].map((s) => `<div class="at">${img(l, s)}</div>`).join("")}</div>`;
+  return `<article class="card"><header><h3>${l.id}. ${l.name}</h3><span class="kind">${l.kind}</span><span class="who">${l.who}</span></header><p>${l.idea}</p><div class="live" data-i="${i}"></div><p>${l.moves}</p>${row("light")}${row("dark")}</article>`; }).join("");
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches; let slow = 1;
+const live = await Promise.all([...document.querySelectorAll(".live")].map(async (box, i) => { const logo = (await import(LOGOS[i].key)).default, m = logo.motion || { response: .92, damping: .76 }; let run = 0;
+  const paint = (u) => { box.innerHTML = icon(logo, 1024, Math.max(0, Math.min(u, 1.15)), "l" + i).replace(/ width="1024" height="1024"/, ""); }; paint(1);
+  const play = () => { if (still) return; const mine = ++run; let x = 0, v = 0, last = 0, wait = .25; paint(0);
+    const step = (now) => { if (mine !== run) return; let dt = last ? Math.min((now - last) / 1000, .05) * slow : 0; last = now; if (wait > 0) { wait -= dt; } else { const w = 2 * Math.PI / m.response; for (let k = 0; k < 8; k++) { v += (w * w * (1 - x) - 2 * m.damping * w * v) * dt / 8; x += v * dt / 8; } paint(x); }
+      if (wait <= 0 && Math.abs(1 - x) < .0005 && Math.abs(v) < .005) return paint(1); requestAnimationFrame(step); }; requestAnimationFrame(step); };
+  box.onclick = play; return play; }));
+$("play").onclick = () => live.forEach((p) => p());
+$("slow").onclick = (e) => { slow = slow === 1 ? .2 : 1; e.target.setAttribute("aria-pressed", slow !== 1); e.target.textContent = `Slow motion: ${slow === 1 ? "off" : "on"}`; };
+$("who").onclick = (e) => { const on = document.body.classList.toggle("names"); e.target.setAttribute("aria-pressed", on); e.target.textContent = on ? "Hide who drew what" : "Show who drew what"; };
+live.forEach((p) => p()); document.body.dataset.ready = "yes";
+</script></body></html>
