@@ -79,13 +79,17 @@ HAZARD = "please wait 1 2 3 y a p"
 # Claude's until 2.1.30x, whose turn shows none. Only `idle` reads it, as a backstop: every scenario
 # waits for its own answer before the next.
 WORKING = "tointerrupt"
+# How Codex starts where it must ask the person: sandboxed, asking on request, and with the person as
+# the reviewer. Since 0.180 a workspace-write session that names no reviewer gets the automatic one,
+# which answers an approval before any prompt opens.
+CODEX_ASKING = ("-s", "workspace-write", "-a", "on-request", "-c", "approvals_reviewer=user")
 # How each CLI starts: Claude asking before every command, Codex sandboxed and asking on request. Each on
 # its cheapest model, at low effort: the check reads the CLI's screens, which no model changes, and
 # its answers are a word and a sum. Codex's model is its catalogue's "fast and affordable" one
 # (~/.codex/models_cache.json) at 0.16x; a version that drops it fails at startup, on the screen.
 COMMANDS: dict[AgentKind, str] = {
     "claude": "claude --permission-mode default --model haiku --effort low",
-    "codex": "codex -s workspace-write -a on-request -m gpt-6-luna -c model_reasoning_effort=low",
+    "codex": shlex.join(("codex", *CODEX_ASKING, "-m", "gpt-6-luna", "-c", "model_reasoning_effort=low")),
     # Antigravity's flash model at low effort: its id names both. agent_command adds the settings.
     "agy": "agy --model gemini-4-hydrogen-low",
 }

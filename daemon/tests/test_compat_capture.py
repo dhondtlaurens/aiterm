@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from tools.compat_capture import (CaptureFailed, Leak, account_values, agy_session_bundle, chosen_agents, claude_operator_config,
+from tools.compat_capture import (CaptureFailed, Leak, account_values, agy_session_bundle, any_line, chosen_agents,
+                                  claude_operator_config, main_rollout,
                                   claude_session_bundle, claude_settings, codex_config, codex_launch_wrapper, codex_operator_flags,
                                   codex_session_flags, delivery_problems, fill, leaks, merged_verified, osc_file, osc_records,
                                   pi_session_bundle, pi_settings, private_terms, program_status_record, pty_status_turn, scrub,
@@ -923,3 +924,18 @@ def test_capture_listener_serves_operator_mcp_and_fail_closed_gate(tmp_path):
             await listener.stop()
 
     asyncio.run(exercise())
+
+
+def test_only_the_main_sessions_own_abort_records_an_interruption(tmp_path):
+    # A subagent's rollout opens on its parent's turns and a turn_aborted, before anything was interrupted.
+    posts = [{"route": "/hook/codex", "body": {"hook_event_name": "SessionStart", "session_id": "main"}},
+             {"route": "/hook/codex", "body": {"hook_event_name": "UserPromptSubmit", "session_id": "main"}},
+             {"route": "/hook/codex", "body": {"hook_event_name": "UserPromptSubmit", "session_id": "later"}}]
+    aborted = '{"type":"event_msg","payload":{"type":"turn_aborted"}}\n'
+    (tmp_path / "rollout-2026-12-23T14-44-57-child.jsonl").write_text(aborted, encoding="utf-8")
+    main = tmp_path / "rollout-2026-12-23T14-44-46-main.jsonl"
+    main.write_text('{"type":"event_msg","payload":{"type":"task_started"}}\n', encoding="utf-8")
+    pattern = main_rollout(posts)
+    assert not any_line(tmp_path, pattern, '"turn_aborted"')
+    main.write_text(aborted, encoding="utf-8")
+    assert any_line(tmp_path, pattern, '"turn_aborted"')

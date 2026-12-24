@@ -1,5 +1,12 @@
 [
   [
+    "ShellLauncher"
+  ],
+  [
     "agy"
+  ],
+  [
+    "node",
+    "npm"
   ]
 ]

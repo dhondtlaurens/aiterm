@@ -67,7 +67,7 @@ from aitermd.agents.claude import INTERRUPTED
 from aitermd.agents.harnesses import MESSAGING_CHECKED, classify_agent
 from aitermd.models import ITERM_SESSION_FIELD, AgentKind, Frame
 
-from tools.delivery_check import (Live, agy_allowed, agy_settings, answer_trust, idle, identity, parse_version, read_json,
+from tools.delivery_check import (CODEX_ASKING, Live, agy_allowed, agy_settings, answer_trust, idle, identity, parse_version, read_json,
                                   scratch_claude_config, scratch_codex_home, screen_settings)
 from tools.compat_preflight import command as checked_command
 from tools.skill_capture import capture_skills
@@ -1200,6 +1200,13 @@ def any_line(root: Path, pattern: str, *needles: str) -> bool:
     return False
 
 
+def main_rollout(posts: list[dict[str, Any]]) -> str:
+    """The file name pattern of the rollout the capture's first prompt went to. A subagent's rollout opens on a copy of
+    its parent's turns that ends in a `turn_aborted` of its own, which is no record of an interruption."""
+    session = next(post["body"]["session_id"] for post in posts if post["body"].get("hook_event_name") == "UserPromptSubmit")
+    return f"rollout-*-{session}.jsonl"
+
+
 def processes_file(*sessions: Session) -> str:
     """Each distinct foreground command the capture's tabs ran (process_words), in the order first seen."""
     seen: list[list[str]] = []
@@ -1665,14 +1672,16 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
         # Last in the tab: Esc can leave the interrupted prompt in the input box.
         say("codex: a turn interrupted with Esc")
         with log.turn("interrupt"):
-            await session.interrupt("Run exactly this shell command and nothing else: sleep 20",
-                                    lambda: any_line(rollouts, "*.jsonl", '"turn_aborted"'))
+            # Yielding late, so the command holds the turn: yielded early, it is left as a background terminal
+            # and the turn ends before Esc.
+            await session.interrupt("Use exec_command to run exactly `sleep 20` with yield_time_ms set to 30000, and nothing else.",
+                                    lambda: any_line(rollouts, main_rollout(listener.posts), '"turn_aborted"'))
     finally:
         await close(session)
     main, titles = session, list(session.titles)
     # The task launch never asks; the approval runs where Codex does, as the delivery check starts it.
     say("codex: a turn that asks for approval, in a session that asks")
-    asking = fill(templates["task"][:1], values) + ["-s", "workspace-write", "-a", "on-request"] + fill(templates["task"][2:], values)
+    asking = fill(templates["task"][:1], values) + list(CODEX_ASKING) + fill(templates["task"][2:], values)
     checked_asking = checked_command(asking)
     asking_wrapper = (
         wrapper if checked_asking[0] == checked_launch[0]

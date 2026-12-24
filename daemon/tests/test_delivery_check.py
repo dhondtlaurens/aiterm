@@ -214,6 +214,14 @@ def test_each_agent_starts_on_its_scratch_config_and_claude_keeps_its_login(tmp_
     assert check.agent_command("codex", folder, real) == f"env CODEX_HOME={folder / 'codex-home'} {COMMANDS['codex']}"
 
 
+def test_codex_asks_the_person_and_never_its_automatic_reviewer():
+    # Since 0.180 a workspace-write session that names no reviewer has its approvals answered for it, and
+    # the scratch home drops the person's own choice: no prompt would open to paste into.
+    words = shlex.split(COMMANDS["codex"])
+    assert words[1:1 + len(check.CODEX_ASKING)] == list(check.CODEX_ASKING)
+    assert ("-c", "approvals_reviewer=user") in zip(words, words[1:], strict=False)
+
+
 async def test_check_agent_types_the_scratch_command(tmp_path, monkeypatch):
     class Ready(check.Live):
         async def ready(self, *args, **kwargs):

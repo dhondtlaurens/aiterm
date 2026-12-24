@@ -9,7 +9,7 @@
     "--model",
     "gemini-4-hydrogen-low"
   ],
-  "capturedAt": "2026-12-12",
+  "capturedAt": "2026-12-23",
   "launch": [
     "agy",
     "--add-dir",
@@ -31,5 +31,5 @@
     "approval",
     "programStatus"
   ],
-  "version": "1.5.30"
+  "version": "1.6.3"
 }

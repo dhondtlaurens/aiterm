@@ -9,44 +9,46 @@
  {
   "app": "antigravity",
   "state": "idle",
-  "t": 0.4
+  "t": 0.3
  },
  {
   "sent": "prompt",
-  "t": 4.2
- },
- {
-  "app": "antigravity",
-  "state": "working",
   "t": 4.3
  },
  {
   "app": "antigravity",
-  "msg": "Run Shell Command Echo",
   "state": "working",
-  "t": 5.2
+  "t": 4.4
+ },
+ {
+  "app": "antigravity",
+  "state": "working",
+  "t": 5.2,
+  "title": "UnVuIHNoZWxsIGNvbW1hbmQgZWNobyBIT1RFTA=="
  },
  {
   "app": "antigravity",
   "kind": "permission",
   "msg": "Approve Bash: echo HOTEL-$((3+4))",
   "state": "blocked",
-  "t": 6.0
+  "t": 6.8,
+  "title": "UnVuIHNoZWxsIGNvbW1hbmQgZWNobyBIT1RFTA=="
  },
  {
   "sent": "approve",
-  "t": 8.1
+  "t": 8.9
  },
  {
   "app": "antigravity",
-  "msg": "Run Shell Command Echo",
   "state": "working",
-  "t": 8.1
+  "t": 8.9,
+  "title": "UnVuIHNoZWxsIGNvbW1hbmQgZWNobyBIT1RFTA=="
  },
  {
   "app": "antigravity",
-  "msg": "```",
+  "msg": "HOTEL-7",
   "state": "done",
-  "t": 9.6
+  "t": 10.8,
+  "title": "UnVuIHNoZWxsIGNvbW1hbmQgZWNobyBIT1RFTA=="
  }
 ]
