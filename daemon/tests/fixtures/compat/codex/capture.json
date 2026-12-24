@@ -6,12 +6,14 @@
     "workspace-write",
     "-a",
     "on-request",
+    "-c",
+    "approvals_reviewer=user",
     "-m",
     "gpt-6-luna",
     "-c",
     "model_reasoning_effort=low"
   ],
-  "capturedAt": "2026-12-12",
+  "capturedAt": "2026-12-23",
   "launch": [
     "codex",
     "--dangerously-bypass-approvals-and-sandbox",
@@ -33,5 +35,5 @@
     "operatorGate",
     "programStatus"
   ],
-  "version": "0.177.3"
+  "version": "0.180.0"
 }

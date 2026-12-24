@@ -148,8 +148,9 @@ Pi `-e`) and pointed at a private Unix listener of its own: nothing reaches
 the running app, and nothing lands in the person's own CLI config or AiTerm's support folder. It
 saves what the CLI sent and wrote into `daemon/tests/fixtures/compat/<agent>/` in place of the last
 capture, once scrubbed of the home folder, user name, scratch folder and every account detail; a
-capture still holding one is not written. AiTerm's hooks folder, which the drivers run from the
-checkout, reads `/__AITERM_RESOURCE__/hooks/` as in `compat/drivers/`, and the listener's folder
+capture still holding one is not written. The one write to the person's own config is Pi renewing a
+sign-in about to end, before it is copied: its refresh token works once, and one spent in the copy
+would sign the person out. AiTerm's hooks folder, which the drivers run from the checkout, reads `/__AITERM_RESOURCE__/hooks/` as in `compat/drivers/`, and the listener's folder
 `/LISTENER_HOME`, wherever they are; any other path in the home folder still refuses the capture. The delivery check runs for Claude Code, Codex and Antigravity beside
 it, and its verdict is read back from its file. The run ends with the capability matrix (below), and
 `compat/verified.json` records the major and minor of each CLI whose row holds no failure: the line

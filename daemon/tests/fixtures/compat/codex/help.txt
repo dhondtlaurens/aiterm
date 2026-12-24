@@ -166,11 +166,42 @@ Options:
           Prefer a dedicated flag or set the key in `config.toml`. Use dotted paths for nested keys.
           Values are parsed as TOML or, if parsing fails, as literal strings.
 
+      --web-search <MODE>
+          Select the built-in web search mode for local exec. Full access can promote cached to live
+          
+          [possible values: disabled, cached, indexed, live]
+
+      --approvals-reviewer <APPROVALS_REVIEWER>
+          Choose the reviewer for on-request or granular approvals in local exec. Resume saves it
+          
+          [possible values: user, auto-review, auto_review]
+
       --enable <FEATURE>
           Enable a feature (repeatable)
 
       --disable <FEATURE>
           Disable a feature (repeatable)
+
+      --read-memories
+          Read saved memories for a new local prompt or review when memories are enabled
+
+      --no-read-memories
+          Skip reading saved memories for a new local prompt or review
+
+      --service-tier <TIER>
+          Request a service tier for a new local prompt, fork, or review (e.g. fast or flex)
+
+      --subagents
+          Enable subagent tools by default for a new local thread.
+          
+          With models that use the legacy tool selection, features.multi_agent=false can keep the
+          tools disabled.
+
+      --no-subagents
+          Disable subagent tools by default for a new local thread.
+          
+          The thread can retain this choice on resume and fork. Enabling features.multi_agent_v2
+          takes precedence over this preference.
 
       --cloud
           Open the session on Codex Cloud
@@ -178,10 +209,23 @@ Options:
       --env <ENV_ID>
           Use this saved Cloud environment when starting a thread with --cloud
 
+      --reasoning-summary <REASONING_SUMMARY>
+          Set the reasoning summary in local exec and review. On resume, replaces the saved summary
+          
+          [possible values: auto, concise, detailed, none]
+
+      --verbosity <VERBOSITY>
+          Set response detail for supported models in local exec and review
+          
+          [possible values: low, medium, high]
+
+      --effort <LEVEL>
+          Reasoning effort for the conversation (for example, high). Cloud saves it on the thread
+
       --remote <ADDR>
-          Connect to an existing app server. Explicit --model and -c model_reasoning_effort
-          overrides update the remote thread for this turn and subsequent turns; omitted settings
-          are inherited from the server
+          Connect to an existing app server. New turns inherit the thread's model and effort. Use
+          --model and --effort to update those defaults. A prompt joining an active goal turn uses
+          that turn's settings
 
       --remote-auth-token-env <ENV_VAR>
           Environment variable containing the remote WebSocket bearer token
@@ -368,9 +412,6 @@ Options:
 
   -C, --cd <DIR>
           Tell the agent to use the specified directory as its working root
-
-      --worktree
-          Run the session in a new managed Git worktree
 
       --add-dir <DIR>
           Additional directories that should be writable alongside the primary workspace

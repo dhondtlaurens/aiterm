@@ -293,13 +293,15 @@ import Testing
     }
 
     /// The extra options Claude Code keeps in `.claude.json` (`additionalModelOptionsCache`, its
-    /// 1M-context variants) join the catalogue's models, each under its own id and label.
+    /// 1M-context variants) join the catalogue's models, each under its own id and label. The list may be
+    /// empty, as it is since 2.1.357, whose catalogue has every model; a missing one means it moved.
     @Test(.enabled(if: CompatAgent.runs(.claude)))
     func claudesStateAddsItsExtraModelOptions() throws {
         let state = try Self.captured(.claude, "claude-state.json")
-        let options = (Self.object(state)["additionalModelOptionsCache"] as? [[String: Any]] ?? [])
-            .compactMap { option in (option["value"] as? String).map { ($0, option["label"] as? String) } }
-        try #require(!options.isEmpty, "claude-state.json holds no additionalModelOptionsCache entry where the app looks")
+        let cached = try #require(Self.object(state)["additionalModelOptionsCache"] as? [[String: Any]],
+                                  "claude-state.json holds no additionalModelOptionsCache where the app looks")
+        let options = cached.compactMap { option in (option["value"] as? String).map { ($0, option["label"] as? String) } }
+        #expect(options.count == cached.count, "an extra option no longer names its model in `value`")
         let folder = Self.captures.appendingPathComponent("claude/model-catalog")
         let catalogue = try FileManager.default.contentsOfDirectory(atPath: folder.path).first { $0.hasSuffix("-cc.json") }
             .map { try Data(contentsOf: folder.appendingPathComponent($0)) }

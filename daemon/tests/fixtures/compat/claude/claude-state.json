@@ -1,9 +1,3 @@
 {
-  "additionalModelOptionsCache": [
-    {
-      "description": "Fable 5.2 \u00b7 Most capable for your hardest and longest-running tasks",
-      "label": "Fable",
-      "value": "claude-fable-5-2[1m]"
-    }
-  ]
+  "additionalModelOptionsCache": []
 }
