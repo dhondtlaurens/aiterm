@@ -59,6 +59,7 @@ app/Tests/AiTermTestWindowHook/*	target:AiTermCoreTests target:AiTermUITests tar
 app/Package.swift	toolchain target:AiTermCoreTests target:AiTermUITests target:AiTermTests
 app/Sources/AiTermUI/*	target:AiTermUITests target:AiTermTests
 app/Sources/AiTerm/*	target:AiTermTests suite:AiTermTests.AgentBoundaryTests suite:AiTermUITests.DesignRulesTests
+app/Sources/AiTerm/Resources/AiTerm.icns	suite:AiTermTests.AppIconTests
 
 # The guard probe is a test-only executable invoked by this process proof.
 app/Tests/AiTermWorkerGuardProbe/*	target:AiTermCoreTests suite:AiTermCoreTests.WorkerGuardLaunchTests
