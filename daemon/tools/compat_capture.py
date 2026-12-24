@@ -16,9 +16,9 @@ Never run by the test suite: it opens windows and starts agents that spend token
 cheapest model. Each CLI runs in a scratch config holding a copy of what keeps it logged in, with
 AiTerm's driver installed from `compat/drivers/` (kept equal to what the app installs by
 CompatContractTests) and pointed at a listener of this process's own: nothing reaches the running
-AiTerm, and nothing lands in ~/.claude, ~/.codex, ~/.pi or AiTerm's support folder. Claude's status
-line runs the bundled shim unchanged, with HOME set to a scratch home for that command alone, whose
-private helper socket names this listener.
+AiTerm, and nothing lands in ~/.claude, ~/.codex, ~/.pi (but a sign-in PI renews: renew_pi_login)
+or AiTerm's support folder. Claude's status line runs the bundled shim unchanged, with HOME set to a
+scratch home for that command alone, whose private helper socket names this listener.
 
 What a CLI sent and wrote is saved into daemon/tests/fixtures/compat/<agent>/, replacing the last
 capture, once every account detail, the home folder, the user's name and the scratch folder are
@@ -92,6 +92,8 @@ MODELS: dict[AgentKind, tuple[str, str]] = {
 # How long one turn may take, and a CLI to start.
 TURN_SECONDS = 90.0
 START_SECONDS = 45.0
+# How long PI's sign-in must still last before the capture copies it (renew_pi_login): longer than a capture takes.
+PI_LOGIN_LEFT = "30m"
 # Codex's review of hooks it has not run before (case-folded), the option that trusts them, and the
 # footer of its list of hooks, where `t` trusts them all.
 HOOK_REVIEW, HOOK_TRUST, HOOK_LIST = "hooks need review", "Trust all and continue", "t trust all"
@@ -1752,8 +1754,22 @@ async def capture_codex(live: Live, listener: Listener, endpoint: str, scratch: 
     return files
 
 
+def renew_pi_login(agent_dir: Path) -> None:
+    """Renews the sign-in PI's model uses in `agent_dir`, the person's own, when it ends within PI_LOGIN_LEFT. A refresh
+    token works once: renewed in the capture's copy instead, it would be deleted with the scratch folder and leave the
+    person signed out. PI prints the token itself, so its stdout goes nowhere, not even into a failure."""
+    provider = MODELS["pi"][0].partition("/")[0]
+    renewed = run(["pi", "auth", "print-bearer-token", "--provider", provider, "--min-expiry", PI_LOGIN_LEFT],
+                  env={"PI_CODING_AGENT_DIR": str(agent_dir)}, seconds=60)
+    if renewed.returncode != 0:
+        why = next(iter(renewed.stderr.strip().splitlines()), "no reason given")
+        raise CaptureFailed(f"pi: its {provider} sign-in cannot be renewed ({why}): run `pi auth login {provider}` in a terminal, "
+                            "then check again")
+
+
 async def capture_pi(live: Live, listener: Listener, endpoint: str, scratch: Path, version: str, log: TurnLog) -> dict[str, str]:
     real = Path.home() / ".pi" / "agent"
+    await asyncio.to_thread(renew_pi_login, real)
     agent_dir = scratch / "pi-agent"
     (agent_dir / "extensions").mkdir(parents=True)
     for name in ("auth.json",):

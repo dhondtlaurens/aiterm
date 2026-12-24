@@ -3,12 +3,14 @@ and refuses to write, and the verified list it keeps. The capture itself runs on
 import base64
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from tools import compat_capture
 from tools.compat_capture import (CaptureFailed, Leak, account_values, agy_session_bundle, any_line, chosen_agents,
                                   claude_operator_config, main_rollout,
                                   claude_session_bundle, claude_settings, codex_config, codex_launch_wrapper, codex_operator_flags,
@@ -939,3 +941,24 @@ def test_only_the_main_sessions_own_abort_records_an_interruption(tmp_path):
     assert not any_line(tmp_path, pattern, '"turn_aborted"')
     main.write_text(aborted, encoding="utf-8")
     assert any_line(tmp_path, pattern, '"turn_aborted"')
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_pis_own_sign_in_is_renewed_before_it_is_copied(tmp_path, monkeypatch, code):
+    # Renewed in the copy, the single-use refresh token would be lost with the scratch folder.
+    ran = []
+
+    def fake_run(argv, env=None, cwd=None, seconds=180):
+        ran.append((argv, env))
+        return subprocess.CompletedProcess(argv, code, stdout="SECRET-TOKEN\n", stderr="Error: refresh failed (401): {\n  x\n}\n")
+
+    monkeypatch.setattr(compat_capture, "run", fake_run)
+    if code == 0:
+        compat_capture.renew_pi_login(tmp_path)
+    else:
+        with pytest.raises(CaptureFailed, match="run `pi auth login openai-codex`") as failed:
+            compat_capture.renew_pi_login(tmp_path)
+        assert "refresh failed (401)" in str(failed.value) and "SECRET-TOKEN" not in str(failed.value)
+    [(argv, env)] = ran
+    assert argv == ["pi", "auth", "print-bearer-token", "--provider", "openai-codex", "--min-expiry", "30m"]
+    assert env == {"PI_CODING_AGENT_DIR": str(tmp_path)}
