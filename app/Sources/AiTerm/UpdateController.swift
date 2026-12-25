@@ -19,6 +19,8 @@ final class UpdateController {
     private let install: (URL) throws -> Void
     private let terminate: () -> Void
     private let showProgress: (String) -> () -> Void
+    /// Shows this version's icon in the Dock, given the app it replaced.
+    private let refreshDock: (URL) -> Void
 
     /// True from the menu choice until its last alert closes; the menu item is disabled meanwhile.
     /// Once the install helper is armed it stays true: if the quit is cancelled, that helper still
@@ -31,12 +33,14 @@ final class UpdateController {
          stage: @escaping @Sendable (URL, ReleaseVersion) throws -> URL,
          install: @escaping (URL) throws -> Void,
          terminate: @escaping () -> Void,
-         showProgress: @escaping (String) -> () -> Void) {
+         showProgress: @escaping (String) -> () -> Void,
+         refreshDock: @escaping (URL) -> Void) {
         self.prompter = prompter; self.currentVersion = currentVersion; self.channel = channel
         self.bundleURL = bundleURL
         self.updatesDirectory = updatesDirectory; self.makeSource = makeSource; self.checkReplaceable = checkReplaceable
         self.stage = stage
         self.install = install; self.terminate = terminate; self.showProgress = showProgress
+        self.refreshDock = refreshDock
     }
 
     func checkForUpdates() async {
@@ -85,12 +89,14 @@ final class UpdateController {
         return true
     }
 
-    /// On launch: say why the last update didn't install, if it didn't, then clear `Updates/` —
+    /// On launch: say why the last update didn't install, or show its icon in the Dock, then clear `Updates/` —
     /// the replaced app, the helper and its result are only needed until the next version runs.
     func finishPreviousUpdate() {
         // At launch, before the sidebar's window: the alert is answered before the launch goes on.
-        if let status = UpdateInstaller.takePreviousResult(in: updatesDirectory), status != 0 {
-            prompter.askBlocking(AlertPrompt(message: Self.message(for: UpdateError.installAborted(status))))
+        switch UpdateInstaller.takePreviousResult(in: updatesDirectory) {
+        case nil: break
+        case 0?: refreshDock(UpdateInstaller.previousURL(in: updatesDirectory))
+        case let status?: prompter.askBlocking(AlertPrompt(message: Self.message(for: UpdateError.installAborted(status))))
         }
         UpdateInstaller.removeLeftovers(in: updatesDirectory)
     }
@@ -127,6 +133,11 @@ extension UpdateController {
                                            pid: ProcessInfo.processInfo.processIdentifier)
             },
             terminate: { NSApp.terminate(nil) },
-            showProgress: UpdateProgressPanel.show)
+            showProgress: UpdateProgressPanel.show,
+            // Right after an update the app has just closed and opened, so the Dock's own restart hardly shows.
+            refreshDock: { previous in
+                guard DockIcon.isStale(previous: previous, installed: bundleURL, pinned: DockIcon.pinned) else { return }
+                Log.updates.attempt("Showing the new icon in the Dock") { try DockIcon.refresh() }
+            })
     }
 }

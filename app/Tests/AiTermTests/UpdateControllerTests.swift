@@ -54,6 +54,7 @@ private final class FakeSource: ReleaseSource, @unchecked Sendable {
         var terminated = 0
         var progress: [String] = []
         var dismissed = 0
+        var refreshed: [URL] = []
     }
 
     fileprivate func controller(_ prompter: ScriptedPrompter, source: FakeSource? = nil,
@@ -71,7 +72,11 @@ private final class FakeSource: ReleaseSource, @unchecked Sendable {
             },
             install: { log.installed.append($0) },
             terminate: { log.terminated += 1 },
-            showProgress: { text in log.progress.append(text); return { log.dismissed += 1 } })
+            showProgress: { text in log.progress.append(text); return { log.dismissed += 1 } },
+            refreshDock: { previous in
+                #expect(FileManager.default.fileExists(atPath: previous.path), "compared before it is cleared")
+                log.refreshed.append(previous)
+            })
     }
 
     @Test func upToDate() async {
@@ -154,6 +159,7 @@ private final class FakeSource: ReleaseSource, @unchecked Sendable {
         try Data("3\n".utf8).write(to: updates.appendingPathComponent("result"))
         controller(prompter, log: log).finishPreviousUpdate()
         #expect(prompter.asked.map(\.message) == ["The update wasn’t installed: the new version couldn’t be moved into place, so the old one was put back."])
+        #expect(log.refreshed.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: updates.path))
     }
 
@@ -180,10 +186,13 @@ private final class FakeSource: ReleaseSource, @unchecked Sendable {
     @Test func aSuccessfulOrAbsentInstallSaysNothing() throws {
         let prompter = ScriptedPrompter(), log = Log()
         controller(prompter, log: log).finishPreviousUpdate()
-        try FileManager.default.createDirectory(at: updates, withIntermediateDirectories: true)
+        #expect(log.refreshed.isEmpty)
+        let previous = updates.appendingPathComponent("previous/AiTerm.app")
+        try FileManager.default.createDirectory(at: previous, withIntermediateDirectories: true)
         try Data("0\n".utf8).write(to: updates.appendingPathComponent("result"))
         controller(prompter, log: log).finishPreviousUpdate()
         #expect(prompter.asked.isEmpty)
+        #expect(log.refreshed.map(\.path) == [previous.path], "the Dock is refreshed once, after an update that went in")
         #expect(!FileManager.default.fileExists(atPath: updates.path))
     }
 

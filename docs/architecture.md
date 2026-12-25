@@ -227,7 +227,8 @@ redraws its heading alone.
 
 `BackpackController` owns Backpack Mode permissions, network/lid-sleep transitions and cleanup.
 `MachineMonitor` samples in-process platform readings. `UpdateController` owns release lookup,
-validated download and replacement; development builds disable self-update. These platform owners
+validated download and replacement, and after an update that changed the icon of a pinned app has
+the Dock drop its copy (`DockIcon`); development builds disable self-update. These platform owners
 keep their existing focused seams rather than using a generic job/workflow framework.
 
 ## Daemon

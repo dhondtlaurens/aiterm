@@ -33,7 +33,7 @@ public enum UpdateInstaller {
             process.executableURL = URL(fileURLWithPath: "/bin/zsh")
             // `-f`: none of the user's zsh startup files, which can print, fail or stall.
             process.arguments = ["-f", helper.path, String(pid), staged.path, installed.path,
-                                 updates.appendingPathComponent("previous/AiTerm.app").path, String(timeout), opener, result.path]
+                                 previousURL(in: updates).path, String(timeout), opener, result.path]
             process.environment = ProcessRunner.withoutLaunchIdentity(environment)
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
@@ -57,6 +57,9 @@ public enum UpdateInstaller {
         Log.updates.attempt("Removing the install helper's result") { try FileManager.default.removeItem(at: url) }
         return Int32(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
+
+    /// The app the last update replaced, until `Updates/` is cleared.
+    public static func previousURL(in updates: URL) -> URL { updates.appendingPathComponent("previous/AiTerm.app") }
 
     static func resultURL(in updates: URL) -> URL { updates.appendingPathComponent("result") }
 
