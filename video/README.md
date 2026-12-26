@@ -1,6 +1,7 @@
 # AiTerm on film
 
-The [80-second README tour](../docs/tour.mp4?raw=true) follows a small astronomy project called `orbit`.
+The [80-second README tour](https://raw.githubusercontent.com/dhondtlaurens/aiterm/main/docs/tour.mp4)
+follows a small astronomy project called `orbit`.
 It opens on New Task. The project, conversations, usage readings and pull request are fixtures.
 
 ## Make a copy
@@ -79,7 +80,9 @@ AiTerm, iTerm2, agent, account or remote checkout.
 
 ## GitHub
 
-The README links the preview to the full MP4 download. Browsers that support animated AVIF show a 1152 × 648 loop.
+The preview and text link use the raw file URL. GitHub can intercept relative `?raw=true` links and
+show a file viewer error when someone clicks them in the README.
+Browsers that support animated AVIF show a 1152 × 648 loop.
 The fallback is a double-resolution still of the Timeline, also shown when the viewer prefers reduced motion.
 The 1440 × 810 H.264 export runs at 30 fps and carries the same sRGB transfer curve as the app artwork.
 Two-pass encoding keeps it within the [GitHub attachment limit](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files).
