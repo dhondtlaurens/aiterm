@@ -107,7 +107,7 @@ scripts/readme-picture.sh	none
 scripts/compare-drawing.py	none
 scripts/render-video.sh	none
 scripts/run-dev.sh	none
-# The promotional video workspace; rendered outputs live in build/video/.
+# The film compiles the app's views and snapshot fixtures separately. No test reads the renderer.
 video/*	none
 # The compatibility check runs only by hand; daemon tests prove its preflight with fake CLIs.
 scripts/compat-check.sh	daemon
