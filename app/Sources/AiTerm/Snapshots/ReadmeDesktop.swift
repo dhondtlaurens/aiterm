@@ -4,9 +4,8 @@ import AiTermUI
 import AiTermCore
 
 #if DEBUG
-/// The README's picture: the two windows and nothing behind them — the real `SidebarView` at
-/// `Size.sidebarMinWidth`, and a drawn iTerm2 window `Snap.taskFrame`'s 12 pt to its right — on a
-/// transparent ground with room left for their shadows. Everything here but the sidebar
+/// The README's picture: the real `SidebarView` at `Size.sidebarMinWidth`, and a drawn iTerm2 window
+/// `Snap.taskFrame`'s 12 pt to its right, both on `ReadmeBackdrop`. Everything here but the sidebar
 /// approximates what macOS and iTerm2 draw, so its numbers are this view's own, not `Metrics` tokens.
 struct ReadmeDesktop: View {
     let controller: AppController
@@ -17,8 +16,8 @@ struct ReadmeDesktop: View {
     /// each, one of them a review, signals driving two more of acme's, and the Mac in Backpack
     /// Mode — so the fixture the regression set shares stays small. Hosted only: `ImageRenderer`
     /// never materialises a `List`.
-    /// `scripts/readme-picture.sh` draws it to `docs/desktop.png`, and `scripts/release.sh` refuses
-    /// to release while the committed picture differs from what this draws.
+    /// `scripts/readme-picture.sh` draws it to `docs/desktop.png`, and `scripts/release.sh` commits
+    /// it again when what this draws has changed.
     static var snapshot: Snapshot {
         Snapshot("readme-desktop.png", hostedOnly: true) {
             let (controller, selected) = workspace()
@@ -127,9 +126,10 @@ struct ReadmeDesktop: View {
     /// The windows' size: as wide as they were on the 1512 × 982 pt desktop the picture used to sit
     /// on, and tall enough for every project's rows under the Operator's row.
     static let windowHeight: CGFloat = 990, windowsWidth: CGFloat = 1300, gap: CGFloat = 12
-    /// The transparent margin around the windows, the same on every side and wide enough that
-    /// `DesktopWindow`'s shadow has faded out before the picture's edge.
-    static let margin: CGFloat = 48
+    /// The backdrop's margin around the windows. It, the sizes above, the sidebar's width and a
+    /// window's corners are drawn into the backdrop: change them in
+    /// `docs/design/readme-backdrop/backdrop.py` too, and run it.
+    static let margin = CGSize(width: 118, height: 108)
     /// The band a window's traffic lights sit in, and iTerm2's title bar.
     static let titleBar: CGFloat = 28
 
@@ -144,7 +144,34 @@ struct ReadmeDesktop: View {
             DesktopWindow { ItermWindow(title: tabTitle, tabs: tabs) }
                 .frame(width: terminalWidth, height: Self.windowHeight)
         }
-        .padding(Self.margin)
+        .padding(.horizontal, Self.margin.width).padding(.vertical, Self.margin.height)
+        .background { Image(nsImage: ReadmeBackdrop.image).resizable() }
+    }
+}
+
+/// What the windows sit on, drawn once by `docs/design/readme-backdrop/backdrop.py`: the artwork, the
+/// glass tray and the shadows the windows cast on both.
+@MainActor
+private enum ReadmeBackdrop {
+    static let image: NSImage = {
+        // Beside this checkout's own source, whatever folder the renderer was started from.
+        let file = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+            .appendingPathComponent("docs/design/readme-backdrop/backdrop.webp")
+        let width = ReadmeDesktop.windowsWidth + 2 * ReadmeDesktop.margin.width
+        let height = ReadmeDesktop.windowHeight + 2 * ReadmeDesktop.margin.height
+        guard let pixels = NSImage(contentsOf: file)?.representations.first else { fail("cannot read \(file.path)") }
+        guard pixels.pixelsWide == Int(width * 2), pixels.pixelsHigh == Int(height * 2) else {
+            fail("\(file.path) is \(pixels.pixelsWide) × \(pixels.pixelsHigh) pixels, not \(Int(width * 2)) × \(Int(height * 2)): run backdrop.py beside it")
+        }
+        let image = NSImage(size: NSSize(width: width, height: height))
+        image.addRepresentation(pixels)
+        return image
+    }()
+
+    /// On stderr: `scripts/readme-picture.sh` drops what the renderer prints.
+    private static func fail(_ reason: String) -> Never {
+        FileHandle.standardError.write(Data("error: \(reason)\n".utf8))
+        exit(1)
     }
 }
 

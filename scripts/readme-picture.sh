@@ -1,6 +1,6 @@
 #!/bin/zsh
 # scripts/readme-picture.sh [--check] — draws the README's picture (ReadmeDesktop: the real sidebar
-# over its own fixture, beside a drawn iTerm2 window) and writes it to docs/desktop.png.
+# over its own fixture, beside a drawn iTerm2 window, on docs/design/readme-backdrop) and writes it to docs/desktop.png.
 # With --check it writes nothing to docs/: it draws into build/readme-picture and fails when the
 # committed picture differs. scripts/release.sh redraws and commits it itself, so a release's README
 # never shows an older sidebar. The picture is drawn by a real window, so it needs a Retina main display.

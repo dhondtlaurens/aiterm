@@ -120,7 +120,9 @@ Debug snapshot entry precedes live controller/workspace setup. Rendering uses fi
 clock and stationary working arcs. `snapshots.sh` builds the app product, then replaces only
 PNG files at the output folder's top level; failed builds preserve previous images.
 
-The README renderer draws the actual sidebar beside a fixture terminal. Its hosted capture
+The README renderer draws the actual sidebar beside a fixture terminal, on
+`docs/design/readme-backdrop/backdrop.webp`. `backdrop.py` beside it draws that file again, and is needed
+only when the artwork or the windows' size changes. The hosted capture
 requires a Retina main display. When `docs/desktop.png` is out of date `--check` exits 1; the next
 `release.sh` redraws it. To capture native AppKit/selection materials:
 
