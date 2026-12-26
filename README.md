@@ -13,9 +13,17 @@ agents need your attention, and coordinate changes across repositories.
 
 ## Watch the tour
 
-https://github.com/user-attachments/assets/95239806-b20a-476e-ad01-229b7773cd38
+<a href="docs/tour.mp4?raw=true">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/tour.avif">
+    <img src="docs/tour-still.webp" width="100%" alt="Download the AiTerm tour with sound. The timeline shows an agent waiting for you to choose a Moon phase.">
+  </picture>
+</a>
 
-*Two-minute end-to-end tour: projects, SSH tunnels, isolated worktrees, multi-agent tabs, Focus View, reviews, Signals, Operator + Oracle, Backpack Mode and safe quit.*
+[Download the MP4 with sound](docs/tour.mp4?raw=true) · 1:20
+
+Switch between tasks and agent tabs, scrub the timeline and watch an ASCII Moon take shape.
+Then follow a GitHub review request through a Signal and approve the Operator’s reply.
 
 ## What you can do
 

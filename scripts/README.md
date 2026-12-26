@@ -139,20 +139,23 @@ says what is more than 1 pt off (Pillow and numpy):
 scripts/compare-drawing.py build/native-dark/sidebar-native.png drawing.png --out build/off.png
 ```
 
-## Promotional video
+## README film
 
 ```sh
-scripts/render-video.sh                     # 1080p @ 60 fps -> build/video/aiterm-showcase.mp4
-scripts/render-video.sh --4k                # 4K @ 60 fps -> build/video/aiterm-showcase-4k.mp4
-scripts/render-video.sh --stills            # key frames per act -> build/video/stills/
-scripts/render-video.sh --act 0             # fast single-act clip -> build/video/act-0.mp4
-scripts/render-video.sh --music track.wav   # replace the synthesized score with your own track
+scripts/render-video.sh                     # 1080p at 60 fps → build/video/aiterm-showcase.mp4
+scripts/render-video.sh --4k                # 2160p at 60 fps → build/video/aiterm-showcase-4k.mp4
+scripts/render-video.sh --preview           # 540p draft
+scripts/render-video.sh --act 0             # New task → build/video/act-0.mp4
+scripts/render-video.sh --stills            # Chapter stills → build/video/stills/
+scripts/render-video.sh --stills 0 337      # Specific frame numbers
+scripts/render-video.sh --audio             # Stereo stems and mix → build/video/audio/
+scripts/render-video.sh --music track.wav   # Replace the score and keep the effects
+scripts/render-video.sh --github            # HD master and README media under docs/
 ```
 
-Syncs design tokens and vendor marks from `AiTermUI` and `VendorMark.swift`, synthesizes and masters
-the 112 BPM score and UI SFX into `video/public/audio/` (gitignored), and renders the Remotion project
-under `video/` into `build/video/`. See `video/README.md` for local Remotion Studio preview and
-Remotion's licensing terms.
+The renderer compiles the app’s SwiftUI views with inert fixtures, animates them in Metal and pipes frames to
+FFmpeg. It runs on macOS with the pinned Swift toolchain, Python with NumPy and FFmpeg with libx264.
+The README loop also needs Pillow. See [the film notes](../video/README.md) for setup and the chapter list.
 
 ## Release
 
