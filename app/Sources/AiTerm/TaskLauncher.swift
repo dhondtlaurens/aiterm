@@ -115,9 +115,13 @@ final class TaskLauncher {
             switch recovery {
             case .switchProjectFolder(let branch, let target, _): try await workflow.switchProjectFolder(of: project, off: branch, to: target)
             case .rebase(let branch): _ = try await workflow.rebaseOntoOrigin(branch, in: project)
-            case .initializeRepository(let branch):
+            case .initializeRepository(let branch, let answer):
                 guard canChangeWorkspace else { throw ActionUnavailable("Save or recover the workspace before initializing a repository.") }
-                try await workflow.initializeRepository(project, on: branch)
+                let others = state.projects.filter { $0.id != project.id }
+                // Said here and not after the create: the commit stands whatever becomes of that.
+                if let author = try await workflow.initializeRepository(project, on: branch, others: others, answer: answer) {
+                    notices.showToast("First commit made as \(author).")
+                }
             }
         } catch {
             work.end(creating)

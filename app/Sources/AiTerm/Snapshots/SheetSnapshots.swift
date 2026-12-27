@@ -115,11 +115,52 @@ enum SheetSnapshots {
                        createLabel: "Create Task")
             },
             Snapshot("task-initialization-identity.png") {
-                footer(CreationFailure(RepositoryInitializationError.commitFailed(branch: "main", cause:
-                    GitError(args: ["commit", "--only", "--allow-empty", "-m", "Initial commit"], code: 128,
-                             stderr: "Author identity unknown\nfatal: no email was given and auto-detection is disabled"))), createLabel: "Create Task")
+                identity(GitIdentityQuestion(here: .init(email: robin.email)))
             },
+        ] + identityStates
+    }
+
+    private static let robin = GitIdentity(name: "Robin Example", email: "robin@example.invalid")
+
+    /// Who the first commit is by, in every state the footer asks it. Hosted only: they are read by their fields' text.
+    private static var identityStates: [Snapshot] {
+        let nobody = GitIdentityReading(), docs = GitIdentityQuestion.Found(identity: robin, projects: ["lantern-docs"])
+        let studio = GitIdentityQuestion.Found(identity: .init(name: robin.name, email: "robin@studio.example.invalid"), projects: ["studio-site", "studio-api"])
+        let several = GitIdentityQuestion(here: nobody, found: [docs, studio])
+        let commit = GitError(args: ["commit", "--only", "--allow-empty", "-m", "Initial commit"], code: 128,
+                              stderr: "error: gpg failed to sign the data:\nfatal: failed to write commit object")
+        let lock = GitError(args: ["config", "--local", "user.name", robin.name], code: 255, stderr: "error: could not lock config file .git/config: File exists")
+        func state(_ name: String, _ view: @escaping @MainActor () -> some View) -> Snapshot {
+            Snapshot("task-identity-\(name).png", hostedOnly: true, view: view)
+        }
+        return [
+            state("suggested") {
+                identity(GitIdentityQuestion(here: .init(email: robin.email), found: [.init(identity: robin, projects: ["studio-site"])]))
+            },
+            state("email") { identity(GitIdentityQuestion(here: .init(name: robin.name))) },
+            state("both") { identity(GitIdentityQuestion(here: nobody)) },
+            state("several") { identity(several) },
+            state("chosen") { identity(several) { $0.choice = .found(0) } },
+            state("another") { identity(several) { $0.choice = .another } },
+            state("unread") { identity(GitIdentityQuestion(here: nobody, found: [docs], unread: ["lantern-api"])) },
+            state("unsaved") {
+                identity(several, failure: CreationFailure(RepositoryInitializationError.identityUnsaved(branch: "main", reason: GitError.sentence(of: lock), cause: lock))) {
+                    $0.choice = .another; $0.name = robin.name; $0.email = robin.email
+                }
+            },
+            state("commit-failed") {
+                footer(CreationFailure(RepositoryInitializationError.commitFailed(branch: "main", cause: commit, saved: robin)), createLabel: "Create Task")
+            },
+            state("wide") { identity(several, width: Pane.column) { $0.choice = .another; $0.name = robin.name } },
         ]
+    }
+
+    /// The footer asking `question`, as `fill` has it answered.
+    private static func identity(_ question: GitIdentityQuestion, failure: CreationFailure? = nil, width: CGFloat = Pane.leastColumn,
+                                 fill: (inout IdentityEntry) -> Void = { _ in }) -> some View {
+        var entry = IdentityEntry(question)
+        fill(&entry)
+        return footer(failure ?? CreationFailure(GitIdentityNeeded(branch: "main", question: question)), createLabel: "Create Task", identity: entry, width: width)
     }
 
     /// The Archive with seven rows, one matching request, no archived tasks, and no matching tasks.
@@ -411,13 +452,17 @@ enum SheetSnapshots {
     }
 
     /// The last of three steps' footer showing `failure`, as wide as a form.
-    private static func footer(_ failure: CreationFailure, createLabel: String = "Create Review") -> some View {
+    private static func footer(_ failure: CreationFailure, createLabel: String = "Create Review", identity: IdentityEntry? = nil,
+                               width: CGFloat = Pane.leastColumn) -> some View {
         StepFooter(step: 3, count: 3, createLabel: createLabel, creating: false, canAdvance: true,
-                   fix: failure.recovery.map { FooterFix(title: $0.title, help: $0.help) { false } },
+                   fix: failure.recovery.map {
+                       FooterFix(title: identity == nil ? $0.title : IdentityEntry.commit, help: $0.help, isReady: identity.map { $0.answer != nil } ?? true) { false }
+                   },
                    closeList: { false }, cancel: {}, back: {}, advance: {}) {
             CreationNotices(error: failure)
+            if let identity { IdentityFields(entry: .constant(identity)) }
         }
-        .padding(.horizontal, Space.margin).frame(width: Pane.leastColumn).background(Palette.surface)
+        .padding(.horizontal, Space.margin).frame(width: width).background(Palette.surface)
     }
 
     /// Backpack Mode in each of its states, on an inert controller set to draw it.

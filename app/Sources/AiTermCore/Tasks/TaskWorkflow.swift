@@ -41,11 +41,40 @@ public struct TaskWorkflow: Sendable {
     }
 
     /// The person's explicit choice to create an empty first commit, serialized with checkouts.
-    public func initializeRepository(_ project: Project, on branch: String) async throws {
-        let git = git
-        try await BackgroundWork.run(on: Self.lane(of: project)) {
-            try Repository(project.path, git: git).initializeEmptyRepository(on: branch)
+    ///
+    /// When Git has no name or email for it, `others`, the person's other projects, say who they are: one clear identity is
+    /// saved for this repository and used, and anything less throws `GitIdentityNeeded` for a form to ask. `answer` is what
+    /// it was told; one given for a reading that has changed since is asked again, never swapped for another unasked.
+    /// Returns who the commit is by when AiTerm filled something in.
+    @discardableResult
+    public func initializeRepository(_ project: Project, on branch: String, others: [Project] = [],
+                                     answer: GitIdentityAnswer? = nil) async throws -> GitIdentity? {
+        let git = git, lane = Self.lane(of: project)
+        func initialize(_ answer: GitIdentityAnswer?) async throws -> GitIdentity? {
+            try await BackgroundWork.run(on: lane) { try Repository(project.path, git: git).initializeEmptyRepository(on: branch, answer: answer) }
         }
+        do { return try await initialize(answer) }
+        catch RepositoryInitializationError.identityMissing(_, let here, mayFill: true) {
+            let choice = GitIdentityChoice(here: here, findings: try await identities(in: others, for: here))
+            guard answer == nil, let clear = choice.clear else { throw GitIdentityNeeded(branch: branch, question: choice.question) }
+            do { return try await initialize(GitIdentityAnswer(here: here, identity: clear)) }
+            catch RepositoryInitializationError.identityMissing(_, let now, mayFill: true) {
+                // Set in part while the projects were read: what was clear is about another reading.
+                throw GitIdentityNeeded(branch: branch, question: GitIdentityChoice(here: now, findings: try await identities(in: others, for: now)).question)
+            }
+        }
+    }
+
+    /// Who the other projects say the person is: what each has configured, then, only if that leaves the known email
+    /// without a name, the names on commits by it.
+    private func identities(in projects: [Project], for here: GitIdentityReading) async throws -> GitIdentityFindings {
+        let git = git
+        var findings = GitIdentityFindings()
+        for part in try await inOrder(projects, { await GitIdentityFindings.configured(in: $0, git: git) }) { findings.add(part) }
+        if let email = findings.emailToSearch(for: here) {
+            for part in try await inOrder(projects, { await GitIdentityFindings.authors(of: email, in: $0, git: git) }) { findings.add(part) }
+        }
+        return findings
     }
 
     /// `reserved` is the worktree folders archived rows come back to, which a new one must not take.

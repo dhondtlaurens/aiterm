@@ -176,7 +176,8 @@ keys, future steps cannot be jumped to, and Escape closes an open list, then han
 the draft. Cancel stands at the leading edge of every footer (`StepFooter`, `ListPaneFooter`), Back and the primary action,
 which answers ⌘Return, at the trailing one. A failure with a fix has the fix’s
 button beside Cancel (`FooterFix`), on the same line, and the primary that failed stays dim until it is done or the draft
-changes; Continue and Back keep working. Plain Return stays with a field or list, except in a one-field `NamePane`,
+changes; Continue and Back keep working. A fix that needs an answer first has its fields between the notice and the
+buttons and stays dim until they are filled in (`IdentityFields`: who a repository’s first commit is by). Plain Return stays with a field or list, except in a one-field `NamePane`,
 where it presses the primary too.
 
 What the current picks lead to stands on the card that follows: `PaneSummary` in words, and `PaneFacts` for what is found or

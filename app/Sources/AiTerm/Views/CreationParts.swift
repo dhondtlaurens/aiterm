@@ -57,13 +57,44 @@ struct CreationSummary<Kind: CreationKind>: View {
 /// sentence (`GitError.sentence`), or any other error's own; git's whole output is the tooltip.
 struct CreationNotices: View {
     let error: CreationFailure?
-    var body: some View { if let error { Notice(title: error.reason, help: error.detail) } }
+    var body: some View { if let error { Notice(title: error.reason, description: error.note, help: error.detail) } }
+}
+
+/// Who a repository's first commit is by, asked under the notice in New Task's footer: one list of what the other projects
+/// have, "Another…" last, and the two fields when that is chosen or there is nothing to choose from. What Git already has
+/// is shown and stays.
+struct IdentityFields: View {
+    @Binding var entry: IdentityEntry
+
+    var body: some View {
+        if !entry.choices.isEmpty {
+            Select(values: entry.choices, selection: $entry.choice, label: entry.label, isSelectable: { $0 != .none })
+                .accessibilityLabel("Identity")
+        }
+        if entry.isTyped {
+            HStack(alignment: .top, spacing: Space.gap) {
+                field("Name", .name, placeholder: "Your name", text: $entry.name)
+                field("Email", .email, placeholder: "you@example.invalid", text: $entry.email)
+            }
+        }
+    }
+
+    private func field(_ label: String, _ half: GitIdentity.Half, placeholder: String, text: Binding<String>) -> some View {
+        let fixed = entry.question.fixed(half) != nil
+        return HeadedField(label) {
+            Input(placeholder: placeholder, text: text, focusOnAppear: half == entry.question.open.first)
+                .disabled(fixed).opacity(fixed ? Opacity.disabled : 1).accessibilityLabel(label)
+        }
+    }
 }
 
 extension CreationModel {
     /// The last failure's fix, and the create it stopped.
     var fix: FooterFix? {
-        error?.recovery.map { recovery in FooterFix(title: recovery.title, help: recovery.help) { await self.recoverAndCreate() } }
+        error?.recovery.map { recovery in
+            FooterFix(title: identity == nil ? recovery.title : IdentityEntry.commit, help: recovery.help,
+                      isReady: identity.map { $0.answer != nil } ?? true) { await self.recoverAndCreate() }
+        }
     }
 }
 
