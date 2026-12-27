@@ -78,7 +78,7 @@ struct StepNavigation {
     var canFix: Bool { !creating() && steps.allSatisfy(\.canAdvance) }
 
     func run(_ fix: FooterFix) {
-        guard canFix else { return }
+        guard canFix, fix.isReady else { return }
         closeLists()
         Task { if await fix.run() { formClose?.done() } }
     }
@@ -100,6 +100,8 @@ struct StepNavigation {
 /// form when that create went through. It has no key, since it changes the repository.
 struct FooterFix {
     let title: String, help: String
+    /// Whether what it asks for over the buttons is filled in.
+    var isReady = true
     let run: () async -> Bool
 }
 
@@ -150,7 +152,7 @@ struct StepFooter<Notices: View>: View {
         HStack(spacing: Space.base) {
             Button("Cancel", action: cancel).disabled(creating)
             if let fix {
-                Button(fix.title) { runFix(fix) }.help(fix.help).disabled(!canFix)
+                Button(fix.title) { runFix(fix) }.help(fix.help).disabled(!canFix || !fix.isReady)
             }
             Spacer(minLength: Space.base)
             if step > 1 { Button("Back", action: back).disabled(creating) }

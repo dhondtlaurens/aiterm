@@ -178,6 +178,22 @@ import Testing
         #expect(h.sheet.open == [0, 0, 0])
     }
 
+    /// A fix that asks something first waits for its answer, and the create it stopped waits with it.
+    @Test func aFixWaitsForWhatItAsks() async throws {
+        let h = Harness(step: 3)
+        defer { h.close() }
+        h.sheet.fixable = true; h.sheet.fixReady = false
+        h.settle()
+        try h.press("Create Empty Commit")
+        h.key("\r", code: 36, [.command])
+        await h.pause()
+        #expect(h.sheet.fixes == 0 && h.sheet.creates == 0)
+        h.sheet.fixReady = true
+        h.settle()
+        try h.press("Create Empty Commit")
+        await eventually { h.sheet.fixes == 1 }
+    }
+
     @Test func aBackgroundClickClosesTheCurrentStepsList() throws {
         let h = Harness(step: 2)
         defer { h.close() }
@@ -203,8 +219,9 @@ import Testing
     var creates = 0
     var fixable = false
     var fixSucceeds = false
+    var fixReady = true
     var fixes = 0
-    var fix: FooterFix? { fixable ? FooterFix(title: "Create Empty Commit", help: "") { self.fixes += 1; return self.fixSucceeds } : nil }
+    var fix: FooterFix? { fixable ? FooterFix(title: "Create Empty Commit", help: "", isReady: fixReady) { self.fixes += 1; return self.fixSucceeds } : nil }
     /// How many lists each step has open.
     var open = [0, 0, 0]
 

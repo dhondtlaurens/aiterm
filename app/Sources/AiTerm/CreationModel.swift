@@ -15,8 +15,9 @@ struct CreationFailure: Equatable {
         case switchProjectFolder(off: String, to: String, folder: String)
         /// The diverged branch a review or task checks out, rebased onto origin's.
         case rebase(String)
-        /// Explicit consent to an empty first commit on the task's unborn base.
-        case initializeRepository(on: String)
+        /// Explicit consent to an empty first commit on the task's unborn base; `answer` is who it is by, once the
+        /// footer asked.
+        case initializeRepository(on: String, answer: GitIdentityAnswer? = nil)
 
         var title: String {
             switch self {
@@ -36,16 +37,22 @@ struct CreationFailure: Equatable {
             switch self {
             case .switchProjectFolder(_, let target, let name): "Switches the project’s folder, \(name), to \(target), then tries again."
             case .rebase(let branch): "Rebases your \(branch) onto origin’s, then tries again."
-            case .initializeRepository(let branch): "Creates an empty first commit on \(branch), then retries task creation. Your staged and unstaged files stay uncommitted in the project folder."
+            case .initializeRepository(let branch, _): "Creates an empty first commit on \(branch), then retries task creation. Your staged and unstaged files stay uncommitted in the project folder."
             }
         }
     }
 
     let reason: String, detail: String?
     let recovery: Recovery?
+    /// A line under the reason, where one sentence leaves something out.
+    var note: String?
+    /// Set when the first commit waits for who it is by: the footer asks it (`IdentityEntry`).
+    private(set) var question: GitIdentityNeeded?
+    /// What the footer asked was not saved: the same question stands, as it was filled in.
+    private(set) var asksAgain = false
 
-    init(reason: String, detail: String?, recovery: Recovery? = nil) {
-        self.reason = reason; self.detail = detail; self.recovery = recovery
+    init(reason: String, detail: String?, recovery: Recovery? = nil, note: String? = nil) {
+        self.reason = reason; self.detail = detail; self.recovery = recovery; self.note = note
     }
 
     /// The error as a sentence, by the banner's rule (`OperationIssue.reason(of:)`): git's failure
@@ -53,7 +60,8 @@ struct CreationFailure: Equatable {
     /// branch in the project's folder offers the switch while the folder has no changes, and a
     /// diverged one the rebase, which its sentence says, as the banner's does for the default branch.
     init(_ error: Error) {
-        let gitError: GitError? = if case .commitFailed(_, let cause) = error as? RepositoryInitializationError { cause } else { error as? GitError }
+        let initialization = error as? RepositoryInitializationError
+        let gitError = initialization?.cause ?? (error as? GitError)
         if case .rebaseConflicted(_, let gitWords) = error as? WorktreeError {
             detail = gitWords
         } else {
@@ -67,11 +75,17 @@ struct CreationFailure: Equatable {
         default:
             if let unborn = error as? UnbornBranchError {
                 recovery = .initializeRepository(on: unborn.branch)
-            } else if case .commitFailed(let branch, _) = error as? RepositoryInitializationError {
-                recovery = .initializeRepository(on: branch)
             } else {
-                recovery = nil
+                recovery = (initialization?.branch ?? (error as? GitIdentityNeeded)?.branch).map { .initializeRepository(on: $0) }
             }
+        }
+        if let needed = error as? GitIdentityNeeded {
+            question = needed
+            note = IdentityEntry.note(needed.question)
+        } else if case .identityUnsaved(_, _, _, let left) = initialization {
+            asksAgain = true
+            note = left.isEmpty ? "Nothing was changed or committed."
+                : "The \(left.map(\.word).joined(separator: " and ")) stayed in this project’s Git config. Nothing was committed."
         }
         reason = Self.words(for: error) ?? OperationIssue.reason(of: error)
     }
@@ -79,6 +93,7 @@ struct CreationFailure: Equatable {
     /// A refusal as the form says it, short enough for one line over the buttons: the fix, when there is one, is a
     /// button there, so the words say what is wrong and what stays as it is. Nil for any other error.
     private static func words(for error: Error) -> String? {
+        if let needed = error as? GitIdentityNeeded { return IdentityEntry.title(needed.question) }
         if let unborn = error as? UnbornBranchError {
             return "“\(unborn.branch)” has no commits yet, so a task can’t start from it. Your files stay uncommitted."
         }
@@ -218,6 +233,8 @@ final class CreationModel<Kind: CreationKind> {
     private(set) var catalogueFailure: String?
     private(set) var creating = false
     private(set) var error: CreationFailure?
+    /// Who the first commit is by, as the footer asks it; nil while it does not.
+    private(set) var identity: IdentityEntry?
     /// The step the form is on, from 1: the form's, kept here so a draft's row can say it and the form comes back on
     /// it.
     var step = 1
@@ -481,14 +498,24 @@ final class CreationModel<Kind: CreationKind> {
     /// is only ever wanted for the create. A fix that fails says why in the failure's place, and
     /// nothing is created.
     func recoverAndCreate() async -> Bool {
-        guard let recovery = error?.recovery else { return false }
+        guard var recovery = error?.recovery else { return false }
+        if let identity, case .initializeRepository(let branch, _) = recovery {
+            guard let answer = identity.answer else { return false }
+            recovery = .initializeRepository(on: branch, answer: answer)
+        }
         return await create(after: recovery)
+    }
+
+    /// The footer's question as it is filled in: nothing once it is gone, which a field's last edit can come after.
+    func fill(_ entry: IdentityEntry) {
+        guard identity != nil, !creating else { return }
+        identity = entry
     }
 
     private func create(after recovery: CreationFailure.Recovery?) async -> Bool {
         guard !creating, canChangeWorkspace(), agentIsReady else { return false }
         // What was approved, whatever becomes of the draft while the fix runs.
-        let draft = self.draft
+        let draft = self.draft, asked = identity
         creating = true; show(nil)
         defer { creating = false }
         if let recovery {
@@ -496,15 +523,18 @@ final class CreationModel<Kind: CreationKind> {
             let branch = kind.branch(of: draft), git = context.git
             do {
                 // The first commit makes that branch, in the project folder: no worktree can have it too.
-                if recovery == .initializeRepository(on: branch) { throw UnbornBranchTaken(branch: branch) }
+                if case .initializeRepository(branch, _) = recovery { throw UnbornBranchTaken(branch: branch) }
                 guard try await BackgroundWork.run({ try BranchNaming.isValid(branch, git: git) }) else { throw TaskCreator.Failure.invalidBranch(branch) }
                 try await kind.recover(recovery)
-            } catch { show(CreationFailure(error)); return false }
+            } catch { show(CreationFailure(error), asked: asked); return false }
         }
         do { try await submit(draft); return true }
         catch { show(CreationFailure(error)) }
         return false
     }
 
-    private func show(_ failure: CreationFailure?) { error = failure }
+    private func show(_ failure: CreationFailure?, asked: IdentityEntry? = nil) {
+        error = failure
+        identity = failure?.question.map { IdentityEntry($0.question) } ?? (failure?.asksAgain == true ? asked : nil)
+    }
 }

@@ -21,6 +21,7 @@ import AiTermUI
              drawn("archive-empty", width) { ArchiveSheet(model: ArchiveSnapshots.model(entries: [], query: "")) },
              drawn("agent", width) { NewTaskSheet(model: task()).seeded(step: TaskCreation.agentStep) },
              drawn("task-unborn", width) { Refused(model: task(refusal: UnbornBranchError(branch: "main"))) },
+             askedIdentity(width),
              drawn("settings-operator", width) { SettingsView(model: settings(.operator)) },
              drawn("settings-agents", width) { SettingsView(model: settings(.agents)) },
              drawn("settings-integrations", width) { SettingsView(model: settings(.integrations)) },
@@ -35,6 +36,12 @@ import AiTermUI
                 }
                 + names.map { name in drawn(name.name, width) { NamePane(model: name.model()) } }
         }
+    }
+
+    /// New Task's footer asking who a repository's first commit is by: what that leaves the prompt.
+    private static func askedIdentity(_ width: Int) -> Snapshot {
+        let needed = GitIdentityNeeded(branch: "main", question: GitIdentityQuestion(here: GitIdentityReading(name: "Robin Example")))
+        return drawn("task-identity", width) { Refused(model: task(refusal: needed)) }
     }
 
     /// The forms of one field.
@@ -82,7 +89,7 @@ import AiTermUI
         }
     }
 
-    private static func task(refusal: UnbornBranchError? = nil) -> TaskCreationModel {
+    private static func task(refusal: (any Error)? = nil) -> TaskCreationModel {
         let title = "Keep the scroll position when a project folds"
         let ticket = JiraTicket(key: "ATL-214", summary: title, description: "The list jumps.", issueType: "Bug", status: "To Do", url: "u")
         var draft = TaskDraft(ticket: nil, baseBranch: "main", agent: .claude, model: "opus", reasoning: "high")

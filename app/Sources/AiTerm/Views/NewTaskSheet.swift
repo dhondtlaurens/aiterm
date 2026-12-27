@@ -18,6 +18,9 @@ struct NewTaskSheet: View {
             PaneSummary { CreationSummary(model: model, destination: model.destination) }
         } notices: {
             CreationNotices(error: model.error)
+            if let identity = model.identity {
+                IdentityFields(entry: Binding(get: { model.identity ?? identity }, set: { model.fill($0) }))
+            }
         }
         .creationLoads(model)
         .task { await model.loadCheckouts() }

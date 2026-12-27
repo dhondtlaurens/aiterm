@@ -23,4 +23,12 @@ import Testing
         let oneOff = await ThreadWork.run { Thread.current.name ?? "" }
         #expect(oneOff == "aiterm.blocking")
     }
+
+    /// A call that never answers, a `stat` on a dead mount say, is given up on; one that does is waited for.
+    @Test func aCallThatDoesNotAnswerIsGivenUpOn() async {
+        let held = DispatchSemaphore(value: 0)
+        defer { held.signal() }
+        #expect(await ThreadWork.run(within: 0.05) { held.wait(); return 1 } == nil)
+        #expect(await ThreadWork.run(within: 60) { 2 } == 2)
+    }
 }

@@ -56,11 +56,13 @@ nothing but a second email means there are two emails, and AiTerm asks. Emails a
   is the known one.
 - **Both missing**: used only when the projects hold one email and one name between them.
 - **Anything else asks**: two emails or two spellings always do. Known values are filled in and cannot be changed.
-- A half set for only the author or only the committer, or set differently for the two, always asks, with the value that
-  is there as a suggestion: an identity filled in unasked could otherwise make one commit carry two people.
+- A half set for only the author or only the committer, or set differently for the two, always asks: an identity filled
+  in unasked could otherwise make one commit carry two people. The value that is there is shown and cannot be changed,
+  because AiTerm never replaces one, so any other would leave the commit with both.
+- An identity the form would refuse, such as an email without an @, is not offered, and still counts as a different one.
 - History is searched for the known email alone, and an author with any other email is never offered. Two spellings
   found there for the known email are both offered.
-- A project that cannot be read (a timeout, a Git error) means asking, with a line naming it. One whose folder is
+- A project that cannot be read (a timeout, a Git error, another account's repository, a folder that is closed or does not answer) means asking, with a line naming it. One whose folder is
   gone, or holds no Git repository, is skipped: AiTerm takes such folders as projects, and Git would answer there from
   the global config.
 
@@ -69,8 +71,8 @@ nothing but a second email means there are two emails, and AiTerm asks. Emails a
 On the repository's lane: the branch and HEAD are checked as now, then the values are read again. If Git now has a
 whole identity, it is used and nothing is written. If a value changed in another way since the choice was made, the
 choice is made again on the new values, which may ask: a name chosen with one email is never saved beside another.
-Only what is missing is written, with `git config --local`; Git is asked again; a failed write or check undoes our own
-writes. Then the empty commit, and the create. A commit that fails after a good save leaves the identity saved: it is
+Only what is missing is written, with `git config --local`; Git is asked whether it now uses exactly that, for the author
+and the committer; a failed write or check undoes our own writes, and says so when one could not be undone. Then the empty commit, and the create. A commit that fails after a good save leaves the identity saved: it is
 right, and the retry finds it.
 
 The toast "First commit made as Robin Example <robin@example.invalid>." stands in the sidebar for its usual 10
@@ -100,18 +102,23 @@ pick an identity.
 - Modify `app/Sources/AiTermCore/Git/Repository+Worktrees.swift`: the unborn error carries the missing values.
 - Modify `app/Sources/AiTermCore/Tasks/TaskWorkflow.swift`: the lookup off the main actor, save and commit on the
   lane.
+- Modify `app/Sources/AiTermCore/SerialThread.swift`: `ThreadWork` can stop waiting, for a project on a mount that has
+  gone away; covered in `SerialThreadTests.swift`.
 - Modify `app/Sources/AiTerm/TaskLauncher.swift`: hands over the other projects' folders and shows the toast.
-- Modify `app/Sources/AiTerm/CreationModel.swift`, `TaskCreationModel.swift`, `Views/CreationParts.swift`: the
-  question's state, its fields and its button. New Review keeps its behaviour.
+- Create `app/Sources/AiTerm/IdentityEntry.swift`: the question as the form fills it in, and its words.
+- Modify `app/Sources/AiTerm/CreationModel.swift`, `Views/CreationParts.swift`: the question's state, its fields and
+  its button. New Review keeps its behaviour.
 - Modify `app/Sources/AiTerm/Views/NewTaskSheet.swift`: hands the question to the footer's notices.
 - Modify `app/Sources/AiTerm/Views/StepNavigation.swift`: a `FooterFix` can say it is not ready yet.
 - Modify `app/Sources/AiTerm/Snapshots/SheetSnapshots.swift`: `task-initialization-identity.png` keeps its place and
   shows the question; the other states join the `initialization` group as hosted-only images. The plain set keeps its
-  order, so `Snapshots.swift` and the order asserted in `SignalSnapshotTests` stay as they are.
+  order, so `Snapshots.swift` and the order asserted in `SignalSnapshotTests` stay as they are. `DrawnForms.swift` gets
+  the question in the whole form, at both drawn widths.
 - Modify `docs/design/design-system.html` (the proposal, then the sync), `docs/design/ui-patterns.md`, and
   `app/Sources/AiTermUI/README.md` if a component is added.
 - Tests: create `app/Tests/AiTermCoreTests/GitIdentityTests.swift` and `GitIdentityChoiceTests.swift`; modify
-  `UnbornRepositoryTests.swift` and `app/Tests/AiTermTests/UnbornTaskCreationTests.swift`.
+  `UnbornRepositoryTests.swift`, `app/Tests/AiTermTests/UnbornTaskCreationTests.swift` and `StepNavigationTests.swift`. Their
+  repositories and isolated config come from a new `app/Tests/AiTermTestSupport/IdentityWorld.swift`.
 
 ## Proof
 
@@ -121,7 +128,8 @@ pick an identity.
   caller without a form gets. Also one half from the environment or `author.*`/`committer.*`, an empty email, a second
   email with no name, an orphan checkout beside a history, a commit that fails after the save, a broken config here
   and in another project, a project folder without a repository, and an email set elsewhere while a whole identity was
-  chosen, checking the resulting pair; an email set only for the author; and two spellings in history, both offered. Each compares the index, staged and unstaged files, and the global config's
+  chosen, checking the resulting pair; an email set only for the author; two spellings in history, both offered, also past a
+  `.mailmap`; and another account's repository. Each that asks, saves, commits or is refused in the new repository compares the index, staged and unstaged files, and the global config's
   bytes before and after.
 - Model tests: the draft and prompt survive, one press finishes, nothing is written before the choice.
 - Snapshots, judged in hosted captures because plain ones hide field text: name missing, email missing, both missing,
@@ -131,10 +139,10 @@ pick an identity.
 ## To-dos
 
 - [x] Draw the options in the Proposals tab and wait for the pick.
-- [ ] Check before committing; errors name exactly what is missing, for callers without a form too.
-- [ ] One clear match: look up, save, commit, create, toast.
-- [ ] Ask in the form: pick or type, then carry on; the snapshots.
-- [ ] Remove the shipped proposal, sync the design page and the docs, run the gate.
+- [x] Check before committing; errors name exactly what is missing, for callers without a form too.
+- [x] One clear match: look up, save, commit, create, toast.
+- [x] Ask in the form: pick or type, then carry on; the snapshots.
+- [x] Remove the shipped proposal, sync the design page and the docs, run the gate.
 
 ## Plan review
 

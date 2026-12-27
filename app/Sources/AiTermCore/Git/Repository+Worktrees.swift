@@ -71,7 +71,8 @@ extension Repository {
             // Only diagnose an unresolved base. A valid base, hook failure, missing arbitrary ref
             // or timeout keeps its normal error; creation itself never initializes a repository.
             if try commit(start) == nil, let unborn = try unbornBranch(), base == unborn {
-                throw UnbornBranchError(branch: unborn)
+                let missing = Log.git.attempt("Reading the Git identity of \(path)") { try identityReading().missing } ?? []
+                throw UnbornBranchError(branch: unborn, missing: missing)
             }
             throw error
         }

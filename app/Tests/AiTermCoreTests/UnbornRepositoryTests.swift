@@ -94,6 +94,7 @@ import Testing
         })
         #expect(error.localizedDescription.contains("git config user.name"))
         #expect(error.localizedDescription.contains("git config user.email"))
+        #expect(error == .identityMissing(branch: "main", here: GitIdentityReading(), mayFill: true))
         #expect(try repository.commit("HEAD") == nil)
         #expect(try git.run(["ls-files", "--stage"], in: path) == index)
         try git.run(["config", "user.name", "Test Person"], in: path)

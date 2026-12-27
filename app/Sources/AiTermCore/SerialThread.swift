@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// A serial queue on a thread of its own, for blocking work that must run one job at a time — a
 /// Wi-Fi join, `sudo pmset`. Not a `DispatchQueue`: a serial Dispatch queue still borrows the global
@@ -76,5 +77,23 @@ public enum ThreadWork {
             thread.stackSize = 512 * 1024
             thread.start()
         }
+    }
+
+    /// `run`, waited for no longer than `limit`: nil then, while the call keeps its thread until it returns.
+    public static func run<Value: Sendable>(within limit: TimeInterval, _ work: @escaping @Sendable () -> Value) async -> Value? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Value?, Never>) in
+            let first = FirstAnswer(continuation)
+            Task { first.give(await run(work)) }
+            Task { try? await Task.sleep(for: .seconds(limit)); first.give(nil) }
+        }
+    }
+}
+
+/// A continuation resumed by whichever answer comes first.
+private final class FirstAnswer<Value: Sendable>: Sendable {
+    private let waiting: Mutex<CheckedContinuation<Value?, Never>?>
+    init(_ continuation: CheckedContinuation<Value?, Never>) { waiting = Mutex(continuation) }
+    func give(_ value: Value?) {
+        waiting.withLock { waiting in defer { waiting = nil }; return waiting }?.resume(returning: value)
     }
 }

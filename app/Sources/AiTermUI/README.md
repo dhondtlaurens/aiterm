@@ -76,7 +76,8 @@ wide, and a form column under `labelsBeside` (640) puts its labels above.
 
 What a form asks stands on cards (`FormCard`), `Space.margin` under the header and `Space.block` apart, and space parts what
 is on one: `Space.block` between single rows, `Space.gap` in a group that says one thing together, whose labels recede to
-`muted`. A `Hairline` stands only under a group's heading, between a description and the query written from it, and between
+`muted`. One question stands off a card: what a failure's fix needs to know, in the footer between its notice and the buttons
+(New Task's `IdentityFields`). A `Hairline` stands only under a group's heading, between a description and the query written from it, and between
 the rows of a list.
 
 An explanation stands under its control, as wide as the control, never in the label's column: `HelpText` is 12 pt
